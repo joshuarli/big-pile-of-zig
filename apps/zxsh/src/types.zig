@@ -544,9 +544,8 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isExtremaItem(self: Self, ty: Type) bool {
-        if (ty == .null or (ty.isScalar() and ty != .uint)) return true;
+        if (ty == .int or ty == .uint or ty == .float or ty == .duration or ty == .str or ty == .bool or ty == .path) return true;
         return switch (self.desc(ty)) {
-            .list, .result, .typed_result => true,
             .record => self.isRecordExtremaItem(ty),
             else => false,
         };
@@ -563,7 +562,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     fn isRecordExtremaItem(self: Self, ty: Type) bool {
-        if (ty == .any or ty.isScalarSortKey()) return true;
+        if (ty == .int or ty == .uint or ty == .float or ty == .duration or ty == .str or ty == .bool or ty == .path) return true;
         return switch (self.desc(ty)) {
             .record => |fields| for (fields) |entry| {
                 if (!self.isRecordExtremaItem(entry.ty)) break false;

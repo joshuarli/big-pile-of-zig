@@ -2212,7 +2212,7 @@ const Checker = struct {
             const allowed = self.facts.funcs[application.wrapper].callbackEffectBound() orelse continue;
             if (!self.callbackEffects(application.targets).subsetOf(allowed)) try self.callbackEffectViolation(application.span);
         }
-        for (self.facts.funcs) |info| {
+        for (self.facts.funcs, 0..) |info, caller_index| {
             const declared = info.declared orelse continue;
             for (info.sites.items) |site| switch (site) {
                 .direct => |d| if (!d.reported and !allows(declared, d.effect)) {
@@ -2225,11 +2225,67 @@ const Checker = struct {
                     while (required.next()) |effect| {
                         if (allows(declared, effect)) continue;
                         const message = try self.diags.fmt("effect `{s}` required by `{s}` is not in caller's declared effects", .{ @tagName(effect), callee.decl.name });
-                        try self.err("check.effect-violation", message, call.span, message);
+                        const note = try self.effectChain(@intCast(caller_index), call, effect);
+                        try self.diags.add(.{ .code = "check.effect-violation", .message = message, .span = call.span, .label = message, .note = note });
                     }
                 },
             };
         }
+    }
+
+    fn effectChain(self: *Checker, caller: u32, call: @FieldType(EffectSite, "call"), effect: ast.Effect) error{OutOfMemory}!?[]const u8 {
+        const supplies = struct {
+            fn at(facts: *const Facts, index: u32, needed: ast.Effect) bool {
+                const info = facts.funcs[index];
+                if (info.declared) |declared| return declared.contains(needed);
+                for (info.sites.items) |site| switch (site) {
+                    .direct => |direct| if (direct.effect == needed) return true,
+                    .call => {},
+                };
+                return false;
+            }
+        }.at;
+        var parents = std.AutoHashMap(u32, ?u32).init(self.arena);
+        var pending: std.ArrayList(u32) = .empty;
+        try parents.put(call.callee, null);
+        try pending.append(self.arena, call.callee);
+        var found: ?u32 = null;
+        var at: usize = 0;
+        while (at < pending.items.len) : (at += 1) {
+            const index = pending.items[at];
+            if (supplies(&self.facts, index, effect)) {
+                found = index;
+                break;
+            }
+            const info = self.facts.funcs[index];
+            if (info.declared != null) continue;
+            for (info.sites.items) |site| switch (site) {
+                .direct => {},
+                .call => |edge| {
+                    if (effect == .@"error" and edge.handles_error) continue;
+                    if (parents.contains(edge.callee)) continue;
+                    try parents.put(edge.callee, index);
+                    try pending.append(self.arena, edge.callee);
+                },
+            };
+        }
+        var names: std.ArrayList([]const u8) = .empty;
+        try names.append(self.arena, self.facts.funcs[caller].decl.name);
+        if (found) |leaf| {
+            var reverse: std.ArrayList([]const u8) = .empty;
+            var current: ?u32 = leaf;
+            while (current) |index| {
+                try reverse.append(self.arena, self.facts.funcs[index].decl.name);
+                current = parents.get(index) orelse null;
+            }
+            var at_end = reverse.items.len;
+            while (at_end != 0) {
+                at_end -= 1;
+                try names.append(self.arena, reverse.items[at_end]);
+            }
+        } else try names.append(self.arena, self.facts.funcs[call.callee].decl.name);
+        const joined = try std.mem.join(self.arena, " -> ", names.items);
+        return try self.diags.fmt("call chain: {s}", .{joined});
     }
 
     fn callEffects(self: *const Checker, call: @FieldType(EffectSite, "call")) EffectSet {
@@ -7794,7 +7850,8 @@ const Checker = struct {
         }
         if (view.isExtremaItem(item)) return true;
         if (item != .any) {
-            try self.unsupported(at, "the `|>` operator");
+            const message = try self.diags.fmt("MinMaxItem does not support {s}", .{try self.typeName(item)});
+            try self.err("check.dynamic-boundary", message, at, message);
             return false;
         }
         const message = switch (site) {

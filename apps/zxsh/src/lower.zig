@@ -4395,10 +4395,11 @@ const Lowerer = struct {
         const item_type = self.facts.table.desc(result_type).result;
         const next = try self.temp(next_type);
         const first = try self.nextStreamValue(cursor, next, item_type, where);
+        try self.emit(.{ .op = .extrema_choose, .a = first.item, .b = first.item, .c = first.item, .d = @intFromBool(maximum), .span = where });
 
         const top = self.here();
         const step = try self.nextStreamValue(cursor, next, item_type, where);
-        try self.emit(.{ .op = .extrema_choose, .a = first.item, .b = first.item, .c = step.item, .d = @intFromBool(maximum) });
+        try self.emit(.{ .op = .extrema_choose, .a = first.item, .b = first.item, .c = step.item, .d = @intFromBool(maximum), .span = where });
         try self.emit(.{ .op = .jump, .a = top });
 
         self.body.items[step.end_branch].b = self.here();

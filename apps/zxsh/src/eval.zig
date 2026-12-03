@@ -633,17 +633,32 @@ fn orderValues(lhs: Slot, rhs: Slot) std.math.Order {
     };
 }
 
-fn selectExtrema(left: Slot, right: Slot, maximum: bool) Slot {
-    const order = extremaOrder(left, right);
-    return if (if (maximum) order != .gt else order == .gt) right else left;
-}
-
 fn extremaOrder(left: Slot, right: Slot) std.math.Order {
-    if (left == .duration and right == .duration) return orderValues(left, right);
-    if (left == .float and right == .float and std.math.isFinite(left.float) and std.math.isFinite(right.float)) {
-        return std.math.order(left.float, right.float);
+    if (std.meta.activeTag(left) == std.meta.activeTag(right)) {
+        switch (left) {
+            .int, .duration, .str, .boolean, .path => return orderValues(left, right),
+            .float => |a| {
+                const b = right.float;
+                if (a < b) return .lt;
+                if (a > b) return .gt;
+                return .eq;
+            },
+            .record => |record| return recordExtremaOrder(record, right.record),
+            else => {},
+        }
     }
     return sortKeyOrder(left, right);
+}
+
+fn recordExtremaOrder(left: *const RecordObj, right: *const RecordObj) std.math.Order {
+    const common = @min(left.names.len, right.names.len);
+    for (0..common) |index| {
+        const name_order = std.mem.order(u8, left.names[index].name, right.names[index].name);
+        if (name_order != .eq) return name_order;
+        const value_order = extremaOrder(left.values[index], right.values[index]);
+        if (value_order != .eq) return value_order;
+    }
+    return std.math.order(left.names.len, right.names.len);
 }
 
 fn sortKeyOrder(left: Slot, right: Slot) std.math.Order {
@@ -1607,6 +1622,58 @@ const Machine = struct {
     }
 
     const ParallelOutcome = union(enum) { list: *ListObj, returned: struct { value: Slot, propagated: bool } };
+
+    fn validateExtremaItem(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!void {
+        switch (value) {
+            .int, .duration, .boolean, .str, .path => return,
+            .float => |number| if (!std.math.isNan(number)) return,
+            .record => |record| {
+                for (record.values) |field| try self.validateExtremaItem(field, span);
+                return;
+            },
+            else => {},
+        }
+        const message = if (value == .float)
+            "min/max cannot order NaN"
+        else
+            try std.fmt.allocPrint(self.arena, "min/max cannot order {s}", .{slotTypeName(value)});
+        return self.fail(.{ .runtime_error = .{ .kind = "unordered-extrema", .message = message, .span = span } });
+    }
+
+    fn validateExtremaPair(self: *Machine, left: Slot, right: Slot, span: u32) (Error || error{Failed})!void {
+        if (left == .record and right == .record) {
+            var li: usize = 0;
+            var ri: usize = 0;
+            while (li < left.record.names.len and ri < right.record.names.len) {
+                switch (std.mem.order(u8, left.record.names[li].name, right.record.names[ri].name)) {
+                    .lt => li += 1,
+                    .gt => ri += 1,
+                    .eq => {
+                        try self.validateExtremaPair(left.record.values[li], right.record.values[ri], span);
+                        li += 1;
+                        ri += 1;
+                    },
+                }
+            }
+            return;
+        }
+        const valid = switch (left) {
+            .int, .duration, .boolean, .str, .path, .float => std.meta.activeTag(left) == std.meta.activeTag(right),
+            else => false,
+        };
+        if (!valid) {
+            const message = try std.fmt.allocPrint(self.arena, "min/max cannot compare {s} and {s}", .{ slotTypeName(left), slotTypeName(right) });
+            return self.fail(.{ .runtime_error = .{ .kind = "unordered-extrema", .message = message, .span = span } });
+        }
+    }
+
+    fn selectExtrema(self: *Machine, previous: Slot, item: Slot, maximum: bool, span: u32) (Error || error{Failed})!Slot {
+        try self.validateExtremaItem(previous, span);
+        try self.validateExtremaItem(item, span);
+        try self.validateExtremaPair(previous, item, span);
+        const ordering = extremaOrder(item, previous);
+        return if ((maximum and ordering == .gt) or (!maximum and ordering == .lt)) item else previous;
+    }
 
     fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed})!ParallelOutcome {
         // XSH runs par-map with one worker when the host cannot report its CPU count.
@@ -4955,15 +5022,13 @@ const Machine = struct {
                             },
                         }
                     }
+                    const op: ir.ReduceOp = @enumFromInt(inst.d);
+                    if (op != .sum) try self.validateExtremaItem(item, inst.span);
                     if (existing) |found| {
                         const previous = &items[found + 1];
-                        const op: ir.ReduceOp = @enumFromInt(inst.d);
                         switch (op) {
                             .sum => self.store(previous, try self.reduceSum(previous.*, item, inst.span, .group)),
-                            .min, .max => {
-                                const preferred: std.math.Order = if (op == .min) .lt else .gt;
-                                if (extremaOrder(item, previous.*) == preferred) self.store(previous, share(item));
-                            },
+                            .min, .max => self.store(previous, share(try self.selectExtrema(previous.*, item, op == .max, inst.span))),
                         }
                     } else {
                         try map.items.ensureUnusedCapacity(self.heap, 2);
@@ -5086,11 +5151,12 @@ const Machine = struct {
                         self.store(&s[inst.a], try self.emptyStreamResult());
                     } else {
                         var selected = items[0];
-                        for (items[1..]) |item| selected = selectExtrema(selected, item, inst.op == .list_max);
+                        try self.validateExtremaItem(selected, inst.span);
+                        for (items[1..]) |item| selected = try self.selectExtrema(selected, item, inst.op == .list_max, inst.span);
                         self.store(&s[inst.a], try self.successValue(share(selected)));
                     }
                 },
-                .extrema_choose => self.store(&s[inst.a], share(selectExtrema(s[inst.b], s[inst.c], inst.d != 0))),
+                .extrema_choose => self.store(&s[inst.a], share(try self.selectExtrema(s[inst.b], s[inst.c], inst.d != 0, inst.span))),
                 .empty_stream => self.store(&s[inst.a], try self.emptyStreamResult()),
                 .set_empty => self.store(&s[inst.a], .{ .set = try self.newList(&.{}, 0) }),
                 .set_union, .set_intersect, .set_difference => {
