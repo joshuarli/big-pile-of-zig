@@ -975,6 +975,7 @@ const Context = struct {
     in_default_return: bool = false,
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
+    pure_callback_scope: ?usize = null,
     parallel_worker: bool = false,
     statement_expr: ?u32 = null,
     callback_try: ?u32 = null,
@@ -3060,8 +3061,12 @@ const Checker = struct {
     }
 
     fn bindingInScope(self: *const Checker, name: []const u8) ?Binding {
+        return self.bindingInScopeFrom(name, 0);
+    }
+
+    fn bindingInScopeFrom(self: *const Checker, name: []const u8, start: usize) ?Binding {
         var i = self.scopes.items.len;
-        while (i > 0) {
+        while (i > start) {
             i -= 1;
             const scope = self.scopes.items[i].items;
             var j = scope.len;
@@ -4993,15 +4998,17 @@ const Checker = struct {
             },
             .assign => |a| {
                 if (self.ctx.parallel_scope) |start| {
-                    const local = for (self.scopes.items[start..]) |scope| {
-                        for (scope.items) |binding| {
-                            if (std.mem.eql(u8, binding.name, a.name)) break;
-                        } else continue;
-                        break true;
-                    } else false;
-                    if (!local and self.bindingInScope(a.name) != null) {
+                    if (self.bindingInScopeFrom(a.name, start) == null and self.bindingInScope(a.name) != null) {
                         const message = try self.diags.fmt("a `par-map` callback cannot assign to `{s}`, which is declared outside it: each worker runs on its own copy, so the write would be lost", .{a.name});
                         return self.err("check.par-map-captured-write", message, self.assignmentDiagnosticSpan(stmt.span), message);
+                    }
+                }
+                if (self.ctx.pure_callback_scope) |start| {
+                    if (self.bindingInScopeFrom(a.name, start) == null) {
+                        if (self.bindingInScope(a.name)) |binding| if (binding.ref == .local and binding.mutable) {
+                            const message = "pure functions can assign only to local `var` bindings declared inside the same pure function";
+                            try self.err("check.pure-assignment", message, self.assignmentDiagnosticSpan(stmt.span), message);
+                        };
                     }
                 }
                 if (a.target) |target| {
@@ -5211,6 +5218,8 @@ const Checker = struct {
                 if (f.pipeline) self.ctx.pipeline_tail = if (f.body.stmts.len == 0) null else f.body.stmts[f.body.stmts.len - 1];
                 defer self.ctx.in_pipeline = outer_pipeline;
                 defer self.ctx.pipeline_tail = outer_tail;
+                const previous_scope = if (f.pipeline) self.enterPureCallback() else self.ctx.pure_callback_scope;
+                defer self.ctx.pure_callback_scope = previous_scope;
                 try self.checkBlock(f.body);
                 if (empty_pipeline) {
                     var resolved = try self.solver.substitute(item, &.{}, &.{});
@@ -7617,6 +7626,18 @@ const Checker = struct {
         return false;
     }
 
+    fn enterPureCallback(self: *Checker) ?usize {
+        const previous = self.ctx.pure_callback_scope;
+        if (self.ctx.kind == .pure) self.ctx.pure_callback_scope = self.scopes.items.len;
+        return previous;
+    }
+
+    fn pipelineCallbackValue(self: *Checker, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
+        const previous = self.enterPureCallback();
+        defer self.ctx.pure_callback_scope = previous;
+        return self.blockValueExpected(body, .expression, expected);
+    }
+
     fn foldPipelineType(self: *Checker, expression: *const ast.Expr, fold: anytype) error{OutOfMemory}!Type {
         const statements = fold.body.stmts;
         if (statements.len == 0) return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -7654,7 +7675,7 @@ const Checker = struct {
         const previous = self.ctx.in_pipeline;
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = previous;
-        const updated = try self.blockValueExpected(fold.body, .expression, if (result_match) initial else null);
+        const updated = try self.pipelineCallbackValue(fold.body, if (result_match) initial else null);
         if (updated == .poison) return .poison;
         if (self.facts.table.isOpen(initial) or self.facts.table.isOpen(updated)) {
             try self.unifyTypes(initial, updated, fold.stage);
@@ -7761,7 +7782,7 @@ const Checker = struct {
         const previous = self.ctx.in_pipeline;
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = previous;
-        const projected = self.solver.resolve(try self.blockValue(reduce.body, .expression));
+        const projected = self.solver.resolve(try self.pipelineCallbackValue(reduce.body, null));
         if (projected == .poison) return .poison;
         const key = (try self.reduceField(projected, "key", reduce.stage)) orelse return .poison;
         const value = (try self.reduceField(projected, "value", reduce.stage)) orelse return .poison;
@@ -7845,6 +7866,8 @@ const Checker = struct {
         _ = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
         self.ctx.loops += 1;
         defer self.ctx.loops -= 1;
+        const previous = self.enterPureCallback();
+        defer self.ctx.pure_callback_scope = previous;
         try self.checkBlock(pipeline.body);
         if (self.diags.items.items.len == before) try self.unsupported(e.span, "executing this value pipeline");
         return .unit;
@@ -7895,7 +7918,7 @@ const Checker = struct {
                 if (stmt.kind == .expr) self.ctx.statement_expr = unparen(stmt.kind.expr).id;
             };
             defer self.ctx.statement_expr = saved_statement;
-            break :blk .{ .local = binding.local, .item_type = try self.blockValue(pipeline.body, .expression) };
+            break :blk .{ .local = binding.local, .item_type = try self.pipelineCallbackValue(pipeline.body, null) };
         };
         if (mapped.item_type == .poison) return .poison;
         const result = switch (pipeline.stage) {
@@ -7991,6 +8014,8 @@ const Checker = struct {
         try self.pushScope();
         defer self.popScope();
         const binding = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
+        const previous = self.enterPureCallback();
+        defer self.ctx.pure_callback_scope = previous;
         try self.checkBlock(pipeline.body);
         const completes = nonempty or pipeline.suffix != .count;
         try self.facts.map_pipelines.put(self.arena, expression.id, .{
@@ -8128,7 +8153,7 @@ const Checker = struct {
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = previous;
         const binding = try self.declare(callback.binding, item, false, callback.binding_span);
-        return .{ .local = binding.local, .ty = try self.blockValue(callback.body, .expression) };
+        return .{ .local = binding.local, .ty = try self.pipelineCallbackValue(callback.body, null) };
     }
 
     fn requirePipelineKey(self: *Checker, domain: PipelineKeyDomain, ty: Type, at: Span) error{OutOfMemory}!bool {
