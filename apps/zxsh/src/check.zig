@@ -4239,16 +4239,12 @@ const Checker = struct {
                         try self.unsupported(stmt.span, "a value-producing Result match");
                         continue;
                     };
-                    const result = self.facts.table.desc(ret);
-                    const expected = if (self.ctx.inferred_ret or result == .result) null else ret;
+                    const expected = if (self.ctx.inferred_ret) null else ret;
                     const ty = try self.checkExprExpected(expression, expected);
                     try self.facts.result_match_value_forms.put(self.arena, stmt, expression);
                     if (self.ctx.inferred_ret) {
                         try self.joinReturn(ty);
                     } else if (expected) |want| {
-                        if (self.facts.table.isOpen(ty)) try self.unifyTypes(want, ty, stmt.span) else try self.mismatch(stmt.span, want, ty);
-                    } else if (result == .result) {
-                        const want = if (ty == ret) ret else result.result;
                         if (self.facts.table.isOpen(ty)) try self.unifyTypes(want, ty, stmt.span) else try self.mismatch(stmt.span, want, ty);
                     }
                     continue;
@@ -5130,10 +5126,12 @@ const Checker = struct {
         if (first == .poison or second == .poison) return .poison;
         if (expected) |ty| {
             for (match.arms, arm_types) |arm, actual| {
-                if (self.facts.table.isOpen(ty) or self.facts.table.isOpen(actual)) {
-                    try self.unifyTypes(ty, actual, arm.value.span);
+                const expected_desc = self.facts.table.desc(ty);
+                const target = if (expected_desc == .result and actual != ty) expected_desc.result else ty;
+                if (self.facts.table.isOpen(target) or self.facts.table.isOpen(actual)) {
+                    try self.unifyTypes(target, actual, arm.value.span);
                 } else {
-                    try self.mismatch(arm.value.span, ty, actual);
+                    try self.mismatch(arm.value.span, target, actual);
                 }
             }
             return ty;
