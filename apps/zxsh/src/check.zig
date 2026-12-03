@@ -2988,7 +2988,8 @@ const Checker = struct {
             .paren, .@"try", .path_conversion, .text_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
-            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
+            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
+            .fold_pipeline => |fold| !self.ctx.in_recovery or self.callsProc(fold.source) or self.callsProc(fold.initial) or self.recoveryFoldCallsProc(fold.body),
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -3031,6 +3032,17 @@ const Checker = struct {
 
     fn recoveryBlockCallsProc(self: *Checker, block: *const ast.Block) bool {
         return self.recoveryBlockCallsProcDepth(block, 0);
+    }
+
+    fn recoveryFoldCallsProc(self: *Checker, block: *const ast.Block) bool {
+        for (block.stmts) |stmt| switch (stmt.kind) {
+            .deferred => |cleanup| for (cleanup.stmts) |action| {
+                if (action.kind != .command or self.mentionsProcCall(action)) return true;
+            },
+            .expr => |value| if (self.callsProc(value)) return true,
+            else => return true,
+        };
+        return false;
     }
 
     fn recoveryBlockCallsProcDepth(self: *Checker, block: *const ast.Block, depth: usize) bool {
@@ -4724,6 +4736,8 @@ const Checker = struct {
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
             .let, .assign, .assert, .expr => {},
+            .deferred => if (!self.ctx.in_pipeline) return self.unsupported(stmt.span, "this statement in a try block"),
+            .command => if (!self.ctx.in_pipeline or !self.ctx.in_defer) return self.unsupported(stmt.span, "this statement in a try block"),
             .@"for", .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
             else => return self.unsupported(stmt.span, "this statement in a try block"),
         };
@@ -7598,7 +7612,7 @@ const Checker = struct {
         const result_match = tail.kind == .result_match and tail.kind.result_match.value_form != null;
         if (tail.kind != .expr and !result_match) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         for (statements[0 .. statements.len - 1]) |statement| switch (statement.kind) {
-            .let, .assign, .expr, .command => {},
+            .let, .assign, .expr, .command, .deferred => {},
             else => return self.unsupportedTypeExpr(expression, "the `|>` operator"),
         };
         const item_type = if (self.namedStreamProducer(fold.source)) |index| blk: {
@@ -10354,6 +10368,7 @@ const Checker = struct {
             if (inner.kind == .call or inner.kind == .name) {
                 const ty = try self.checkExpr(inner);
                 const descriptor = self.facts.table.desc(ty);
+                if (self.ctx.in_pipeline and descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) return descriptor.typed_result.item;
                 if (self.ctx.direct_recovery == e) {
                     if (descriptor == .typed_result and descriptor.typed_result.failure == .str) return descriptor.typed_result.item;
                     if (descriptor != .result and self.callsProc(inner)) return self.unsupportedTypeExpr(e, "a proc call in a try block");

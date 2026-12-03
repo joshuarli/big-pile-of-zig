@@ -219,7 +219,7 @@ fn recoveryRanges(code: []const ir.Inst) ?u32 {
                     .defer_register => {
                         const action_starts_inside = member.a > i and member.a < inst.b;
                         const action_ends_inside = member.b > i and member.b < inst.b;
-                        if ((inst.c != ir.retry_recovery and inside) or inside != action_starts_inside or inside != action_ends_inside) return @intCast(j);
+                        if (inside != action_starts_inside or inside != action_ends_inside) return @intCast(j);
                     },
                     .ret, .halt, .exit, .stream_yield => if (inside) return @intCast(j),
                     else => {},
@@ -740,7 +740,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 const ret = s.table().desc(enclosing_return);
                 const failure = s.table().desc(t).typed_result.failure;
                 const entry_failure = f.kind == .entry and inst.d == ir.none and s.table().desc(failure) == .error_family;
-                if (!entry_failure and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
+                const recovered_failure = inst.d == 1 and s.table().desc(failure) == .error_family;
+                if (!entry_failure and !recovered_failure and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
             }
             if (inst.op == .result_unwrap and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
             if (inst.op == .result_unwrap and f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
@@ -783,7 +784,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (source == .typed_result) {
                 const target = s.table().desc(enclosing_return);
                 const entry_failure = f.kind == .entry and s.table().desc(source.typed_result.failure) == .error_family;
-                if (inst.d != ir.none or source.typed_result.item != .unit or (!entry_failure and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
+                const recovered_failure = inst.d == 1 and s.table().desc(source.typed_result.failure) == .error_family;
+                if ((inst.d != ir.none and !recovered_failure) or source.typed_result.item != .unit or (!entry_failure and !recovered_failure and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
                 return null;
             }
             if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";
