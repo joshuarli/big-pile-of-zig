@@ -412,6 +412,8 @@ pub const ResultValueArm = struct {
 
 pub const ScalarMatchArm = struct {
     pattern: ?*Expr,
+    alternatives: []const *Expr = &.{},
+    wildcard: bool = false,
     value: *Expr,
 };
 

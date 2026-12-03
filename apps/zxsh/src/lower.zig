@@ -4773,14 +4773,19 @@ const Lowerer = struct {
         const skips = try self.arena.alloc(u32, match.arms.len);
         var emitted_skips: usize = 0;
         for (match.arms, 0..) |arm, index| {
-            // Verification of exhaustiveness guarantees the final value arm.
-            const needs_test = arm.pattern != null and (dst == ir.none or index + 1 < match.arms.len);
-            const branch: ?u32 = if (needs_test) test_pattern: {
-                const pattern = arm.pattern.?;
-                const matches = try self.compare(.eq, subject, try self.expr(pattern), match.subject.span);
-                const at = self.here();
-                try self.emit(.{ .op = .branch, .a = matches, .b = at + 1 });
-                break :test_pattern at;
+            const needs_test = !arm.wildcard and arm.pattern != null and (dst == ir.none or index + 1 < match.arms.len);
+            const branch: ?u32 = if (needs_test) test_patterns: {
+                const tests = try self.arena.alloc(u32, arm.alternatives.len + 1);
+                for (tests, 0..) |*test_at, pattern_index| {
+                    const pattern = if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
+                    const matches = try self.compare(.eq, subject, try self.expr(pattern), match.subject.span);
+                    test_at.* = self.here();
+                    try self.emit(.{ .op = .branch, .a = matches, .c = test_at.* + 1 });
+                }
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                for (tests) |test_at| self.body.items[test_at].b = self.here();
+                break :test_patterns skip;
             } else null;
             if (arm.value.kind == .block and (self.facts.types[arm.value.id] == .poison or blockReturns(arm.value.kind.block))) {
                 try self.block(arm.value.kind.block);
@@ -4795,13 +4800,13 @@ const Lowerer = struct {
                     }
                     try self.copyIfValue(dst, value);
                 }
-                if (branch != null) {
+                if (branch != null or (arm.wildcard and index + 1 < match.arms.len)) {
                     skips[emitted_skips] = self.here();
                     emitted_skips += 1;
                     try self.emit(.{ .op = .jump });
                 }
             }
-            if (branch) |at| self.body.items[at].c = self.here();
+            if (branch) |at| self.patchTarget(at, self.here());
         }
         for (skips[0..emitted_skips]) |skip| self.patchTarget(skip, self.here());
         return dst;

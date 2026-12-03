@@ -417,7 +417,8 @@ and 8,192 items) and nothing is live at the end.
   read-only use. Mutating an outer narrowed place with an empty schedule is
   unsupported because the pinned verifier can reject that combination. [XSH issue 52](https://github.com/laputa-systems/xsh/issues/52)
   A literal-pattern match evaluates its subject once and uses the first
-  matching arm. An integer match used as a value requires an `else` arm.
+  matching arm. Literal patterns can be joined with `|`, including a `_`
+  alternative. An integer match used as a value requires a catch-all arm.
   An incomplete statement match can finish without taking an arm.
   A two-arm Result match expression evaluates its subject once and returns
   the value of its selected arm. Both arms can bind or discard the payload.
