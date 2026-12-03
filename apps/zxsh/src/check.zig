@@ -1660,7 +1660,7 @@ const Checker = struct {
                 try self.err("check.module-top-level", message, stmt.span, message);
                 continue;
             }
-            if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and implicit_main == null) {
+            if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and stmt.kind.expr.kind != .scalar_match and implicit_main == null) {
                 const ty = try self.checkExpr(stmt.kind.expr);
                 if (ty == .int or ty == .uint) {
                     self.facts.exit_value = true;
@@ -2984,6 +2984,9 @@ const Checker = struct {
             .binary => |b| self.callsProc(b.lhs) or self.callsProc(b.rhs),
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .result_match_values => |m| self.callsProc(m.value) or for (m.arms) |arm| {
+                if (self.callsProc(arm.value)) break true;
+            } else false,
+            .scalar_match => |m| self.callsProc(m.subject) or for (m.arms) |arm| {
                 if (self.callsProc(arm.value)) break true;
             } else false,
             .paren, .@"try", .path_conversion, .text_conversion => |inner| self.callsProc(inner),
@@ -4578,8 +4581,9 @@ const Checker = struct {
                     try self.checkArgAs(stmt.kind.expr, ret);
                     break :blk self.facts.types[stmt.kind.expr.id];
                 } else blk: {
-                    const optional_branch = unparen(stmt.kind.expr).kind == .if_expr and self.facts.table.view().isOptional(ret);
-                    break :blk try self.checkExprExpected(stmt.kind.expr, if (ret == .pure_handle or optional_branch) ret else null);
+                    const kind = unparen(stmt.kind.expr).kind;
+                    const contextual = kind == .scalar_match or (kind == .if_expr and self.facts.table.view().isOptional(ret));
+                    break :blk try self.checkExprExpected(stmt.kind.expr, if (ret == .pure_handle or contextual) ret else null);
                 };
                 if (self.facts.table.desc(ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != ret and ty != .poison) {
                     try self.unsupported(stmt.kind.expr.span, "an inferred non-Unit Result return type");
@@ -4854,7 +4858,7 @@ const Checker = struct {
                         self.callableAliasTarget(value) != null and try self.resolveType(annotation) == .pure_handle;
                 } else false;
                 const context_value = pure_context or context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
-                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays;
+                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays;
                 var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
@@ -5011,7 +5015,8 @@ const Checker = struct {
                 if (target_type) |ty| {
                     if (a.op != .set and self.facts.table.desc(ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
                     if (a.value.kind == .list or unparen(a.value).kind == .collect) self.list_expected = ty;
-                    if (a.op == .set and unparen(a.value).kind == .if_expr and self.isList(ty)) expected = ty;
+                    const kind = unparen(a.value).kind;
+                    if (a.op == .set and (kind == .scalar_match or (kind == .if_expr and self.isList(ty)))) expected = ty;
                 }
                 var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
                     const declared = target_type.?;
@@ -5253,11 +5258,25 @@ const Checker = struct {
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
                     } else blk: {
-                        const contextual_branch = unparen(v).kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret));
+                        const node = unparen(v);
+                        if (node.kind == .scalar_match) {
+                            const explicit_result = for (node.kind.scalar_match.arms) |arm| {
+                                if (resultConstructor(arm.value)) break true;
+                                if (arm.value.kind == .block and (resultTail(arm.value.kind.block, "Ok") != null or resultTail(arm.value.kind.block, "Err") != null)) break true;
+                            } else false;
+                            const context = if (explicit_result) self.ctx.ret else switch (self.facts.table.desc(self.ctx.ret)) {
+                                .result => |item| item,
+                                .typed_result => |result| result.item,
+                                else => self.ctx.ret,
+                            };
+                            break :blk try self.checkExprExpected(v, context);
+                        }
+                        const contextual_branch = node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret));
                         break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or contextual_branch) self.ctx.ret else null);
                     };
                     if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
-                        if (ty != self.ctx.ret) try self.mismatch(v.span, self.facts.table.desc(self.ctx.ret).typed_result.item, ty);
+                        const item = self.facts.table.desc(self.ctx.ret).typed_result.item;
+                        if (ty != self.ctx.ret and !(unparen(v).kind == .scalar_match and ty == item)) try self.mismatch(v.span, item, ty);
                         return;
                     }
                     if (self.ctx.in_test and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) return;
@@ -5492,6 +5511,81 @@ const Checker = struct {
         const message = "value-producing match must be exhaustive";
         try self.err("check.match-value-exhaustive", message, span, message);
         return .poison;
+    }
+
+    fn scalarMatchType(self: *Checker, expression: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
+        const match = expression.kind.scalar_match;
+        var subject = try self.checkExpr(match.subject);
+        const statement = self.ctx.statement_expr == expression.id;
+        const completion = if (self.return_expression) |tail| tail.id == expression.id else false;
+        const success: ?Type = if (completion and expected != null) switch (self.facts.table.desc(expected.?)) {
+            .result => |item| if (item == .unit) null else item,
+            .typed_result => |result| if (result.item == .unit) null else result.item,
+            else => null,
+        } else null;
+        var has_else = false;
+        var bool_patterns: [2]bool = @splat(false);
+        var joined: Type = .poison;
+        for (match.arms) |arm| {
+            if (arm.pattern) |pattern| {
+                const ty = try self.checkExpr(pattern);
+                if (self.facts.table.desc(subject) == .variable) {
+                    try self.unifyTypes(subject, ty, pattern.span);
+                    subject = self.solver.resolve(subject);
+                } else try self.mismatch(pattern.span, subject, ty);
+                if (ast.literalBool(pattern)) |value| bool_patterns[@intFromBool(value)] = true;
+            } else has_else = true;
+
+            const actual = try self.checkScalarMatchArm(arm.value, expected, success, statement);
+            if (expected != null or statement or actual == .poison) continue;
+            if (joined == .poison) {
+                joined = actual;
+            } else if (actual == .null and joined != .unit and !self.facts.table.view().isOptional(joined)) {
+                joined = try self.facts.table.optional(self.arena, joined);
+            } else if (joined == .null and actual != .unit and !self.facts.table.view().isOptional(actual)) {
+                joined = try self.facts.table.optional(self.arena, actual);
+            } else if (self.facts.table.isOpen(joined) or self.facts.table.isOpen(actual)) {
+                try self.unifyTypes(joined, actual, arm.value.span);
+                joined = try self.solver.substitute(joined, &.{}, &.{});
+            } else if (joined != .unit and actual != .unit and self.facts.table.assignable(joined, actual)) {
+                joined = actual;
+            } else if (joined != actual) {
+                try self.mismatch(arm.value.span, joined, actual);
+            }
+        }
+        if (statement) return .unit;
+        if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression.span);
+        return expected orelse joined;
+    }
+
+    fn checkScalarMatchArm(self: *Checker, expression: *const ast.Expr, expected: ?Type, success: ?Type, statement: bool) error{OutOfMemory}!Type {
+        if (statement) {
+            if (expression.kind == .block) {
+                try self.checkBlock(expression.kind.block);
+                self.facts.types[expression.id] = .unit;
+            } else {
+                const saved = self.ctx.statement_expr;
+                self.ctx.statement_expr = unparen(expression).id;
+                defer self.ctx.statement_expr = saved;
+                const ty = try self.checkExpr(expression);
+                try self.statementValue(expression, ty);
+            }
+            return .unit;
+        }
+        if (expression.kind == .block) {
+            const block = expression.kind.block;
+            if (diverges(block)) {
+                try self.checkBlock(block);
+                self.facts.types[expression.id] = .poison;
+                return .poison;
+            }
+            const ty = try self.blockValueExpected(block, if (success == null) .expression else .proc_completion, expected);
+            self.facts.types[expression.id] = ty;
+            return ty;
+        }
+        if (success) |item| return self.checkResultCompletionArm(expression, expected.?, item);
+        if (expected) |want| return self.checkArgType(expression, want, .branch_value);
+        return self.checkExpr(expression);
     }
 
     fn resultMatchValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!Type {
@@ -6040,7 +6134,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .error_context, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .bytes, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -6401,10 +6495,12 @@ const Checker = struct {
             return;
         }
         if (value.kind == .list or unparen(value).kind == .collect) self.list_expected = target_ty;
+        const value_kind = unparen(value).kind;
+        const contextual = value_kind == .scalar_match or (value_kind == .if_expr and self.isList(target_ty));
         const value_ty = if (op == .set and value.kind == .record and self.facts.table.view().isRecord(target_ty)) blk: {
             try self.checkArgAs(value, target_ty);
             break :blk self.facts.types[value.id];
-        } else try self.checkExprExpected(value, if (op == .set and unparen(value).kind == .if_expr and self.isList(target_ty)) target_ty else null);
+        } else try self.checkExprExpected(value, if (op == .set and contextual) target_ty else null);
         if (target_ty == .poison or value_ty == .poison) return;
         if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) {
             if (op != .set or target.kind != .field) return self.unsupported(stmt.span, "a var store involving an inferred type");
@@ -6549,6 +6645,7 @@ const Checker = struct {
         switch (e.kind) {
             .result_match => return self.resultMatchValue(e),
             .result_match_values => return self.resultMatchConstructors(e, result_expected),
+            .scalar_match => return self.scalarMatchType(e, result_expected),
             .int => return .int,
             .float => return .float,
             .uint => return .uint,
@@ -8203,6 +8300,9 @@ const Checker = struct {
             .paren => |inner| self.missingCollectionContract(inner),
             .result_match => |m| self.missingCollectionContract(m.failure) or self.missingCollectionContract(m.otherwise),
             .result_match_values => |m| for (m.arms) |arm| {
+                if (self.missingCollectionContract(arm.value)) break true;
+            } else false,
+            .scalar_match => |m| for (m.arms) |arm| {
                 if (self.missingCollectionContract(arm.value)) break true;
             } else false,
             .field => |f| self.missingCollectionContract(f.target),
@@ -12230,7 +12330,7 @@ const Checker = struct {
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
         const context = resultConstructor(arg) or arg.kind == .if_expr or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
-            child.kind == .result_match_values or child.kind == .@"try" or child.kind == .retry_delays;
+            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays;
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);
