@@ -705,7 +705,7 @@ tests/xsh/full-inference-host-results.xsh	5	test: `cd` scopes	test: `env` scopes
 tests/xsh/full-inference-index-conversion.xsh	0
 tests/xsh/full-inference-lines-chain.xsh	2	test: method `lines` on an inferred type	test: this method
 tests/xsh/full-inference-membership.xsh	7	test: ERR check.callable-mismatch	test: `env`	test: `in` on an inferred type	test: `map.empty`	test: `match`	test: `set.empty`	test: an enum with a backing type
-tests/xsh/full-inference-metamorphic.xsh	2	test: `cli.parse`	test: calling a stream before stream execution is supported
+tests/xsh/full-inference-metamorphic.xsh	0
 tests/xsh/full-inference-null-arguments.xsh	0
 tests/xsh/full-inference-operation-boundaries.xsh	0
 tests/xsh/full-inference-order.xsh	0
@@ -713,7 +713,7 @@ tests/xsh/full-inference-owner-optional.xsh	2	test: `fs.set_owner` with named ar
 tests/xsh/full-inference-pattern-guards.xsh	18	test: ERR check.callable-mismatch	test: ERR check.display-conversion	test: ERR check.type-mismatch	test: `/` on an inferred type	test: `in` on an inferred type	test: `match`	test: `process.command_argv`	test: `unix.exec_env`	test: `unix.exec`	test: a `Result` value that is not propagated with `?`	test: a binding whose only value is `null`	test: a presence pattern with no inferred payload type	test: a var store involving an inferred type	test: an else-if branch of a pattern guard	test: an empty list without a declared type	test: an open argument to a nullable parameter	test: arithmetic or ordering on an inferred payload under a null guard	test: this `if let` pattern
 tests/xsh/full-inference-pipeline-inputs.xsh	4	test: `match`	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: this type
 tests/xsh/full-inference-procedures.xsh	7	test: `process.command_argv` with named arguments	test: `process.run`	test: `spawn`	test: `wait`	test: method `set` on an inferred type	test: this method	test: this type
-tests/xsh/full-inference-producers.xsh	3	test: calling a stream before stream execution is supported	test: this `e"` string literal	test: this inferred stream parameter
+tests/xsh/full-inference-producers.xsh	2	test: this `e"` string literal	test: this inferred stream parameter
 tests/xsh/full-inference-projected-fallback.xsh	0
 tests/xsh/full-inference-record-constructors.xsh	6	test: `Err`	test: `nominal`	test: a non-scalar error field	test: an inferred nullable constructor argument constrained by a return type	test: an open argument to a nullable parameter	test: this match subject
 tests/xsh/full-inference-record-erasure.xsh	1	`test.unix_fake`
@@ -722,7 +722,7 @@ tests/xsh/full-inference-recursive-components.xsh	0
 tests/xsh/full-inference-relational-constraints.xsh	0
 tests/xsh/full-inference-result-storage.xsh	0
 tests/xsh/full-inference-row-flow.xsh	0
-tests/xsh/full-inference-safety.xsh	13	test: `env.get`	test: `fs.tempdir`	test: `match`	test: a function used as a value	test: a generic function used as a value	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this type
+tests/xsh/full-inference-safety.xsh	14	test: `env.get`	test: `fs.tempdir`	test: `match`	test: a function used as a value	test: a generic function used as a value	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this type	test: using a stream as a value
 tests/xsh/full-inference-signal-iteration.xsh	3	test: ERR check.type-mismatch	test: a Unit value used as data	test: a pattern guard with a non-value branch
 tests/xsh/full-inference-stream-effects.xsh	10	test: ERR check.arity	test: a generic function used as a value	test: a proc call in a try block	test: a stream in a callable signature	test: an inferred return variable absent from the parameters	test: calling a local value	test: calling a stream before stream execution is supported	test: comprehensions	test: named argument spreads	test: using this stream value
 tests/xsh/full-inference-uint-arithmetic.xsh	0
@@ -904,7 +904,7 @@ tests/xsh/stage-list-stream-parity.xsh	1	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	1	`test.run_xsht_trace`
 tests/xsh/statement-propagation.xsh	1	`run`
 tests/xsh/statement-route-oracles.xsh	3	test: `loop`	test: `match`	test: `retry`
-tests/xsh/statement-value-contracts.xsh	16	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a proc call in a try block	test: a value branch paired with an early return	test: calling a stream before stream execution is supported	test: propagating this typed error	test: the `|>` operator	test: this delegated stream call	test: this statement in a try block
+tests/xsh/statement-value-contracts.xsh	17	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a proc call in a try block	test: a value branch paired with an early return	test: calling a stream before stream execution is supported	test: propagating this typed error	test: the `|>` operator	test: this delegated stream call	test: this statement in a try block	test: this stream yield
 tests/xsh/stdlib/archive.xsh	6	`cd`	`match`	`run`	interpolation width specs	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/args.xsh	13	ERR check.unresolved-name	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this cli.parse descriptor	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`
@@ -914,7 +914,7 @@ tests/xsh/stdlib/bytes_files.xsh	1	`cd`
 tests/xsh/stdlib/bytes_views.xsh	6	ERR check.type-mismatch	`process.command_argv`	`process.command_argv` with named arguments	`process.run`	this method	this type
 tests/xsh/stdlib/cli.xsh	1	a generic schema argument
 tests/xsh/stdlib/cli_commands_constants.xsh	7	test: ERR check.unresolved-name	test: `cli.applet`	test: `cli.commands`	test: `cli.parse_full`	test: an empty list without a declared type	test: named argument spreads	test: this constant form
-tests/xsh/stdlib/cli_constants.xsh	6	ERR check.unresolved-name	`cli.applet`	`cli.parse_full`	`cli.parse`	an empty list without a declared type	this cli.parse descriptor
+tests/xsh/stdlib/cli_constants.xsh	5	ERR check.unresolved-name	`cli.applet`	`cli.parse_full`	an empty list without a declared type	this cli.parse descriptor
 tests/xsh/stdlib/cli_gnu.xsh	1	`run`
 tests/xsh/stdlib/codec-file-context.xsh	2	this `if let` pattern	this defer expression
 tests/xsh/stdlib/codec-sequences.xsh	1	this `if let` pattern
