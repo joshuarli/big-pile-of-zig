@@ -1121,7 +1121,7 @@ def native_paths() -> list[str]:
     return sorted({line.split('\t', 1)[0].partition('::')[0] for line in TESTS.read_text(encoding='utf-8').splitlines()[1:]})
 
 
-def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[str], baseline_path: Path = FRONTIER) -> int:
+def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[str], baseline_path: Path = FRONTIER, allowed_clean_regressions: set[str] | None = None) -> int:
     """The leading indicator: per native test file, the distinct constructs
     zxsh still refuses. Fails when the run differs from the committed
     baseline or check crashes. --update-baseline records the run, and is
@@ -1156,7 +1156,8 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
           f'{sum(len(k) for k in now.values())} gaps in total (baseline {sum(len(k) for k in before.values())}); '
           f'{len(shrank)} files fewer, {len(grew)} files more')
     print(f'zxsh-parity: frontier: {sum(result[2] for result in results.values())} files with all tests passed')
-    if crashed or regressed_clean:
+    blocked = sorted(path for path in regressed_clean if not (update and allowed_clean_regressions and path in allowed_clean_regressions))
+    if crashed or blocked:
         for path in regressed_clean:
             print(f'zxsh-parity: frontier: {path} checked clean in the baseline and now refuses {now[path]}')
         return 1
@@ -1483,6 +1484,8 @@ def main() -> int:
                         help='with --native or --frontier: record this run in apps/zxsh/compat/progress')
     parser.add_argument('--drop', action='append', default=[], metavar='ID',
                         help='with --native --update-baseline: let this lost ratchet id leave passing.txt')
+    parser.add_argument('--allow-check-regression', action='append', default=[], metavar='PATH',
+                        help='with --frontier --update-baseline: let this upstream-changed file leave the check-clean set')
     parser.add_argument('--milestone', metavar='NAME', help="with --native: fail unless NAME's closing set matches")
     parser.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
     parser.add_argument('--diagnostics', choices=('structure', 'exact'), default='structure')
@@ -1495,13 +1498,15 @@ def main() -> int:
         die('--update-baseline needs --native or --frontier')
     if options.drop and (options.native is None or not options.update_baseline):
         die('--drop needs --native and --update-baseline')
+    if options.allow_check_regression and (options.frontier is None or not options.update_baseline):
+        die('--allow-check-regression needs --frontier and --update-baseline')
     if options.milestone is not None and options.native is None:
         die('--milestone needs --native')
     if options.frontier is not None:
         SCRATCH.mkdir(parents=True, exist_ok=True)
         run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
         try:
-            return frontier(options.frontier.resolve(), target, run_dir, options.update_baseline, native_paths())
+            return frontier(options.frontier.resolve(), target, run_dir, options.update_baseline, native_paths(), allowed_clean_regressions=set(options.allow_check_regression))
         finally:
             shutil.rmtree(run_dir, ignore_errors=True)
     if options.reference is None:
