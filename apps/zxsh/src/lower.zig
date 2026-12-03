@@ -146,7 +146,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     var frame: usize = 0;
     while (frame < l.default_frames.items.len) : (frame += 1) {
         const pending = l.default_frames.items[frame];
-        const function = try l.lowerDefaultFrame(pending.value, pending.ty);
+        const function = try l.lowerDefaultFrame(pending.value, pending.ty, &captures);
         const owner = l.functions.items[pending.parent];
         l.code.items[owner.code.start + pending.instruction].b = function;
     }
@@ -264,6 +264,7 @@ const Lowerer = struct {
     deferred_try: ?u32 = null,
     pending_default_return: ?*DefaultReturn = null,
     active_default_return: ?*DefaultReturn = null,
+    frame_captures: ?*std.ArrayList(u32) = null,
     parallel_callbacks: std.ArrayList(ParallelCallback) = .empty,
     parallel_captures: ?*ParallelCaptures = null,
 
@@ -629,14 +630,19 @@ const Lowerer = struct {
         return index;
     }
 
-    fn lowerDefaultFrame(self: *Lowerer, value: *const ast.Expr, ty: ir.Type) Error!u32 {
+    fn lowerDefaultFrame(self: *Lowerer, value: *const ast.Expr, ty: ir.Type, captures: *std.ArrayList(u32)) Error!u32 {
         self.instance = null;
         try self.begin(&.{});
         self.current_return = ty;
+        var frame_globals: std.ArrayList(u32) = .empty;
+        self.frame_captures = &frame_globals;
+        defer self.frame_captures = null;
         const result = try self.expr(value);
         try self.emit(.{ .op = .ret, .a = result });
         const index: u32 = @intCast(self.functions.items.len);
         try self.finish("<default>", .pure, 0, ty);
+        self.functions.items[index].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(frame_globals.items.len) };
+        try captures.appendSlice(self.arena, frame_globals.items);
         return index;
     }
 
@@ -1497,27 +1503,60 @@ const Lowerer = struct {
     }
 
     fn canFrameDefault(self: *Lowerer, value: *const ast.Expr) Error!bool {
-        var pending: std.ArrayList(*const ast.Expr) = .empty;
-        var seen: std.AutoHashMapUnmanaged(u32, void) = .empty;
-        try pending.append(self.arena, value);
-        while (pending.pop()) |current| {
-            if (current.kind != .call or current.kind.call.args.len != 0 or current.kind.call.named.len != 0) return false;
-            if (self.facts.builtins[current.id] != .none or self.facts.generic_calls.contains(current.id) or
-                self.facts.generic_constructors.contains(current.id) or self.facts.constructs.contains(current.id) or self.facts.callback_calls.contains(current.id) or
-                self.facts.dynamic_calls.contains(current.id)) return false;
+        const Visit = enum { active, complete };
+        const Task = union(enum) { expression: *const ast.Expr, complete: u32 };
+        var pending: std.ArrayList(Task) = .empty;
+        var seen: std.AutoHashMapUnmanaged(u32, Visit) = .empty;
+        try pending.append(self.arena, .{ .expression = value });
+        while (pending.pop()) |task| {
+            const current = switch (task) {
+                .complete => |target| {
+                    seen.getPtr(target).?.* = .complete;
+                    continue;
+                },
+                .expression => |expression| expression,
+            };
             const ty = self.typeOf(current);
             if (ty != self.facts.types[current.id] or self.facts.table.isOpen(ty) or ty == .unit) return false;
             switch (self.facts.table.desc(ty)) {
                 .result, .typed_result, .stream, .module_handle, .loaded_module, .module_callable, .function_ref => return false,
                 else => {},
             }
-            const target = self.facts.calls[current.id];
-            if (target >= self.facts.funcs.len) return false;
-            const entry = try seen.getOrPut(self.arena, target);
-            if (entry.found_existing) continue;
-            const info = self.facts.funcs[target];
-            if (info.decl.kind != .pure or info.scheme != null or info.captures.items.len != 0) return false;
-            for (info.decl.params) |param| try pending.append(self.arena, param.default orelse return false);
+            switch (current.kind) {
+                .int, .uint, .float, .duration, .string, .path, .bytes, .boolean, .null => {},
+                .name => switch (self.facts.refs[current.id]) { .global, .constant => {}, else => return false },
+                .paren => |inner| try pending.append(self.arena, .{ .expression = inner }),
+                .unary => |unary| try pending.append(self.arena, .{ .expression = unary.operand }),
+                .binary => |operation| {
+                    try pending.append(self.arena, .{ .expression = operation.lhs });
+                    try pending.append(self.arena, .{ .expression = operation.rhs });
+                },
+                .if_expr => |conditional| {
+                    if (conditional.then.stmts.len != 1 or conditional.otherwise.stmts.len != 1 or
+                        conditional.then.stmts[0].kind != .expr or conditional.otherwise.stmts[0].kind != .expr) return false;
+                    try pending.append(self.arena, .{ .expression = conditional.cond });
+                    try pending.append(self.arena, .{ .expression = conditional.then.stmts[0].kind.expr });
+                    try pending.append(self.arena, .{ .expression = conditional.otherwise.stmts[0].kind.expr });
+                },
+                .call => |call| {
+                    if (call.args.len != 0 or call.named.len != 0 or self.facts.builtins[current.id] != .none or self.facts.generic_calls.contains(current.id) or
+                        self.facts.generic_constructors.contains(current.id) or self.facts.constructs.contains(current.id) or self.facts.callback_calls.contains(current.id) or
+                        self.facts.dynamic_calls.contains(current.id)) return false;
+                    const target = self.facts.calls[current.id];
+                    if (target >= self.facts.funcs.len) return false;
+                    const entry = try seen.getOrPut(self.arena, target);
+                    if (entry.found_existing) {
+                        if (entry.value_ptr.* == .active) return false;
+                        continue;
+                    }
+                    entry.value_ptr.* = .active;
+                    const info = self.facts.funcs[target];
+                    if (info.decl.kind != .pure or info.scheme != null) return false;
+                    try pending.append(self.arena, .{ .complete = target });
+                    for (info.decl.params) |param| try pending.append(self.arena, .{ .expression = param.default orelse return false });
+                },
+                else => return false,
+            }
         }
         return true;
     }
@@ -1822,6 +1861,7 @@ const Lowerer = struct {
             },
             .global => |g| {
                 if (self.parallel_captures) |captures| try ParallelCaptures.append(&captures.globals, self.arena, g);
+                if (self.frame_captures) |captures| try ParallelCaptures.append(captures, self.arena, g);
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;
