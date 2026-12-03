@@ -246,6 +246,8 @@ pub const Op = enum(u8) {
     str_find,
     /// a = slot whose type identifies the callable declaration.
     const_function_ref,
+    const_pure_handle,
+    pure_call,
     list_sort,
     table_print,
     str_ends_with,
@@ -293,6 +295,8 @@ pub const Op = enum(u8) {
 pub const ReduceOp = enum(u32) { sum, min, max };
 
 pub const call_observe_result: u32 = 0;
+/// The unsigned argument check reports at the enclosing call's use site.
+pub const constraint_caller_span: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
 pub const Inst = struct {
@@ -333,6 +337,8 @@ pub const Function = struct {
     /// Into extra: the item slot followed by captured local slots shared with
     /// the caller by index. Only the par-map instruction invokes this function.
     worker_slots: ?Range = null,
+    /// Into extra: call targets for the supported arities in ascending order.
+    pure_entrypoints: ?Range = null,
 };
 
 /// Public entry-module exports used when this verified program is loaded as a
