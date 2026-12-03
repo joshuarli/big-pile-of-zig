@@ -3635,6 +3635,18 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
                     return result;
                 }
+                if (self.facts.builtins[e.id] == .process_command) {
+                    const values = try self.arguments(m.args, m.named, null);
+                    const dst = try self.temp(.command);
+                    try self.emit(.{ .op = .process_command, .a = dst, .b = try self.list(values), .span = try self.span(e.span) });
+                    return dst;
+                }
+                if (self.facts.builtins[e.id] == .process_run) {
+                    const plan = try self.expr(m.args[0]);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .process_run, .a = dst, .b = plan, .span = try self.span(e.span) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .bytes_from_text) {
                     const source = try self.expr(m.args[0]);
                     const dst = try self.temp(.bytes);
@@ -3866,6 +3878,11 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .display, .a = dst, .b = receiver });
                     return dst;
                 }
+                if (method_builtin == .process_exit_code) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .process_exit_code, .a = dst, .b = receiver, .span = try self.span(e.span) });
+                    return dst;
+                }
                 if (method_builtin == .bytes_utf8) {
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .bytes_utf8, .a = dst, .b = receiver, .span = try self.span(e.span) });
@@ -3925,7 +3942,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .bytes_from_ints, .module_load, .module_check, .fs_cwd, .process_script_path, .env_get, .env_get_or, .error_fail, .test_error_kind, .test_eq, .test_ne, .record_get, .path_strip_prefix, .io_stdin_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
+                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .bytes_from_ints, .module_load, .module_check, .fs_cwd, .process_script_path, .env_get, .env_get_or, .error_fail, .test_error_kind, .test_eq, .test_ne, .record_get, .path_strip_prefix, .io_stdin_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, e.span);
                     return self.propagateResult(value, self.typeOf(e), origin, e.span);
@@ -4026,7 +4043,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_from_text, .bytes_utf8, .bytes_concat, .set_from, .set_empty, .time_now, .io_stdin_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .bytes_concat, .set_from, .set_empty, .time_now, .io_stdin_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },

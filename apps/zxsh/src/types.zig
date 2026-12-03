@@ -17,6 +17,8 @@ pub const Type = enum(u32) {
     bytes,
     path,
     sqlite_db,
+    command,
+    process_status,
     float,
     uint,
     duration,
@@ -885,7 +887,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const scalar: ?[]const u8 = switch (ty) {
                         .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
-                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .float => "Float",
+                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .command => "Command", .process_status => "Status", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
                         .any => "Any", .erased_record => "Record", .pure_handle => "Pure", _ => null,
                     };

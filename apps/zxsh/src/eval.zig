@@ -670,6 +670,33 @@ const FileLines = struct {
 
 const ResultCall = struct { func: u32, span: u32 };
 
+const ProcessStatus = union(enum) { exited: u32, signal: u32, exec };
+
+test "command and status retain their runtime identities" {
+    const testing = std.testing;
+    var program: ir.Program = undefined;
+    program.types = &.{};
+    var machine: Machine = .{ .arena = testing.allocator, .heap = testing.allocator, .host = undefined, .p = program };
+    var list: ListObj = .{ .refs = 1, .items = .empty };
+    try testing.expect(!machine.holds(.{ .list = &list }, .command));
+    try testing.expect(!machine.holds(.{ .int = 0 }, .process_status));
+    const plan = Slot{ .command = try machine.newList(&.{}, 0) };
+    try testing.expect(machine.holds(plan, .command));
+    try testing.expect(!machine.holds(plan, .int));
+    const copied = Machine.share(plan);
+    const transferred = try machine.transferSlot(plan, 0);
+    machine.release(plan);
+    try testing.expect(machine.holds(copied, .command));
+    try testing.expect(machine.holds(transferred, .command));
+    machine.release(copied);
+    machine.release(transferred);
+    const status: Slot = .{ .process_status = .{ .exited = 0 } };
+    try testing.expect(machine.holds(status, .process_status));
+    try testing.expect(!machine.holds(status, .int));
+    const moved = try machine.transferSlot(status, 0);
+    try testing.expect(machine.holds(moved, .process_status));
+}
+
 const Slot = union(enum) {
     none,
     unit,
@@ -678,6 +705,8 @@ const Slot = union(enum) {
     typed_error: *TypedError,
     stream: *StreamCursor,
     int: i64,
+    process_status: ProcessStatus,
+    command: *ListObj,
     tag: struct { declaration: ir.Type, ordinal: i64 },
     float: f64,
     duration: u64,
@@ -794,7 +823,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .database => "SqliteDb", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .database => "SqliteDb", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -1315,7 +1344,7 @@ const Machine = struct {
             .str, .bytes, .path, .regex => |text| if (text.obj) |o| {
                 o.refs += 1;
             },
-            .list, .set, .map => |l| l.refs += 1,
+            .list, .set, .map, .command => |l| l.refs += 1,
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .module_handle => |child| child.refs += 1,
@@ -1324,7 +1353,7 @@ const Machine = struct {
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
-            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => {},
+            .none, .unit, .int, .process_status, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => {},
         }
         return v;
     }
@@ -1346,7 +1375,7 @@ const Machine = struct {
                     self.heap.destroy(o);
                 }
             },
-            .list, .set, .map => |l| {
+            .list, .set, .map, .command => |l| {
                 l.refs -= 1;
                 if (l.refs == 0) {
                     for (l.items.items) |item| self.release(item);
@@ -1434,7 +1463,7 @@ const Machine = struct {
                     self.heap.destroy(failure);
                 }
             },
-            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => {},
+            .none, .unit, .int, .process_status, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => {},
         }
     }
 
@@ -1634,7 +1663,7 @@ const Machine = struct {
 
     fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
         return switch (value) {
-            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => value,
+            .none, .unit, .int, .process_status, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => value,
             .str, .bytes, .path, .regex => |text| blk: {
                 const owned = try self.ownStr(try self.heap.dupe(u8, text.bytes));
                 break :blk switch (value) {
@@ -1645,13 +1674,14 @@ const Machine = struct {
                     else => unreachable,
                 };
             },
-            .list, .set, .map => |list| blk: {
+            .list, .set, .map, .command => |list| blk: {
                 const copy = try self.heap.create(ListObj);
                 errdefer self.heap.destroy(copy);
                 const values = try self.transferSlots(list.items.items, span);
                 copy.* = .{ .refs = 1, .items = .fromOwnedSlice(values) };
                 break :blk switch (value) {
                     .list => .{ .list = copy },
+                    .command => .{ .command = copy },
                     .set => .{ .set = copy },
                     .map => .{ .map = copy },
                     else => unreachable,
@@ -4562,7 +4592,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .tag, .database, .module_handle, .module_callable, .function_ref, .pure_handle, .stream, .list, .set, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .tag, .database, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .stream, .list, .set, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -5264,6 +5294,27 @@ const Machine = struct {
                     self.store(&copy.values[index], share(s[args[1]]));
                     self.store(&s[inst.a], .{ .record = copy });
                 },
+                .process_command => {
+                    const args = self.operands(inst.b);
+                    const target = switch (s[args[0]]) { .str => |v| v.bytes, .path => |v| v.bytes, else => unreachable };
+                    if (std.mem.indexOfScalar(u8, target, 0) != null) return self.propagate("nul-argv", "command target cannot contain NUL bytes", inst.span);
+                    const argv = s[args[1]].list.items.items;
+                    if (argv.len == 0) return self.propagate("argv-empty", "argv must include argv[0]", inst.span);
+                    for (argv) |word| {
+                        const bytes = switch (word) { .str => |v| v.bytes, .path => |v| v.bytes, else => unreachable };
+                        if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.propagate("nul-argv", "argv items cannot contain NUL bytes", inst.span);
+                    }
+                    const plan = try self.newList(&.{}, args.len);
+                    for (args) |operand| plan.items.appendAssumeCapacity(share(s[operand]));
+                    self.store(&s[inst.a], .{ .command = plan });
+                },
+                .process_run => try self.runCommandPlan(s, inst),
+                .process_exit_code => {
+                    switch (s[inst.b].process_status) {
+                        .exited => |status| self.store(&s[inst.a], try self.successValue(.{ .int = status })),
+                        .signal, .exec => self.store(&s[inst.a], try self.failureValue("status was not an exit", "process-status", inst.span)),
+                    }
+                },
                 .list_new => {
                     const items = self.operands(inst.b);
                     const l = try self.newList(&.{}, items.len);
@@ -5635,6 +5686,8 @@ const Machine = struct {
             .erased_record => v == .record,
             .poison => false,
             .sqlite_db => v == .database,
+            .command => v == .command,
+            .process_status => v == .process_status,
             _ => switch (view.desc(t)) {
                 .module_handle, .loaded_module => v == .module_handle,
                 .module_callable => v == .module_callable and v.module_callable.ty == t,
@@ -5767,6 +5820,110 @@ const Machine = struct {
             std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = contents }) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
         }
         self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, path)));
+    }
+
+    fn runCommandPlan(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        const values = s[inst.b].command.items.items;
+        const target = switch (values[0]) { .path => |p| p.bytes, .str => |v| v.bytes, else => unreachable };
+        const words = values[1].list.items.items;
+        if (words.len == 0) {
+            self.store(&s[inst.a], try self.failureValue("argv must include argv[0]", "argv-empty", inst.span));
+            return;
+        }
+        var argv: std.ArrayList([]const u8) = .empty;
+        defer argv.deinit(self.heap);
+        try argv.append(self.heap, target);
+        for (words[1..]) |word| try argv.append(self.heap, switch (word) { .path => |v| v.bytes, .str => |v| v.bytes, else => unreachable });
+        var environment = try self.host.env.clone(self.heap);
+        defer environment.deinit();
+        const overlay = values[3].record;
+        for (overlay.names, overlay.values) |field, value| {
+            if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) {
+                self.store(&s[inst.a], try self.failureValue("invalid environment name", "env-value", inst.span));
+                return;
+            }
+            var joined: ?[]u8 = null;
+            defer if (joined) |owned| self.heap.free(owned);
+            const text = switch (value) {
+                .str => |v| v.bytes,
+                .path => |v| v.bytes,
+                .list => |paths| blk: {
+                    var entries: std.ArrayList([]const u8) = .empty;
+                    defer entries.deinit(self.heap);
+                    for (paths.items.items) |entry| {
+                        if (entry != .path or std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) {
+                            self.store(&s[inst.a], try self.failureValue("environment path list contains an invalid entry", "env-value", inst.span));
+                            return;
+                        }
+                        try entries.append(self.heap, entry.path.bytes);
+                    }
+                    joined = try std.mem.join(self.heap, ":", entries.items);
+                    break :blk joined.?;
+                },
+                else => {
+                    self.store(&s[inst.a], try self.failureValue("environment value must be text or a path", "env-value", inst.span));
+                    return;
+                },
+            };
+            if (std.mem.indexOfScalar(u8, text, 0) != null) {
+                self.store(&s[inst.a], try self.failureValue("environment value contains NUL", "env-value", inst.span));
+                return;
+            }
+            try environment.put(field.name, text);
+        }
+        const output = std.Io.Dir.cwd().createFile(self.host.io, values[5].path.bytes, .{}) catch {
+            self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
+            return;
+        };
+        defer output.close(self.host.io);
+        const errors: ?std.Io.File = if (std.mem.eql(u8, values[5].path.bytes, values[6].path.bytes)) null else std.Io.Dir.cwd().createFile(self.host.io, values[6].path.bytes, .{}) catch {
+            self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
+            return;
+        };
+        defer if (errors) |file| file.close(self.host.io);
+        const clock = if (self.host.scripts) |host| host.clock else null;
+        if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+        var child = process.Child.spawn(self.host.gpa, self.host.io, .{
+            .argv = argv.items,
+            .cwd = values[2].path.bytes,
+            .environ_map = &environment,
+            .stdin = .pipe,
+            .stdout = .{ .file = output },
+            .stderr = .{ .file = errors orelse output },
+        }) catch |err| {
+            if (clock) |active| active.cancelChildLaunch();
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            switch (err) {
+                error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec })),
+                else => self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span)),
+            }
+            return;
+        };
+        if (clock) |active| active.publishChild(child.status.pid);
+        defer {
+            child.deinit(self.host.io);
+            if (clock) |active| active.finishChild();
+        }
+        const timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
+        var result = child.exchange(self.host.gpa, self.host.io, values[4].bytes.bytes, .{ .timeout = timeout }) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-wait", inst.span));
+            return;
+        };
+        defer result.deinit(self.host.gpa);
+        if (result.timed_out) {
+            if (clock) |active| active.expired.store(true, .release);
+            _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch {
+                if (clock) |active| return self.failTestDeadline(active);
+                self.store(&s[inst.a], try self.failureValue("timed out process could not be stopped", "process-timeout", inst.span));
+                return;
+            };
+            if (clock) |active| return self.failTestDeadline(active);
+            self.store(&s[inst.a], try self.failureValue("process timed out", "process-timeout", inst.span));
+            return;
+        }
+        const status: ProcessStatus = switch (result.term) { .exited => |code| .{ .exited = code }, .signal, .stopped => |signal| .{ .signal = signal } };
+        self.store(&s[inst.a], try self.successValue(.{ .process_status = status }));
     }
 
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
@@ -6491,7 +6648,7 @@ fn durationText(arena: std.mem.Allocator, value: u64) std.mem.Allocator.Error![]
 
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     switch (v) {
-        .typed_error, .database, .module_handle, .stream => try w.writeAll(slotTypeName(v)),
+        .typed_error, .database, .command, .process_status, .module_handle, .stream => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .set => try w.writeAll("Set"),
@@ -6695,6 +6852,8 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
         .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
+        .process_status => |v| std.meta.eql(v, b.process_status),
+        .command => |v| v == b.command,
         .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal,
         .float => |v| v == b.float,
         .duration => |v| v == b.duration,
