@@ -1698,3 +1698,6 @@ local/inferred-constructor-optional-default	local:cases/inferred-constructor-opt
 local/inferred-constructor-context-alias	local:cases/inferred-constructor-context-alias.xsh	[]
 local/inferred-constructor-context-list	local:cases/inferred-constructor-context-list.xsh	[]
 local/inferred-constructor-default-effects	local:cases/inferred-constructor-default-effects.xsh	[]
+local/result-return-error-facet	local:cases/result-return-error-facet.xsh	[]
+local/result-return-error-facet-success	local:cases/result-return-error-facet-success.xsh	[]
+local/result-return-error-message	local:cases/result-return-error-message.xsh	[]

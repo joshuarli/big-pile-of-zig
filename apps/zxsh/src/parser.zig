@@ -823,11 +823,21 @@ const Parser = struct {
                 }
                 end = (try self.expect(.rparen, "`)`")).span;
             }
-            try variants.append(self.arena, .{ .name = self.text(variant), .fields = try fields.toOwnedSlice(self.arena) });
+            var facets: std.ArrayList([]const u8) = .empty;
+            if (self.tok.tag == .colon) {
+                self.advance();
+                while (true) {
+                    const facet = try self.expect(.ident, "error facet");
+                    try facets.append(self.arena, self.text(facet.span));
+                    end = facet.span;
+                    if (self.tok.tag != .comma) break;
+                    self.advance();
+                }
+            }
+            try variants.append(self.arena, .{ .name = self.text(variant), .fields = try fields.toOwnedSlice(self.arena), .facets = try facets.toOwnedSlice(self.arena) });
             if (self.tok.tag != .pipe) break;
             self.advance();
         }
-        if (self.tok.tag == .colon) return self.unsupported(self.tok.span, "inherited error variants");
         const value = try self.arena.create(ast.TypeExpr);
         value.* = .{ .name = "", .span = start.join(end), .args = &.{}, .error_variants = try variants.toOwnedSlice(self.arena) };
         return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
