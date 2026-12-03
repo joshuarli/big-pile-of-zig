@@ -276,6 +276,7 @@ pub const FuncInfo = struct {
     signature: enum { declared, pending, active, inferred } = .declared,
     body_checked: bool = false,
     has_checked_unit_completion: bool = false,
+    inferred_failure: ?InferredFailure = null,
     inference_root: usize = 0,
     recursive_return: ?Type = null,
     recursive_peers: std.ArrayList(*const ast.Expr) = .empty,
@@ -937,6 +938,7 @@ const Context = struct {
     inferred_proc: bool = false,
     inferred_type: ?Type = null,
     inferred_failure: ?InferredFailure = null,
+    callback_failure: ?Type = null,
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
@@ -3565,6 +3567,7 @@ const Checker = struct {
             const message = "callable generalization failed: Build(RecoveryType)";
             try self.err("check.local-inference", message, func.body.span, message);
         }
+        info.inferred_failure = self.ctx.inferred_failure;
         if (info.signature == .active) {
             if (func.ret == null and func.kind != .stream) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
@@ -3584,7 +3587,14 @@ const Checker = struct {
                             },
                             else => info.ret = try self.facts.table.typedResult(self.arena, inferred, .str),
                         }
-                    } else if (result != .result and result != .typed_result) info.ret = try self.facts.table.result(self.arena, inferred);
+                    } else if (result != .result and result != .typed_result) {
+                        info.ret = if (self.ctx.inferred_failure == .ordinary)
+                            try self.facts.table.result(self.arena, inferred)
+                        else if (self.ctx.callback_failure) |failure|
+                            try self.facts.table.typedResult(self.arena, inferred, failure)
+                        else
+                            try self.facts.table.result(self.arena, inferred);
+                    }
                 }
                 if (info.recursive_return) |ret| try self.unifyTypes(ret, info.ret, func.body.span);
                 info.recursive_return = info.ret;
@@ -4145,7 +4155,8 @@ const Checker = struct {
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
         if (self.ctx.in_recovery and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) return self.unsupported(e.span, "Result propagation in a try block");
-        if (self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
+        if ((self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) or
+            (self.facts.callback_calls.contains(unparen(e).id) and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit)) {
             if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
             if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                 const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
@@ -11465,7 +11476,11 @@ const Checker = struct {
         const field_type = if (selection == .callback) switch (selection.callback.use) {
             .value, .proc_tail => try self.solver.fresh(span),
             .pure_statement => .unit,
-            .proc_statement => try self.facts.table.result(self.arena, .unit),
+            .proc_statement => if (self.ctx.inferred_proc) blk: {
+                const failure = self.ctx.callback_failure orelse try self.solver.fresh(span);
+                self.ctx.callback_failure = failure;
+                break :blk try self.facts.table.typedResult(self.arena, .unit, failure);
+            } else try self.facts.table.result(self.arena, .unit),
             .propagation => try self.facts.table.result(self.arena, try self.solver.fresh(span)),
         } else try self.solver.fresh(span);
         try info.projection_requirements.append(self.arena, .{
@@ -11837,8 +11852,32 @@ const Checker = struct {
             try self.solver.substitute(callback_result, &.{}, &.{});
         const use = requirement.selection.callback.use;
         const result_desc = self.facts.table.desc(resolved_result);
+        if (use == .proc_statement) {
+            const wrapper = self.facts.table.desc(self.facts.funcs[call.callee].ret);
+            if (result_desc == .typed_result and wrapper == .result and
+                (self.facts.funcs[call.callee].decl.ret != null or
+                    (result_desc.typed_result.failure != .str and self.facts.table.desc(result_desc.typed_result.failure) != .error_family)))
+            {
+                try self.unsupported(call.span, "inferred mixed Result failure types");
+                return false;
+            }
+            if (wrapper == .typed_result and self.facts.funcs[call.callee].inferred_failure == .ordinary) {
+                try self.unsupported(call.span, "inferred mixed Result failure types");
+                return false;
+            }
+            if (wrapper == .typed_result and !self.facts.table.isOpen(self.facts.funcs[call.callee].ret) and
+                (result_desc == .result or (result_desc == .typed_result and result_desc.typed_result.failure != wrapper.typed_result.failure)))
+            {
+                try self.unsupported(call.span, "inferred mixed Result failure types");
+                return false;
+            }
+            if (self.facts.funcs[call.callee].inferred_failure == .string and result_desc == .result) {
+                try self.unsupported(call.span, "inferred mixed Result failure types");
+                return false;
+            }
+        }
         if ((use == .value and (result_desc == .result or result_desc == .typed_result)) or
-            ((use == .proc_statement or use == .propagation or use == .proc_tail) and result_desc == .typed_result))
+            ((use == .propagation or use == .proc_tail) and result_desc == .typed_result))
         {
             try self.unsupported(call.span, "a Result-returning inferred callback");
             return false;
@@ -11847,14 +11886,14 @@ const Checker = struct {
             try self.unsupported(call.span, "a callback result left unbound by a concrete call");
             return false;
         }
-        if (use == .proc_statement and result_desc == .result and result_desc.result != .unit) {
-            try self.callbackTypeMismatch(call.span, "Unit", result_desc.result);
+        if (use == .proc_statement and (result_desc == .result or result_desc == .typed_result) and (if (result_desc == .result) result_desc.result else result_desc.typed_result.item) != .unit) {
+            try self.callbackTypeMismatch(call.span, "Unit", if (result_desc == .result) result_desc.result else result_desc.typed_result.item);
             return false;
         }
         const expected: ?[]const u8 = switch (use) {
             .value, .proc_tail => null,
             .pure_statement => if (resolved_result == .unit) null else "Unit",
-            .proc_statement => if (resolved_result == requirement.types.field_type) null else "Result[Unit, <type needs an annotation>]",
+            .proc_statement => if (result_desc == .result or result_desc == .typed_result) null else "Result[Unit, <type needs an annotation>]",
             .propagation => if (result_desc == .result) null else "Result[<type needs an annotation>, <type needs an annotation>]",
         };
         if (expected) |expected_type| {

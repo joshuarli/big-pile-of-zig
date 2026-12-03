@@ -1867,10 +1867,25 @@ const Lowerer = struct {
             .expr => |e| {
                 if (e.kind == .block) return self.block(e.kind.block);
                 const value = try self.expr(e);
-                if (self.facts.table.desc(self.typeOf(e)) == .result) {
+                if (self.facts.table.desc(self.typeOf(e)) == .result or self.facts.table.desc(self.typeOf(e)) == .typed_result) {
                     const origin = try self.span(e.span);
                     _ = try self.spanThroughLine(e.span);
-                    try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
+                    const source = self.facts.table.desc(self.typeOf(e));
+                    const target = self.facts.table.desc(self.current_return);
+                    if (source == .typed_result and target == .result) {
+                        const failed = try self.temp(.bool);
+                        try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                        const branch = self.here();
+                        try self.emit(.{ .op = .branch, .a = failed, .b = branch + 1 });
+                        const failure = try self.temp(source.typed_result.failure);
+                        try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = origin });
+                        const result = try self.temp(self.current_return);
+                        try self.emit(.{ .op = .result_fail, .a = result, .b = failure });
+                        try self.emit(.{ .op = .ret, .a = result });
+                        self.body.items[branch].c = self.here();
+                    } else {
+                        try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
+                    }
                 }
             },
             .let => |l| {
