@@ -4448,6 +4448,11 @@ const Checker = struct {
                             };
                         }
                     }
+                    if (self.facts.builtins[unparen(l.value).id] == .construct and self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) {
+                        const message = "expected Record, found Record";
+                        try self.err("check.type-mismatch", message, l.value.span, message);
+                        return;
+                    }
                     if (self.facts.table.isOpen(ty)) {
                         if (self.facts.table.view().isOptional(declared)) {
                             if (!try self.recordNullableStore(.{ .destination = declared, .value = ty, .span = l.value.span, .kind = .nullable_local })) {
@@ -4464,7 +4469,7 @@ const Checker = struct {
                         } else if (declared != .uint or !try self.recordUnsignedStore(ty, l.value.span)) {
                             try self.unifyTypes(declared, ty, l.value.span);
                         }
-                    } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared)) try self.mismatch(l.value.span, declared, ty);
+                    } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared) and !self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) try self.mismatch(l.value.span, declared, ty);
                     ty = declared;
                     self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
                 }
