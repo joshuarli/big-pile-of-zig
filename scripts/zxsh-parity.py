@@ -1157,8 +1157,14 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
           f'{len(shrank)} files fewer, {len(grew)} files more')
     print(f'zxsh-parity: frontier: {sum(result[2] for result in results.values())} files with all tests passed')
     blocked = sorted(path for path in regressed_clean if not (update and allowed_clean_regressions and path in allowed_clean_regressions))
+    waived = sorted(path for path in regressed_clean if update and allowed_clean_regressions and path in allowed_clean_regressions)
+    for path in waived:
+        print(f'zxsh-parity: frontier: {path} checked clean in the baseline and now refuses {now[path]} (allowed)')
+    unused = sorted((allowed_clean_regressions or set()) - set(regressed_clean))
+    if unused:
+        die(f'--allow-check-regression names no regressed clean file: {", ".join(unused)}')
     if crashed or blocked:
-        for path in regressed_clean:
+        for path in blocked:
             print(f'zxsh-parity: frontier: {path} checked clean in the baseline and now refuses {now[path]}')
         return 1
     if update:
