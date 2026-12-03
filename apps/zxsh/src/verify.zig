@@ -563,7 +563,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
     }
     switch (inst.op) {
-        .scope_enter, .scope_leave, .defer_end => if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span",
+        .scope_enter, .scope_leave, .defer_end => {
+            if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span";
+            if (inst.op == .scope_enter and inst.d != ir.none and !s.is(inst.d, .str)) return "bad context label";
+        },
         .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end) return "bad defer range",
         .recovery_begin => {
             const result = s.typeOf(inst.a) orelse return "bad recovery result";
@@ -1469,6 +1472,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
+        .scope_enter => if (inst.d == ir.none) &.{} else blk: { buffer[0] = inst.d; break :blk buffer[0..1]; },
         .cli_parse => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
         .slice => blk: {
             buffer[0] = inst.b;
@@ -1487,7 +1491,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             break :blk buffer[0..1];
         },
         .pure_call => operands(p, inst.b).?,
-        .const_pure_handle, .recovery_begin, .recovery_end, .empty_stream, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .scope_enter, .scope_leave, .defer_register, .defer_end, .fs_cwd, .resource_leave, .time_now => &.{},
+        .const_pure_handle, .recovery_begin, .recovery_end, .empty_stream, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .scope_leave, .defer_register, .defer_end, .fs_cwd, .resource_leave, .time_now => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];

@@ -207,7 +207,11 @@ fn statementReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
         .@"while" => |loop| loop.neverFallsThrough(),
-        .expr => |e| e.kind == .block and blockReturns(e.kind.block),
+        .expr => |e| switch (e.kind) {
+            .block => |b| blockReturns(b),
+            .error_context => |scope| blockReturns(scope.body),
+            else => false,
+        },
         .result_match => |m| statementReturns(m.success) and statementReturns(m.failure),
         .@"with" => |scope| blockReturns(scope.body),
         .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and blockReturns(guard.otherwise) else false,
@@ -2226,7 +2230,11 @@ const Lowerer = struct {
     // Statements -------------------------------------------------------------
 
     fn block(self: *Lowerer, b: *const ast.Block) Error!void {
-        try self.emit(.{ .op = .scope_enter, .span = try self.span(b.span) });
+        return self.blockWithLabel(b, ir.none);
+    }
+
+    fn blockWithLabel(self: *Lowerer, b: *const ast.Block, label: u32) Error!void {
+        try self.emit(.{ .op = .scope_enter, .d = label, .span = try self.span(b.span) });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
         for (b.stmts) |s| {
@@ -2270,6 +2278,10 @@ const Lowerer = struct {
             },
             .expr => |e| {
                 if (e.kind == .block) return self.block(e.kind.block);
+                if (e.kind == .error_context) {
+                    const scope = e.kind.error_context;
+                    return self.blockWithLabel(scope.body, try self.expr(scope.label));
+                }
                 const value = try self.expr(e);
                 if (self.facts.table.desc(self.typeOf(e)) == .result or self.facts.table.desc(self.typeOf(e)) == .typed_result) {
                     const origin = try self.span(e.span);
@@ -3877,6 +3889,7 @@ const Lowerer = struct {
                 return dst;
             },
             .block => |b| return self.blockValue(b),
+            .error_context => |scope| return self.blockValueWithLabel(scope.body, try self.expr(scope.label)),
             .recovery => |b| {
                 if (self.facts.string_recoveries.get(e.id)) |call| {
                     const source = try self.expr(call);
@@ -4301,7 +4314,11 @@ const Lowerer = struct {
     }
 
     fn blockValue(self: *Lowerer, b: *const ast.Block) Error!u32 {
-        try self.emit(.{ .op = .scope_enter, .span = try self.span(b.span) });
+        return self.blockValueWithLabel(b, ir.none);
+    }
+
+    fn blockValueWithLabel(self: *Lowerer, b: *const ast.Block, label: u32) Error!u32 {
+        try self.emit(.{ .op = .scope_enter, .d = label, .span = try self.span(b.span) });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
         var value: u32 = ir.none;
