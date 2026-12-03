@@ -115,12 +115,12 @@ pub fn load(
 ) Error!Loaded {
     var files: std.ArrayList(File) = .empty;
     const entry_abs = try absolute(arena, cwd, entry_path);
-    try files.append(arena, .{ .display = entry_path, .absolute = entry_abs, .text = entry_text, .imports = &.{} });
+    try files.append(arena, .{ .display = try diagnosticPath(arena, cwd, entry_path), .absolute = entry_abs, .text = entry_text, .imports = &.{} });
 
     var search: std.ArrayList([]const u8) = .empty;
     if (module_path) |list| {
         var dirs = std.mem.tokenizeScalar(u8, list, ':');
-        while (dirs.next()) |dir| try search.append(arena, try absolute(arena, cwd, dir));
+        while (dirs.next()) |dir| try search.append(arena, dir);
     }
     try projectRoots(arena, io, std.fs.path.dirname(entry_abs) orelse "/", &search);
 
@@ -129,7 +129,7 @@ pub fn load(
         const uses = try discoverUses(arena, files.items[next]);
         const imports = try arena.alloc(Target, uses.len);
         for (uses, imports) |segments, *target| {
-            target.* = try resolve(arena, io, &files, next, segments, search.items);
+            target.* = try resolve(arena, io, cwd, &files, next, segments, search.items);
         }
         files.items[next].imports = imports;
     }
@@ -176,6 +176,7 @@ fn discoverUses(arena: std.mem.Allocator, file: File) Error![]const []const []co
 fn resolve(
     arena: std.mem.Allocator,
     io: std.Io,
+    cwd: []const u8,
     files: *std.ArrayList(File),
     importer: usize,
     segments: []const []const u8,
@@ -183,12 +184,13 @@ fn resolve(
 ) Error!Target {
     const relative = try std.mem.concat(arena, u8, &.{ try std.mem.join(arena, "/", segments), ".xsh" });
     const importer_file = files.items[importer];
-    const beside = std.fs.path.dirname(importer_file.absolute) orelse "/";
+    const beside = std.fs.path.dirname(importer_file.display) orelse "";
     var candidates: std.ArrayList([]const u8) = .empty;
     try candidates.append(arena, beside);
     try candidates.appendSlice(arena, search);
-    for (candidates.items, 0..) |dir, i| {
-        const path = try std.fs.path.resolvePosix(arena, &.{ dir, relative });
+    for (candidates.items) |dir| {
+        const candidate = try std.fs.path.join(arena, &.{ dir, relative });
+        const path = try absolute(arena, cwd, candidate);
         for (files.items, 0..) |existing, index| {
             if (std.mem.eql(u8, existing.absolute, path)) return .{ .module = @intCast(index) };
         }
@@ -197,11 +199,7 @@ fn resolve(
             else => continue,
         };
         if (!std.unicode.utf8ValidateSlice(text)) continue;
-        const display = if (i == 0) blk: {
-            const importer_dir = std.fs.path.dirname(importer_file.display) orelse "";
-            if (importer_dir.len == 0 or std.mem.eql(u8, importer_dir, ".")) break :blk relative;
-            break :blk try std.fs.path.join(arena, &.{ importer_dir, relative });
-        } else path;
+        const display = try diagnosticPath(arena, cwd, candidate);
         const index: u32 = @intCast(files.items.len);
         try files.append(arena, .{ .display = display, .absolute = path, .text = text, .imports = &.{} });
         return .{ .module = index };
@@ -212,6 +210,23 @@ fn resolve(
 
 fn absolute(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) error{OutOfMemory}![]const u8 {
     return std.fs.path.resolvePosix(arena, &.{ cwd, path });
+}
+
+fn diagnosticPath(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) Error![]const u8 {
+    if (std.mem.indexOfScalar(u8, path, '/') == null) return path;
+    const is_absolute = std.fs.path.isAbsolutePosix(path);
+    if (!is_absolute and !std.fs.path.isAbsolutePosix(cwd)) return path;
+    var display: std.ArrayList(u8) = .empty;
+    const double_root = std.mem.startsWith(u8, path, "//") and !std.mem.startsWith(u8, path, "///");
+    try display.appendSlice(arena, if (!is_absolute) cwd else if (double_root) "//" else "/");
+    var components = std.mem.tokenizeScalar(u8, path, '/');
+    while (components.next()) |component| {
+        if (std.mem.eql(u8, component, ".")) continue;
+        if (display.getLast() != '/') try display.append(arena, '/');
+        try display.appendSlice(arena, component);
+    }
+    if (path[path.len - 1] == '/' and display.getLast() != '/') try display.append(arena, '/');
+    return display.items;
 }
 
 /// The `module_path` roots of the nearest `xsht-config.ini` at or above
@@ -263,4 +278,21 @@ test "module_path reads a value and its continuation lines" {
     const roots = try modulePath(arena_state.allocator(), "include = dev\nmodule_path = .\n  dev\n  core\nexclude = x\n[lint]\nmodule_path = no\n");
     try std.testing.expectEqual(@as(usize, 3), roots.len);
     try std.testing.expectEqualStrings("core", roots[2]);
+}
+
+test "diagnostic source paths preserve basenames and written parent components" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cases = [_]struct { path: []const u8, display: []const u8 }{
+        .{ .path = "main.xsh", .display = "main.xsh" },
+        .{ .path = "./main.xsh", .display = "/workspace/main.xsh" },
+        .{ .path = "nested//main.xsh", .display = "/workspace/nested/main.xsh" },
+        .{ .path = "nested/../main.xsh", .display = "/workspace/nested/../main.xsh" },
+        .{ .path = "/workspace/./nested/main.xsh", .display = "/workspace/nested/main.xsh" },
+    };
+    for (cases) |case| {
+        try testing.expectEqualStrings(case.display, try diagnosticPath(arena, "/workspace", case.path));
+    }
 }

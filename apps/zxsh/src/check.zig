@@ -4483,7 +4483,7 @@ const Checker = struct {
                     } else false;
                     if (!local and self.bindingInScope(a.name) != null) {
                         const message = try self.diags.fmt("a `par-map` callback cannot assign to `{s}`, which is declared outside it: each worker runs on its own copy, so the write would be lost", .{a.name});
-                        return self.err("check.par-map-captured-write", message, stmt.span, message);
+                        return self.err("check.par-map-captured-write", message, self.assignmentDiagnosticSpan(stmt.span), message);
                     }
                 }
                 if (a.target) |target| {
@@ -5723,11 +5723,20 @@ const Checker = struct {
         return true;
     }
 
+    fn assignmentDiagnosticSpan(self: *const Checker, span: Span) Span {
+        const file = self.source.fileAt(span.start);
+        var end = span.end;
+        while (end < file.end and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
+        if (end == file.end) return span;
+        return switch (self.source.text[end]) {
+            ';' => .{ .start = span.start, .end = end + 1 },
+            '#', '\r', '\n' => .{ .start = span.start, .end = end },
+            else => span,
+        };
+    }
+
     fn checkPlaceAssignment(self: *Checker, stmt: *const ast.Stmt, name: []const u8, name_span: Span, target: *const ast.Expr, op: ast.AssignOp, value: *const ast.Expr) error{OutOfMemory}!void {
-        var assignment_span = stmt.span;
-        var end = assignment_span.end;
-        while (end < self.source.text.len and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
-        if (end < self.source.text.len and self.source.text[end] == ';') assignment_span.end = end + 1;
+        const assignment_span = self.assignmentDiagnosticSpan(stmt.span);
         const binding = self.lookup(name) orelse {
             const message = try self.diags.fmt("unresolved name `{s}`", .{name});
             return self.err("check.unresolved-name", message, name_span, "unresolved name");
