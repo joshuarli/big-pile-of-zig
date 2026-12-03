@@ -296,7 +296,12 @@ and 8,192 items) and nothing is live at the end.
   named arguments from the visible fields of a typed record. An immutable
   function alias also accepts `.call(...options)`. A private proc
   parameter can infer its concrete type from its default. The proc's effect
-  clause also applies to the default expression. A final typed rest
+  clause also applies to the default expression. An inferred Unit default
+  occupies its parameter slot. In a private callable with an explicit,
+  concrete result type, a return inside a supported default expression
+  runs its local cleanup and completes the call. Deep chains of closed
+  pure zero-argument calls evaluate defaults on interpreter frames.
+  A final typed rest
   parameter collects trailing positional arguments. Fixed arguments can be
   supplied by name or use defaults. The implicit `main` entry supports
   `List[Str]` rest arguments and a sole `List[Bytes]` rest parameter for raw
@@ -579,7 +584,8 @@ recursive numeric return can constrain that element through addition.
 Multiplication with an `Int` operand returns `Int` for an inferred integer
 operand and `Duration` for an inferred duration operand.
 An immutable alias of a named pure function or proc preserves its argument
-labels, rest parameters and captures. It can name a declaration in the
+labels, defaults, rest parameters and captures. An exported alias can be
+called through a static import. An alias can name a declaration in the
 same module or select an export by field from a static import without a
 module contract. Indexing and `.get(key)?` also select exports with a
 string literal or a `const` string. The `?` form checks the enclosing

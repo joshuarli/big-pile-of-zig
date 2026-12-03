@@ -559,6 +559,23 @@ test "the verifier rejects an empty NonEmpty list" {
     try expectRejected(arena, concat.program(), "bad list_concat");
 }
 
+test "the verifier rejects a non-Unit argument for a Unit parameter" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "proc source() {}\nproc accept(value = source()?) -> Unit { value }\nprint ${1}\naccept()\n");
+    var m = try Mutable.init(arena, p);
+    const entry = m.functions[0];
+    const int_slot = m.code[m.find(0, .const_int)].a;
+    const call = for (m.code[entry.code.start..entry.code.end()]) |inst| {
+        if (inst.op != .call) continue;
+        const callee = m.functions[inst.b];
+        if (callee.params == 1 and p.slot_types[callee.slots.start] == .unit) break inst;
+    } else return error.TestUnexpectedResult;
+    m.extra[call.c + 1] = int_slot;
+    try expectRejected(arena, m.program(), "call argument type does not match the parameter");
+}
+
 test "the verifier rejects a list spread with incompatible items" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1150,6 +1167,9 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
+        "proc choose(value = if true { return \"12\".parse_int()? } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
+        "export pure choose(value: Int = if true { return 7 } else { 4 }) -> Int { value }\n",
+        "proc choose(value = if true { fail \"failed\" } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "pure f(a: Int) -> Int { a }\nlet values = 1\nprint ${f(...values)}\n",
         "let fields = {a: 1}.keys()\n",
         "let items = [x for x in [1, 2] if x > 1]\n",
@@ -4161,13 +4181,13 @@ test "a concrete default fixes an inferred parameter type" {
     }
 }
 
-test "deeply nested omitted defaults refuse instead of exhausting the stack" {
+test "deeply nested block defaults refuse instead of exhausting the stack" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var source: std.Io.Writer.Allocating = .init(arena);
     try source.writer.writeAll("pure step_0() -> Int { 1 }\n");
-    for (1..100) |i| try source.writer.print("pure step_{d}(value = step_{d}()) -> Int {{ value }}\n", .{ i, i - 1 });
+    for (1..100) |i| try source.writer.print("pure step_{d}(value = {{ let x = step_{d}(); x }}) -> Int {{ value }}\n", .{ i, i - 1 });
     try source.writer.writeAll("let _ = step_99()\n");
     switch (try zxsh.prepare(arena, "t.xsh", source.written(), .run)) {
         .program => return error.TestUnexpectedResult,
@@ -4176,6 +4196,73 @@ test "deeply nested omitted defaults refuse instead of exhausting the stack" {
             try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "deeply nested parameter defaults") != null);
         },
     }
+}
+
+test "recursive default graphs refuse instead of endlessly creating frames" {
+    const cases = [_][]const u8{
+        "pure recur(value: Int = recur()) -> Int { value }\nprint ${recur()}\n",
+        "pure a(value: Int = b()) -> Int { value }\npure b(value: Int = a()) -> Int { value }\nprint ${a()}\n",
+    };
+    for (cases) |source| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| {
+                try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "deeply nested parameter defaults") != null);
+            },
+        }
+    }
+}
+
+test "deep default frames refuse conditional defaults with local bindings" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("pure step_0() -> Int { 5 }\n");
+    for (1..80) |i| try source.writer.print("pure step_{d}(value = if true {{ let x = step_{d}(); x }} else {{ 0 }}) -> Int {{ value }}\n", .{ i, i - 1 });
+    try source.writer.writeAll("let _ = step_79()\n");
+    switch (try zxsh.prepare(arena, "t.xsh", source.written(), .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "deeply nested parameter defaults") != null);
+        },
+    }
+}
+
+test "the verifier checks deep default frame result types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("pure step_0() -> Int { 7 }\n");
+    for (1..80) |i| try source.writer.print("pure step_{d}(value = step_{d}()) -> Int {{ value }}\n", .{ i, i - 1 });
+    try source.writer.writeAll("print ${step_79()}\n");
+    var m = try Mutable.init(arena, try prepared(arena, source.written()));
+    const frame = for (m.functions, 0..) |function, index| {
+        if (std.mem.eql(u8, function.name, "<default>")) break index;
+    } else return error.TestUnexpectedResult;
+    m.functions[frame].ret = .str;
+    try expectRejected(arena, m.program(), "call result slot does not match the return type");
+}
+
+test "the verifier checks deep default frame captures" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("var seed = 5\npure step_0(value = seed) -> Int { value }\n");
+    for (1..80) |i| try source.writer.print("pure step_{d}(value = step_{d}()) -> Int {{ value }}\n", .{ i, i - 1 });
+    try source.writer.writeAll("print ${step_79()}\n");
+    var m = try Mutable.init(arena, try prepared(arena, source.written()));
+    const frame = for (m.functions, 0..) |function, index| {
+        if (std.mem.eql(u8, function.name, "<default>") and function.captures.len != 0) break index;
+    } else return error.TestUnexpectedResult;
+    m.functions[frame].captures.len = 0;
+    try expectRejected(arena, m.program(), "a function accesses a global it does not capture");
 }
 
 test "a forward default cannot use a global that has not been checked" {

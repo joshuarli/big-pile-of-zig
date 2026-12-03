@@ -934,6 +934,7 @@ const Context = struct {
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
+    in_default_return: bool = false,
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
     parallel_worker: bool = false,
@@ -1628,25 +1629,33 @@ const Checker = struct {
         const checked = decl.contract orelse return;
         const original = if (source.contract) |id| self.type_decls.items[id].contract else null;
         const Export = union(enum) { value: ContractValue, inferred, callable: ContractExport };
+        const describeCallable = struct {
+            fn describe(function: FuncInfo) Export {
+                if (function.scheme != null or function.signature != .declared) return .inferred;
+                const f = function.decl;
+                return .{ .callable = .{
+                    .syntax = .{ .name = f.name, .span = f.span, .kind = f.kind, .params = f.params, .ret = f.ret, .effects = f.effects },
+                    .params = function.params,
+                    .ret = function.ret,
+                } };
+            }
+        }.describe;
         var exports: std.StringHashMapUnmanaged(Export) = .empty;
         if (original) |view| {
             for (view.methods) |entry| try exports.put(self.arena, entry.syntax.name, .{ .callable = entry });
             for (view.values) |entry| try exports.put(self.arena, entry.name, .{ .value = entry });
         } else {
             for (self.module_top[module]) |member| {
-                if (member.exported) try exports.put(self.arena, member.name, .{
+                if (!member.exported) continue;
+                const export_description: Export = if (member.ref == .callable) describeCallable(self.facts.funcs[member.ref.callable]) else .{
                     .value = .{ .name = member.name, .ty = self.exportedBindingType(member), .optional = false },
-                });
+                };
+                try exports.put(self.arena, member.name, export_description);
             }
             for (self.facts.funcs) |function| {
                 const f = function.decl;
                 if (function.module != module or !f.exported) continue;
-                const member: Export = if (function.scheme != null or function.signature != .declared) .inferred else .{ .callable = .{
-                    .syntax = .{ .name = f.name, .span = f.span, .kind = f.kind, .params = f.params, .ret = f.ret, .effects = f.effects },
-                    .params = function.params,
-                    .ret = function.ret,
-                } };
-                try exports.put(self.arena, f.name, member);
+                try exports.put(self.arena, f.name, describeCallable(function));
             }
         }
         const required = try self.arena.dupe(ContractExport, checked.methods);
@@ -2731,16 +2740,20 @@ const Checker = struct {
 
     fn bindCallableAlias(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!bool {
         const binding = stmt.kind.let;
-        if (binding.mutable or binding.exported or binding.ty != null or binding.fields != null) return false;
+        if (binding.mutable or binding.ty != null or binding.fields != null) return false;
         const name = binding.name orelse return false;
         const value = unparen(binding.value);
         const target = self.callableAliasTarget(value) orelse return false;
         const decl = self.facts.funcs[target].decl;
         if ((decl.kind != .pure and decl.kind != .proc) or decl.cli) return false;
+        if (binding.exported and (decl.ret == null or (decl.kind == .proc and decl.effects == null))) {
+            const message = "an exported callable alias requires an explicit return and effect contract on its target";
+            try self.err("check.callable-alias-export", message, stmt.span, message);
+        }
         if (value.kind == .@"try") try self.requirePropagation(value.span);
         try self.checkBindingName(name, stmt.span);
         const ref: Ref = .{ .callable = target };
-        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false });
+        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false, .exported = binding.exported });
         try self.facts.bindings.put(self.arena, stmt, ref);
         return true;
     }
@@ -3513,7 +3526,9 @@ const Checker = struct {
                         continue;
                     }
                     var seen: std.AutoHashMapUnmanaged(Type, void) = .empty;
-                    if (effect_error or !try self.concreteDefaultType(resolved, &seen)) {
+                    const implicit_unit = resolved == .unit and bare.kind == .@"try" and
+                        self.facts.implicit_unit_results.contains(unparen(bare.kind.@"try").id);
+                    if (effect_error or (!implicit_unit and !try self.concreteDefaultType(resolved, &seen))) {
                         slot.* = .poison;
                         if (func.ret == null) {
                             try self.unsupported(param.span.join(default.span), "an ambiguous inferred default with an inferred return");
@@ -4483,7 +4498,7 @@ const Checker = struct {
                     } else false;
                     if (!local and self.bindingInScope(a.name) != null) {
                         const message = try self.diags.fmt("a `par-map` callback cannot assign to `{s}`, which is declared outside it: each worker runs on its own copy, so the write would be lost", .{a.name});
-                        return self.err("check.par-map-captured-write", message, stmt.span, message);
+                        return self.err("check.par-map-captured-write", message, self.assignmentDiagnosticSpan(stmt.span), message);
                     }
                 }
                 if (a.target) |target| {
@@ -4562,7 +4577,14 @@ const Checker = struct {
             .command => |cmd| try self.checkCommand(stmt, cmd),
             .deferred => |block| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
-                if (block.deferred_call == .implicit) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+                if (block.deferred_call == .implicit) {
+                    const call = block.stmts[0].kind.expr.kind.call;
+                    const unit_default_call = if (self.ctx.in_default) if (self.callableTarget(call.callee)) |target| blk: {
+                        const info = self.facts.funcs[target];
+                        break :blk info.decl.ret != null and info.ret == .unit;
+                    } else false else false;
+                    if (!unit_default_call) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+                }
                 const saved_proofs = try self.saveProofState();
                 self.invalidateMutableProofs();
                 defer self.restoreProofState(saved_proofs);
@@ -4679,7 +4701,10 @@ const Checker = struct {
             },
             .@"return" => |value| {
                 if (self.ctx.in_defer) return self.unsupported(stmt.span, "control flow escaping a defer block");
-                if (self.ctx.in_default) return self.unsupported(stmt.span, "a return in a parameter default");
+                if (self.ctx.in_default) {
+                    const function = if (self.ctx.func) |index| self.facts.funcs[index].decl else return self.unsupported(stmt.span, "a return in this parameter default");
+                    if (function.ret == null or self.facts.table.isOpen(self.ctx.ret) or function.exported or function.cli or (function.kind != .pure and function.kind != .proc)) return self.unsupported(stmt.span, "a return in this parameter default");
+                }
                 if (self.ctx.kind == .entry) {
                     return self.err(
                         "check.return-outside-callable",
@@ -4689,6 +4714,9 @@ const Checker = struct {
                     );
                 }
                 if (value) |v| {
+                    const saved_default_return = self.ctx.in_default_return;
+                    self.ctx.in_default_return = self.ctx.in_default;
+                    defer self.ctx.in_default_return = saved_default_return;
                     const saved_tail = self.ctx.callback_tail;
                     defer self.ctx.callback_tail = saved_tail;
                     if (self.ctx.inferred_proc and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
@@ -4730,6 +4758,7 @@ const Checker = struct {
             } else try self.checkYield(stmt.span, item.value, item.splice),
             .@"fail" => |value| {
                 if (self.ctx.in_defer) return self.unsupported(stmt.span, "failure in a defer block");
+                if (self.ctx.in_default) return self.unsupported(stmt.span, "a fail statement in a parameter default");
                 if (self.ctx.kind == .entry) return self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
                 if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "`fail` in a typed Result callable");
                 try self.noteInferredFailure(.ordinary, stmt.span);
@@ -5723,11 +5752,20 @@ const Checker = struct {
         return true;
     }
 
+    fn assignmentDiagnosticSpan(self: *const Checker, span: Span) Span {
+        const file = self.source.fileAt(span.start);
+        var end = span.end;
+        while (end < file.end and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
+        if (end == file.end) return span;
+        return switch (self.source.text[end]) {
+            ';' => .{ .start = span.start, .end = end + 1 },
+            '#', '\r', '\n' => .{ .start = span.start, .end = end },
+            else => span,
+        };
+    }
+
     fn checkPlaceAssignment(self: *Checker, stmt: *const ast.Stmt, name: []const u8, name_span: Span, target: *const ast.Expr, op: ast.AssignOp, value: *const ast.Expr) error{OutOfMemory}!void {
-        var assignment_span = stmt.span;
-        var end = assignment_span.end;
-        while (end < self.source.text.len and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
-        if (end < self.source.text.len and self.source.text[end] == ';') assignment_span.end = end + 1;
+        const assignment_span = self.assignmentDiagnosticSpan(stmt.span);
         const binding = self.lookup(name) orelse {
             const message = try self.diags.fmt("unresolved name `{s}`", .{name});
             return self.err("check.unresolved-name", message, name_span, "unresolved name");
@@ -6239,6 +6277,7 @@ const Checker = struct {
                                 if (!std.mem.eql(u8, value.name, f.name)) continue;
                                 for (self.module_top[binding.ref.module]) |member| {
                                     if (member.exported and std.mem.eql(u8, member.name, f.name)) {
+                                        if (member.ref == .callable) return .poison;
                                         const actual = try self.moduleMember(e, binding.ref.module, f.name);
                                         return if (actual == .poison) .poison else value.ty;
                                     }
@@ -8812,6 +8851,7 @@ const Checker = struct {
     fn moduleMember(self: *Checker, e: *const ast.Expr, module: u32, name: []const u8) error{OutOfMemory}!Type {
         for (self.module_top[module]) |member| {
             if (!member.exported or !std.mem.eql(u8, member.name, name)) continue;
+            if (member.ref == .callable) return self.unsupportedTypeExpr(e, "a function used as a value");
             const ty = self.exportedBindingType(member);
             if (ty == .poison) return .poison;
             self.facts.refs[e.id] = member.ref;
@@ -8829,9 +8869,13 @@ const Checker = struct {
     }
 
     fn exportedFunc(self: *Checker, module: u32, name: []const u8) ?u32 {
-        const index = self.module_funcs[module].get(name) orelse return null;
-        if (!self.facts.funcs[index].decl.exported) return null;
-        return index;
+        if (self.module_funcs[module].get(name)) |index| {
+            if (self.facts.funcs[index].decl.exported) return index;
+        }
+        for (self.module_top[module]) |member| {
+            if (member.exported and member.ref == .callable and std.mem.eql(u8, member.name, name)) return member.ref.callable;
+        }
+        return null;
     }
 
     fn checkCliDefaults(self: *Checker, expression: *const ast.Expr, args: []const *ast.Expr) error{OutOfMemory}!Type {
@@ -9346,6 +9390,7 @@ const Checker = struct {
                         return .poison;
                     }
                 }
+                if (self.ctx.in_default) _ = try self.facts.table.errorValue(self.arena);
                 if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
                     try self.unsupported(at, "propagating an untyped error into a typed Result");
                     return .poison;
@@ -9364,6 +9409,7 @@ const Checker = struct {
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const operand = unparen(inner);
+        if (self.ctx.in_default_return and operand.kind != .call and operand.kind != .name) return self.unsupportedTypeExpr(e, "this propagation in a parameter-default return");
         if (operand.kind == .call or operand.kind == .method) try self.facts.eager_result_uses.put(self.arena, operand.id, {});
         if (self.ctx.in_recovery) {
             if (inner.kind == .call or inner.kind == .name) {
@@ -9403,11 +9449,11 @@ const Checker = struct {
                 }
             }
             if (ty == .unit and self.facts.main_spreads.contains(inner.id)) return .unit;
-            if (ty == .unit and !self.ctx.in_default) {
+            if (ty == .unit) {
                 if (try self.liftImplicitUnitResult(inner)) |result| return self.checkPropagationType(result, e.span);
                 if (operand.kind == .call) {
                     if (self.callableTarget(operand.kind.call.callee)) |index| {
-                        if (self.facts.funcs[index].decl.kind == .proc) {
+                        if (self.ctx.in_default or self.facts.funcs[index].decl.kind == .proc) {
                             const message = "`?` can be applied only to Result values";
                             try self.err("check.try-result", message, e.span, message);
                             return .poison;
@@ -9495,7 +9541,7 @@ const Checker = struct {
     }
 
     fn blockValueExpected(self: *Checker, block: *const ast.Block, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
-        if ((expected != null or self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
+        if ((expected != null or self.ctx.in_default or self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
             try self.checkBlock(block);
             return .poison;
         }
