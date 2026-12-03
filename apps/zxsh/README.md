@@ -26,7 +26,9 @@ With a deadline enabled, `test.timeout(ctx, duration)` replaces the limit
 measured from the start of that test. Calls and loop back-edges check the
 deadline. It also bounds waits for commands and nested scripts, which are
 cancelled with their process groups. Expiry reports `timed_out`.
-Blocking filesystem calls can still outlast the deadline. `--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht check FILE...` checks files without running them. Discovery
+A test blocked in an OS operation has six seconds to finish cancellation. If it still holds the evaluator, the runner writes the timeout event and exits before starting the next test.
+
+`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht check FILE...` checks files without running them. Discovery
 through `xsht-config.ini` and xsht's other options are not implemented.
 
 | Exit status | Meaning |
@@ -398,14 +400,16 @@ and 8,192 items) and nothing is live at the end.
   inside attempts remain unsupported.
   Empty schedules support one attempt and preserve outer narrowings for
   read-only use. Mutating an outer narrowed place with an empty schedule is
-  unsupported because the pinned verifier can reject that combination.
+  unsupported because the pinned verifier can reject that combination. [XSH issue 52](https://github.com/laputa-systems/xsh/issues/52)
   A two-arm Result match expression evaluates its subject once and returns
   the value of its selected arm. Both arms can bind or discard the payload.
-  A match expression can name a variant and bind its fields. Other variants
-  take the `else` arm. `if let Ok(name) = result` binds the success
+  A match expression can name a variant, bind its fields and test named
+  fields against Int, Str or Bool literals. A different variant or field
+  value takes the `else` arm. `if let Ok(name) = result` binds the success
   value. `if let Err(name) = result` binds the failure in its branch.
   `guard let name = value else { ... }` binds an Optional or Result
-  payload for the rest of the block. The failure branch must exit the block.
+  payload for the rest of the block. A Result guard can bind the error
+  with `else { |failure| ... }`. The failure branch must exit the block.
   A single-hole text pattern such as `if let f"{part}" as whole = value`
   binds both names to the matched string, including an empty string. An
   `Any` subject takes the else branch when it holds a different type.
@@ -764,7 +768,8 @@ block with a Unit or Result[Unit] completion. A trailing `take` limits
 source. A caught failure retains its message and error variant.
 `fold(init)` and `reduce(init)` accept a List or named producer and a
 `{ |acc, item| ... }` callback. The stage evaluates its initial value once,
-then uses each callback result as the next accumulator. An empty input
+then uses each callback result as the next accumulator. A Result-valued
+accumulator keeps its success or error as data between callbacks. An empty input
 returns the initial value. Supply it positionally, with `init:`, or
 through a literal spread `...{init: value}`. A leading `take` on a live
 producer collects the permitted items before initialization. On a direct
