@@ -2746,6 +2746,10 @@ const Checker = struct {
         const target = self.callableAliasTarget(value) orelse return false;
         const decl = self.facts.funcs[target].decl;
         if ((decl.kind != .pure and decl.kind != .proc) or decl.cli) return false;
+        if (binding.exported and (decl.ret == null or (decl.kind == .proc and decl.effects == null))) {
+            const message = "an exported callable alias requires an explicit return and effect contract on its target";
+            try self.err("check.callable-alias-export", message, stmt.span, message);
+        }
         if (value.kind == .@"try") try self.requirePropagation(value.span);
         try self.checkBindingName(name, stmt.span);
         const ref: Ref = .{ .callable = target };
