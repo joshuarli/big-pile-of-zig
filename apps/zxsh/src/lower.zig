@@ -42,6 +42,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .module_handle => |contract| .{ .module_handle = contract },
         .function_ref => |declaration| .{ .function_ref = declaration },
         .list => |t| .{ .list = t },
+        .nonempty => |t| .{ .nonempty = t },
         .set => |t| .{ .set = t },
         .stream => |t| .{ .stream = t },
         .result => |t| .{ .result = t },
@@ -2665,11 +2666,18 @@ const Lowerer = struct {
                 }
                 return self.callFunc(e, call.args, call.named);
             },
+            .slice => |slice| {
+                const source = try self.expr(slice.target);
+                const start = try self.expr(slice.start);
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .slice, .a = dst, .b = source, .c = start });
+                return dst;
+            },
             .index => |x| {
                 const target = try self.expr(x.target);
                 if (x.access == .guarded) {
                     const guard = try self.beginGuardedSelection(target, self.typeOf(e), x.target.span);
-                    const item = self.facts.table.desc(self.slots.items[guard.present]).list;
+                    const item = self.facts.table.item(self.slots.items[guard.present]);
                     const index = try self.expr(x.index);
                     const selected = try self.temp(item);
                     try self.emit(.{ .op = .list_index, .a = selected, .b = guard.present, .c = index, .span = try self.span(e.span) });

@@ -95,6 +95,7 @@ pub const Desc = union(enum) {
     module_handle: u32,
     function_ref: u32,
     list: Type,
+    nonempty: Type,
     stream: Type,
     map: struct { key: Type, value: Type },
     result: Type,
@@ -116,6 +117,7 @@ pub const RuntimeDesc = union(enum) {
     scalar,
     module_handle: u32,
     list: Type,
+    nonempty: Type,
     stream: Type,
     map: struct { key: Type, value: Type },
     result: Type,
@@ -172,7 +174,7 @@ pub const Table = struct {
 
     fn descriptorUsesUnitData(self: Table, d: Desc) bool {
         return switch (d) {
-            .list, .optional => |child| child == .unit or self.containsUnitData(child),
+            .list, .nonempty, .optional => |child| child == .unit or self.containsUnitData(child),
             .result => |child| self.containsUnitData(child),
             .typed_result => |pair| self.containsUnitData(pair.item),
             .map => |pair| pair.key == .unit or pair.value == .unit or self.containsUnitData(pair.key) or self.containsUnitData(pair.value),
@@ -194,7 +196,7 @@ pub const Table = struct {
     fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
         var depth: usize = 0;
         switch (d) {
-            .list, .set, .stream, .result, .optional => |t| {
+            .list, .nonempty, .set, .stream, .result, .optional => |t| {
                 if (t == .poison) return .poison;
                 depth = self.depthOf(t) + 1;
             },
@@ -235,7 +237,7 @@ pub const Table = struct {
         }
         const open = switch (d) {
             .variable => true,
-            .list, .set, .stream, .result, .optional => |t| self.isOpen(t),
+            .list, .nonempty, .set, .stream, .result, .optional => |t| self.isOpen(t),
             .map => |m| self.isOpen(m.key) or self.isOpen(m.value),
             .typed_result => |r| self.isOpen(r.item) or self.isOpen(r.failure),
             .record => |fields| for (fields) |f| {
@@ -306,6 +308,10 @@ pub const Table = struct {
 
     pub fn errorFamily(self: *Table, arena: std.mem.Allocator, family: ErrorFamily) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .error_family = family });
+    }
+
+    pub fn nonempty(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .nonempty = of });
     }
 
     pub fn list(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
@@ -392,6 +398,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .module_handle => |contract| .{ .module_handle = contract },
             .function_ref => |declaration| .{ .function_ref = declaration },
             .list => |t| .{ .list = t },
+            .nonempty => |t| .{ .nonempty = t },
             .set => |t| .{ .set = t },
             .stream => |t| .{ .stream = t },
             .result => |t| .{ .result = t },
@@ -452,7 +459,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .failure => {},
-                .list => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a list of an invalid item type",
+                .list, .nonempty => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a list of an invalid item type",
                 .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
@@ -490,7 +497,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isList(self: Self, t: Type) bool {
-        return self.desc(t) == .list;
+        return self.desc(t) == .list or self.desc(t) == .nonempty;
     }
 
     pub fn isOptional(self: Self, t: Type) bool {
@@ -586,7 +593,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     /// A list's item type.
     pub fn item(self: Self, t: Type) Type {
-        return self.desc(t).list;
+        return switch (self.desc(t)) { .list => |element| element, .nonempty => |element| element, else => unreachable };
     }
 
     /// `t` without optionality.
@@ -612,6 +619,7 @@ fn ViewFor(comptime Descriptor: type) type {
     /// Whether `t` is `u` or one of its members.
     pub fn within(self: Self, t: Type, u: Type) bool {
         if (t == u or (t == .rel_path and u == .path)) return true;
+        if (self.nonemptyFitsList(t, u)) return true;
         if (u == .any or (u == .erased_record and self.isRecord(t))) return true;
         if (self.isUnion(t)) {
             for (self.desc(t).@"union") |m| {
@@ -624,12 +632,19 @@ fn ViewFor(comptime Descriptor: type) type {
         return std.mem.indexOfScalar(Type, self.desc(u).@"union", t) != null;
     }
 
+    fn nonemptyFitsList(self: Self, from: Type, to: Type) bool {
+        const source = self.desc(from);
+        const target = self.desc(to);
+        return source == .nonempty and target == .list and source.nonempty == target.list;
+    }
+
     /// Whether a value of type `from` may be used where `to` is expected:
     /// equal types, `null` or a `T` where a `T?` is expected, a member or a
     /// union of members where a union is expected.
     pub fn assignable(self: Self, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
+        if (self.nonemptyFitsList(from, to)) return true;
         if (to == .any or (to == .erased_record and self.isRecord(from))) return !self.containsTypedError(from);
         if ((from == .uint and to == .int) or (from == .rel_path and to == .path)) return true;
         if (self.isUnion(to)) return self.within(from, to);
@@ -643,7 +658,7 @@ fn ViewFor(comptime Descriptor: type) type {
     pub fn supportsTypedErrorEquality(self: Self, ty: Type) bool {
         if (!self.containsTypedError(ty)) return true;
         return switch (self.desc(ty)) {
-            .list, .result => |payload| self.supportsTypedErrorEquality(payload),
+            .list, .nonempty, .result => |payload| self.supportsTypedErrorEquality(payload),
             .typed_result => |result| self.supportsTypedErrorEquality(result.failure) and self.supportsTypedErrorEquality(result.item),
             .error_family => |family| blk: {
                 for (family.variants) |variant| {
@@ -671,7 +686,7 @@ fn ViewFor(comptime Descriptor: type) type {
     pub fn descriptorContainsTypedError(self: Self, descriptor: Descriptor) bool {
         return switch (asDesc(descriptor)) {
             .error_family, .typed_result, .failure => true,
-            .list, .set, .stream, .result, .optional => |child| self.containsTypedError(child),
+            .list, .nonempty, .set, .stream, .result, .optional => |child| self.containsTypedError(child),
             .map => |m| self.containsTypedError(m.key) or self.containsTypedError(m.value),
             .record => |fields| for (fields) |entry| {
                 if (self.containsTypedError(entry.ty)) break true;
@@ -809,8 +824,8 @@ fn ViewFor(comptime Descriptor: type) type {
                             pending.append(allocator, .{ .text = ", Error]" }) catch return error.WriteFailed;
                             pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
                         },
-                        .list, .set => |inner| {
-                            try w.writeAll(if (descriptor == .list) "List[" else "Set[");
+                        .list, .nonempty, .set => |inner| {
+                            try w.writeAll(if (descriptor == .list) "List[" else if (descriptor == .nonempty) "NonEmpty[" else "Set[");
                             pending.append(allocator, .{ .byte = ']' }) catch return error.WriteFailed;
                             pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
                         },
@@ -879,6 +894,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
         .module_handle => |contract| contract == b.module_handle,
         .function_ref => |declaration| declaration == b.function_ref,
         .list => |t| t == b.list,
+        .nonempty => |t| t == b.nonempty,
         .set => |t| t == b.set,
         .stream => |t| t == b.stream,
         .map => |m| m.key == b.map.key and m.value == b.map.value,

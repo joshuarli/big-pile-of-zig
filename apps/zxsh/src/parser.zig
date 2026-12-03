@@ -2788,7 +2788,14 @@ const Parser = struct {
             if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "slicing");
             break :index try self.parseExpr();
         };
-        if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "slicing");
+        if (self.tok.tag == .dotdot) {
+            const operator = self.tok.span;
+            self.advance();
+            if (access != .direct or self.tok.tag != .rbracket) return self.unsupported(operator, "slicing");
+            const close = self.tok.span;
+            self.advance();
+            return self.newExpr(target.span.join(close), .{ .slice = .{ .target = target, .start = index } });
+        }
         if (self.tok.tag != .rbracket) return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
         const close = self.tok.span;
         self.advance();

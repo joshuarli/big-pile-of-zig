@@ -339,6 +339,7 @@ const ProjectionRequirement = struct {
             when_present: ?Type = null,
         },
         list_index,
+        slice,
         loop_item,
         extrema_source,
         shape_source,
@@ -409,7 +410,7 @@ const ReceiverMethod = enum {
             .trim, .count_lines => receiver == .str or receiver == .bytes,
             .find => receiver == .str,
             .len => receiver == .bytes or switch (table.desc(receiver)) {
-                .list, .map => true,
+                .list, .nonempty, .map => true,
                 else => false,
             },
         };
@@ -850,6 +851,7 @@ const Binding = struct {
     missing_collection_contract: bool = false,
     unproduced_pipeline_list: bool = false,
     nonempty_list: bool = false,
+    nonempty_from_mutable: bool = false,
     contract: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
     inferred_method_result: bool = false,
@@ -2654,6 +2656,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try", .path_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
+            .slice => |x| self.callsProc(x.target) or self.callsProc(x.start),
             .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
@@ -3081,6 +3084,13 @@ const Checker = struct {
         return list;
     }
 
+    fn sliceResult(self: *Checker, receiver: Type) error{OutOfMemory}!?Type {
+        const desc = self.facts.table.desc(receiver);
+        if (desc == .nonempty) return self.listOf(desc.nonempty);
+        if (desc == .list or receiver == .str or receiver == .bytes) return receiver;
+        return null;
+    }
+
     fn checkPublicSignature(self: *Checker, params: []const ast.Param, ret: ?*const ast.TypeExpr) error{OutOfMemory}!void {
         for (params) |param| if (param.ty) |ty| try self.checkPublicType(ty);
         if (ret) |ty| try self.checkPublicType(ty);
@@ -3363,6 +3373,12 @@ const Checker = struct {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
             return self.facts.table.result(self.arena, item);
+        }
+        if (std.mem.eql(u8, t.name, "NonEmpty") and t.args.len == 1) {
+            const item = try self.resolveType(t.args[0]);
+            if (item == .poison) return .poison;
+            if (item == .unit) return self.unsupportedType(t, "a NonEmpty list of Unit");
+            return self.facts.table.nonempty(self.arena, item);
         }
         if (self.resolving_stream_signature and std.mem.eql(u8, t.name, "Stream") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
@@ -3755,16 +3771,22 @@ const Checker = struct {
                 if (iteration.selection != .loop_item or self.solver.resolve(iteration.types.field_type) != operand) continue;
                 const receiver = self.solver.resolve(iteration.types.receiver);
                 if (self.facts.table.desc(receiver) != .variable) continue;
-                var indexes: std.ArrayList(struct { item: Type, span: Span }) = .empty;
+                var indexes: std.ArrayList(struct { receiver: Type, item: Type, span: Span }) = .empty;
                 for (info.callProjections()) |index| {
-                    if (index.selection != .list_index or self.solver.resolve(index.types.receiver) != receiver) continue;
+                    if (index.selection != .list_index) continue;
+                    const source = self.solver.resolve(index.types.receiver);
+                    if (self.facts.table.desc(source) != .variable) continue;
+                    const linked = source == receiver or for (info.callProjections()) |slice| {
+                        if (slice.selection == .slice and self.solver.resolve(slice.types.receiver) == source and self.solver.resolve(slice.types.field_type) == receiver) break true;
+                    } else false;
+                    if (!linked) continue;
                     const item = try self.solver.substitute(index.types.field_type, &.{}, &.{});
                     if (item != .str and item != .bytes) continue;
-                    try indexes.append(self.arena, .{ .item = item, .span = index.span });
+                    try indexes.append(self.arena, .{ .receiver = source, .item = item, .span = index.span });
                 }
                 for (indexes.items) |index| {
                     const list = try self.facts.table.list(self.arena, index.item);
-                    try self.unifyTypes(receiver, list, index.span);
+                    try self.unifyTypes(index.receiver, list, index.span);
                 }
             }
         }
@@ -4422,6 +4444,9 @@ const Checker = struct {
                     const binding = &scope.items[scope.items.len - 1];
                     binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
                     binding.nonempty_list = nonempty_list;
+                    if (self.facts.table.desc(ty) == .nonempty and unparen(l.value).kind == .name) {
+                        if (self.lookup(unparen(l.value).kind.name)) |source| binding.nonempty_from_mutable = source.mutable or source.nonempty_from_mutable;
+                    }
                     binding.missing_collection_contract = l.ty == null and !l.mutable and self.missingCollectionContract(l.value);
                     binding.exported = l.exported;
                     binding.generic_origin = if (l.ty) |annotation| try self.genericOrigin(annotation) else try self.expressionOrigin(l.value);
@@ -4452,6 +4477,7 @@ const Checker = struct {
                 const target_type = if (self.lookup(a.name)) |target| target.ty else null;
                 var expected: ?Type = null;
                 if (target_type) |ty| {
+                    if (a.op != .set and self.facts.table.desc(ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
                     if (a.value.kind == .list or unparen(a.value).kind == .collect) self.list_expected = ty;
                     if (a.op == .set and unparen(a.value).kind == .if_expr and self.isList(ty)) expected = ty;
                 }
@@ -5352,7 +5378,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -6116,6 +6142,7 @@ const Checker = struct {
                 const tested = try self.resolveType(x.ty);
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
+                if (view.desc(tested) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty type pattern");
                 if (x.error_variant) |name| {
                     const result = view.desc(value);
                     const family = view.desc(tested);
@@ -6229,6 +6256,19 @@ const Checker = struct {
                 }
                 const message = "field access requires a record-like value";
                 try self.err("check.field-access", message, e.span, message);
+                return .poison;
+            },
+            .slice => |slice| {
+                const target = try self.checkOperand(slice.target);
+                try self.checkArgAs(slice.start, .int);
+                if (try self.sliceResult(target)) |result| return result;
+                if (self.facts.table.desc(target) == .variable) {
+                    if (try self.inferProjection(target, e.span, .slice)) |result| return result;
+                }
+                if (target != .poison) {
+                    const message = "slicing requires List, Str, or Bytes";
+                    try self.err("check.slice-type", message, e.span, message);
+                }
                 return .poison;
             },
             .index => |x| {
@@ -7610,6 +7650,11 @@ const Checker = struct {
         self.list_expected = null;
         const surrounding = self.literalContext(e);
         if (items.len == 0) {
+            if (expected) |t| if (self.facts.table.desc(t) == .nonempty) {
+                const message = try self.diags.fmt("an empty list literal is not a {s}", .{try self.typeName(t)});
+                try self.err("check.validated-literal", message, e.span, "write at least one element outside an `@` splice");
+                return .poison;
+            };
             if (expected) |t| if (self.isList(t)) return t;
             if (self.erased_record_literal_depth != 0) return (try self.listOf(.any)).?;
             if (surrounding) |scope| {
@@ -7620,7 +7665,11 @@ const Checker = struct {
             return .poison;
         }
         if (expected) |t| if (self.isList(t)) {
+            if (self.facts.table.desc(t) == .nonempty) for (items) |item| {
+                if (item.kind == .spread) return self.unsupportedTypeExpr(e, "a NonEmpty literal with a splice");
+            };
             const want = self.itemOf(t);
+            if (want == .uint and self.facts.table.desc(t) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty UInt literal");
             if (want == .uint) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(.int)).?);
             for (items) |item| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
@@ -9539,8 +9588,7 @@ const Checker = struct {
             const info = self.facts.funcs[self.ctx.func.?];
             break :blk .{ .effects = info.effects, .sites = info.sites.items.len };
         } else null;
-        // An empty list beside a list takes that list's type.
-        if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = lhs;
+        if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = if (self.facts.table.desc(lhs) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(lhs)) else lhs;
         if (b.rhs.kind == .variant and b.op.isEquality()) self.variant_expected = lhs;
         // The right operand of `and` runs only where the left held, and of
         // `or` only where it failed, so it sees those facts.
@@ -9845,6 +9893,11 @@ const Checker = struct {
             },
             .add => {
                 if (self.isList(lhs)) {
+                    if (self.isList(rhs) and self.itemOf(lhs) == self.itemOf(rhs)) {
+                        if (self.facts.table.desc(lhs) == .nonempty) return lhs;
+                        if (self.facts.table.desc(rhs) == .nonempty) return rhs;
+                        return lhs;
+                    }
                     try self.mismatch(b.rhs.span, lhs, rhs);
                     return lhs;
                 }
@@ -11026,7 +11079,13 @@ const Checker = struct {
         return .{ .params = params, .ret = ret };
     }
 
-    /// A call of callable `index` with `args`, wherever it was named.
+    fn mutableNonemptyArgument(self: *Checker, expression: *const ast.Expr) bool {
+        const value = unparen(expression);
+        if (value.kind != .name) return false;
+        const binding = self.lookup(value.kind.name) orelse return false;
+        return self.facts.table.desc(binding.ty) == .nonempty and (binding.mutable or binding.nonempty_from_mutable);
+    }
+
     fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, contract: ?ContractExport, expected_result: ?Type) error{OutOfMemory}!Type {
         var expanded: std.ArrayList(*ast.Expr) = .empty;
         var changed = false;
@@ -11112,6 +11171,16 @@ const Checker = struct {
             for (named) |arg| _ = try self.checkExpr(arg.value);
             try self.unsupported(e.span, if (info.signature == .active) "recursion with an inferred signature" else "a call before an inferred signature declaration");
             return .poison;
+        }
+        if (info.scheme != null) {
+            for (args) |arg| if (self.mutableNonemptyArgument(arg)) {
+                try self.unsupported(arg.span, "a mutable NonEmpty value passed to an inferred callable");
+                return .poison;
+            };
+            for (named) |arg| if (self.mutableNonemptyArgument(arg.value)) {
+                try self.unsupported(arg.value.span, "a mutable NonEmpty value passed to an inferred callable");
+                return .poison;
+            };
         }
         self.facts.calls[e.id] = index;
         const specialization = try self.instantiateCallable(e, index, info, info.ret);
@@ -11524,7 +11593,7 @@ const Checker = struct {
         for (info.projection_requirements.items) |requirement| {
             if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
             switch (selection) {
-                .present_payload, .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source, .map_key_list => return requirement.types.field_type,
+                .present_payload, .guarded_optional, .list_index, .slice, .loop_item, .extrema_source, .shape_source, .map_key_list => return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
                 .result_part => |part| if (requirement.selection.result_part == part) return requirement.types.field_type,
                 .map_lookup => |key| if (requirement.selection.map_lookup == key) return requirement.types.field_type,
@@ -11555,6 +11624,31 @@ const Checker = struct {
             .selection = selection,
         });
         return field_type;
+    }
+
+    fn pathOperandFromSlice(self: *Checker, info: FuncInfo, operand: Type) bool {
+        for (info.callProjections()) |iteration| {
+            if (iteration.selection != .loop_item or self.solver.resolve(iteration.types.field_type) != self.solver.resolve(operand)) continue;
+            for (info.callProjections()) |slice| {
+                if (slice.selection == .slice and self.solver.resolve(slice.types.field_type) == self.solver.resolve(iteration.types.receiver)) return true;
+            }
+        }
+        return false;
+    }
+
+    fn sliceHasPathOperand(self: *Checker, info: FuncInfo, slice_result: Type) bool {
+        for (info.callProjections()) |iteration| {
+            if (iteration.selection != .loop_item or self.solver.resolve(iteration.types.receiver) != self.solver.resolve(slice_result)) continue;
+            for (info.callOperators()) |operator| {
+                if (operator == .path_operand and self.solver.resolve(operator.path_operand.value) == self.solver.resolve(iteration.types.field_type)) return true;
+            }
+        }
+        return false;
+    }
+
+    fn rejectSlicePathOperand(self: *Checker, item: Type, at: Span) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("callable application requirement failed: operation requires <type needs an annotation>, found {s}", .{try self.typeName(item)});
+        try self.err("check.operator-type", message, at, message);
     }
 
     fn applyCallProjections(self: *Checker, call: GenericCall, expression: u32, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
@@ -11670,6 +11764,7 @@ const Checker = struct {
                         .map_key_list => "map keys with an unbound receiver",
                         .copied_storage => "copied record storage with an unbound input",
                         .list_index => "an index with an unbound receiver",
+                        .slice => "a slice with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
                         .shape_source => "a shape stage with an unbound source",
@@ -11731,7 +11826,7 @@ const Checker = struct {
                     }
                     break :blk .{ .application = call.span };
                 },
-                .guarded_optional, .copied_storage, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
+                .guarded_optional, .copied_storage, .list_index, .slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -11741,6 +11836,10 @@ const Checker = struct {
             {
                 try self.unifyTypes(field_type, .null, call.span);
                 continue;
+            }
+            if (requirement.selection == .slice and receiver == .bytes and self.sliceHasPathOperand(info, requirement.types.field_type)) {
+                try self.rejectSlicePathOperand(.int, call.span);
+                return .poison;
             }
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
@@ -12208,6 +12307,15 @@ const Checker = struct {
             }
             const reason = if (requirement.selection == .loop_item) "iteration over an inferred type" else "the `|>` operator";
             try self.unsupported(at, reason);
+            return false;
+        }
+        if (requirement.selection == .slice) {
+            if (try self.sliceResult(receiver)) |result| {
+                try self.unifyTypes(expected, result, at);
+                return true;
+            }
+            const message = try self.diags.fmt("callable application requirement failed: slicing is not defined for {s} with key None", .{try self.typeName(receiver)});
+            try self.err("check.slice-type", message, at, message);
             return false;
         }
         if (requirement.selection == .list_index) {
@@ -12780,6 +12888,13 @@ const Checker = struct {
                 },
                 .poisoned => continue,
                 .concrete => {
+                    if (requirement == .path_operand and self.pathOperandFromSlice(info, template.path_operand.value)) {
+                        const value = requirement.path_operand.value;
+                        if (value != .str and value != .bytes and value != .poison) {
+                            try self.rejectSlicePathOperand(value, call.span);
+                            return;
+                        }
+                    }
                     const argument = switch (template) {
                         .display => |display| self.requirementArgumentSpan(display.value, scheme.params, expression, args, named) orelse projected: {
                             for (info.callProjections()) |part| {

@@ -196,6 +196,7 @@ pub const Op = enum(u8) {
     list_set,
     /// a = dst (list), b = extra index (count, item slots)
     list_new,
+    slice,
     list_tail,
     cli_value,
     cli_present,

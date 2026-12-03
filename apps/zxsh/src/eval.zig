@@ -2524,9 +2524,9 @@ const Machine = struct {
                     const destination_desc = view.desc(wanted);
                     const returns_result = destination_desc == .result;
                     const schema_type = if (returns_result) destination_desc.result else wanted;
-                    if (view.isRecord(schema_type)) {
+                    if (view.isRecord(schema_type) or view.desc(schema_type) == .nonempty) {
                         var path: SchemaPath = .{};
-                        if (try self.recordSchemaFailure(s[inst.b], schema_type, &path, 0)) |failure| {
+                        if (try self.valueSchemaFailure(s[inst.b], schema_type, &path, 0)) |failure| {
                             const failure_path = if (failure.path.len == 0) "$" else failure.path;
                             const message = if (failure.missing) blk: {
                                 break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: missing required field {s}", .{ failure_path, failure.missing_field });
@@ -3656,6 +3656,36 @@ const Machine = struct {
                     const l = try self.newList(&.{items[start..]}, 0);
                     self.store(&s[inst.a], .{ .list = l });
                 },
+                .slice => {
+                    const value = s[inst.b];
+                    const offset = s[inst.c].int;
+                    switch (value) {
+                        .list => |list| {
+                            const items = list.items.items;
+                            const result = try self.newList(&.{items[sliceOffset(items.len, offset)..]}, 0);
+                            self.store(&s[inst.a], .{ .list = result });
+                        },
+                        .str, .bytes => |text| {
+                            const is_text = value == .str;
+                            var count: usize = 0;
+                            if (is_text) {
+                                for (text.bytes) |byte| if (byte & 0xc0 != 0x80) { count += 1; };
+                            } else count = text.bytes.len;
+                            const start = sliceOffset(count, offset);
+                            var byte_start = start;
+                            if (is_text) {
+                                byte_start = 0;
+                                var position: usize = 0;
+                                while (position < start) : (position += 1) {
+                                    byte_start += std.unicode.utf8ByteSequenceLength(text.bytes[byte_start]) catch unreachable;
+                                }
+                            }
+                            const result: Str = .{ .bytes = text.bytes[byte_start..], .obj = if (is_text) share(value).str.obj else share(value).bytes.obj };
+                            self.store(&s[inst.a], if (is_text) .{ .str = result } else .{ .bytes = result });
+                        },
+                        else => unreachable,
+                    }
+                },
                 .list_tail => {
                     const items = s[inst.b].list.items.items;
                     const start = @min(inst.c, items.len);
@@ -3842,6 +3872,7 @@ const Machine = struct {
                 .typed_result => v == .result_ok or v == .result_fail,
                 .error_family => v == .typed_error and v.typed_error.family == t,
                 .list => v == .list,
+                .nonempty => v == .list and v.list.items.items.len != 0,
                 .set => v == .set,
                 .stream => v == .stream,
                 .map => v == .map,
@@ -3908,8 +3939,8 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         switch (view.desc(wanted)) {
             .record => return self.recordSchemaFailure(value, wanted, path, depth),
-            .list => |item_ty| {
-                if (value != .list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+            .list, .nonempty => |item_ty| {
+                if (value != .list or (view.desc(wanted) == .nonempty and value.list.items.items.len == 0)) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
                 for (value.list.items.items, 0..) |item, i| {
                     const previous_len = path.len;
                     path.push(.{ .index = i });
@@ -4837,6 +4868,12 @@ fn parseDecimal(text: []const u8) ?i64 {
 
 /// `text` without leading and trailing Unicode `White_Space`, as Rust's
 /// `str::trim` removes it. `text` is valid UTF-8.
+fn sliceOffset(length: usize, offset: i64) usize {
+    if (offset >= 0) return @intCast(@min(@as(u64, @intCast(offset)), length));
+    const magnitude: u64 = @intCast(-(@as(i128, offset)));
+    return if (magnitude >= length) 0 else length - @as(usize, @intCast(magnitude));
+}
+
 fn textBoundary(text: []const u8, offset: usize) bool {
     return offset == text.len or text[offset] & 0xc0 != 0x80;
 }

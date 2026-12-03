@@ -215,7 +215,14 @@ and 8,192 items) and nothing is live at the end.
   list, `.push(item)` returns a new list with the item appended. A string
   list's `.join()` concatenates its items. Supply a positional separator
   or use `separator:` to put text between items. Lists are values: changing
-  one never changes an alias of it.
+  one never changes an alias of it. Open-ended `value[start..]` slices
+  accept List, Str and Bytes. Negative starts count from the end, and starts
+  outside the sequence clamp to its beginning or end. Str offsets count
+  Unicode scalars and Bytes offsets count bytes.
+  A nonempty list literal can initialize a `NonEmpty[T]` binding. Such a
+  binding can supply a `List[T]` parameter. Slicing it produces an ordinary
+  list because the selected range can be empty. NonEmpty literal splices,
+  UInt literal elements, type patterns and compound assignment remain open.
 - Records: anonymous `{name: value, ...}` literals, field access (also
   `$name.field` in command words) and `==` between records of one shape.
   Declared record types supply field types to literals. Fields are evaluated

@@ -446,6 +446,55 @@ test "the verifier rejects a float constant with an invalid pool index or destin
     try expectRejected(arena, bad_type.program(), "bad const_float");
 }
 
+test "mutable NonEmpty values are refused at inferred calls" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "pure length(values) { values.len() }\nvar original: NonEmpty[Int] = [1]\nlet copy: NonEmpty[Int] = original\nlet _ = length(copy)\n";
+    switch (try zxsh.prepare(arena, "test.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            const refused = for (result.diagnostics) |diagnostic| {
+                if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported") and std.mem.indexOf(u8, diagnostic.message, "mutable NonEmpty value passed to an inferred callable") != null) break true;
+            } else false;
+            try testing.expect(refused);
+        },
+    }
+}
+
+test "the verifier rejects an empty NonEmpty list" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let values: NonEmpty[Int] = [1]\nlet empty: List[Int] = []\n");
+    var m = try Mutable.init(arena, p);
+    const f = m.functions[0];
+    const view: ir.types.View = .{ .descs = p.types };
+    var nonempty: ?usize = null;
+    var empty: ?u32 = null;
+    var empty_slot: ?u32 = null;
+    for (m.code[f.code.start..f.code.end()], f.code.start..) |inst, at| {
+        if (inst.op != .list_new) continue;
+        const ty = p.slot_types[f.slots.start + inst.a];
+        if (view.desc(ty) == .nonempty) nonempty = at else if (view.desc(ty) == .list) {
+            empty = inst.b;
+            empty_slot = inst.a;
+        }
+    }
+    const constructor = nonempty orelse return error.TestUnexpectedResult;
+    m.code[constructor].b = empty orelse return error.TestUnexpectedResult;
+    try expectRejected(arena, m.program(), "an empty NonEmpty list");
+    var tail = try Mutable.init(arena, p);
+    tail.code[constructor].op = .list_tail;
+    tail.code[constructor].b = tail.code[constructor].a;
+    try expectRejected(arena, tail.program(), "an operation cannot establish a NonEmpty value");
+    var concat = try Mutable.init(arena, p);
+    concat.code[constructor].op = .list_concat;
+    concat.code[constructor].b = empty_slot orelse return error.TestUnexpectedResult;
+    concat.code[constructor].c = empty_slot orelse return error.TestUnexpectedResult;
+    try expectRejected(arena, concat.program(), "bad list_concat");
+}
+
 test "the verifier rejects a list spread with incompatible items" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -480,6 +529,41 @@ test "the verifier rejects a size constant outside the Int range" {
     }
     m.code[size_inst orelse return error.TestUnexpectedResult].b = duration_index orelse return error.TestUnexpectedResult;
     try expectRejected(arena, m.program(), "bad const_unsigned");
+}
+
+test "the verifier checks list slice operands and initialization" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let values = [1, 2]\nlet result = values[1..]\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const slice = m.find(0, .slice);
+        m.code[slice].c = m.code[slice].b;
+        try expectRejected(arena, m.program(), "bad slice");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const slice = m.find(0, .slice);
+        m.code[slice].b = m.code[slice].a;
+        try expectRejected(arena, m.program(), "read before it is written");
+    }
+}
+
+test "the verifier checks text and byte slice operands" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_][]const u8{
+        "let value = \"text\"\nlet result = value[1..]\n",
+        "let value = b\"bytes\"\nlet result = value[1..]\n",
+    }) |source| {
+        const p = try prepared(arena, source);
+        var m = try Mutable.init(arena, p);
+        const slice = m.find(0, .slice);
+        m.code[slice].b = m.code[slice].c;
+        try expectRejected(arena, m.program(), "bad slice");
+    }
 }
 
 test "the verifier rejects a path interpolation with a non-string operand" {
@@ -1347,6 +1431,8 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let a = [1]\nlet b = a[0](42)\n", .message = "calling an indexed value is not supported by zxsh yet" },
         .{ .source = "pure f() -> Int { 1 }\nlet a = [f]\n", .message = "a function used as a value is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a[..1]\n", .message = "slicing is not supported by zxsh yet" },
+        .{ .source = "let a = [1]\nlet b = a[0..1]\n", .message = "slicing is not supported by zxsh yet" },
+        .{ .source = "let b = b\"abc\"[..2]\n", .message = "slicing is not supported by zxsh yet" },
         .{ .source = "let a = {key: value for value in [1]}\n", .message = "comprehensions is not supported by zxsh yet" },
         .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
     };
