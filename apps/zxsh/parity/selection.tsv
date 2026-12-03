@@ -1870,3 +1870,4 @@ local/default-runtime-frames-capture	local:cases/default-runtime-frames-capture.
 local/default-runtime-frames-mutable	local:cases/default-runtime-frames-mutable.xsh	[]
 local/default-runtime-frames-conditional	local:cases/default-runtime-frames-conditional.xsh	[]
 local/default-runtime-frames-shared	local:cases/default-runtime-frames-shared.xsh	[]
+local/default-runtime-frames-parallel	local:cases/default-runtime-frames-parallel.xsh	[]
