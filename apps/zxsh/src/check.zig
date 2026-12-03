@@ -9244,7 +9244,7 @@ const Checker = struct {
                 break :blk try self.resolveType(&type_expr);
             } else if (m.args.len == 0 and propagated and expected != null) expected.? else return self.unsupportedTypeExpr(e, "this method");
             if (wanted == .poison) return .poison;
-            if (!self.facts.table.view().isRecord(wanted) and !wanted.isScalar()) {
+            if (wanted != .null and !self.facts.table.view().isRecord(wanted) and !wanted.isScalar()) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }
