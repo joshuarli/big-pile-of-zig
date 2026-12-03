@@ -1165,6 +1165,26 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     }
 }
 
+test "unanchored map defaults preserve shadow and arity refusals" {
+    const cases = [_][]const u8{
+        "pure choose(value = map.empty(1)) -> Int { 1 }\n",
+        "type Maps = {empty: Int}\nlet map = Maps(empty: 7)\npure choose(value = map.empty()) -> Int { 1 }\n",
+    };
+    for (cases) |source| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| {
+                const refused = for (result.diagnostics) |diagnostic| {
+                    if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) break true;
+                } else false;
+                try testing.expect(refused);
+            },
+        }
+    }
+}
+
 test "generic constructors refuse unsupported contextual relationships" {
     const cases = [_][]const u8{
         "type Inner[T] = {value: T?}\ntype Outer[T] = {inner: Inner[T], anchor: T}\nlet x = Outer(inner: Inner(value: null), anchor: 7)\n",
