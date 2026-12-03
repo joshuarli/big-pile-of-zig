@@ -659,7 +659,7 @@ tests/xsh/enum-declarations.xsh	5	test: `export enum`	test: `match`	test: `run`	
 tests/xsh/ergonomics-extended.xsh	3	assignment whose target type could not be checked	this `if let` pattern	this comprehension binding
 tests/xsh/ergonomics.xsh	2	slicing	this comprehension binding
 tests/xsh/errdefer.xsh	2	`errdefer`	`run`
-tests/xsh/error-context-blocks.xsh	1	this `if let` pattern
+tests/xsh/error-context-blocks.xsh	0
 tests/xsh/error-families.xsh	5	`error` declarations	`match`	`run`	callable types	this `is` pattern
 tests/xsh/error-resource-ownership.xsh	4	`env` scopes	`match`	`spawn`	the `as` operator
 tests/xsh/exit.xsh	1	`run`
@@ -884,7 +884,7 @@ tests/xsh/run-argv.xsh	5	`run`	`run` forms	`spawn`	`wait`	splices
 tests/xsh/run-cpumax.xsh	2	`fs.children`	`system.uname`
 tests/xsh/run.xsh	9	`cd`	`env`	`match`	`run`	`run` forms	`try`	redirections and pipelines	this `fp"""` string literal	this defer expression
 tests/xsh/runtime-type-contracts.xsh	4	`env`	`try`	a generic schema argument	this `is` pattern
-tests/xsh/scalar-iteration.xsh	3	comprehensions	this `if let` pattern	this comprehension
+tests/xsh/scalar-iteration.xsh	2	comprehensions	this comprehension
 tests/xsh/schema-validation-boundaries.xsh	1	a generic schema argument
 tests/xsh/set.xsh	4	`run`	`run` forms	a generic schema argument	set operators
 tests/xsh/signal-hooks.xsh	1	`spawn`
@@ -917,7 +917,7 @@ tests/xsh/stdlib/cli_commands_constants.xsh	6	test: `cli.applet`	test: `cli.comm
 tests/xsh/stdlib/cli_constants.xsh	4	`cli.applet`	`cli.parse_full`	an empty list without a declared type	this cli.parse descriptor
 tests/xsh/stdlib/cli_gnu.xsh	1	`run`
 tests/xsh/stdlib/codec-file-context.xsh	2	this `if let` pattern	this defer expression
-tests/xsh/stdlib/codec-sequences.xsh	1	this `if let` pattern
+tests/xsh/stdlib/codec-sequences.xsh	7	ERR check.type-mismatch	`codec.decode_all_bytes`	`codec.decode_all`	`codec.encode_all_bytes`	`codec.encode_all`	`codec.read_all`	a record of a different shape here
 tests/xsh/stdlib/codec-table.xsh	1	this `if let` pattern
 tests/xsh/stdlib/codec-typed.xsh	5	ERR parse.expected-token	a generic schema argument	an enum with a backing type	this `if let` pattern	validated types
 tests/xsh/stdlib/codec.xsh	1	this `if let` pattern
@@ -965,14 +965,14 @@ tests/xsh/stdlib/linux_partitions.xsh	5	`bytes.zero`	`linux.partition_table`	`li
 tests/xsh/stdlib/linux_sampling.xsh	8	`fs.stat`	`linux.open_files`	`linux.sample`	`linux.sample` with named arguments	`process.current_pid`	`process.list`	`system.uname`	this method
 tests/xsh/stdlib/linux_storage.xsh	32	`bytes.from_ints`	`bytes.zero`	`json.encode_lines`	`linux.ata_identify`	`linux.ata_identify` with named arguments	`linux.ata_smart_disable`	`linux.ata_smart_enable`	`linux.ata_smart_read_data`	`linux.ata_smart_read_log` with named arguments	`linux.ata_smart_read_thresholds`	`linux.ata_smart_start_self_test`	`linux.ata_smart_status`	`linux.nvme_admin_command` with named arguments	`linux.nvme_admin`	`linux.nvme_admin` with named arguments	`linux.nvme_get_feature`	`linux.nvme_get_feature` with named arguments	`linux.nvme_identify_controller`	`linux.nvme_identify_namespace`	`linux.nvme_log_page`	`linux.nvme_log_page` with named arguments	`linux.nvme_namespace_id`	`linux.nvme_set_feature`	`linux.nvme_set_feature` with named arguments	`linux.sg_io_command`	`linux.sg_io`	`linux.storage_candidates` with named arguments	`system.uname`	`test.linux_fake`	`unix.close_fd`	`unix.open_fd`	this method
 tests/xsh/stdlib/locale.xsh	4	ERR check.redundant-parens	`system.locale_numeric_info`	`system.locale_time_info`	`system.uname`
-tests/xsh/stdlib/map.xsh	7	ERR parse.expected-token	`match`	assignment whose target type could not be checked	comprehensions	this `if let` pattern	this comprehension binding	this record or map literal
+tests/xsh/stdlib/map.xsh	6	ERR parse.expected-token	`match`	assignment whose target type could not be checked	comprehensions	this comprehension binding	this record or map literal
 tests/xsh/stdlib/method_effects.xsh	2	test: `env.PATH`	test: this method
 tests/xsh/stdlib/methods.xsh	3	`run`	assignment whose target type could not be checked	the `as` operator
 tests/xsh/stdlib/mime.xsh	4	`mime.lookup_ext`	`mime.lookup_path`	`mime.parse`	this type
 tests/xsh/stdlib/module.xsh	3	`cd`	`env`	`run`
 tests/xsh/stdlib/net.xsh	2	`within`	redirections and pipelines
 tests/xsh/stdlib/net_redirects.xsh	4	`match`	`spawn`	`try`	this defer expression
-tests/xsh/stdlib/net_trust.xsh	4	`net.validate_root_bundle`	this constant form	this match subject	this method
+tests/xsh/stdlib/net_trust.xsh	3	`net.validate_root_bundle`	this constant form	this match subject
 tests/xsh/stdlib/numeric.xsh	6	ERR check.redundant-parens	`system.format_long_double`	`system.format_long_double` with named arguments	`system.locale_numeric_info`	`system.long_double_precision`	`system.parse_long_double`
 tests/xsh/stdlib/patch.xsh	1	`patch.apply`
 tests/xsh/stdlib/path.xsh	3	`run`	interpolation width specs	this `fp"""` string literal
@@ -990,7 +990,7 @@ tests/xsh/stdlib/process_frames.xsh	1	`test.run_xsht_trace`
 tests/xsh/stdlib/process_prims.xsh	2	`spawn`	`wait`
 tests/xsh/stdlib/process_sched.xsh	1	this defer expression
 tests/xsh/stdlib/process_script_path.xsh	1	`run`
-tests/xsh/stdlib/random.xsh	3	ERR check.redundant-parens	`random.bytes`	this method
+tests/xsh/stdlib/random.xsh	2	ERR check.redundant-parens	`random.bytes`
 tests/xsh/stdlib/record.xsh	2	`json.decode`	this method
 tests/xsh/stdlib/regex.xsh	1	this regex pattern
 tests/xsh/stdlib/rel_path.xsh	4	`match`	`run`	assignment whose target type could not be checked	this `if let` pattern
