@@ -149,7 +149,7 @@ test "verified Any requirement cannot synthesize a nested module callable" {
     const arena = arena_state.allocator();
     const callable: ir.Type = @enumFromInt(hand_types.len);
     const record: ir.Type = @enumFromInt(hand_types.len + 1);
-    var program = entryProgram(&.{ .int, .any, record }, &.{
+    var program = try entryProgram(arena, &.{ .int, .any, record }, &.{
         .{ .op = .const_int, .a = 0, .b = 0 },
         .{ .op = .copy, .a = 1, .b = 0 },
         .{ .op = .any_require, .a = 2, .b = 1, .span = 0 },
@@ -1762,10 +1762,12 @@ const list_str: ir.Type = @enumFromInt(ir.Type.builtin_count);
 
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.
-fn entryProgram(slots: []const ir.Type, code: []const ir.Inst, ints: []const i64) ir.Program {
+fn entryProgram(arena: std.mem.Allocator, slots: []const ir.Type, code: []const ir.Inst, ints: []const i64) !ir.Program {
+    const function = try arena.create(ir.Function);
+    function.* = .{ .name = "<script>", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = @intCast(slots.len) }, .code = .{ .start = 0, .len = @intCast(code.len) } };
     return .{
         .types = &hand_types,
-        .functions = &.{.{ .name = "<script>", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = @intCast(slots.len) }, .code = .{ .start = 0, .len = @intCast(code.len) } }},
+        .functions = @as(*[1]ir.Function, @ptrCast(function)),
         .code = code,
         .slot_types = slots,
         .global_types = &.{list_str},
@@ -1802,7 +1804,7 @@ test "a verified list_get with an index outside the list fails when it runs" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     for ([_]i64{ -1, 0, std.math.maxInt(i64) }) |index| {
-        const p = entryProgram(&.{ list_str, .int, .str }, &.{
+        const p = try entryProgram(arena, &.{ list_str, .int, .str }, &.{
             .{ .op = .load_global, .a = 0, .b = 0, .span = 0 },
             .{ .op = .const_int, .a = 1, .b = 0 },
             .{ .op = .list_get, .a = 2, .b = 0, .c = 1, .span = 0 },
@@ -1866,7 +1868,7 @@ test "a verified inc of the largest Int fails with overflow when it runs" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const p = entryProgram(&.{.int}, &.{
+    const p = try entryProgram(arena, &.{.int}, &.{
         .{ .op = .const_int, .a = 0, .b = 0 },
         .{ .op = .inc, .a = 0, .b = 0, .span = 0 },
         .{ .op = .halt, .a = ir.none },
