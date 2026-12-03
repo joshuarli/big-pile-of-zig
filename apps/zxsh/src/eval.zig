@@ -353,7 +353,6 @@ const ErrorVariantIdentity = struct { family: ir.Type, variant: u32 };
 const ModuleReadFailure = struct {
     path: []const u8,
     cause: std.Io.Dir.ReadFileAllocError,
-    /// Presentation after propagation crosses a context. Owned by the machine arena.
     contextual_message: ?[]const u8 = null,
 
     const prefix = "failed to read module: ";
@@ -476,6 +475,7 @@ test "contextual module read failures retain path and cause through worker trans
         machine.store(&argument, .none);
         try testing.expect(loaded == .failure);
         const original = try machine.boxFailure(loaded.failure);
+        defer machine.release(original);
         const first = try machine.propagatedFailure(original.result_fail, 0, null);
         defer machine.release(.{ .result_fail = first });
         try machine.cleanups.append(heap, .{ .scope = .{ .bytes = "read plugin", .obj = null } });
@@ -524,6 +524,97 @@ test "contextual module read failures retain path and cause through worker trans
     }
 }
 
+test "discarded sqlite failures retain bounded runtime storage" {
+    const testing = std.testing;
+    var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer runtime.deinit();
+    var counted: Counting = .{ .child = testing.allocator };
+    var machine: Machine = .{ .arena = runtime.allocator(), .heap = counted.allocator(), .p = undefined, .host = undefined };
+    var capacity: usize = 0;
+    var live_bytes: u64 = 0;
+    for (0..10000) |i| {
+        const detail = try machine.sqliteErrorDetail(sqlite.c.ERROR);
+        const result = try machine.databaseFailure("query", .sqlite_engine, detail);
+        machine.heap.free(detail);
+        const alias = Machine.share(result);
+        machine.release(result);
+        try testing.expectEqualStrings("sqlite.query: Error code 1: SQL logic error", alias.result_fail.detail.text.bytes);
+        machine.release(alias);
+        if (i == 99) {
+            capacity = runtime.queryCapacity();
+            live_bytes = counted.stats.live_bytes;
+        }
+    }
+    try testing.expectEqual(capacity, runtime.queryCapacity());
+    try testing.expectEqual(live_bytes, counted.stats.live_bytes);
+    try testing.expectEqual(@as(u64, 0), live_bytes);
+}
+
+test "sqlite failure allocation cleans up on error" {
+    const check = struct {
+        fn run(heap: std.mem.Allocator) !void {
+            var machine: Machine = .{ .arena = undefined, .heap = heap, .p = undefined, .host = undefined };
+            const result = try machine.databaseFailure("query", .sqlite_engine, "bad statement");
+            machine.release(result);
+        }
+    }.run;
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
+}
+
+test "discarded module failures retain bounded runtime storage" {
+    const testing = std.testing;
+    var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer runtime.deinit();
+    const arena = runtime.allocator();
+    var counted: Counting = .{ .child = testing.allocator };
+    const source = try Source.init(arena, "test.xsh", "load?\n");
+    var output: std.Io.Writer.Allocating = .init(arena);
+    const env: std.process.Environ.Map = .init(arena);
+    const compiler = struct {
+        fn compile(_: std.mem.Allocator, _: loader.Loaded) error{VerificationFailed}!ModulePreparation {
+            return error.VerificationFailed;
+        }
+    }.compile;
+    var machine: Machine = .{
+        .arena = arena, .heap = counted.allocator(), .p = undefined,
+        .host = .{ .gpa = testing.allocator, .io = testing.io, .out = &output.writer, .err = &output.writer, .executable = "zxsh", .args = &.{}, .env = &env, .source = source, .compile_module = compiler },
+    };
+    const diagnostics = [_]diag.Diagnostic{.{ .code = "parse.bad", .message = "bad source", .span = .{ .start = 0, .end = 1 }, .label = "" }};
+    var capacity: usize = 0;
+    var live_bytes: u64 = 0;
+    for (0..10000) |i| {
+        const loaded = try machine.loadChild("/zxsh-missing-test-module", 0);
+        try testing.expect(loaded == .failure);
+        const module = try machine.boxFailure(loaded.failure);
+        const alias = Machine.share(module);
+        machine.release(module);
+        try testing.expectEqualStrings("/zxsh-missing-test-module", alias.result_fail.detail.module_read.path);
+        try testing.expectEqual(error.FileNotFound, alias.result_fail.detail.module_read.cause);
+        machine.release(alias);
+        const rejected = try machine.boxFailure(try machine.modulePreparationFailure("plugin.xsh", source, &diagnostics));
+        try testing.expectEqualStrings("module `plugin.xsh` failed to parse: test.xsh:1:1: parse.bad: bad source", rejected.result_fail.detail.text.bytes);
+        machine.release(rejected);
+        if (i == 99) {
+            capacity = runtime.queryCapacity();
+            live_bytes = counted.stats.live_bytes;
+        }
+    }
+    try testing.expectEqual(capacity, runtime.queryCapacity());
+    try testing.expectEqual(live_bytes, counted.stats.live_bytes);
+    try testing.expectEqual(@as(u64, 0), live_bytes);
+}
+
+test "module failure allocation cleans up on error" {
+    const check = struct {
+        fn run(heap: std.mem.Allocator) !void {
+            var machine: Machine = .{ .arena = undefined, .heap = heap, .p = undefined, .host = undefined };
+            const result = try machine.boxFailure(.{ .kind = .module_load, .detail = .{ .module_read = .{ .path = "missing.xsh", .cause = error.FileNotFound, .contextual_message = "context" } } });
+            machine.release(result);
+        }
+    }.run;
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
+}
+
 const ResultFailure = struct {
     detail: FailureDetail,
     kind: ResultFailureKind = .validation,
@@ -537,6 +628,8 @@ const ResultFailure = struct {
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
     refs: u32 = 0,
     cleanup_rendered: ?[]const u8 = null,
+    owned_module_path: ?Str = null,
+    owned_module_context: ?Str = null,
 
     fn errorVariant(self: *const ResultFailure) ?ErrorVariantIdentity {
         if (self.typed) |value| return .{ .family = value.family, .variant = value.variant };
@@ -870,6 +963,8 @@ const WorkerFault = struct {
                 kept.calls = try arena.dupe(ResultCall, result.calls);
                 kept.recovered_variant = result.errorVariant();
                 kept.typed = null;
+                kept.owned_module_path = null;
+                kept.owned_module_context = null;
                 kept.refs = 0;
                 break :blk .{ .result_failure = kept };
             },
@@ -1330,6 +1425,8 @@ const Machine = struct {
                 if (failure.refs == 0) {
                     if (failure.typed) |value| self.release(.{ .typed_error = value });
                     if (failure.detail == .text) self.release(.{ .str = failure.detail.text });
+                    if (failure.owned_module_path) |path| self.release(.{ .str = path });
+                    if (failure.owned_module_context) |context| self.release(.{ .str = context });
                     if (failure.calls.len != 0) self.heap.free(failure.calls);
                     self.heap.destroy(failure);
                 }
@@ -1445,7 +1542,9 @@ const Machine = struct {
         if (call) |item| calls[0] = item;
         @memcpy(calls[@intFromBool(call != null)..], prior.calls);
         const typed = if (prior.typed) |value| share(.{ .typed_error = value }).typed_error else null;
-        failure.* = .{ .detail = detail, .typed = typed, .typed_string = prior.typed_string, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
+        const path = if (prior.owned_module_path) |value| share(.{ .str = value }).str else null;
+        const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
+        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .typed_string = prior.typed_string, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
         return failure;
     }
 
@@ -1596,9 +1695,17 @@ const Machine = struct {
             .result_fail => |failure| blk: {
                 const copy = try self.heap.create(ResultFailure);
                 errdefer self.heap.destroy(copy);
+                var path: ?Str = null;
+                var context: ?Str = null;
+                errdefer if (path) |part| self.release(.{ .str = part });
+                errdefer if (context) |part| self.release(.{ .str = part });
                 const detail: FailureDetail = switch (failure.detail) {
                     .text => |text| .{ .text = (try self.ownStr(try self.heap.dupe(u8, text.bytes))).str },
-                    .module_read => |read| .{ .module_read = try read.copy(self.arena) },
+                    .module_read => |read| module: {
+                        path = (try self.ownStr(try self.heap.dupe(u8, read.path))).str;
+                        context = if (read.contextual_message) |message| (try self.ownStr(try self.heap.dupe(u8, message))).str else null;
+                        break :module .{ .module_read = .{ .path = path.?.bytes, .cause = read.cause, .contextual_message = if (context) |part| part.bytes else null } };
+                    },
                 };
                 errdefer if (detail == .text) self.release(.{ .str = detail.text });
                 const calls = try self.heap.dupe(ResultCall, failure.calls);
@@ -1609,6 +1716,8 @@ const Machine = struct {
                 copy.* = failure.*;
                 copy.refs = 1;
                 copy.detail = detail;
+                copy.owned_module_path = path;
+                copy.owned_module_context = context;
                 copy.calls = calls;
                 copy.kind_label = label;
                 copy.cleanup_rendered = cleanup;
@@ -2038,7 +2147,11 @@ const Machine = struct {
     }
 
     fn contextMessage(self: *Machine, message: []const u8, base: usize) error{OutOfMemory}![]const u8 {
-        var output: std.Io.Writer.Allocating = .init(self.arena);
+        return self.contextMessageAlloc(self.arena, message, base);
+    }
+
+    fn contextMessageAlloc(self: *Machine, arena: std.mem.Allocator, message: []const u8, base: usize) error{OutOfMemory}![]const u8 {
+        var output: std.Io.Writer.Allocating = .init(arena);
         var remaining = std.mem.reverseIterator(self.cleanups.items[base..]);
         while (remaining.next()) |cleanup| {
             const label = if (cleanup == .scope) cleanup.scope orelse continue else continue;
@@ -2058,8 +2171,10 @@ const Machine = struct {
         for (self.cleanups.items[base..]) |cleanup| {
             if (cleanup == .scope and cleanup.scope != null) break;
         } else return;
-        const detail = (try failure.detail.display(self.arena)).bytes;
-        const contextual = try self.contextMessage(detail, base);
+        var temporary: std.heap.ArenaAllocator = .init(self.heap);
+        defer temporary.deinit();
+        const detail = (try failure.detail.display(temporary.allocator())).bytes;
+        const contextual = try self.contextMessageAlloc(temporary.allocator(), detail, base);
         if (contextual.ptr == detail.ptr) return;
         switch (failure.detail) {
             .text => |text| {
@@ -2067,7 +2182,12 @@ const Machine = struct {
                 self.release(.{ .str = text });
                 failure.detail = .{ .text = owned.str };
             },
-            .module_read => |*read| read.contextual_message = contextual,
+            .module_read => |*read| {
+                const owned = try self.ownStr(try self.heap.dupe(u8, contextual));
+                if (failure.owned_module_context) |previous| self.release(.{ .str = previous });
+                failure.owned_module_context = owned.str;
+                read.contextual_message = owned.str.bytes;
+            },
         }
     }
 
@@ -2209,8 +2329,10 @@ const Machine = struct {
     }
 
     fn databaseFailure(self: *Machine, operation: []const u8, kind: ResultFailureKind, detail: []const u8) Error!Slot {
-        const failure = try self.arena.create(ResultFailure);
-        failure.* = .{ .kind = kind, .detail = .fromText(try std.fmt.allocPrint(self.arena, "sqlite.{s}: {s}", .{ operation, detail })) };
+        const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "sqlite.{s}: {s}", .{ operation, detail }));
+        errdefer self.release(message);
+        const failure = try self.heap.create(ResultFailure);
+        failure.* = .{ .kind = kind, .detail = .{ .text = message.str }, .refs = 1 };
         return .{ .result_fail = failure };
     }
 
@@ -2219,13 +2341,17 @@ const Machine = struct {
         var diagnostic: sqlite.Diagnostic = .{};
         const options: sqlite.OpenOptions = .{ .busy_timeout_ms = 5000, .diagnostic = &diagnostic };
         var connection = (if (inst.b == ir.none) sqlite.Connection.openMemory(options) else sqlite.Connection.open(slots[inst.b].path.bytes, options)) catch |err| {
-            const detail = if (diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(diagnostic.code) else @errorName(err);
+            const owned_detail = if (diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(diagnostic.code) else null;
+            defer if (owned_detail) |detail| self.heap.free(detail);
+            const detail = owned_detail orelse @errorName(err);
             self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_open, detail));
             return;
         };
         errdefer connection.close() catch unreachable;
         connection.exec("PRAGMA foreign_keys = ON") catch |err| {
-            const detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else @errorName(err);
+            const owned_detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else null;
+            defer if (owned_detail) |detail| self.heap.free(detail);
+            const detail = owned_detail orelse @errorName(err);
             const failure = try self.databaseFailure(operation, .sqlite_open, detail);
             connection.close() catch unreachable;
             self.store(&slots[inst.a], failure);
@@ -2268,14 +2394,18 @@ const Machine = struct {
             error.StatementTooLong, error.ValueTooLong => "SQLite wrapper error",
             error.BindingCountMismatch => "parameter count does not match statement",
             error.ParameterIndex => "SQLite wrapper error",
-            else => if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else @errorName(err),
+            else => {
+                const owned_detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else null;
+                defer if (owned_detail) |message| self.heap.free(message);
+                return self.databaseFailure(operation, kind, owned_detail orelse @errorName(err));
+            },
         };
         return self.databaseFailure(operation, kind, detail);
     }
 
-    fn sqliteErrorDetail(self: *Machine, code: c_int) Error![]const u8 {
+    fn sqliteErrorDetail(self: *Machine, code: c_int) Error![]u8 {
         const primary = code & 255;
-        return std.fmt.allocPrint(self.arena, "Error code {d}: {s}", .{ code, std.mem.span(sqlite.c.sqlite3_errstr(primary)) });
+        return std.fmt.allocPrint(self.heap, "Error code {d}: {s}", .{ code, std.mem.span(sqlite.c.sqlite3_errstr(primary)) });
     }
 
     fn emptyStreamResult(self: *Machine) Error!Slot {
@@ -2561,8 +2691,32 @@ const Machine = struct {
     const ModuleLoad = union(enum) { child: *ChildModule, failure: ResultFailure };
 
     fn boxFailure(self: *Machine, failure: ResultFailure) Error!Slot {
-        const result = try self.arena.create(ResultFailure);
+        if (failure.refs != 0) {
+            errdefer {
+                if (failure.detail == .text) self.release(.{ .str = failure.detail.text });
+                if (failure.owned_module_path) |path| self.release(.{ .str = path });
+                if (failure.owned_module_context) |context| self.release(.{ .str = context });
+            }
+            const result = try self.heap.create(ResultFailure);
+            result.* = failure;
+            return .{ .result_fail = result };
+        }
+        const result = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(result);
         result.* = failure;
+        result.refs = 1;
+        switch (failure.detail) {
+            .text => |text| result.detail = .{ .text = (try self.ownStr(try self.heap.dupe(u8, text.bytes))).str },
+            .module_read => |read| {
+                const path = try self.ownStr(try self.heap.dupe(u8, read.path));
+                errdefer self.release(path);
+                const context = if (read.contextual_message) |message| try self.ownStr(try self.heap.dupe(u8, message)) else null;
+                result.owned_module_path = path.str;
+                result.owned_module_context = if (context) |value| value.str else null;
+                result.detail.module_read.path = path.str.bytes;
+                result.detail.module_read.contextual_message = if (context) |value| value.str.bytes else null;
+            },
+        }
         return .{ .result_fail = result };
     }
 
@@ -2573,10 +2727,15 @@ const Machine = struct {
         const scratch = temporary.allocator();
         const text = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, scratch, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            else => return .{ .failure = .{
-                .kind = .module_load,
-                .detail = .{ .module_read = .{ .path = try self.arena.dupe(u8, path), .cause = err } },
-            } },
+            else => {
+                const owned = try self.ownStr(try self.heap.dupe(u8, path));
+                return .{ .failure = .{
+                    .kind = .module_load,
+                    .detail = .{ .module_read = .{ .path = owned.str.bytes, .cause = err } },
+                    .owned_module_path = owned.str,
+                    .refs = 1,
+                } };
+            },
         };
         const cwd = std.process.currentPathAlloc(self.host.io, scratch) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -2651,14 +2810,15 @@ const Machine = struct {
     fn modulePreparationFailure(self: *Machine, path: []const u8, source: Source, diagnostics: []const diag.Diagnostic) Error!ResultFailure {
         const first = diagnostics[0];
         if (std.mem.eql(u8, first.code, "check.module-top-level")) {
-            const message = try std.fmt.allocPrint(self.arena, "{s}: {s}: {s}", .{ path, first.code, first.message });
-            return .{ .kind = .module_check, .detail = .fromText(message) };
+            const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "{s}: {s}: {s}", .{ path, first.code, first.message }));
+            return .{ .kind = .module_check, .detail = .{ .text = message.str }, .refs = 1 };
         }
         if (std.mem.eql(u8, first.code, "check.missing-module-doc") or std.mem.eql(u8, first.code, "check.missing-public-doc")) {
-            const message = try std.fmt.allocPrint(self.arena, "loaded module has undocumented exports: {s}", .{first.message});
-            return .{ .kind = .module_load, .detail = .fromText(message) };
+            const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "loaded module has undocumented exports: {s}", .{first.message}));
+            return .{ .kind = .module_load, .detail = .{ .text = message.str }, .refs = 1 };
         }
-        var output: std.Io.Writer.Allocating = .init(self.arena);
+        var output: std.Io.Writer.Allocating = .init(self.heap);
+        defer output.deinit();
         const writer = &output.writer;
         const stage = if (std.mem.startsWith(u8, first.code, "lex.") or std.mem.startsWith(u8, first.code, "parse.")) "failed to parse" else "failed to check";
         try writer.print("module `{s}` {s}: ", .{ path, stage });
@@ -2670,7 +2830,8 @@ const Machine = struct {
             if (entry.label.len != 0) try writer.print(" ({s})", .{entry.label});
         }
         if (diagnostics.len > shown) try writer.print("; and {d} more", .{diagnostics.len - shown});
-        return .{ .kind = .module_load, .detail = .fromText(output.written()) };
+        const message = try self.ownStr(try output.toOwnedSlice());
+        return .{ .kind = .module_load, .detail = .{ .text = message.str }, .refs = 1 };
     }
 
     fn methodSignature(self: *Machine, arena: std.mem.Allocator, method: ir.ModuleMethod) Error![]const u8 {
@@ -3014,7 +3175,7 @@ const Machine = struct {
                     .module_read => |read| preserve: {
                         const message = (try failure.detail.display(self.arena)).bytes;
                         const contextual = try self.contextMessage(message, base);
-                        var preserved = read;
+                        var preserved = try read.copy(self.arena);
                         if (contextual.ptr != message.ptr) preserved.contextual_message = contextual;
                         break :preserve .{ .module_read = preserved };
                     },
