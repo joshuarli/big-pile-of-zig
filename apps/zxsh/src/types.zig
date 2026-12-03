@@ -34,7 +34,7 @@ pub const Type = enum(u32) {
     }
 
     pub fn isSetItem(t: Type) bool {
-        return t == .int or t == .uint or t == .str;
+        return t == .int or t == .uint or t == .str or t == .bool or t == .bytes or t == .path or t == .duration;
     }
 
     pub fn isScalarSortKey(t: Type) bool {

@@ -76,6 +76,8 @@ pub fn literalBool(expr: *const Expr) ?bool {
 pub const BinaryOp = enum {
     add,
     sub,
+    set_union,
+    set_intersect,
     mul,
     div,
     rem,
@@ -97,6 +99,8 @@ pub const BinaryOp = enum {
         return switch (op) {
             .add => "+",
             .sub => "-",
+            .set_union => "|",
+            .set_intersect => "&",
             .mul => "*",
             .div => "/",
             .rem => "%",
@@ -121,8 +125,8 @@ pub const BinaryOp = enum {
             .@"and" => 2,
             .eq, .ne => 3,
             .lt, .le, .gt, .ge, .in, .not_in => 4,
-            .add, .sub => 5,
-            .mul, .div, .rem => 6,
+            .add, .sub, .set_union => 5,
+            .mul, .div, .rem, .set_intersect => 6,
         };
     }
 
@@ -133,6 +137,10 @@ pub const BinaryOp = enum {
             .lt, .le, .gt, .ge => true,
             else => false,
         };
+    }
+
+    pub fn isSetSymbol(op: BinaryOp) bool {
+        return op == .set_union or op == .set_intersect;
     }
 
     pub fn isMembership(op: BinaryOp) bool {

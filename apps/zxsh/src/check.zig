@@ -88,9 +88,11 @@ pub const ConstValue = union(enum) {
     regex: []const u8,
     uint_list: struct { ty: Type, values: []const u64 },
     list: struct { ty: Type, values: []const ConstValue },
+    set: struct { ty: Type, list: Type, values: []const ConstValue },
     record: struct { ty: Type, values: []const ConstValue },
     boolean: bool,
     str: []const u8,
+    bytes: []const u8,
     path: []const u8,
     enum_value: struct { ty: Type, index: u32 },
     null,
@@ -104,9 +106,11 @@ pub const ConstValue = union(enum) {
             .regex => .regex,
             .uint_list => |list| list.ty,
             .list => |list| list.ty,
+            .set => |set| set.ty,
             .record => |record| record.ty,
             .boolean => .bool,
             .str => .str,
+            .bytes => .bytes,
             .path => .path,
             .enum_value => |item| item.ty,
             .null => .null,
@@ -167,6 +171,7 @@ pub const Builtin = enum {
     bytes_from_text,
     bytes_concat,
     set_from,
+    set_empty,
     map_get,
     map_len,
     map_keys,
@@ -3820,6 +3825,8 @@ const Checker = struct {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
             if (item.isSetItem()) return self.facts.table.set(self.arena, item);
+            try self.rejectSetElement(item, t.span);
+            return .poison;
         }
         if (std.mem.eql(u8, t.name, "List") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
@@ -4936,8 +4943,8 @@ const Checker = struct {
                         self.callableAliasTarget(value) != null and try self.resolveType(annotation) == .pure_handle;
                 } else false;
                 const context_value = pure_context or context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
-                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays;
-                var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
+                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value);
+                var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
                     early = self.ctx.sorted_initializer.?.list;
                 } else if (l.ty == null and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
@@ -6122,6 +6129,7 @@ const Checker = struct {
     fn constExprAs(self: *Checker, e: *const ast.Expr, expected: Type, depth: u32) error{OutOfMemory}!ConstResult {
         self.const_steps += 1;
         if (depth > max_const_depth or self.const_steps > max_const_steps) return .{ .failed = .{ .span = e.span, .message = "constant preparation limit exceeded" } };
+        if (setConstructor(e) != null and self.lookup("set") == null) return self.constSet(e, expected, depth);
         if (e.kind == .list and e.kind.list.len == 0 and self.isList(expected)) {
             return .{ .value = .{ .list = .{ .ty = expected, .values = &.{} } } };
         }
@@ -6146,6 +6154,41 @@ const Checker = struct {
         return self.constExpr(e, depth);
     }
 
+    fn constSet(self: *Checker, e: *const ast.Expr, expected: ?Type, depth: u32) error{OutOfMemory}!ConstResult {
+        const outside: ConstResult = .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } };
+        if (setConstructor(e) != .from) return outside;
+        const expression = unparen(unparen(e).kind.method.args[0]);
+        const expected_item = self.setContext(expected);
+        const expected_list = if (expected_item) |item| try self.listOf(item) else null;
+        const input = if (expected_list != null and expression.kind == .list) input: {
+            const item = expected_item.?;
+            const values = try self.arena.alloc(ConstValue, expression.kind.list.len);
+            for (expression.kind.list, values) |value, *out| {
+                const constant = try self.constExpr(value, depth + 1);
+                if (constant == .failed) return constant;
+                out.* = if (item == .uint and constant.value == .int and constant.value.int >= 0)
+                    .{ .uint = @intCast(constant.value.int) }
+                else
+                    constant.value;
+                if (out.typeOf() != item) return .{ .failed = .{ .span = value.span, .message = "constant value does not match its expected type" } };
+            }
+            break :input ConstValue{ .list = .{ .ty = expected_list.?, .values = values } };
+        } else input: {
+            const constant = try self.constExpr(expression, depth + 1);
+            if (constant == .failed) return constant;
+            if (constant.value != .list) return outside;
+            if (expected_list != null and constant.value.typeOf() != expected_list.?) return .{ .failed = .{
+                .span = expression.span,
+                .message = if (expression.kind == .name) "constant reference does not match its expected type" else "constant value does not match its expected type",
+            } };
+            break :input constant.value;
+        };
+        const list = input.list;
+        const element = self.itemOf(list.ty);
+        if (!element.isSetItem()) return outside;
+        return .{ .value = .{ .set = .{ .ty = try self.facts.table.set(self.arena, element), .list = list.ty, .values = list.values } } };
+    }
+
     fn constExpr(self: *Checker, e: *const ast.Expr, depth: u32) error{OutOfMemory}!ConstResult {
         self.const_steps += 1;
         if (depth > max_const_depth or self.const_steps > max_const_steps) {
@@ -6161,6 +6204,7 @@ const Checker = struct {
             .duration => |v| return .{ .value = .{ .duration = v } },
             .regex => |v| return .{ .value = .{ .regex = v } },
             .string => |v| return .{ .value = .{ .str = v } },
+            .bytes => |v| return .{ .value = .{ .bytes = v } },
             .path => |v| return .{ .value = .{ .path = v } },
             .boolean => |v| return .{ .value = .{ .boolean = v } },
             .null => return .{ .value = .null },
@@ -6260,10 +6304,11 @@ const Checker = struct {
                         .duration => |v| v == rhs.duration,
                         .regex => return outside,
                         .record => return unsupported_form,
-                        .list => return unsupported_form,
+                        .list, .set => return unsupported_form,
                         .uint_list => |v| std.mem.eql(u64, v.values, rhs.uint_list.values),
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
+                        .bytes => |v| std.mem.eql(u8, v, rhs.bytes),
                         .path => |v| std.mem.eql(u8, v, rhs.path),
                         .enum_value => |v| v.ty == rhs.enum_value.ty and v.index == rhs.enum_value.index,
                         .null => true,
@@ -6272,8 +6317,12 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
-            .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .bytes, .variant, .variant_payload => return unsupported_form,
+            .method => {
+                if (setConstructor(e) == null or self.lookup("set") != null) return outside;
+                return self.constSet(e, null, depth);
+            },
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread => return outside,
+            .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside
@@ -6444,7 +6493,7 @@ const Checker = struct {
         const ty = if (declared != null and l.value.kind == .record and self.facts.table.view().isRecord(declared.?)) blk: {
             try self.checkArgAs(l.value, declared.?);
             break :blk self.facts.types[l.value.id];
-        } else try self.checkExpr(l.value);
+        } else try self.checkExprExpected(l.value, if (setExpression(l.value)) declared else null);
         if (declared) |want| if (!(want == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
     }
 
@@ -6673,14 +6722,19 @@ const Checker = struct {
         return self.checkExprExpected(e, null);
     }
 
-    fn checkExprExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
-        const eager = switch (e.kind) {
+    fn eagerRecoveryExpr(self: *Checker, e: *const ast.Expr) bool {
+        return switch (e.kind) {
             .call, .@"try", .index, .field, .paren => true,
-            .binary => e.isEmptyListMembership(),
+            .binary => |b| e.isEmptyListMembership() or (b.op.isSetSymbol() and
+                (self.eagerRecoveryExpr(b.lhs) or !self.callsProc(b.lhs)) and
+                (self.eagerRecoveryExpr(b.rhs) or !self.callsProc(b.rhs))),
             .method => |method| method.receiver.kind == .name and self.lookup(method.receiver.kind.name) == null and isStandardModule(method.receiver.kind.name),
             else => false,
         };
-        if (self.ctx.in_recovery and !eager and self.callsProc(e)) {
+    }
+
+    fn checkExprExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
+        if (self.ctx.in_recovery and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
             try self.unsupported(e.span, "a proc call in a try block");
             return .poison;
         }
@@ -7007,7 +7061,7 @@ const Checker = struct {
                 } else try self.mismatch(u.operand.span, want, ty);
                 return want;
             },
-            .binary => |b| return self.binaryType(e, b),
+            .binary => |b| return self.binaryType(e, b, result_expected),
             .call => |call| return self.callType(e, call, result_expected),
             .list => |items| return self.listType(e, items),
             .collect => |body| return self.collectType(e, body),
@@ -7078,7 +7132,7 @@ const Checker = struct {
                     }
                 }
                 const descriptor = self.facts.table.desc(value);
-                if (value != .unit and !value.isScalar() and descriptor != .list and descriptor != .result and descriptor != .typed_result) {
+                if (value != .unit and !value.isScalar() and descriptor != .list and descriptor != .set and descriptor != .result and descriptor != .typed_result) {
                     try self.unsupported(e.span, "this try success type");
                     return .poison;
                 }
@@ -9087,7 +9141,7 @@ const Checker = struct {
                     try self.unsupported(arg.span, "argument spreads");
                     return .poison;
                 };
-                return self.moduleCall(e, m, propagated);
+                return self.moduleCall(e, m, propagated, expected);
             };
             if (binding.ref == .callable and std.mem.eql(u8, m.name, "call")) {
                 self.facts.builtins[e.id] = .module_call;
@@ -10095,7 +10149,7 @@ const Checker = struct {
         return self.facts.table.result(self.arena, result);
     }
 
-    fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
+    fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
         if (std.mem.eql(u8, module, "module") and std.mem.eql(u8, m.name, "load")) {
             if (self.ctx.in_default) return self.unsupportedTypeExpr(e, "loading a module in a default expression");
@@ -10175,23 +10229,47 @@ const Checker = struct {
             self.facts.builtins[e.id] = .fs_cwd;
             return self.facts.table.result(self.arena, .path);
         }
-        if (setConstructor(e) and !propagated) {
-            const expected = self.facts.table.desc(self.list_expected orelse .poison);
+        if (!propagated) if (setConstructor(e)) |constructor| {
+            const expected = self.setContext(result_expected orelse self.list_expected);
             self.list_expected = null;
+            if (constructor == .empty) {
+                const item = expected orelse {
+                    try self.diags.add(.{
+                        .code = "check.local-inference",
+                        .message = "the empty set needs an element type",
+                        .span = e.span,
+                        .label = "annotate the binding as `Set[T]`, or write this where a `Set[T]` is expected",
+                    });
+                    return .poison;
+                };
+                self.facts.builtins[e.id] = .set_empty;
+                return self.facts.table.set(self.arena, item);
+            }
             const argument = unparen(m.args[0]);
-            if (expected == .set and argument.kind == .list and (argument.kind.list.len == 0 or expected.set == .uint)) {
-                self.list_expected = try self.listOf(expected.set);
+            if (expected) |item| {
+                if (argument.kind == .list) self.list_expected = try self.listOf(item);
             }
             const input = try self.checkExpr(m.args[0]);
             if (input == .poison) return .poison;
-            const descriptor = self.facts.table.desc(input);
-            if (descriptor != .list or !descriptor.list.isSetItem()) {
-                try self.unsupported(e.span, "set.from with this input type");
+            if (!self.isList(input)) {
+                const message = try self.diags.fmt("`set.from` requires a list, not {s}", .{try self.typeName(input)});
+                try self.err("check.type-mismatch", message, argument.span, message);
+                return .poison;
+            }
+            const item = self.itemOf(input);
+            if (expected) |want| {
+                if (item != want) {
+                    try self.mismatch(argument.span, (try self.listOf(want)).?, input);
+                    return .poison;
+                }
+            }
+            if (!item.isSetItem()) {
+                try self.rejectSetElement(item, argument.span);
                 return .poison;
             }
             self.facts.builtins[e.id] = .set_from;
-            return self.facts.table.set(self.arena, descriptor.list);
-        }
+            return self.facts.table.set(self.arena, item);
+        };
         if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "concat") and !propagated) {
             var argument: ?*const ast.Expr = null;
             var positional: usize = 0;
@@ -11268,7 +11346,28 @@ const Checker = struct {
         };
     }
 
-    fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype) error{OutOfMemory}!Type {
+    fn setContext(self: *Checker, expected: ?Type) ?Type {
+        const want = expected orelse return null;
+        const view = self.facts.table.view();
+        const descriptor = view.desc(view.present(want));
+        return if (descriptor == .set) descriptor.set else null;
+    }
+
+    fn rejectSetElement(self: *Checker, item: Type, span: Span) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("Set elements require Str, Int, UInt, Bool, Bytes, Path, or Duration, not {s}", .{try self.typeName(item)});
+        try self.err("check.set-element-type", message, span, message);
+    }
+
+    fn rejectSetOperand(self: *Checker, op: ast.BinaryOp, actual: Type, at: Span, left: bool) error{OutOfMemory}!void {
+        if (actual == .poison) return;
+        const message = if (left and actual == .bool)
+            try self.diags.fmt("`{s}` joins two sets; the boolean operator is `{s}`", .{ op.text(), if (op == .set_union) "or" else "and" })
+        else
+            try self.diags.fmt("`{s}` requires two sets, not {s}", .{ op.text(), try self.typeName(actual) });
+        try self.err("check.set-operator", message, at, message);
+    }
+
+    fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
         if (b.op == .fallback and b.rhs.kind == .block and b.rhs.kind.block.fallback_handler) return self.transferFallbackType(b.lhs, b.rhs);
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
             if (operand.kind == .aggregate_pipeline or operand.kind == .sort_pipeline or operand.kind == .count_pipeline or operand.kind == .key_pipeline or
@@ -11304,9 +11403,10 @@ const Checker = struct {
         if (b.lhs.kind == .variant) if (right_first) |ty| {
             self.variant_expected = ty;
         };
+        const set_expected = if ((b.op.isSetSymbol() or b.op == .sub) and self.setContext(result_expected) != null) result_expected else null;
         const left_expected = if (right_first) |ty|
             if (freshTextErr(b.lhs) and self.isTextFailureResult(ty)) ty else null
-        else null;
+        else set_expected;
         var lhs = try self.checkOperandExpected(b.lhs, left_expected);
         if (e.isEmptyListMembership() and !self.facts.table.isOpen(lhs)) {
             self.list_expected = try self.facts.table.list(self.arena, .any);
@@ -11356,8 +11456,10 @@ const Checker = struct {
                 }
             }
             const result = self.facts.table.desc(lhs);
-            const right_expected = if (equality and ((freshTextErr(b.rhs) and self.isTextFailureResult(lhs)) or
-                (result == .result and namedErrorConstructor(b.rhs)))) lhs else null;
+            const right_expected = if ((b.op.isSetSymbol() or b.op == .sub or (equality and setFromEmptyList(b.rhs))) and result == .set)
+                lhs
+            else if (equality and ((freshTextErr(b.rhs) and self.isTextFailureResult(lhs)) or
+                (result == .result and namedErrorConstructor(b.rhs)))) lhs else set_expected;
             break :rhs if (right_first) |ty| ty else try self.checkOperandExpected(b.rhs, right_expected);
         };
         if (before_fallback) |state| self.restoreProofState(state);
@@ -11388,6 +11490,19 @@ const Checker = struct {
         }
         lhs = try self.solver.substitute(lhs, &.{}, &.{});
         rhs = try self.solver.substitute(rhs, &.{}, &.{});
+        if (b.op.isSetSymbol() or (b.op == .sub and self.facts.table.desc(lhs) == .set)) {
+            const left_is_set = self.facts.table.desc(lhs) == .set;
+            if (!left_is_set) {
+                try self.rejectSetOperand(b.op, lhs, b.lhs.span, true);
+                return .poison;
+            }
+            if (b.op.isSetSymbol() and self.facts.table.desc(rhs) != .set) {
+                try self.rejectSetOperand(b.op, rhs, b.rhs.span, false);
+            } else {
+                try self.mismatch(b.rhs.span, lhs, rhs);
+            }
+            return lhs;
+        }
         const returned = if (self.return_expression) |position| (if (position.id == e.id) position.expected else null) else null;
         if (returned == .uint and b.op == .div and self.facts.table.desc(lhs) == .variable and
             (rhs == .int or self.facts.table.desc(rhs) == .variable))
@@ -11668,6 +11783,7 @@ const Checker = struct {
                 try self.mismatch(b.rhs.span, lhs, rhs);
                 return lhs;
             },
+            .set_union, .set_intersect => unreachable,
             .sub, .mul, .div, .rem => {
                 const want: Type = if (b.op != .rem and lhs == .float) .float else if (lhs == .uint) .uint else .int;
                 try self.mismatch(b.lhs.span, want, lhs);
@@ -12646,7 +12762,7 @@ const Checker = struct {
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
         const context = resultConstructor(arg) or arg.kind == .if_expr or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
-            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays;
+            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child);
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);
@@ -15847,12 +15963,28 @@ fn isNullList(expression: *const ast.Expr) bool {
     return true;
 }
 
-fn setConstructor(expression: *const ast.Expr) bool {
+const SetConstructor = enum { empty, from };
+
+fn setConstructor(expression: *const ast.Expr) ?SetConstructor {
     const e = unparen(expression);
-    if (e.kind != .method) return false;
+    if (e.kind != .method) return null;
     const method = e.kind.method;
-    return method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "set") and
-        std.mem.eql(u8, method.name, "from") and method.args.len == 1 and method.named.len == 0;
+    if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "set") or method.named.len != 0) return null;
+    if (std.mem.eql(u8, method.name, "empty") and method.args.len == 0) return .empty;
+    if (std.mem.eql(u8, method.name, "from") and method.args.len == 1) return .from;
+    return null;
+}
+
+fn setFromEmptyList(e: *const ast.Expr) bool {
+    const value = unparen(e);
+    if (setConstructor(value) != .from) return false;
+    const input = unparen(value.kind.method.args[0]);
+    return input.kind == .list and input.kind.list.len == 0;
+}
+
+fn setExpression(e: *const ast.Expr) bool {
+    const value = unparen(e);
+    return setConstructor(value) != null or (value.kind == .binary and (value.kind.binary.op.isSetSymbol() or value.kind.binary.op == .sub));
 }
 
 fn freshTextErr(expression: *const ast.Expr) bool {
