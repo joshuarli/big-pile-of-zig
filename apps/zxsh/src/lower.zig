@@ -3160,6 +3160,11 @@ const Lowerer = struct {
                 const target = try self.expr(x.target);
                 if (x.access == .guarded) {
                     const guard = try self.beginGuardedSelection(target, self.typeOf(e), x.target.span);
+                    if (self.facts.table.desc(self.slots.items[guard.present]) == .map) {
+                        const item = self.facts.table.desc(self.slots.items[guard.present]).map.value;
+                        const selected = try self.mapLookup(.map_index, guard.present, x.index, item, try self.span(e.span));
+                        return self.finishGuardedSelection(guard, selected);
+                    }
                     const item = self.facts.table.item(self.slots.items[guard.present]);
                     const index = try self.expr(x.index);
                     const selected = try self.temp(item);
