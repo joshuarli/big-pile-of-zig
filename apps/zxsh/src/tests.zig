@@ -2236,6 +2236,24 @@ test "allocation failures release worker frames and partial worker results" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
 }
 
+test "allocation failure releases an owned par-map fault" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc check(n: Int) [error] -> Int {
+        \\  let details = f"input {n} was zero"
+        \\  assert n != 0, details
+        \\  n
+        \\}
+        \\let values = [0] |> par-map(jobs: 2) { |item| check(item) }
+        \\print values[0]
+        \\
+    ;
+    const p = try zxsh.prepare(state.allocator(), "worker-fault.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 3 });
+}
+
 test "a worker refuses typed Result propagation to its enclosing function" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
