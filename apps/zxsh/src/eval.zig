@@ -839,6 +839,7 @@ const WorkerFault = struct {
 const RecoverableError = struct {
     detail: FailureDetail,
     error_variant: ?ErrorVariantIdentity = null,
+    typed: ?*TypedError = null,
     kind: ResultFailureKind = .validation,
     label: ?[]const u8 = null,
     origin: ?u32 = null,
@@ -1133,6 +1134,11 @@ const Machine = struct {
     returned: ?Slot = null,
     /// Reuse one released success box for the next result.
     spare_success: ?*ResultSuccess = null,
+    /// Captured typed payloads stay alive until the machine is torn down. A
+    /// cleanup failure may be routed through several unwind jobs before it is
+    /// either recovered or discarded, so tying this reference to one job
+    /// would make ownership depend on every unwind branch.
+    retained_recovery_payloads: std.ArrayList(*TypedError) = .empty,
 
     /// Releases every value still held, by any frame or global.
     fn deinit(self: *Machine) void {
@@ -1151,6 +1157,8 @@ const Machine = struct {
         if (self.returned) |value| self.release(value);
         for (self.children.items) |child| self.release(.{ .module_handle = child });
         self.children.deinit(self.heap);
+        for (self.retained_recovery_payloads.items) |typed| self.release(.{ .typed_error = typed });
+        self.retained_recovery_payloads.deinit(self.heap);
         if (self.spare_success) |box| self.heap.destroy(box);
         self.* = undefined;
     }
@@ -2836,6 +2844,7 @@ const Machine = struct {
                     },
                 },
                 .error_variant = failure.errorVariant(),
+                .typed = failure.typed,
                 .facets = failure.facets,
                 .kind = failure.kind,
                 .label = failure.kind_label,
@@ -2872,6 +2881,11 @@ const Machine = struct {
             .identity = identity,
             .recoverable = recoverable,
             .observed_error = observed_error,
+        };
+        if (recoverable) |error_value| if (error_value.typed) |typed| {
+            const retained = share(.{ .typed_error = typed }).typed_error;
+            errdefer self.release(.{ .typed_error = retained });
+            try self.retained_recovery_payloads.append(self.heap, retained);
         };
         if (self.failure.? == .result_failure) self.release(.{ .result_fail = self.failure.?.result_failure });
         self.failure = null;
@@ -3225,6 +3239,7 @@ const Machine = struct {
                         result.* = .{
                             .detail = error_value.detail,
                             .recovered_variant = error_value.error_variant,
+                            .typed = if (error_value.typed) |typed| share(.{ .typed_error = typed }).typed_error else null,
                             .facets = error_value.facets,
                             .kind = error_value.kind,
                             .kind_label = error_value.label,

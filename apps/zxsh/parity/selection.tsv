@@ -2073,3 +2073,4 @@ local/retry-context-nominal-fields	local:cases/retry-context-nominal-fields.xsh	
 local/retry-nominal-context-immediate	local:cases/retry-nominal-context-immediate.xsh	[]
 local/retry-context-calls-stored	local:cases/retry-context-calls-stored.xsh	[]
 local/retry-context-calls-immediate	local:cases/retry-context-calls-immediate.xsh	[]
+local/try-retain-nominal-error-fields	local:cases/try-retain-nominal-error-fields.xsh	[]
