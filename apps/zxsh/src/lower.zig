@@ -42,6 +42,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .module_handle => |contract| .{ .module_handle = contract },
         .function_ref => |declaration| .{ .function_ref = declaration },
         .list => |t| .{ .list = t },
+        .nonempty => |t| .{ .nonempty = t },
         .set => |t| .{ .set = t },
         .stream => |t| .{ .stream = t },
         .result => |t| .{ .result = t },
@@ -2669,7 +2670,7 @@ const Lowerer = struct {
                 const target = try self.expr(x.target);
                 if (x.access == .guarded) {
                     const guard = try self.beginGuardedSelection(target, self.typeOf(e), x.target.span);
-                    const item = self.facts.table.desc(self.slots.items[guard.present]).list;
+                    const item = self.facts.table.item(self.slots.items[guard.present]);
                     const index = try self.expr(x.index);
                     const selected = try self.temp(item);
                     try self.emit(.{ .op = .list_index, .a = selected, .b = guard.present, .c = index, .span = try self.span(e.span) });

@@ -2524,9 +2524,9 @@ const Machine = struct {
                     const destination_desc = view.desc(wanted);
                     const returns_result = destination_desc == .result;
                     const schema_type = if (returns_result) destination_desc.result else wanted;
-                    if (view.isRecord(schema_type)) {
+                    if (view.isRecord(schema_type) or view.desc(schema_type) == .nonempty) {
                         var path: SchemaPath = .{};
-                        if (try self.recordSchemaFailure(s[inst.b], schema_type, &path, 0)) |failure| {
+                        if (try self.valueSchemaFailure(s[inst.b], schema_type, &path, 0)) |failure| {
                             const failure_path = if (failure.path.len == 0) "$" else failure.path;
                             const message = if (failure.missing) blk: {
                                 break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: missing required field {s}", .{ failure_path, failure.missing_field });
@@ -3842,6 +3842,7 @@ const Machine = struct {
                 .typed_result => v == .result_ok or v == .result_fail,
                 .error_family => v == .typed_error and v.typed_error.family == t,
                 .list => v == .list,
+                .nonempty => v == .list and v.list.items.items.len != 0,
                 .set => v == .set,
                 .stream => v == .stream,
                 .map => v == .map,
@@ -3908,8 +3909,8 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         switch (view.desc(wanted)) {
             .record => return self.recordSchemaFailure(value, wanted, path, depth),
-            .list => |item_ty| {
-                if (value != .list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+            .list, .nonempty => |item_ty| {
+                if (value != .list or (view.desc(wanted) == .nonempty and value.list.items.items.len == 0)) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
                 for (value.list.items.items, 0..) |item, i| {
                     const previous_len = path.len;
                     path.push(.{ .index = i });

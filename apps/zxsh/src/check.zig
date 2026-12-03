@@ -409,7 +409,7 @@ const ReceiverMethod = enum {
             .trim, .count_lines => receiver == .str or receiver == .bytes,
             .find => receiver == .str,
             .len => receiver == .bytes or switch (table.desc(receiver)) {
-                .list, .map => true,
+                .list, .nonempty, .map => true,
                 else => false,
             },
         };
@@ -850,6 +850,7 @@ const Binding = struct {
     missing_collection_contract: bool = false,
     unproduced_pipeline_list: bool = false,
     nonempty_list: bool = false,
+    nonempty_from_mutable: bool = false,
     contract: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
     inferred_method_result: bool = false,
@@ -3362,6 +3363,12 @@ const Checker = struct {
             if (item == .poison) return .poison;
             return self.facts.table.result(self.arena, item);
         }
+        if (std.mem.eql(u8, t.name, "NonEmpty") and t.args.len == 1) {
+            const item = try self.resolveType(t.args[0]);
+            if (item == .poison) return .poison;
+            if (item == .unit) return self.unsupportedType(t, "a NonEmpty list of Unit");
+            return self.facts.table.nonempty(self.arena, item);
+        }
         if (self.resolving_stream_signature and std.mem.eql(u8, t.name, "Stream") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
@@ -4420,6 +4427,9 @@ const Checker = struct {
                     const binding = &scope.items[scope.items.len - 1];
                     binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
                     binding.nonempty_list = nonempty_list;
+                    if (self.facts.table.desc(ty) == .nonempty and unparen(l.value).kind == .name) {
+                        if (self.lookup(unparen(l.value).kind.name)) |source| binding.nonempty_from_mutable = source.mutable or source.nonempty_from_mutable;
+                    }
                     binding.missing_collection_contract = l.ty == null and !l.mutable and self.missingCollectionContract(l.value);
                     binding.exported = l.exported;
                     binding.generic_origin = if (l.ty) |annotation| try self.genericOrigin(annotation) else try self.expressionOrigin(l.value);
@@ -4446,6 +4456,9 @@ const Checker = struct {
                 if (a.target) |target| {
                     try self.checkPlaceAssignment(stmt, a.name, a.name_span, target, a.op, a.value);
                     return;
+                }
+                if (self.lookup(a.name)) |target| {
+                    if (a.op != .set and self.facts.table.desc(target.ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
                 }
                 if (a.value.kind == .list or unparen(a.value).kind == .collect) {
                     if (self.lookup(a.name)) |target| self.list_expected = target.ty;
@@ -6111,6 +6124,7 @@ const Checker = struct {
                 const tested = try self.resolveType(x.ty);
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
+                if (view.desc(tested) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty type pattern");
                 if (x.error_variant) |name| {
                     const result = view.desc(value);
                     const family = view.desc(tested);
@@ -7593,6 +7607,11 @@ const Checker = struct {
         self.list_expected = null;
         const surrounding = self.literalContext(e);
         if (items.len == 0) {
+            if (expected) |t| if (self.facts.table.desc(t) == .nonempty) {
+                const message = try self.diags.fmt("an empty list literal is not a {s}", .{try self.typeName(t)});
+                try self.err("check.validated-literal", message, e.span, "write at least one element outside an `@` splice");
+                return .poison;
+            };
             if (expected) |t| if (self.isList(t)) return t;
             if (self.erased_record_literal_depth != 0) return (try self.listOf(.any)).?;
             if (surrounding) |scope| {
@@ -7603,7 +7622,11 @@ const Checker = struct {
             return .poison;
         }
         if (expected) |t| if (self.isList(t)) {
+            if (self.facts.table.desc(t) == .nonempty) for (items) |item| {
+                if (item.kind == .spread) return self.unsupportedTypeExpr(e, "a NonEmpty literal with a splice");
+            };
             const want = self.itemOf(t);
+            if (want == .uint and self.facts.table.desc(t) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty UInt literal");
             if (want == .uint) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(.int)).?);
             for (items) |item| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
@@ -9522,8 +9545,7 @@ const Checker = struct {
             const info = self.facts.funcs[self.ctx.func.?];
             break :blk .{ .effects = info.effects, .sites = info.sites.items.len };
         } else null;
-        // An empty list beside a list takes that list's type.
-        if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = lhs;
+        if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = if (self.facts.table.desc(lhs) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(lhs)) else lhs;
         if (b.rhs.kind == .variant and b.op.isEquality()) self.variant_expected = lhs;
         // The right operand of `and` runs only where the left held, and of
         // `or` only where it failed, so it sees those facts.
@@ -9828,6 +9850,11 @@ const Checker = struct {
             },
             .add => {
                 if (self.isList(lhs)) {
+                    if (self.isList(rhs) and self.itemOf(lhs) == self.itemOf(rhs)) {
+                        if (self.facts.table.desc(lhs) == .nonempty) return lhs;
+                        if (self.facts.table.desc(rhs) == .nonempty) return rhs;
+                        return lhs;
+                    }
                     try self.mismatch(b.rhs.span, lhs, rhs);
                     return lhs;
                 }
@@ -11009,7 +11036,13 @@ const Checker = struct {
         return .{ .params = params, .ret = ret };
     }
 
-    /// A call of callable `index` with `args`, wherever it was named.
+    fn mutableNonemptyArgument(self: *Checker, expression: *const ast.Expr) bool {
+        const value = unparen(expression);
+        if (value.kind != .name) return false;
+        const binding = self.lookup(value.kind.name) orelse return false;
+        return self.facts.table.desc(binding.ty) == .nonempty and (binding.mutable or binding.nonempty_from_mutable);
+    }
+
     fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, contract: ?ContractExport, expected_result: ?Type) error{OutOfMemory}!Type {
         var expanded: std.ArrayList(*ast.Expr) = .empty;
         var changed = false;
@@ -11095,6 +11128,16 @@ const Checker = struct {
             for (named) |arg| _ = try self.checkExpr(arg.value);
             try self.unsupported(e.span, if (info.signature == .active) "recursion with an inferred signature" else "a call before an inferred signature declaration");
             return .poison;
+        }
+        if (info.scheme != null) {
+            for (args) |arg| if (self.mutableNonemptyArgument(arg)) {
+                try self.unsupported(arg.span, "a mutable NonEmpty value passed to an inferred callable");
+                return .poison;
+            };
+            for (named) |arg| if (self.mutableNonemptyArgument(arg.value)) {
+                try self.unsupported(arg.value.span, "a mutable NonEmpty value passed to an inferred callable");
+                return .poison;
+            };
         }
         self.facts.calls[e.id] = index;
         const specialization = try self.instantiateCallable(e, index, info, info.ret);

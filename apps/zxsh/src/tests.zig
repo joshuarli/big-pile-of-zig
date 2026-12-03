@@ -446,6 +446,55 @@ test "the verifier rejects a float constant with an invalid pool index or destin
     try expectRejected(arena, bad_type.program(), "bad const_float");
 }
 
+test "mutable NonEmpty values are refused at inferred calls" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "pure length(values) { values.len() }\nvar original: NonEmpty[Int] = [1]\nlet copy: NonEmpty[Int] = original\nlet _ = length(copy)\n";
+    switch (try zxsh.prepare(arena, "test.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            const refused = for (result.diagnostics) |diagnostic| {
+                if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported") and std.mem.indexOf(u8, diagnostic.message, "mutable NonEmpty value passed to an inferred callable") != null) break true;
+            } else false;
+            try testing.expect(refused);
+        },
+    }
+}
+
+test "the verifier rejects an empty NonEmpty list" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let values: NonEmpty[Int] = [1]\nlet empty: List[Int] = []\n");
+    var m = try Mutable.init(arena, p);
+    const f = m.functions[0];
+    const view: ir.types.View = .{ .descs = p.types };
+    var nonempty: ?usize = null;
+    var empty: ?u32 = null;
+    var empty_slot: ?u32 = null;
+    for (m.code[f.code.start..f.code.end()], f.code.start..) |inst, at| {
+        if (inst.op != .list_new) continue;
+        const ty = p.slot_types[f.slots.start + inst.a];
+        if (view.desc(ty) == .nonempty) nonempty = at else if (view.desc(ty) == .list) {
+            empty = inst.b;
+            empty_slot = inst.a;
+        }
+    }
+    const constructor = nonempty orelse return error.TestUnexpectedResult;
+    m.code[constructor].b = empty orelse return error.TestUnexpectedResult;
+    try expectRejected(arena, m.program(), "an empty NonEmpty list");
+    var tail = try Mutable.init(arena, p);
+    tail.code[constructor].op = .list_tail;
+    tail.code[constructor].b = tail.code[constructor].a;
+    try expectRejected(arena, tail.program(), "an operation cannot establish a NonEmpty value");
+    var concat = try Mutable.init(arena, p);
+    concat.code[constructor].op = .list_concat;
+    concat.code[constructor].b = empty_slot orelse return error.TestUnexpectedResult;
+    concat.code[constructor].c = empty_slot orelse return error.TestUnexpectedResult;
+    try expectRejected(arena, concat.program(), "bad list_concat");
+}
+
 test "the verifier rejects a list spread with incompatible items" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

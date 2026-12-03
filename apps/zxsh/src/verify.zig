@@ -428,6 +428,12 @@ fn operands(p: ir.Program, index: u32) ?[]const u32 {
 fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const bool) error{OutOfMemory}!?[]const u8 {
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
+    if (writes(inst)) |destination| {
+        if (s.typeOf(destination)) |ty| if (s.table().desc(ty) == .nonempty) switch (inst.op) {
+            .list_new, .list_set, .copy, .load_global, .call, .field_get, .list_get, .list_index, .list_place_get, .result_value, .result_unwrap, .unwrap, .list_concat, .list_shuffle, .list_sort, .any_require => {},
+            else => return "an operation cannot establish a NonEmpty value",
+        };
+    }
     if (f.kind == .stream) switch (inst.op) {
         .resource_enter, .resource_leave => return "unsupported stream control flow",
         else => {},
@@ -1041,7 +1047,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const from = s.typeOf(inst.b) orelse return "bad is_type";
             if (!s.is(inst.a, .bool) or (!s.table().isUnion(from) and from != .any)) return "bad is_type";
             const member: ir.Type = @enumFromInt(inst.c);
-            if (!s.table().valid(member) or s.table().desc(member) == .module_handle) return "bad is_type member";
+            if (!s.table().valid(member) or s.table().desc(member) == .module_handle or s.table().desc(member) == .nonempty) return "bad is_type member";
             if (s.table().desc(member) == .function_ref) return "bad is_type member";
             if (from != .any and std.mem.indexOfScalar(ir.Type, s.table().desc(from).@"union", member) == null) return "is_type tests for a type that is not a member";
         },
@@ -1058,6 +1064,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .list_new => {
             if (!s.list(inst.a)) return "list_new into a non-list slot";
             const items = operands(p, inst.b) orelse return "list_new operands out of bounds";
+            if (s.table().desc(s.typeOf(inst.a).?) == .nonempty and items.len == 0) return "an empty NonEmpty list";
             for (items) |item| if (!s.flows(item, s.item(inst.a))) return "list_new item of the wrong type";
         },
         .map_new => {
@@ -1146,7 +1153,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.c >= fields.len or !s.flows(args[1], fields[inst.c].ty)) return "bad field_set";
         },
         .list_concat => {
-            if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.is(inst.c, s.typeOf(inst.a).?)) return "bad list_concat";
+            if (!s.list(inst.a) or !s.list(inst.b) or !s.list(inst.c) or s.item(inst.a) != s.item(inst.b) or s.item(inst.a) != s.item(inst.c)) return "bad list_concat";
+            if (s.table().desc(s.typeOf(inst.a).?) == .nonempty and s.table().desc(s.typeOf(inst.b).?) != .nonempty and s.table().desc(s.typeOf(inst.c).?) != .nonempty) return "bad list_concat";
         },
         .list_extend => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().assignable(s.item(inst.b), s.item(inst.a))) return "bad list_extend",
         .extrema_choose => {
