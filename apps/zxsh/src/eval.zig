@@ -1142,10 +1142,6 @@ const Machine = struct {
         }
         const cutoff = stage.cutoff.load(.acquire);
         for (workers) |*worker| {
-            if (worker.canceled) continue;
-            if (worker.failure == null or worker.index == cutoff) try self.host.err.writeAll(worker.diagnostics.written());
-        }
-        for (workers) |*worker| {
             if (worker.index != cutoff) continue;
             switch (worker.failure orelse continue) {
                 error.Failed => {
@@ -1158,6 +1154,7 @@ const Machine = struct {
             }
         }
         for (output) |value| result.items.appendAssumeCapacity(try self.transferSlot(value, inst.span));
+        for (workers) |*worker| try self.host.err.writeAll(worker.diagnostics.written());
         return result;
     }
 
