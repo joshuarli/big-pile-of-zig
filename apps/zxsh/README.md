@@ -577,7 +577,8 @@ recursive numeric return can constrain that element through addition.
 Multiplication with an `Int` operand returns `Int` for an inferred integer
 operand and `Duration` for an inferred duration operand.
 An immutable alias of a named pure function or proc preserves its argument
-labels, rest parameters and captures. It can name a declaration in the
+labels, defaults, rest parameters and captures. An exported alias can be
+called through a static import. An alias can name a declaration in the
 same module or select an export by field from a static import without a
 module contract. Indexing and `.get(key)?` also select exports with a
 string literal or a `const` string. The `?` form checks the enclosing
