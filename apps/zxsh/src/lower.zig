@@ -1662,45 +1662,16 @@ const Lowerer = struct {
             .normal => {},
             .call, .stream => |binding| try self.bindPreparedDefaults(sources, out, binding),
         }
-        for (sources, out) |source, *slot| slot.* = if (slot.* != ir.none) slot.* else switch (source) {
+        for (sources, out, 0..) |source, *slot, position| slot.* = if (slot.* != ir.none) slot.* else switch (source) {
             .positional => |i| given[i],
             .named => |k| by_name[k],
             .callee_default => ir.none,
             .default => |default| blk: {
-                const has_locals = self.facts.default_locals.contains(default.id);
-                const owner = if (self.pending_default_return) |target| owner: {
-                    const info = self.facts.funcs[self.facts.instances.items[target.owner].func];
-                    for (info.decl.params) |parameter| if (parameter.default == default) break :owner target.owner;
-                    break :owner null;
-                } else null;
-                const can_frame = if (has_locals or self.default_depth >= 32) try self.canFrameDefault(default) else false;
-                if (has_locals and (owner == null or !can_frame)) {
-                    try self.diags.add(.{ .code = "zxsh.unsupported", .message = "local bindings in this parameter default are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
-                    return error.Reported;
-                }
-                if (can_frame) {
-                    const ty = self.typeOf(default);
-                    const result = try self.temp(ty);
-                    const instruction = self.here();
-                    try self.emit(.{ .op = .call, .a = result, .b = ir.none, .c = try self.list(&.{}), .span = try self.span(default.span) });
-                    try self.default_frames.append(self.arena, .{ .parent = @intCast(self.functions.items.len), .instruction = instruction, .value = default, .ty = ty, .owner = owner });
-                    break :blk result;
-                }
-                if (self.default_depth == 64) {
-                    try self.diags.add(.{ .code = "zxsh.unsupported", .message = "deeply nested parameter defaults are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
-                    return error.Reported;
-                }
-                self.default_depth += 1;
-                defer self.default_depth -= 1;
-                const saved_return = self.active_default_return;
-                self.active_default_return = self.pending_default_return;
-                defer self.active_default_return = saved_return;
-                if (self.active_default_return) |target| target.recovery = self.recovery;
-                const value = try self.expr(default);
-                if (value != ir.none or self.typeOf(default) != .unit) break :blk value;
-                const unit = try self.temp(.unit);
-                try self.emit(.{ .op = .const_unit, .a = unit });
-                break :blk unit;
+                const value = try self.lowerArgumentDefault(default);
+                if (mode != .call or value == ir.none) break :blk value;
+                const binding = mode.call;
+                const parameter = binding.callee.params.len - sources.len + position;
+                break :blk try self.materializeCallArgument(value, binding.callee, parameter, try self.span(default.span), .parameter_default);
             },
             .empty_collection => |ty| blk: {
                 const result = try self.temp(irType(ty));
@@ -1734,6 +1705,43 @@ const Lowerer = struct {
             },
         };
         return out;
+    }
+
+    fn lowerArgumentDefault(self: *Lowerer, default: *const ast.Expr) Error!u32 {
+        const has_locals = self.facts.default_locals.contains(default.id);
+        const owner = if (self.pending_default_return) |target| owner: {
+            const info = self.facts.funcs[self.facts.instances.items[target.owner].func];
+            for (info.decl.params) |parameter| if (parameter.default == default) break :owner target.owner;
+            break :owner null;
+        } else null;
+        const can_frame = if (has_locals or self.default_depth >= 32) try self.canFrameDefault(default) else false;
+        if (has_locals and (owner == null or !can_frame)) {
+            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "local bindings in this parameter default are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
+            return error.Reported;
+        }
+        if (can_frame) {
+            const ty = self.typeOf(default);
+            const result = try self.temp(ty);
+            const instruction = self.here();
+            try self.emit(.{ .op = .call, .a = result, .b = ir.none, .c = try self.list(&.{}), .span = try self.span(default.span) });
+            try self.default_frames.append(self.arena, .{ .parent = @intCast(self.functions.items.len), .instruction = instruction, .value = default, .ty = ty, .owner = owner });
+            return result;
+        }
+        if (self.default_depth == 64) {
+            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "deeply nested parameter defaults are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
+            return error.Reported;
+        }
+        self.default_depth += 1;
+        defer self.default_depth -= 1;
+        const saved_return = self.active_default_return;
+        self.active_default_return = self.pending_default_return;
+        defer self.active_default_return = saved_return;
+        if (self.active_default_return) |target| target.recovery = self.recovery;
+        const value = try self.expr(default);
+        if (value != ir.none or self.typeOf(default) != .unit) return value;
+        const unit = try self.temp(.unit);
+        try self.emit(.{ .op = .const_unit, .a = unit });
+        return unit;
     }
 
     fn preparedUnsignedDefault(self: *const Lowerer, callee: check.Instance, value: *const ast.Expr) ?check.ConstValue {
@@ -1785,9 +1793,8 @@ const Lowerer = struct {
         const args = try self.arena.dupe(u32, given);
         for (args, 0..) |*arg, i| {
             if (arg.* == ir.none) continue;
-            const default = if (plan) |sources| switch (sources[i]) { .default => |value| value, else => null } else null;
-            const at = if (default) |value| try self.span(value.span) else where;
-            arg.* = try self.materializeCallArgument(arg.*, callee, i, at, if (default != null) .parameter_default else .supplied);
+            if (plan) |sources| if (sources[i] == .default) continue;
+            arg.* = try self.materializeCallArgument(arg.*, callee, i, where, .supplied);
         }
         return args;
     }
