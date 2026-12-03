@@ -670,14 +670,16 @@ const Lowerer = struct {
             var default_return: DefaultReturn = .{ .result = destination, .ret = instance.ret, .owner = index, .call_span = call_site, .cleanup_depth = self.cleanup_depth };
             self.pending_default_return = &default_return;
             defer self.pending_default_return = null;
-            const plan = try self.arena.alloc(check.ArgSource, instance.params.len - arity);
-            for (info.decl.params[arity..], plan) |parameter, *slot| slot.* = .{ .default = parameter.default.? };
-            const defaults = try self.arguments(&.{}, &.{}, plan);
+            const plan = try self.arena.alloc(check.ArgSource, instance.params.len);
             const args = try self.arena.alloc(u32, instance.params.len);
-            for (args[0..arity], 0..) |*arg, i| arg.* = @intCast(i);
-            @memcpy(args[arity..], defaults);
+            for (args[0..arity], plan[0..arity], 0..) |*arg, *source, i| {
+                arg.* = @intCast(i);
+                source.* = .{ .positional = @intCast(i) };
+            }
+            for (info.decl.params[arity..], plan[arity..]) |parameter, *source| source.* = .{ .default = parameter.default.? };
+            @memcpy(args[arity..], try self.arguments(&.{}, &.{}, plan[arity..]));
             const where = try self.span(call_site);
-            const checked = try self.materializeCallArguments(args, instance.*, where);
+            const checked = try self.materializeCallArguments(args, instance.*, where, plan);
             try self.emit(.{ .op = .call, .a = destination, .b = function, .c = try self.list(checked), .span = where });
             for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
             try self.emit(.{ .op = .ret, .a = destination });
