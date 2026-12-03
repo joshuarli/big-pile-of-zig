@@ -1,0 +1,2 @@
+let items = [x for x in [1, 2] if x > 1]
+print ${items.join(",")}

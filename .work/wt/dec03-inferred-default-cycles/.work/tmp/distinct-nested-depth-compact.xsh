@@ -1,0 +1,34 @@
+stream leaf() -> Stream[Int] { yield 1 }
+stream node30(value: Result[Int] = leaf() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node29(value: Result[Int] = node30() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node28(value: Result[Int] = node29() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node27(value: Result[Int] = node28() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node26(value: Result[Int] = node27() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node25(value: Result[Int] = node26() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node24(value: Result[Int] = node25() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node23(value: Result[Int] = node24() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node22(value: Result[Int] = node23() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node21(value: Result[Int] = node22() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node20(value: Result[Int] = node21() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node19(value: Result[Int] = node20() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node18(value: Result[Int] = node19() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node17(value: Result[Int] = node18() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node16(value: Result[Int] = node17() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node15(value: Result[Int] = node16() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node14(value: Result[Int] = node15() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node13(value: Result[Int] = node14() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node12(value: Result[Int] = node13() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node11(value: Result[Int] = node12() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node10(value: Result[Int] = node11() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node9(value: Result[Int] = node10() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node8(value: Result[Int] = node9() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node7(value: Result[Int] = node8() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node6(value: Result[Int] = node7() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node5(value: Result[Int] = node6() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node4(value: Result[Int] = node5() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node3(value: Result[Int] = node4() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node2(value: Result[Int] = node3() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node1(value: Result[Int] = node2() |> first()) -> Stream[Int] { yield value ?? 0 }
+stream node0(value: Result[Int] = node1() |> first()) -> Stream[Int] { yield value ?? 0 }
+let output = node0() |> collect()
+print ${output[0]}
