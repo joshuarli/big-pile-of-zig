@@ -495,6 +495,23 @@ test "the verifier rejects an empty NonEmpty list" {
     try expectRejected(arena, concat.program(), "bad list_concat");
 }
 
+test "the verifier rejects a non-Unit argument for a Unit parameter" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "proc source() {}\nproc accept(value = source()?) -> Unit { value }\nprint ${1}\naccept()\n");
+    var m = try Mutable.init(arena, p);
+    const entry = m.functions[0];
+    const int_slot = m.code[m.find(0, .const_int)].a;
+    const call = for (m.code[entry.code.start..entry.code.end()]) |inst| {
+        if (inst.op != .call) continue;
+        const callee = m.functions[inst.b];
+        if (callee.params == 1 and p.slot_types[callee.slots.start] == .unit) break inst;
+    } else return error.TestUnexpectedResult;
+    m.extra[call.c + 1] = int_slot;
+    try expectRejected(arena, m.program(), "call argument type does not match the parameter");
+}
+
 test "the verifier rejects a list spread with incompatible items" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
