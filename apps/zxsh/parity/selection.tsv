@@ -2166,3 +2166,4 @@ local/reduce-extrema-invalid-bound	local:cases/reduce-extrema-invalid-bound.xsh	
 local/reduce-extrema-valid	local:cases/reduce-extrema-valid.xsh	[]
 xsh/core/echo-escapes	xsh:core/echo.xsh	["-e","a\\tb","c"]
 xsh/core/echo-version	xsh:core/echo.xsh	["--version"]
+local/guarded-inferred-effects	local:cases/guarded-inferred-effects.xsh	[]
