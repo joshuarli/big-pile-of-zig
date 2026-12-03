@@ -1482,10 +1482,20 @@ const Lowerer = struct {
                     const snapshot = try self.temp(self.slots.items[source]);
                     try self.copyInto(snapshot, source);
                     given[pi] = snapshot;
-                } else given[pi] = try self.expr(arg);
+                } else {
+                    given[pi] = try self.expr(arg);
+                    if (given[pi] == ir.none and self.typeOf(arg) == .unit) {
+                        given[pi] = try self.temp(.unit);
+                        try self.emit(.{ .op = .const_unit, .a = given[pi] });
+                    }
+                }
                 pi += 1;
             } else {
                 by_name[ni] = try self.expr(named[ni].value);
+                if (by_name[ni] == ir.none and self.typeOf(named[ni].value) == .unit) {
+                    by_name[ni] = try self.temp(.unit);
+                    try self.emit(.{ .op = .const_unit, .a = by_name[ni] });
+                }
                 ni += 1;
             }
         }
@@ -1502,7 +1512,11 @@ const Lowerer = struct {
                 }
                 self.default_depth += 1;
                 defer self.default_depth -= 1;
-                break :blk try self.expr(default);
+                const value = try self.expr(default);
+                if (value != ir.none or self.typeOf(default) != .unit) break :blk value;
+                const unit = try self.temp(.unit);
+                try self.emit(.{ .op = .const_unit, .a = unit });
+                break :blk unit;
             },
             .empty_collection => |ty| blk: {
                 const result = try self.temp(irType(ty));

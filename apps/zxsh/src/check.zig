@@ -3513,7 +3513,9 @@ const Checker = struct {
                         continue;
                     }
                     var seen: std.AutoHashMapUnmanaged(Type, void) = .empty;
-                    if (effect_error or !try self.concreteDefaultType(resolved, &seen)) {
+                    const implicit_unit = resolved == .unit and bare.kind == .@"try" and
+                        self.facts.implicit_unit_results.contains(unparen(bare.kind.@"try").id);
+                    if (effect_error or (!implicit_unit and !try self.concreteDefaultType(resolved, &seen))) {
                         slot.* = .poison;
                         if (func.ret == null) {
                             try self.unsupported(param.span.join(default.span), "an ambiguous inferred default with an inferred return");
@@ -9403,11 +9405,11 @@ const Checker = struct {
                 }
             }
             if (ty == .unit and self.facts.main_spreads.contains(inner.id)) return .unit;
-            if (ty == .unit and !self.ctx.in_default) {
+            if (ty == .unit) {
                 if (try self.liftImplicitUnitResult(inner)) |result| return self.checkPropagationType(result, e.span);
                 if (operand.kind == .call) {
                     if (self.callableTarget(operand.kind.call.callee)) |index| {
-                        if (self.facts.funcs[index].decl.kind == .proc) {
+                        if (self.ctx.in_default or self.facts.funcs[index].decl.kind == .proc) {
                             const message = "`?` can be applied only to Result values";
                             try self.err("check.try-result", message, e.span, message);
                             return .poison;
