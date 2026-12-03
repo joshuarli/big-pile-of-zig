@@ -614,7 +614,7 @@ tests/xsh/branch-mismatch.xsh	1	test: `match`
 tests/xsh/builtin-templates.xsh	1	`run`
 tests/xsh/bytes-length-scalar.xsh	2	an empty list without a declared type	this compound assignment
 tests/xsh/call-depth.xsh	1	`test.timeout`
-tests/xsh/callable-aliases.xsh	9	test: a function used as a value	test: a module projection outside the checked value exports	test: a proc call in a try block	test: a rejected dynamically loaded module	test: callable types	test: calling a local value	test: named argument spreads	test: the `|>` operator	test: this method
+tests/xsh/callable-aliases.xsh	7	test: a function used as a value	test: a proc call in a try block	test: a rejected dynamically loaded module	test: callable types	test: calling a local value	test: named argument spreads	test: this method
 tests/xsh/ceremonial-propagation.xsh	2	`run`	this regex pattern
 tests/xsh/checked-producer-contracts.xsh	6	test: `Err`	test: `json.decode`	test: a non-scalar schema argument	test: an empty list without a declared type	test: an exported inferred parameter with a default	test: this statement in a try block
 tests/xsh/checker-boundaries.xsh	1	`cd`
@@ -633,7 +633,7 @@ tests/xsh/command-operation-boundaries.xsh	1	test: this command argument type
 tests/xsh/compact-declarations.xsh	1	test: a non-scalar schema argument
 tests/xsh/compatibility-vocabulary.xsh	1	`run`
 tests/xsh/condition-propagation.xsh	1	`run`
-tests/xsh/constant-key-projections.xsh	2	a module projection outside the checked value exports	a record of a different shape here
+tests/xsh/constant-key-projections.xsh	1	a record of a different shape here
 tests/xsh/constant-resolution.xsh	5	test: `match`	test: an enum variant with a payload	test: multiple `with` bindings	test: splices	test: this constant form
 tests/xsh/constants.xsh	2	an enum variant with a payload	assignment whose target type could not be checked
 tests/xsh/constructor-application-boundaries.xsh	1	`run`

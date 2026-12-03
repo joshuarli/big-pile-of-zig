@@ -87,12 +87,14 @@ pub fn streamErrorMessageField(variant: ErrorVariant) ?usize {
 }
 
 pub const TypedResult = struct { item: Type, failure: Type };
+pub const ModuleMethod = struct { contract: u32, index: u32 };
 
 pub const Desc = union(enum) {
     scalar,
     variable: u32,
     /// An opaque child handle carrying its parent program's contract index.
     module_handle: u32,
+    module_callable: ModuleMethod,
     function_ref: u32,
     list: Type,
     nonempty: Type,
@@ -116,6 +118,7 @@ pub const Desc = union(enum) {
 pub const RuntimeDesc = union(enum) {
     scalar,
     module_handle: u32,
+    module_callable: ModuleMethod,
     list: Type,
     nonempty: Type,
     stream: Type,
@@ -285,6 +288,10 @@ pub const Table = struct {
         return self.intern(arena, .{ .module_handle = contract });
     }
 
+    pub fn moduleCallable(self: *Table, arena: std.mem.Allocator, method: ModuleMethod) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .module_callable = method });
+    }
+
     pub fn functionRef(self: *Table, arena: std.mem.Allocator, declaration: u32) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .function_ref = declaration });
     }
@@ -396,6 +403,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .scalar => .scalar,
             .failure => .failure,
             .module_handle => |contract| .{ .module_handle = contract },
+            .module_callable => |method| .{ .module_callable = method },
             .function_ref => |declaration| .{ .function_ref = declaration },
             .list => |t| .{ .list = t },
             .nonempty => |t| .{ .nonempty = t },
@@ -433,7 +441,7 @@ fn ViewFor(comptime Descriptor: type) type {
             switch (asDesc(d)) {
                 .scalar => return "a compound type is marked scalar",
                 .variable => return "an unresolved inference type",
-                .module_handle, .function_ref => {},
+                .module_handle, .module_callable, .function_ref => {},
                 .enumeration => |e| {
                     if (e.variants.len == 0) return "an enum without variants";
                     for (e.variants, 0..) |variant, vi| {
@@ -644,6 +652,7 @@ fn ViewFor(comptime Descriptor: type) type {
     pub fn assignable(self: Self, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
+        if (self.desc(from) == .module_callable or self.desc(to) == .module_callable) return false;
         if (self.nonemptyFitsList(from, to)) return true;
         if (to == .any or (to == .erased_record and self.isRecord(from))) return !self.containsTypedError(from);
         if ((from == .uint and to == .int) or (from == .rel_path and to == .path)) return true;
@@ -673,6 +682,10 @@ fn ViewFor(comptime Descriptor: type) type {
             } else true,
             else => false,
         };
+    }
+
+    pub fn moduleCallableEquality(self: Self, left: Type, right: Type) bool {
+        return self.desc(left) == .module_callable and self.desc(right) == .module_callable;
     }
 
     pub fn containsTypedError(self: Self, ty: Type) bool {
@@ -803,7 +816,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         .failure => try w.writeAll("Error"),
                         .variable => try w.writeAll("<type needs an annotation>"),
                         .module_handle => try w.writeAll("Module"),
-                        .function_ref => try w.writeAll("callable"),
+                        .function_ref, .module_callable => try w.writeAll("callable"),
                         .enumeration => |e| try w.writeAll(e.name),
                         .error_family => |e| {
                             if (names) |context| if (e.module != context.current) {
@@ -892,6 +905,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
         .failure => true,
         .variable => |v| v == b.variable,
         .module_handle => |contract| contract == b.module_handle,
+        .module_callable => |method| method.contract == b.module_callable.contract and method.index == b.module_callable.index,
         .function_ref => |declaration| declaration == b.function_ref,
         .list => |t| t == b.list,
         .nonempty => |t| t == b.nonempty,
