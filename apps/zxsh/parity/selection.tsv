@@ -2106,3 +2106,6 @@ local/inferred-collect-list-delegation	local:cases/inferred-collect-list-delegat
 local/if-let-error-variant-fields	local:cases/if-let-error-variant-fields.xsh	[]
 local/text-bytes-is-empty	local:cases/text-bytes-is-empty.xsh	[]
 local/context-preserves-error-fields	local:cases/context-preserves-error-fields.xsh	[]
+local/validated-list-widening	local:cases/validated-list-widening.xsh	[]
+local/validated-list-numeric-invariance	local:cases/validated-list-numeric-invariance.xsh	[]
+xsh/docs/snippets/spec/69-validated-widening	xsh:docs/snippets/spec/69-validated-widening.xsh	[]
