@@ -9957,6 +9957,10 @@ const Checker = struct {
                 invalid = true;
             };
             if (invalid) return .poison;
+            if (self.ctx.kind == .pure) {
+                const message = "effectful module API is not allowed in pure functions";
+                try self.err("check.pure-effect", message, e.span, message);
+            }
             self.facts.builtins[e.id] = .test_timeout;
             try self.facts.test_timeouts.put(self.arena, e.id, args);
             return .unit;
