@@ -6229,14 +6229,23 @@ const Checker = struct {
             },
             .is_type => |x| {
                 const value = try self.checkExpr(x.value);
-                const tested = try self.resolveType(x.ty);
+                const bare_variant = if (x.error_variant == null and self.facts.table.desc(value) == .failure and x.ty.module != null)
+                    x.ty.name
+                else
+                    null;
+                var family_type = x.ty.*;
+                if (bare_variant != null) {
+                    family_type.name = x.ty.module.?;
+                    family_type.module = null;
+                }
+                const tested = try self.resolveType(&family_type);
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
                 if (view.desc(tested) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty type pattern");
-                if (x.error_variant) |name| {
+                if (x.error_variant orelse bare_variant) |name| {
                     const result = view.desc(value);
                     const family = view.desc(tested);
-                    if (family != .error_family or (result != .result and result != .typed_result)) {
+                    if (family != .error_family or (result != .result and result != .typed_result and result != .failure)) {
                         return self.unsupportedTypeExpr(e, "this Result error pattern");
                     }
                     const variant = errorVariantIndex(family.error_family, name) orelse
@@ -6613,6 +6622,12 @@ const Checker = struct {
                 break :blk view.desc(present).record[index].ty;
             },
             .index => |index| blk: {
+                const collection = view.desc(present);
+                if (collection == .map) {
+                    const key = try self.checkExpr(index.index);
+                    if (!self.mapKeyFits(collection.map.key, key)) try self.mismatch(index.index.span, collection.map.key, key);
+                    break :blk collection.map.value;
+                }
                 if (!self.isList(present)) return self.unsupportedTypeExpr(expression, "guarded indexing on this receiver");
                 try self.mismatch(index.index.span, .int, try self.checkExpr(index.index));
                 break :blk self.itemOf(present);
