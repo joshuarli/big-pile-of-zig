@@ -89,6 +89,7 @@ const Parser = struct {
     /// may have one.
     block_param: ?*?Span = null,
     key_item: ?[]const u8 = null,
+    explicit_item: ?[]const u8 = null,
     shorthand_pipeline_depth: ?u32 = null,
 
     fn advance(self: *Parser) void {
@@ -2062,23 +2063,26 @@ const Parser = struct {
             break :blk .flat_map;
         } else return null;
         if (probe.next().tag != .lbrace) return null;
-        var binding_probe = probe;
-        const explicit = binding_probe.next().tag == .pipe and
-            binding_probe.next().tag == .ident and binding_probe.next().tag == .pipe;
-        if (!explicit) {
-            if (stage != .map) return null;
-            var depth: usize = 1;
-            while (depth != 0) switch (probe.next().tag) {
-                .lbrace => depth += 1,
-                .rbrace => depth -= 1,
-                .eof => return null,
-                else => {},
-            };
-            if (probe.next().tag != .pipe_gt) return null;
-            const namespace = probe.next();
-            if (self.bufferAdapterKind(namespace, probe) == null) return null;
-        }
         return .{ .stage = stage, .tokens = if (stage == .flat_map) 3 else 1 };
+    }
+
+    fn parseItemStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
+        var probe = self.lex;
+        const operation: ast.PipelineStage = if (self.isIdent("map")) .map else if (self.isIdent("where")) .where else if (self.isIdent("any")) .any else if (self.isIdent("all")) .all else if (self.isIdent("flat")) blk: {
+            const minus = probe.next();
+            const suffix = probe.next();
+            if (minus.tag != .minus or suffix.tag != .ident or minus.span.start != self.tok.span.end or suffix.span.start != minus.span.end or !std.mem.eql(u8, self.text(suffix.span), "map")) return null;
+            break :blk .flat_map;
+        } else return null;
+        if (probe.next().tag != .dot) return null;
+        const start = self.tok.span;
+        for (0..@as(usize, if (operation == .flat_map) 3 else 1)) |_| self.advance();
+        var end = start;
+        const callback = try self.parseKeyCallback(null, start, pipe, &end);
+        return self.newExpr(source.span.join(end), .{ .pipeline = .{
+            .stage = operation, .stage_span = start.join(end), .iterable = source,
+            .binding = callback.binding, .binding_span = callback.binding_span, .body = callback.body,
+        } });
     }
 
     fn parseCallbackShorthand(self: *Parser, source: *ast.Expr, operator: Span) Error!?*ast.Expr {
@@ -2505,11 +2509,14 @@ const Parser = struct {
         }
         if (self.tok.tag == .dot) {
             const saved_item = self.key_item;
+            const saved_explicit = self.explicit_item;
             const saved_depth = self.shorthand_pipeline_depth;
             self.key_item = binding;
+            self.explicit_item = null;
             self.shorthand_pipeline_depth = self.depth;
             defer {
                 self.key_item = saved_item;
+                self.explicit_item = saved_explicit;
                 self.shorthand_pipeline_depth = saved_depth;
             }
             const value = try self.parseBinary(1);
@@ -2527,10 +2534,14 @@ const Parser = struct {
         var parameter: ?Span = null;
         self.block_param = &parameter;
         const outer_item = self.key_item;
+        const outer_explicit = self.explicit_item;
         self.key_item = if (first.tag == .pipe) null else binding;
+        var parameter_probe = self.lex;
+        self.explicit_item = if (parameter_probe.next().tag == .pipe) self.text(parameter_probe.next().span) else null;
         defer {
             self.block_param = null;
             self.key_item = outer_item;
+            self.explicit_item = outer_explicit;
         }
         const body = try self.parseBlock();
         end.* = body.span;
@@ -2713,6 +2724,10 @@ const Parser = struct {
                     lhs = parallel;
                     continue;
                 }
+                if (try self.parseItemStage(lhs, operator)) |item_stage| {
+                    lhs = item_stage;
+                    continue;
+                }
                 if (try self.parseCallbackShorthand(lhs, operator)) |mapped| {
                     lhs = mapped;
                     continue;
@@ -2741,9 +2756,21 @@ const Parser = struct {
                 var binding_span: ?Span = null;
                 self.block_param = &binding_span;
                 defer self.block_param = null;
-                const body = try self.parseBlock();
+                const body = blk: {
+                    var probe = self.lex;
+                    const saved_item = self.key_item;
+                    const saved_explicit = self.explicit_item;
+                    const explicit = probe.next().tag == .pipe;
+                    self.key_item = if (explicit) null else "\x00stage-item";
+                    self.explicit_item = if (explicit) self.text(probe.next().span) else null;
+                    defer {
+                        self.key_item = saved_item;
+                        self.explicit_item = saved_explicit;
+                    }
+                    break :blk try self.parseBlock();
+                };
                 if (stage != .each and self.tok.tag == .dot) return self.unsupported(operator, "the `|>` operator");
-                const binding = if (binding_span) |span| self.text(span) else "_";
+                const binding = if (binding_span) |span| self.text(span) else "\x00stage-item";
                 const span = lhs.span.join(body.span);
                 lhs = try self.newExpr(span, .{ .pipeline = .{
                     .stage = stage,
@@ -2753,12 +2780,6 @@ const Parser = struct {
                     .binding_span = binding_span orelse operator,
                     .body = body,
                 } });
-                if (stage == .map and binding_span == null) {
-                    if (self.tok.tag != .pipe_gt) return self.unsupported(operator, "the `|>` operator");
-                    const adapter_pipe = self.tok.span;
-                    self.advance();
-                    lhs = (try self.parseBufferAdapter(lhs, adapter_pipe)) orelse return self.unsupported(operator, "the `|>` operator");
-                }
                 continue;
             }
             if (self.tok.tag == .pipe or self.tok.tag == .amp) return self.unsupported(self.tok.span, "set operators");
@@ -3429,6 +3450,13 @@ const Parser = struct {
             .slash => return self.barePath(t.span.start),
             .dot, .dotdot => {
                 if (t.span.end < self.source.text.len and self.source.text[t.span.end] == '/') return self.barePath(t.span.start);
+                if (t.tag == .dot) if (self.explicit_item) |binding| {
+                    const message = if (std.mem.eql(u8, binding, "_"))
+                        "this block discards its parameter with `_`; name it instead of using `.`"
+                    else
+                        try self.diags.fmt("this block names its parameter; write `{s}` instead of `.`", .{binding});
+                    return self.fail("check.stream-item", message, t.span, message);
+                };
                 if (t.tag == .dot and t.span.end < self.source.text.len and std.ascii.isAlphabetic(self.source.text[t.span.end])) {
                     self.advance();
                     const name = self.tok.span;
@@ -3444,6 +3472,7 @@ const Parser = struct {
                     self.advance();
                     return self.newExpr(t.span, .{ .name = self.key_item.? });
                 }
+                if (t.tag == .dot) return self.fail("check.stream-item", "`.` is valid only in a one-parameter callback block", t.span, "`.` is valid only in a one-parameter callback block");
                 return self.expectedExpression();
             },
             .lparen => {

@@ -7873,7 +7873,7 @@ const Checker = struct {
         }
         if (pipeline.iterable.kind == .pipeline) {
             const predecessor = pipeline.iterable.kind.pipeline;
-            if (predecessor.stage == .flat_map or (predecessor.stage == .where and pipeline.stage == .map)) {
+            if (predecessor.stage == .flat_map) {
                 return self.unsupportedTypeExpr(expression, "the `|>` operator");
             }
         }
