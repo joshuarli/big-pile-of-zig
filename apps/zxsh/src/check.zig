@@ -285,6 +285,8 @@ pub const FuncInfo = struct {
     inference_root: usize = 0,
     recursive_return: ?Type = null,
     recursive_peers: std.ArrayList(*const ast.Expr) = .empty,
+    recursive_default_member: bool = false,
+    pending_recursive_defaults: std.ArrayList(struct { parameter: usize, span: Span }) = .empty,
     scheme: ?infer.Scheme = null,
     /// The declared effect clause, an upper bound on `effects`.
     declared: ?EffectSet = null,
@@ -937,6 +939,7 @@ const Context = struct {
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
+    recursive_default_dependency: bool = false,
     in_default_return: bool = false,
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
@@ -3515,7 +3518,11 @@ const Checker = struct {
                         continue;
                     }
                     self.ctx.in_default = true;
-                    defer self.ctx.in_default = false;
+                    self.ctx.recursive_default_dependency = false;
+                    defer {
+                        self.ctx.in_default = false;
+                        self.ctx.recursive_default_dependency = false;
+                    }
                     const before = self.diags.items.items.len;
                     const bare = unparen(default);
                     const empty_map = bare.kind == .method and bare.kind.method.receiver.kind == .name and
@@ -3539,13 +3546,17 @@ const Checker = struct {
                     var seen: std.AutoHashMapUnmanaged(Type, void) = .empty;
                     const implicit_unit = resolved == .unit and bare.kind == .@"try" and
                         self.facts.implicit_unit_results.contains(unparen(bare.kind.@"try").id);
+                    if (!effect_error and self.ctx.recursive_default_dependency and self.facts.table.isOpen(resolved)) {
+                        slot.* = resolved;
+                        try info.pending_recursive_defaults.append(self.arena, .{ .parameter = param_index, .span = param.span.join(default.span) });
+                        continue;
+                    }
                     if (effect_error or (!implicit_unit and !try self.concreteDefaultType(resolved, &seen))) {
                         slot.* = .poison;
                         if (func.ret == null) {
                             try self.unsupported(param.span.join(default.span), "an ambiguous inferred default with an inferred return");
                         } else {
-                            const message = "default does not establish a concrete parameter type; declare an annotation (including in cyclic declaration dependencies)";
-                            try self.err("check.infer-param", message, param.span.join(default.span), message);
+                            try self.inferDefaultTypeError(param.span.join(default.span));
                             for (unresolved.items) |diagnostic| try self.diags.add(diagnostic);
                             if (!effect_error and (empty or resolved == .null)) unresolved_default = true;
                         }
@@ -3706,7 +3717,22 @@ const Checker = struct {
         };
     }
 
+    fn inferDefaultTypeError(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const message = "default does not establish a concrete parameter type; declare an annotation (including in cyclic declaration dependencies)";
+        try self.err("check.infer-param", message, span, message);
+    }
+
     fn finishInference(self: *Checker, component: []const u32) error{OutOfMemory}!void {
+        for (component) |index| {
+            const info = &self.facts.funcs[index];
+            for (info.pending_recursive_defaults.items) |pending| {
+                const ty = try self.solver.substitute(info.params[pending.parameter], &.{}, &.{});
+                var seen: std.AutoHashMapUnmanaged(Type, void) = .empty;
+                if (!try self.concreteDefaultType(ty, &seen)) {
+                    try self.inferDefaultTypeError(pending.span);
+                }
+            }
+        }
         const shared_requirements: ?ComponentRequirements = shared: {
             if (component.len < 2) break :shared null;
             var projections: std.ArrayList(ProjectionRequirement) = .empty;
@@ -11740,6 +11766,9 @@ const Checker = struct {
             }
         }
         if (info.signature == .pending or info.signature == .active) {
+            if (info.signature == .active and self.ctx.in_default and contract == null) {
+                if (try self.checkRecursiveDefaultCall(e, index, args, named)) |ty| return ty;
+            }
             if (info.signature == .active and !self.ctx.in_default and contract == null and
                 self.ctx.func != null and self.ctx.func.? == index and info.decl.ret != null and !self.facts.table.isOpen(info.ret) and
                 args.len + named.len == info.params.len and named.len != 0)
@@ -12112,6 +12141,39 @@ const Checker = struct {
                 .handles_error = handles_error,
             } });
         }
+    }
+
+    fn enterRecursiveDefault(self: *Checker, callee: u32) bool {
+        const caller = self.ctx.func orelse return false;
+        const owner = &self.facts.funcs[caller];
+        const target = &self.facts.funcs[callee];
+        if (owner.signature != .active or owner.module != target.module or owner.decl.cli or target.decl.cli) return false;
+        owner.inference_root = @min(owner.inference_root, target.inference_root);
+        owner.recursive_default_member = true;
+        self.ctx.recursive_default_dependency = true;
+        return true;
+    }
+
+    fn checkRecursiveDefaultCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!?Type {
+        const target = &self.facts.funcs[index];
+        if (target.decl.kind != .pure and target.decl.kind != .proc) return null;
+        if (self.ctx.kind == .pure and target.decl.kind == .proc) return null;
+        var annotated = true;
+        for (target.decl.params) |param| {
+            if (param.rest) return null;
+            if (param.ty == null) annotated = false;
+        }
+        if (!annotated and (!target.recursive_default_member or args.len != 0 or named.len != 0)) return null;
+        if (!self.enterRecursiveDefault(index)) return null;
+        if (target.decl.ret == null and target.recursive_return == null) {
+            const result = try self.solver.fresh(e.span);
+            target.recursive_return = if (target.decl.kind == .proc) try self.facts.table.result(self.arena, result) else result;
+        }
+        const ret = if (target.decl.ret == null) target.recursive_return.? else target.ret;
+        _ = try self.bindNamedArguments(e, target.decl.params, target.params, .{ .caller = target.decl.params }, args, named);
+        self.facts.calls[e.id] = index;
+        if (target.decl.kind == .proc) try self.noteProcCall(e, index, ret);
+        return ret;
     }
 
     fn canCheckRecursiveCall(self: *const Checker, caller: u32, callee: u32, args: []const *ast.Expr) bool {
