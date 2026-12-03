@@ -750,14 +750,12 @@ const Lowerer = struct {
         var stages: std.ArrayList(*const ast.Expr) = .empty;
         var first = expression;
         try stages.append(self.arena, first);
-        if (pipeline.stage != .map) {
-            while (first.kind.pipeline.iterable.kind == .pipeline) {
-                const predecessor = first.kind.pipeline.iterable;
-                const stage = predecessor.kind.pipeline;
-                if ((stage.stage != .map and stage.stage != .where) or stage.suffix != .none) break;
-                first = predecessor;
-                try stages.append(self.arena, first);
-            }
+        while (first.kind.pipeline.iterable.kind == .pipeline) {
+            const predecessor = first.kind.pipeline.iterable;
+            const stage = predecessor.kind.pipeline;
+            if ((stage.stage != .map and stage.stage != .where) or stage.suffix != .none) break;
+            first = predecessor;
+            try stages.append(self.arena, first);
         }
         const input = first.kind.pipeline.iterable;
         const item = self.facts.map_pipelines.get(first.id).?.item;
