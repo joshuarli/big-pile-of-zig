@@ -222,7 +222,9 @@ and 8,192 items) and nothing is live at the end.
   an empty separator splits at Unicode scalar boundaries.
   `collect { ... }` runs its block once and returns a list. `yield value`
   appends one item and `yield @list` appends the items in order. Each yield
-  belongs to the nearest enclosing collect block. A block with no yields
+  belongs to the nearest enclosing collect block. When the yield operand is
+  an inferred parameter, the call must supply a storable item for `yield value`
+  or a List for `yield @values`. A block with no yields
   needs a contextual list type, including through value branches. A leading
   empty list splice takes its item type from a later yield.
 - Commands: `print` and `eprint` with words built from bare text, quoted

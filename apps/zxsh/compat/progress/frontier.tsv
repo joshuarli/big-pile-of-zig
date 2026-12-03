@@ -686,7 +686,7 @@ tests/xsh/full-inference-callable-relays.xsh	4	test: `env.get_or`	test: `json.en
 tests/xsh/full-inference-callables.xsh	16	test: ERR check.fallback-block-result	test: ERR check.type-mismatch	test: ERR check.unresolved-name	test: `+` on an inferred type	test: `-` on an inferred type	test: `/` on an inferred type	test: `??` on an inferred type	test: `errdefer`	test: a Unit value used as data	test: a function used as a value	test: a var store involving an inferred type	test: callable types	test: calling a local value	test: guarded access on an inferred value	test: this stream loop	test: this stream yield
 tests/xsh/full-inference-captured-callables.xsh	6	test: a Unit value used as data	test: a function used as a value	test: a generic function used as a value	test: assignment whose target type could not be checked	test: callable types	test: calling a local value
 tests/xsh/full-inference-closed-callbacks.xsh	1	test: callable types
-tests/xsh/full-inference-collect-expressions.xsh	1	test: calling a stream before stream execution is supported
+tests/xsh/full-inference-collect-expressions.xsh	0
 tests/xsh/full-inference-completion-index.xsh	3	test: indexing an inferred Map	test: propagating this typed error	test: this `is` pattern
 tests/xsh/full-inference-constructors.xsh	0
 tests/xsh/full-inference-conversions.xsh	0
