@@ -5045,6 +5045,19 @@ const Checker = struct {
             return;
         };
         if (!splice) {
+            const operand = unparen(value);
+            if (operand.kind == .call) {
+                const call = operand.kind.call;
+                if (call.args.len == 0 and call.named.len == 0 and self.lookup(call.callee) == null) {
+                    if (self.moduleFuncs().get(call.callee)) |index| {
+                        const decl = self.facts.funcs[index].decl;
+                        if (decl.kind == .stream and decl.params.len == 0) {
+                            const message = "`yield` does not accept a stream; use `yield @stream`";
+                            return self.err("check.yield-stream", message, value.span, message);
+                        }
+                    }
+                }
+            }
             if (scope.expected) |want| return self.checkArgAs(value, want);
         }
         const context_item = scope.expected orelse scope.item;
@@ -6513,6 +6526,8 @@ const Checker = struct {
                     if (!try self.runnableStream(child.stream.function, chain, stream_depth + 1, yielded.value.span)) return false;
                     continue;
                 };
+                const operand = unparen(yielded.value);
+                if (yielded.splice and operand.kind == .call and self.isList(self.facts.types[operand.id])) continue;
                 if (!streamSimpleExpr(yielded.value, 0)) {
                     try self.unsupported(part.span, "this stream yield");
                     return false;
