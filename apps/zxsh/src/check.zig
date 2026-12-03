@@ -160,6 +160,7 @@ pub const Builtin = enum {
     str_upper,
     str_lower,
     any_require,
+    pure_call,
     bytes_from_text,
     bytes_concat,
     set_from,
@@ -280,6 +281,7 @@ pub const FuncInfo = struct {
     cli_help: ?[]const u8 = null,
     signature: enum { declared, pending, active, inferred } = .declared,
     body_checked: bool = false,
+    defaults_have_locals: bool = false,
     has_checked_unit_completion: bool = false,
     inferred_failure: ?InferredFailure = null,
     inference_root: usize = 0,
@@ -655,6 +657,7 @@ pub const Facts = struct {
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
     function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    pure_values: std.AutoHashMapUnmanaged(u32, struct { target: u32, span: Span }) = .empty,
     callback_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_parameter_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
     map_pipelines: std.AutoHashMapUnmanaged(u32, MapPipeline) = .empty,
@@ -1177,6 +1180,7 @@ const Checker = struct {
         try self.facts.global_names.append(self.arena, "args");
         for (order) |mi| try self.checkModule(modules[mi], mi, list_str);
         try self.checkEffects();
+        if (!self.diags.has()) try self.checkPureHandleContracts();
         if (!self.diags.has()) try self.closeInstances();
     }
 
@@ -3345,7 +3349,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -3551,6 +3555,7 @@ const Checker = struct {
                 if (func.cli) try self.noteCliDefault(default);
             }
         }
+        info.defaults_have_locals = info.locals.items.len != 0;
         for (func.params, info.params, failed_constructor_defaults) |param, ty, failed_constructor| {
             _ = try self.declare(param.name, ty, false, param.span);
             if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].failed_constructor_default = true;
@@ -4104,7 +4109,10 @@ const Checker = struct {
                 const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
                     try self.checkArgAs(stmt.kind.expr, ret);
                     break :blk self.facts.types[stmt.kind.expr.id];
-                } else try self.checkExprExpected(stmt.kind.expr, if (unparen(stmt.kind.expr).kind == .if_expr and self.facts.table.view().isOptional(ret)) ret else null);
+                } else blk: {
+                    const optional_branch = unparen(stmt.kind.expr).kind == .if_expr and self.facts.table.view().isOptional(ret);
+                    break :blk try self.checkExprExpected(stmt.kind.expr, if (ret == .pure_handle or optional_branch) ret else null);
+                };
                 if (self.facts.table.desc(ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != ret and ty != .poison) {
                     try self.unsupported(stmt.kind.expr.span, "an inferred non-Unit Result return type");
                     continue;
@@ -4341,7 +4349,12 @@ const Checker = struct {
                     std.mem.eql(u8, l.ty.?.name, "Result") and (l.ty.?.args.len == 1 or l.ty.?.args.len == 2);
                 const context_call = unparen(l.value).kind == .call and l.ty != null and l.ty.?.module == null and
                     std.mem.eql(u8, l.ty.?.name, "List") and l.ty.?.args.len == 1 and l.ty.?.args[0].optional;
-                const context_value = context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or unparen(l.value).kind == .@"try";
+                const pure_context = if (l.ty) |annotation| blk: {
+                    const value = unparen(l.value);
+                    break :blk (value.kind == .name or value.kind == .field) and
+                        self.callableAliasTarget(value) != null and try self.resolveType(annotation) == .pure_handle;
+                } else false;
+                const context_value = pure_context or context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or unparen(l.value).kind == .@"try";
                 var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
@@ -4722,7 +4735,10 @@ const Checker = struct {
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
-                    } else try self.checkExprExpected(v, if (unparen(v).kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret))) self.ctx.ret else null);
+                    } else blk: {
+                        const contextual_branch = unparen(v).kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret));
+                        break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or contextual_branch) self.ctx.ret else null);
+                    };
                     if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
                         if (ty != self.ctx.ret) try self.mismatch(v.span, self.facts.table.desc(self.ctx.ret).typed_result.item, ty);
                         return;
@@ -5869,7 +5885,49 @@ const Checker = struct {
         return ty;
     }
 
+    fn liftPureHandle(self: *Checker, expression: *const ast.Expr, target: u32) error{OutOfMemory}!Type {
+        const info = &self.facts.funcs[target];
+        if (info.decl.kind != .pure) {
+            const found = if (info.decl.kind == .proc) "Proc" else "Stream";
+            const label = try self.diags.fmt("expected Pure, found {s}", .{found});
+            try self.err("check.type-mismatch", "type mismatch", expression.span, label);
+            return .poison;
+        }
+        if (info.decl.cli or info.signature == .pending or info.signature == .active or info.scheme != null) {
+            return self.unsupportedTypeExpr(expression, "a Pure handle without a concrete signature");
+        }
+        try self.facts.pure_values.put(self.arena, expression.id, .{ .target = target, .span = expression.span });
+        return .pure_handle;
+    }
+
+    fn checkPureHandleContracts(self: *Checker) error{OutOfMemory}!void {
+        var handles = self.facts.pure_values.valueIterator();
+        while (handles.next()) |handle| {
+            const info = self.facts.funcs[handle.target];
+            if (info.defaults_have_locals) {
+                try self.unsupported(handle.span, "a Pure handle with local bindings in its defaults");
+                continue;
+            }
+            var optional_parameter = false;
+            for (info.params, info.decl.params) |ty, parameter| {
+                if (parameter.rest or (optional_parameter and parameter.default == null) or
+                    !self.facts.table.view().supportsPureHandleArgument(ty))
+                {
+                    try self.unsupported(handle.span, "this Pure handle parameter contract");
+                    break;
+                }
+                optional_parameter = parameter.default != null;
+            }
+            if (!self.facts.table.assignable(info.ret, .any)) try self.unsupported(handle.span, "this Pure handle result contract");
+        }
+    }
+
     fn exprType(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
+        if ((result_expected == .pure_handle or self.ctx.in_default) and (e.kind == .name or e.kind == .field)) {
+            if (self.callableAliasTarget(e)) |target| {
+                if (result_expected == .pure_handle or self.facts.funcs[target].decl.kind == .pure) return self.liftPureHandle(e, target);
+            }
+        }
         switch (e.kind) {
             .result_match => return self.resultMatchValue(e),
             .int => return .int,
@@ -8152,6 +8210,11 @@ const Checker = struct {
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
+            if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
+                const message = "named arguments require a statically checked callable signature";
+                try self.err("check.named-arg", message, m.named[0].span, message);
+                return .poison;
+            }
             if (self.isList(receiver) and !self.facts.table.isOpen(receiver) and !propagated and std.mem.eql(u8, m.name, "push") and
                 m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "item"))
             {
@@ -8403,6 +8466,17 @@ const Checker = struct {
             self.facts.builtins[e.id] = .map_get;
             return self.facts.table.result(self.arena, map.value);
         }
+        if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
+            for (m.args) |argument| {
+                if (argument.kind == .spread) return self.unsupportedTypeExpr(argument, "a splice in a dynamic Pure call");
+                const ty = try self.checkExpr(argument);
+                if (ty == .poison) return .poison;
+                if (ty == .unit or !self.facts.table.assignable(ty, .any)) return self.unsupportedTypeExpr(argument, "this dynamic Pure call argument");
+            }
+            self.facts.builtins[e.id] = .pure_call;
+            return .any;
+        }
+        if (receiver == .poison and std.mem.eql(u8, m.name, "require") and m.named.len == 0) return .poison;
         if (receiver != .unit and receiver != .poison and self.facts.table.assignable(receiver, .any) and std.mem.eql(u8, m.name, "require") and m.named.len == 0) {
             const wanted = if (m.args.len == 1 and m.args[0].kind == .name) blk: {
                 const type_expr: ast.TypeExpr = .{ .name = m.args[0].kind.name, .span = m.args[0].span, .args = &.{} };
@@ -11138,7 +11212,7 @@ const Checker = struct {
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);
-        const actual = try self.checkExprExpected(arg, if (context or call_result or checked_handle) want else null);
+        const actual = try self.checkExprExpected(arg, if (context or call_result or checked_handle or want == .pure_handle) want else null);
         if (want == .erased_record and self.facts.table.view().isRecord(actual) and self.facts.table.view().containsTypedError(actual)) {
             try self.unsupported(arg.span, "erasing a typed error or Result");
             self.facts.types[arg.id] = .poison;

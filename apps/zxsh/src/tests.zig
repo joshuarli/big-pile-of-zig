@@ -262,6 +262,51 @@ fn expectRejected(arena: std.mem.Allocator, p: ir.Program, reason: []const u8) !
     }
 }
 
+test "forward Pure handles refuse defaults with their own local bindings" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\pure choose(callback = scale) -> Pure { callback }
+        \\pure scale(a: Int, b: Int = if true { let n = 7; n } else { 0 }) -> Int { a * b }
+        \\print ${choose().call(5).require(Int)?}
+        \\
+    ;
+    switch (try zxsh.prepare(state.allocator(), "test.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| {
+            try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, rejected.diagnostics[0].message, "local bindings in its defaults") != null);
+        },
+    }
+}
+
+test "Pure handle entry points retain their checked signatures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\pure offset(value: Int = 7) -> Int { value + 1 }
+        \\proc effectful() -> Int { print "effect"; 8 }
+        \\pure choose(callback = offset) -> Pure { callback }
+        \\let handle = choose()
+        \\print ${handle.call().require(Int)?}
+        \\
+    );
+    var mutated = try Mutable.init(arena, p);
+    const construct = mutated.find(0, .const_pure_handle);
+    const target = p.code[construct].b;
+    const proc_index = for (p.functions, 0..) |function, i| {
+        if (function.kind == .proc) break @as(u32, @intCast(i));
+    } else return error.TestUnexpectedResult;
+    mutated.code[construct].b = proc_index;
+    try expectRejected(arena, mutated.program(), "bad Pure handle");
+
+    mutated.code[construct].b = target;
+    const entries = p.functions[target].pure_entrypoints.?;
+    mutated.extra[entries.start] = proc_index;
+    try expectRejected(arena, mutated.program(), "bad Pure entry signature");
+}
+
 test "module handles retain their verified contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
