@@ -2380,6 +2380,10 @@ const Lowerer = struct {
             },
             .assign => |a| {
                 const ref = self.facts.bindings.get(s).?;
+                if (self.facts.stream_bindings.get(s)) |stream| {
+                    try self.emitStreamOpen(stream, ref.local, try self.span(a.value.span));
+                    return;
+                }
                 if (a.target) |target| return self.assignPlace(s, target, a.op, a.value, ref);
                 const value = try self.expr(a.value);
                 const target_type = switch (ref) {

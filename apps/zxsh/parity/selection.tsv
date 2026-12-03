@@ -2129,3 +2129,4 @@ local/assertion-capture-comparison	local:cases/assertion-capture-comparison.xsh	
 local/assertion-capture-fields	local:cases/assertion-capture-fields.xsh	[]
 local/assertion-capture-wrong-domain	local:cases/assertion-capture-wrong-domain.xsh	[]
 local/assertion-capture-cleanup	local:cases/assertion-capture-cleanup.xsh	[]
+local/inferred-stream-reassignment	local:cases/inferred-stream-reassignment.xsh	[]
