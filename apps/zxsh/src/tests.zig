@@ -289,6 +289,24 @@ test "Pure handle entry points retain their checked signatures" {
     try expectRejected(arena, mutated.program(), "bad Pure entry signature");
 }
 
+test "the verifier checks a prepared Pure default's diagnostic span mode" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\pure bounded(count: UInt = -1) -> Int { count }
+        \\let handle: Pure = bounded
+        \\print ${handle.call().require(Int)?}
+        \\
+    );
+    var mutated = try Mutable.init(arena, p);
+    const check = for (mutated.code) |*instruction| {
+        if (instruction.op == .require_uint and instruction.d == ir.constraint_caller_span) break instruction;
+    } else return error.TestUnexpectedResult;
+    check.d = 1;
+    try expectRejected(arena, mutated.program(), "bad unsigned argument span");
+}
+
 test "module handles retain their verified contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

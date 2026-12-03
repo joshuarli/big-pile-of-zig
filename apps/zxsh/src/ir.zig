@@ -295,6 +295,8 @@ pub const Op = enum(u8) {
 pub const ReduceOp = enum(u32) { sum, min, max };
 
 pub const call_observe_result: u32 = 0;
+/// The unsigned argument check reports at the enclosing call's use site.
+pub const constraint_caller_span: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
 pub const Inst = struct {

@@ -738,13 +738,17 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (!(s.is(inst.a, .uint) or s.is(inst.a, .duration)) or inst.b >= p.ints.len) return "bad const_unsigned";
             if (s.is(inst.a, .uint) and p.ints[inst.b] < 0) return "bad const_unsigned";
         },
-        .require_uint => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c == ir.none and (f.ret != .uint or f.kind == .entry or f.kind == .@"test")) or (inst.c != ir.none and inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint",
+        .require_uint => {
+            if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c == ir.none and (f.ret != .uint or f.kind == .entry or f.kind == .@"test")) or (inst.c != ir.none and inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint";
+            if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !pure or inst.c == ir.none or inst.c < 2)) return "bad unsigned argument span";
+        },
         .require_uint_schema => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int)) return "bad require_uint_schema",
         .require_uint_list => if (!s.list(inst.a) or !s.list(inst.b) or s.item(inst.a) != .uint or s.item(inst.b) != .int) return "bad require_uint_list",
         .require_uint_record => {
             const dst = s.typeOf(inst.a) orelse return "bad require_uint_record";
             const src = s.typeOf(inst.b) orelse return "bad require_uint_record";
             if (!s.table().recordUintConvertible(src, dst)) return "bad require_uint_record";
+            if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !pure or inst.c == ir.none)) return "bad unsigned argument span";
             if (inst.c == ir.none) {
                 if (f.ret != dst or f.kind == .entry or f.kind == .@"test") return "bad require_uint_record";
             } else if (inst.c >= p.strings.len) return "bad require_uint_record";

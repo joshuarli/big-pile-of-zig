@@ -3148,7 +3148,7 @@ const Machine = struct {
                     s[inst.a] = if (self.p.slot_types[f.slots.start + inst.a] == .duration) .{ .duration = value } else .{ .int = @intCast(value) };
                 },
                 .require_uint => {
-                    if (s[inst.b].int < 0) return self.fail(.{ .uint_conversion = .{ .span = if (inst.c == ir.none) frame.call_span else inst.span, .mode = inst.c } });
+                    if (s[inst.b].int < 0) return self.fail(.{ .uint_conversion = .{ .span = if (inst.c == ir.none or (inst.d == ir.constraint_caller_span and frame.call_span != ir.none)) frame.call_span else inst.span, .mode = inst.c } });
                     s[inst.a] = s[inst.b];
                 },
                 .require_uint_schema => {
@@ -3162,7 +3162,7 @@ const Machine = struct {
                 .require_uint_record => {
                     const wanted = self.p.slot_types[f.slots.start + inst.a];
                     const input = self.p.slot_types[f.slots.start + inst.b];
-                    if (!self.uintRecordHolds(s[inst.b], input, wanted, 0)) return self.fail(.{ .uint_record = .{ .span = if (inst.c == ir.none) frame.call_span else inst.span, .message = inst.c } });
+                    if (!self.uintRecordHolds(s[inst.b], input, wanted, 0)) return self.fail(.{ .uint_record = .{ .span = if (inst.c == ir.none or (inst.d == ir.constraint_caller_span and frame.call_span != ir.none)) frame.call_span else inst.span, .message = inst.c } });
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .const_str => {

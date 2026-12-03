@@ -26,3 +26,8 @@ pure scale(value: Int, factor: Int = if true { let n = 7; n } else { 0 }) -> Int
 let scaler = choose_scale()
 print ${scaler.call(5).require(Int)?}
 print ${scaler.call(5, 2).require(Int)?}
+
+pure bounded(count: UInt = 2 + 3) -> Int { count }
+let has_bound: Pure = bounded
+print ${has_bound.call().require(Int)?}
+print ${has_bound.call(8).require(Int)?}

@@ -677,8 +677,12 @@ const Lowerer = struct {
                 source.* = .{ .positional = @intCast(i) };
             }
             for (info.decl.params[arity..], plan[arity..]) |parameter, *source| source.* = .{ .default = parameter.default.? };
-            @memcpy(args[arity..], try self.arguments(&.{}, &.{}, plan[arity..]));
             const where = try self.span(call_site);
+            @memcpy(args[arity..], try self.argumentsWithMode(&.{}, &.{}, plan[arity..], .{ .call = .{
+                .callee = instance.*,
+                .span = where,
+                .use_caller_span = true,
+            } }));
             const checked = try self.materializeCallArguments(args, instance.*, where, plan);
             try self.emit(.{ .op = .call, .a = destination, .b = function, .c = try self.list(checked), .span = where });
             for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
@@ -1655,7 +1659,7 @@ const Lowerer = struct {
         return self.argumentsWithMode(positional, named, plan, .normal);
     }
 
-    const DefaultBinding = struct { callee: check.Instance, span: u32 };
+    const DefaultBinding = struct { callee: check.Instance, span: u32, use_caller_span: bool = false };
     const ArgumentMode = union(enum) { normal, call: DefaultBinding, stream: DefaultBinding };
 
     fn lowerGivenArgument(self: *Lowerer, expression: *const ast.Expr, mode: ArgumentMode) Error!u32 {
@@ -1798,7 +1802,7 @@ const Lowerer = struct {
             };
             const value = self.preparedUnsignedDefault(binding.callee, default) orelse continue;
             const argument = try self.constantValue(value);
-            slot.* = try self.materializeCallArgument(argument, binding.callee, index, binding.span, .supplied);
+            slot.* = try self.materializeCallArgument(argument, binding.callee, index, binding.span, if (binding.use_caller_span) .dynamic_call else .supplied);
         }
     }
 
@@ -1837,15 +1841,16 @@ const Lowerer = struct {
         return args;
     }
 
-    fn materializeCallArgument(self: *Lowerer, arg: u32, callee: check.Instance, index: usize, where: u32, origin: enum { supplied, parameter_default }) Error!u32 {
+    fn materializeCallArgument(self: *Lowerer, arg: u32, callee: check.Instance, index: usize, where: u32, origin: enum { supplied, parameter_default, dynamic_call }) Error!u32 {
         const param = callee.params[index];
         const arg_type = self.slots.items[arg];
+        const span_mode = if (origin == .dynamic_call) ir.constraint_caller_span else ir.none;
         if (arg_type != param and self.facts.table.view().recordUintConvertible(arg_type, param)) {
             const name = if (self.facts.funcs[callee.func].decl.params[index].ty) |ty| ty.name else "Record";
             const subject = if (origin == .parameter_default) "parameter default" else "lowered call";
             const message = try self.string(try std.fmt.allocPrint(self.arena, "{s} expected {s}, found Record", .{ subject, name }));
             const converted = try self.temp(param);
-            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = arg, .c = message, .span = where });
+            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = arg, .c = message, .d = span_mode, .span = where });
             return converted;
         }
         if (self.facts.table.view().present(param) == .uint and arg_type == .int) {
@@ -1853,7 +1858,7 @@ const Lowerer = struct {
             const expected = if (param == .uint) "UInt" else "UInt?";
             const message = try self.string(try std.fmt.allocPrint(self.arena, "{s} expected {s}, found Int", .{ subject, expected }));
             const converted = try self.temp(.uint);
-            try self.emit(.{ .op = .require_uint, .a = converted, .b = arg, .c = message + 2, .span = where });
+            try self.emit(.{ .op = .require_uint, .a = converted, .b = arg, .c = message + 2, .d = span_mode, .span = where });
             return converted;
         }
         return arg;
