@@ -2456,6 +2456,12 @@ const Lowerer = struct {
     /// Lowers an expression and returns the slot holding its value, or
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.dynamic_projections.get(e.id)) |module| {
+            const receiver = try self.read(module, e.span);
+            const result = try self.temp(self.typeOf(e));
+            try self.emit(.{ .op = .module_callable, .a = result, .b = receiver });
+            return result;
+        }
         if (self.facts.dynamic_calls.get(e.id)) |call| {
             const positional, const named, const receiver_span = switch (e.kind) {
                 .call => |syntax| .{ syntax.args, syntax.named, syntax.callee_span },
@@ -2479,7 +2485,11 @@ const Lowerer = struct {
         if (self.facts.dynamic_value_reads.get(e.id)) |value| {
             const receiver = try self.read(value.receiver, e.span);
             const dst = try self.temp(self.typeOf(e));
-            try self.emit(.{ .op = .module_value, .a = dst, .b = receiver, .c = value.field, .span = try self.span(e.span) });
+            const where = try self.span(e.span);
+            switch (value.access) {
+                .field => |field| try self.emit(.{ .op = .module_value, .a = dst, .b = receiver, .c = field, .span = where }),
+                .key => |key| try self.emit(.{ .op = .module_get, .a = dst, .b = receiver, .c = try self.string(key), .span = where }),
+            }
             return dst;
         }
         if (self.facts.pipeline_stream_arguments.get(e.id)) |stream| return self.openStream(stream, try self.span(e.span));
@@ -3240,12 +3250,7 @@ const Lowerer = struct {
                 return dst;
             },
             .@"try" => |inner| {
-                if (self.facts.dynamic_projections.get(inner.id)) |module| {
-                    const receiver = try self.read(module, inner.span);
-                    const result = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .module_callable, .a = result, .b = receiver });
-                    return result;
-                }
+                if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);
                 if (self.facts.cli_default_records.get(inner.id)) |record| return self.constantValue(record);
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {

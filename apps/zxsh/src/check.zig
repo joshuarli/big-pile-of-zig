@@ -747,7 +747,10 @@ pub const ContractValue = struct {
 };
 pub const DynamicRequire = struct { contract: u32, path: *const ast.Expr, load_span: Span, require_span: Span };
 pub const DynamicCall = struct { contract: u32, method: u32, receiver: Ref };
-pub const DynamicValueRead = struct { field: u32, receiver: Ref };
+pub const DynamicValueRead = struct {
+    access: union(enum) { field: u32, key: []const u8 },
+    receiver: Ref,
+};
 pub const ConstantExport = struct { index: u32, ty: Type };
 pub const RecordGet = struct {
     access: union(enum) { field: u32, key: *const ast.Expr },
@@ -6370,6 +6373,7 @@ const Checker = struct {
                     if (self.lookup(receiver.kind.name)) |binding| {
                         if (self.dynamicContractOf(binding)) |contract| {
                             const key = (try self.dynamicModuleKey(x.index)) orelse return .poison;
+                            if (try self.dynamicModuleProjection(e, binding, contract, key)) |ty| return ty;
                             return self.dynamicValueRead(e, binding, contract, key, false);
                         }
                     }
@@ -7939,15 +7943,7 @@ const Checker = struct {
                 } else {
                     if (std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
                         const key = (try self.dynamicModuleKey(m.args[0])) orelse return .poison;
-                        if (propagated) {
-                            for (methods, 0..) |method, i| {
-                                if (!std.mem.eql(u8, method.syntax.name, key)) continue;
-                                const index: u32 = @intCast(i);
-                                try self.capture(binding.ref);
-                                try self.facts.dynamic_projections.put(self.arena, e.id, binding.ref);
-                                return self.facts.table.moduleCallable(self.arena, .{ .contract = contract, .index = index });
-                            }
-                        }
+                        if (propagated) if (try self.dynamicModuleProjection(e, binding, contract, key)) |ty| return ty;
                         return self.dynamicValueRead(e, binding, contract, key, true);
                     }
                     for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -8722,10 +8718,25 @@ const Checker = struct {
         for (self.facts.dynamic_contracts.items[contract].values, 0..) |field, index| {
             if (!std.mem.eql(u8, field.name, name)) continue;
             try self.capture(binding.ref);
-            try self.facts.dynamic_value_reads.put(self.arena, e.id, .{ .field = @intCast(index), .receiver = binding.ref });
+            try self.facts.dynamic_value_reads.put(self.arena, e.id, .{ .access = .{ .field = @intCast(index) }, .receiver = binding.ref });
             return if (returns_result) self.facts.table.result(self.arena, field.ty) else field.ty;
         }
+        if (returns_result) {
+            try self.capture(binding.ref);
+            try self.facts.dynamic_value_reads.put(self.arena, e.id, .{ .access = .{ .key = name }, .receiver = binding.ref });
+            return self.facts.table.result(self.arena, .any);
+        }
         return self.unsupportedTypeExpr(e, "a module projection outside the checked value exports");
+    }
+
+    fn dynamicModuleProjection(self: *Checker, e: *const ast.Expr, binding: Binding, contract: u32, key: []const u8) error{OutOfMemory}!?Type {
+        for (self.facts.dynamic_contracts.items[contract].methods, 0..) |method, i| {
+            if (!std.mem.eql(u8, method.syntax.name, key)) continue;
+            try self.capture(binding.ref);
+            try self.facts.dynamic_projections.put(self.arena, e.id, binding.ref);
+            return try self.facts.table.moduleCallable(self.arena, .{ .contract = contract, .index = @intCast(i) });
+        }
+        return null;
     }
 
     fn dynamicCall(self: *Checker, e: *const ast.Expr, binding: Binding, contract: u32, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {

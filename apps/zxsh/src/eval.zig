@@ -1863,15 +1863,30 @@ const Machine = struct {
         try reasons.append(arena, try std.fmt.allocPrint(arena, "mismatched export `{s}`: expected `{s}`, found `{s}` (the contract declares a value, the module exports a callable)", .{ value.name, declaration, signature }));
     }
 
-    fn readModuleValue(self: *Machine, child: *ChildModule, value: ir.ModuleValue, result: bool, span: u32) (Error || error{Failed})!Slot {
-        const exported = for (child.machine.p.exports) |entry| {
-            if (std.mem.eql(u8, entry.name, value.name)) break entry;
-        } else {
-            if (!result) return self.fail(.{ .missing_field = .{ .name = value.name, .span = span } });
+    fn readModuleValue(
+        self: *Machine,
+        child: *ChildModule,
+        name: []const u8,
+        mode: enum { direct, checked_result, erased_result },
+        span: u32,
+    ) (Error || error{Failed})!Slot {
+        const index = child.exportIndex(name) orelse {
+            if (mode == .direct) return self.fail(.{ .missing_field = .{ .name = name, .span = span } });
             const failure = try self.arena.create(ResultFailure);
-            failure.* = .{ .message = value.name, .kind = .missing_field };
+            failure.* = .{ .message = try std.fmt.allocPrint(self.arena, "missing field `{s}`", .{name}), .kind = .missing_field };
             return .{ .result_fail = failure };
         };
+        const exported = child.machine.p.exports[index];
+        if (mode == .erased_result) {
+            if (exported.kind == .callable) {
+                return self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
+            }
+            const ty = exported.value_type orelse .poison;
+            const view: ir.types.View = .{ .descs = child.machine.p.types };
+            if (ty != .null and !view.supportsModuleValue(ty)) {
+                return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module value type is not supported by zxsh yet", .span = span } });
+            }
+        }
         child.machine.capture_return = true;
         defer child.machine.capture_return = false;
         try child.machine.newFrame(exported.function.?, ir.none, ir.none);
@@ -1886,7 +1901,7 @@ const Machine = struct {
             .path => |path| if (path.obj == null) try self.ownPath(try self.heap.dupe(u8, path.bytes)) else value_slot,
             else => value_slot,
         };
-        return if (result) self.successValue(detached) else detached;
+        return if (mode == .direct) detached else self.successValue(detached);
     }
 
     fn propagatePath(self: *Machine, kind: []const u8, message: []const u8, path: []const u8, span: u32) (Error || error{Failed})!noreturn {
@@ -3257,7 +3272,11 @@ const Machine = struct {
                     const slots = self.p.slot_types[function.slots.start..function.slots.end()];
                     const contract = self.p.types[@intFromEnum(slots[inst.b])].module_handle;
                     const value = self.p.module_contracts[contract].values[inst.c];
-                    const result = try self.readModuleValue(s[inst.b].module_handle, value, slots[inst.a] != value.ty, inst.span);
+                    const result = try self.readModuleValue(s[inst.b].module_handle, value.name, if (slots[inst.a] == value.ty) .direct else .checked_result, inst.span);
+                    self.store(&s[inst.a], result);
+                },
+                .module_get => {
+                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], .erased_result, inst.span);
                     self.store(&s[inst.a], result);
                 },
                 .module_callable => {
