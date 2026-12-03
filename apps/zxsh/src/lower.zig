@@ -2384,6 +2384,11 @@ const Lowerer = struct {
                     try self.emitStreamOpen(stream, ref.local, try self.span(a.value.span));
                     return;
                 }
+                if (self.facts.table.desc(self.typeOf(a.value)) == .stream) {
+                    const value = try self.expr(a.value);
+                    try self.emit(.{ .op = .stream_copy, .a = ref.local, .b = value });
+                    return;
+                }
                 if (a.target) |target| return self.assignPlace(s, target, a.op, a.value, ref);
                 const value = try self.expr(a.value);
                 const target_type = switch (ref) {

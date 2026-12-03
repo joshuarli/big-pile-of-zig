@@ -103,6 +103,7 @@ pub const Op = enum(u8) {
     const_bool,
     /// a = dst, b = src (same type)
     copy,
+    stream_copy,
     /// a = dst, b = global. Fails when the global's initializer has not run
     /// yet, which a function called before it can observe.
     load_global,

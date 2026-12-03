@@ -4054,7 +4054,7 @@ const Machine = struct {
                     std.Io.Dir.cwd().createDirPath(self.host.io, s[inst.b].path.bytes) catch |err| return self.propagate("fs-mkdir", @errorName(err), inst.span);
                 },
                 .const_bool => s[inst.a] = .{ .boolean = inst.b == 1 },
-                .copy, .record_view => {
+                .copy, .stream_copy, .record_view => {
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .load_global => {
