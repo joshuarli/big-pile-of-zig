@@ -4307,6 +4307,14 @@ const Checker = struct {
                 try self.statementValue(e, ty);
             },
             .let => |l| {
+                if (l.pipeline_input) {
+                    const ty = try self.checkExpr(l.value);
+                    const desc = self.facts.table.desc(ty);
+                    if (desc == .result or desc == .typed_result or ty == .unit) return self.unsupported(l.value.span, "this value pipeline input");
+                    const ref = try self.declare(l.name.?, ty, false, l.name_span);
+                    try self.facts.bindings.put(self.arena, stmt, ref);
+                    return;
+                }
                 if (l.exported and self.scopes.items.len > 1) {
                     const message = "declarations are allowed only at the top level of a script or module";
                     return self.err("check.nested-declaration", message, stmt.span, message);
@@ -5968,6 +5976,11 @@ const Checker = struct {
                 return if (e.kind == .fpath) .path else .str;
             },
             .name => |name| {
+                if (std.mem.eql(u8, name, "_")) {
+                    const message = "`_` is only a whole argument placeholder in an immediate value pipeline call";
+                    try self.err("check.pipeline-hole", message, e.span, message);
+                    return .poison;
+                }
                 const binding = self.lookup(name) orelse {
                     if (self.forward_missing != null and self.pendingGlobal(name)) return .poison;
                     var found: ?Type = null;
@@ -6500,6 +6513,11 @@ const Checker = struct {
             },
             .collect_stream => |iterable| {
                 const source = unparen(iterable);
+                if (source.kind == .pipeline and source.kind.pipeline.stage == .map) {
+                    const mapped = try self.checkExpr(iterable);
+                    if (mapped == .poison or self.isList(mapped)) return mapped;
+                    return self.unsupportedTypeExpr(e, "collecting this pipeline value");
+                }
                 if (source.kind == .name) {
                     if (self.lookup(source.kind.name)) |binding| {
                         if (try self.boundStream(binding)) |stream| {
@@ -9901,7 +9919,7 @@ const Checker = struct {
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
             if (operand.kind == .aggregate_pipeline or operand.kind == .sort_pipeline or operand.kind == .count_pipeline or operand.kind == .key_pipeline or
                 operand.kind == .parallel_pipeline or operand.kind == .fold_pipeline or
-                (operand.kind == .pipeline and operand.kind.pipeline.stage != .each)) {
+                (operand.kind == .pipeline and operand.kind.pipeline.stage != .each) or isValueCallPipeline(operand)) {
                 try self.diags.add(.{
                     .phase = phase_grouping,
                     .code = "check.ambiguous-grouping",
@@ -13886,7 +13904,14 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
     };
 }
 
+fn isValueCallPipeline(expr: *const ast.Expr) bool {
+    if (expr.kind != .block or expr.kind.block.stmts.len != 2) return false;
+    const binding = expr.kind.block.stmts[0];
+    return binding.kind == .let and binding.kind.let.pipeline_input;
+}
+
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
+    if (isValueCallPipeline(inner) or inner.kind == .collect_stream) return position != .none;
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or
         inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or
         inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline or inner.kind == .buffer_adapter or inner.kind == .shape_pipeline) return position != .none;
