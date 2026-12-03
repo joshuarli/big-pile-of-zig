@@ -2872,26 +2872,25 @@ const Checker = struct {
         };
     }
 
-    /// A proc call may assign any captured `var`, so it ends the facts
-    /// about globals that are `var`s.
-    fn invalidateMutableGlobals(self: *Checker) void {
+    /// A proc call ends facts about mutable globals. At a loop head, XSH
+    /// also discards mutable locals when the condition or body may call a proc.
+    fn invalidateMutableFacts(self: *Checker, scope: enum { globals, all }) void {
         for (self.narrowings.items) |*n| {
-            if (n.mutable and n.ref == .global) n.state = .invalidated;
+            if (n.mutable and (scope == .all or n.ref == .global)) n.state = .invalidated;
         }
-        for (self.scopes.items) |*scope| for (scope.items) |*binding| {
-            for (binding.proofs) |*fact| if (fact.mutable and fact.ref == .global) {
+        for (self.scopes.items) |*lexical_scope| for (lexical_scope.items) |*binding| {
+            for (binding.proofs) |*fact| if (fact.mutable and (scope == .all or fact.ref == .global)) {
                 fact.state = .invalidated;
             };
-            for (binding.false_proofs) |*fact| if (fact.mutable and fact.ref == .global) { fact.state = .invalidated; };
+            for (binding.false_proofs) |*fact| if (fact.mutable and (scope == .all or fact.ref == .global)) { fact.state = .invalidated; };
         };
     }
 
     /// A repeated body can invalidate facts about the places it writes.
-    /// A proc call can also invalidate facts about mutable module bindings.
     fn invalidateForLoop(self: *Checker, body: *const ast.Block) error{OutOfMemory}!void {
         var calls_proc = false;
         try self.scanAssignments(body, &calls_proc);
-        if (calls_proc) self.invalidateMutableGlobals();
+        if (calls_proc and self.ctx.kind != .pure) self.invalidateMutableFacts(.all);
     }
 
     fn scanAssignments(self: *Checker, block: *const ast.Block, calls_proc: *bool) error{OutOfMemory}!void {
@@ -5073,7 +5072,7 @@ const Checker = struct {
             .if_let => _ = try self.checkIfLet(stmt, .statement, null),
             .@"while" => |w| {
                 try self.invalidateForLoop(w.body);
-                if (self.callsProc(w.cond)) self.invalidateMutableGlobals();
+                if (self.ctx.kind != .pure and self.callsProc(w.cond)) self.invalidateMutableFacts(.all);
                 try self.condition(w.cond, "check.while-condition");
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
@@ -11457,7 +11456,7 @@ const Checker = struct {
             try self.checkExpr(call.named[0].value)
         else
             null;
-        if (owner.decl.kind == .proc) self.invalidateMutableGlobals();
+        if (owner.decl.kind == .proc) self.invalidateMutableFacts(.globals);
         const result = try self.inferProjection(binding.ty, e.span, .{ .callback = .{
             .expression = e,
             .argument = argument,
@@ -12699,7 +12698,7 @@ const Checker = struct {
     }
 
     fn noteProcCall(self: *Checker, e: *const ast.Expr, index: u32, ret: Type) error{OutOfMemory}!void {
-        self.invalidateMutableGlobals();
+        self.invalidateMutableFacts(.globals);
         if (ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
         if (self.ctx.kind == .proc) {
             const handles_error = if (self.ctx.direct_recovery) |propagation| propagation.kind.@"try" == e else false;

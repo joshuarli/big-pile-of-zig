@@ -2002,3 +2002,4 @@ local/narrowing-loop-condition-effect	local:cases/narrowing-loop-condition-effec
 local/narrowing-loop-sibling	local:cases/narrowing-loop-sibling.xsh	[]
 local/narrowing-loop-inferred-store	local:cases/narrowing-loop-inferred-store.xsh	[]
 local/narrowing-loop-inferred-store-valid	local:cases/narrowing-loop-inferred-store-valid.xsh	[]
+local/narrowing-loop-local-effect	local:cases/narrowing-loop-local-effect.xsh	[]
