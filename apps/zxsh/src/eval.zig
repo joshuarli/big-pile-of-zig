@@ -4077,14 +4077,14 @@ const Machine = struct {
                     const destination_desc = view.desc(wanted);
                     const returns_result = destination_desc == .result;
                     const schema_type = if (returns_result) destination_desc.result else wanted;
-                    if (view.isRecord(schema_type) or view.desc(schema_type) == .nonempty) {
+                    if (view.isRecord(schema_type) or view.desc(schema_type) == .nonempty or view.desc(schema_type) == .list) {
                         var path: SchemaPath = .{};
                         if (try self.valueSchemaFailure(s[inst.b], schema_type, &path, 0)) |failure| {
                             const failure_path = if (failure.path.len == 0) "$" else failure.path;
                             const message = if (failure.missing) blk: {
                                 break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: missing required field {s}", .{ failure_path, failure.missing_field });
                             } else blk: {
-                                const name = try view.name(self.arena, failure.ty);
+                                const name = if (view.desc(failure.ty) == .list) "List" else try view.name(self.arena, failure.ty);
                                 break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s}, found {s}", .{ failure_path, name, slotTypeName(failure.value) });
                             };
                             if (returns_result) {
@@ -5739,7 +5739,10 @@ const Machine = struct {
                     if (output.written().len != 0) try output.writer.writeByte('.');
                     try output.writer.writeAll(name);
                 },
-                .index => |index| try output.writer.print("[{d}]", .{index}),
+                .index => |index| {
+                    if (output.written().len == 0) try output.writer.writeByte('$');
+                    try output.writer.print("[{d}]", .{index});
+                },
             };
             return output.written();
         }

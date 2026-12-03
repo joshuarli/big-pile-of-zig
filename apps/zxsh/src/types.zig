@@ -740,7 +740,8 @@ fn ViewFor(comptime Descriptor: type) type {
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
         if (self.desc(from) == .module_callable or self.desc(to) == .module_callable) return false;
         if ((from == .uint and to == .int) or self.fitsValidatedBase(from, to)) return true;
-        if (to == .any or (to == .erased_record and self.isRecord(from))) return !self.containsTypedError(from);
+        if (to == .erased_record and self.isRecord(from)) return true;
+        if (to == .any) return !self.containsTypedError(from);
         if (self.isUnion(to)) return self.within(from, to);
         const wanted = switch (self.desc(to)) {
             .optional => |inner| inner,
