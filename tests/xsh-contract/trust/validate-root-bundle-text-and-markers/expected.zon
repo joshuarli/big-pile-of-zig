@@ -1,8 +1,0 @@
-.{
-    .origin = "crates/xsh-net/src/trust.rs::root_bundle_validation",
-    .status = 0,
-    .stdout_hex = "62756e646c65206163636570740a62756e646c65207265667573650a62756e646c65207265667573650a62756e646c65207265667573650a62756e646c65207265667573650a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

@@ -1,6 +1,0 @@
-.{
-    .origin = "src/modules/patch.rs::tests::a_failed_patch_keeps_earlier_outputs_and_later_targets_untouched",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

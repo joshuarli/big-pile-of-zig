@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/net_trust.xsh::test_net_validate_root_bundle_accepts_each_valid_pem_certificate",
-    .status = 0,
-    .stdout_hex = "62756e646c65206163636570740a62756e646c65206163636570740a62756e646c65206163636570740a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

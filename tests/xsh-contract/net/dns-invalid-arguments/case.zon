@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/dns.xsh::test_dns_module_rejects_invalid_arguments",
-    .effects = .{},
-}

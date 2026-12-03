@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/fs_root_methods.xsh::test_fs_root_rename_refuses_to_clobber_unless_asked",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

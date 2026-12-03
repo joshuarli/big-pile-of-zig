@@ -1,6 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_reports_missing_trailers_and_damaged_compression",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

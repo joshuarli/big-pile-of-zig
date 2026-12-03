@@ -1,6 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_strips_tar_hardlink_targets_like_their_names",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

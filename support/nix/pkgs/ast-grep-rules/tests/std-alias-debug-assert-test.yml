@@ -1,8 +1,0 @@
-id: std-alias-debug-assert
-valid:
-  - |
-    const assert = std.debug.assert;
-    assert(true);
-invalid:
-  - |
-    std.debug.assert(true);

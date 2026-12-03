@@ -1,9 +1,0 @@
-.{
-    .origin = "tests/fs_transfer/publication.rs::policy_decisions_match_the_collision_matrix_without_mutation",
-    .status = 0,
-    .stdout_hex = "747275650a6f6c642062797465730a747275650a6e65772062797465730a747275650a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "747275650a6f6c642062797465730a747275650a6e65772062797465730a747275650a" },
-    },
-}

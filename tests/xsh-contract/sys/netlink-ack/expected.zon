@@ -1,8 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_netlink_route_request.xsh::test_acknowledgement_carries_the_numbers_the_call_assigned",
-    .status = 0,
-    .stdout_hex = "302032302031353431203120343234320a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/ssh-session.xsh::ssh_session_cannot_be_built_from_a_record",
-    .status = 0,
-    .stdout_hex = "",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

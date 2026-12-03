@@ -1,7 +1,0 @@
---- original.txt
-+++ original.txt
-@@ -1,2 +1,3 @@
- alpha
--beta
-+BETA
-+gamma

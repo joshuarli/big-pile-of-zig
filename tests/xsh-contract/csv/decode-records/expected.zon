@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/codec-table.xsh::test_csv_decoding_headers_and_headerless_rows",
-    .status = 0,
-    .stdout_hex = "5b7b22616765223a223337222c226e616d65223a22416461227d5d0a5b5b226e616d65222c22616765225d2c5b22416461222c223337225d5d0a5b7b22616765223a223337222c226e616d65223a22416461227d5d0a5b7b2263697479223a22e69db1e4baac222c226e616d65223a22416461227d5d0a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

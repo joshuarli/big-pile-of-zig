@@ -1,1 +1,0 @@
-assert "abc".replace() == "x"

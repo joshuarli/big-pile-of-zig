@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/regex.xsh::test_regex_module_and_methods",
-    .effects = .{},
-}

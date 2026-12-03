@@ -1,3 +1,0 @@
-# The full gate runs on the default shell, the current stable Zig.
-jobs:
-  - recipe: ci

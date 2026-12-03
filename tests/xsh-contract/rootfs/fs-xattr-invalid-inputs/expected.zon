@@ -1,9 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/fs_xattr.xsh::test_xattrs_invalid_modes_names_and_missing_paths_fail",
-    .status = 0,
-    .stdout_hex = "726566757365640a726566757365640a747275650a747275650a747275650a747275650a747275650a747275650a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "726566757365640a726566757365640a747275650a747275650a747275650a747275650a747275650a747275650a" },
-    },
-}

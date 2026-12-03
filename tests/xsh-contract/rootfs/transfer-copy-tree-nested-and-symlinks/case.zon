@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/fs_transfer/tree.rs::tree_preserves_bytes_symlinks_and_hardlink_groups",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

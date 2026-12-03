@@ -1,9 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/hash.xsh::test_hash_streaming_algorithm_vectors",
-    .status = 0,
-    .stdout_hex = "637263333262203839313536383537380a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/digest.txt", .content_hex = "637263333262203839313536383537380a" },
-    },
-}

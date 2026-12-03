@@ -1,4 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_ipc.xsh::test_linux_ipc_name_bytes_reject_embedded_nul_without_truncation",
-    .effects = .{},
-}

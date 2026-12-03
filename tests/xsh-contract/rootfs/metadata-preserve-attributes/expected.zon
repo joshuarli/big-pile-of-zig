@@ -1,9 +1,0 @@
-.{
-    .origin = "tests/fs_transfer/metadata.rs::metadata_preserves_xattrs_acl_mode_and_timestamps",
-    .status = 0,
-    .stdout_hex = "747275650a747275650a747275650a747275650a747275650a747275650a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "747275650a747275650a747275650a747275650a747275650a747275650a" },
-    },
-}

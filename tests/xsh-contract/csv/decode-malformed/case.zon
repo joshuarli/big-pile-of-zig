@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/codec-table.xsh::test_csv_rejects_duplicate_headers_widths_quotes_and_invalid_delimiters",
-    .effects = .{},
-}

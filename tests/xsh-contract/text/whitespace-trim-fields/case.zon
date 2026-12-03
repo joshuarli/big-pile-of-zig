@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/text.xsh::test_text_fields_selects_runs_or_literal_delimiters",
-    .effects = .{},
-}

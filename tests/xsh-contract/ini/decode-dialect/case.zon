@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/ini.xsh::test_ini_common_dialect_preserves_case_quotes_comments_and_strings",
-    .effects = .{},
-}

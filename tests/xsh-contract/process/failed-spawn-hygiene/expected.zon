@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/process-failure-ownership.xsh::test_repeated_failed_spawns_leave_no_children_or_descriptors",
-    .status = 0,
-    .stdout_hex = "6661696c65640a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

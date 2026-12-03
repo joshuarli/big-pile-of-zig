@@ -1,9 +1,0 @@
-.{
-    .origin = "src/runtime/eval/lowered_run.rs::lowered_project_root",
-    .status = 0,
-    .stdout_hex = "6361636865206f6b0a636f6e666967206f6b0a64617461206f6b0a7374617465206f6b0a72756e74696d6520756e617661696c61626c650a0a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "6361636865206f6b0a636f6e666967206f6b0a64617461206f6b0a7374617465206f6b0a72756e74696d6520756e617661696c61626c650a" },
-    },
-}

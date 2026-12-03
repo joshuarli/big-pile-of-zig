@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/regex.xsh::test_regex_module_and_methods",
-    .status = 0,
-    .stdout_hex = "706f736978303d302d3220706f736978313d302d320a6c697465303d61206c697465313d610a66696e64303d302d320a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

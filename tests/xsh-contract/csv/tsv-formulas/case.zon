@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/codec-table.xsh::test_csv_formula_escaping_is_opt_in_and_tsv_uses_its_preset",
-    .effects = .{},
-}

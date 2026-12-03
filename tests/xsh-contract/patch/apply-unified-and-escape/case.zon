@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/patch.xsh::test_patch_apply",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

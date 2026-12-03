@@ -1,1 +1,0 @@
-Contract probe for numeric-long-double; no external input files are needed.

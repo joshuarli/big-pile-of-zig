@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/codec-sequences.xsh::test_codec_sequences_recover_json_lines_and_csv_records",
-    .effects = .{},
-}

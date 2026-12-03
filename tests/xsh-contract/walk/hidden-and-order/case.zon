@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/fs.xsh::test_fs_files_dynamic_walk_flags_are_evaluated+xsh@88c37ad+src/modules/fs.rs::walk_filesystem",
-    .effects = .{},
-}

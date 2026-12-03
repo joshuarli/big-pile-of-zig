@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/fs_root_write_atomic.xsh::test_write_atomic_defaults_replace_a_symlink_itself",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

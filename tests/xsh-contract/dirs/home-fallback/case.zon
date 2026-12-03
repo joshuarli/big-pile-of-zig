@@ -1,7 +1,0 @@
-.{
-    .origin = "dirs-sys-0.5.0/src/lib.rs::home_dir",
-    .effects = .{
-        "effects/empty.txt",
-        "effects/unset.txt",
-    },
-}

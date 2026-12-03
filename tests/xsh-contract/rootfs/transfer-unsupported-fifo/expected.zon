@@ -1,9 +1,0 @@
-.{
-    .origin = "tests/fs_transfer/preservation.rs::unsupported_fifo_fails_without_publishing_a_partial_tree_with_readonly_files",
-    .status = 0,
-    .stdout_hex = "747275650a747275650a747275650a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "747275650a747275650a747275650a" },
-    },
-}

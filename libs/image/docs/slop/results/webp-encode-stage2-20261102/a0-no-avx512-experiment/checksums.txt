@@ -1,1 +1,0 @@
-base       105 rows, 0 differ from noavx512

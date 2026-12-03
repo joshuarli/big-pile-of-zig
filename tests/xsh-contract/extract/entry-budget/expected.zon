@@ -1,9 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:crates/xsh-archive/src/budget.rs::Budget::count_entry",
-    .status = 0,
-    .stdout_hex = "6c696d69747c66616c73650a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "6c696d69747c66616c7365" },
-    },
-}

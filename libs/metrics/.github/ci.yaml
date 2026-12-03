@@ -1,6 +1,0 @@
-# The full gate runs on the default shell, Zig 0.17. The cold lane keeps
-# `just check-cold` wired: a lazy dependency unwrapped in developer-only code
-# only panics when `zig-pkg` is empty, which CI is anyway.
-jobs:
-  - recipe: ci
-  - recipe: check-cold

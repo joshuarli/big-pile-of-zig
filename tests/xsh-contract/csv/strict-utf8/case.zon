@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/codec-table.xsh::test_codec_table_dispatch_uses_strict_utf8",
-    .effects = .{},
-}

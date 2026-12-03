@@ -1,8 +1,0 @@
-.{
-    .origin = "src/modules/ssh.rs::config_from_options::identity_paths_are_explicit",
-    .status = 0,
-    .stdout_hex = "6b65792d706174682d72657175697265640a6167656e742d706174682d72657175697265640a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

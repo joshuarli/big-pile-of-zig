@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/dns.xsh::test_dns_explicit_server_transport",
-    .effects = .{},
-}

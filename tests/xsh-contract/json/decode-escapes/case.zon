@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/json.xsh::test_json_decode_type_patterns_and_public_boundaries",
-    .effects = .{},
-}

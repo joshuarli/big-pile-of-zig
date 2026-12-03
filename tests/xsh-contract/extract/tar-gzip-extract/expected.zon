@@ -1,9 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_tar_cpio_and_compression",
-    .status = 0,
-    .stdout_hex = "616c7068617c6f746865727c6469722f612e7478747c3431367c300a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "616c7068617c6f746865727c6469722f612e7478747c3431367c30" },
-    },
-}

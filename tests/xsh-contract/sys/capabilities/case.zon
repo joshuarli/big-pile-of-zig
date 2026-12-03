@@ -1,4 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:tests/linux_priv.rs::test_privileges_report_sorted_capability_numbers_and_the_kernel_limit",
-    .effects = .{},
-}

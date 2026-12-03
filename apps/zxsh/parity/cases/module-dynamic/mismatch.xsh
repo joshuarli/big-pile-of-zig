@@ -1,4 +1,0 @@
-type Labeler = module { export pure label(value: Int) -> Str }
-p"helper.xsh".write("##! A dynamic module.\n## Render a label.\nexport pure label(value: Str) -> Str { value }\n")
-let loaded = module.load(p"helper.xsh")?.require(Labeler)?
-print ${loaded.label(1)}

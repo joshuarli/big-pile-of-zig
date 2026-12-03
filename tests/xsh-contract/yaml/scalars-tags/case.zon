@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/config-codecs.xsh::test_yaml_12_scalars_preserve_quoted_types_and_bytes",
-    .effects = .{},
-}

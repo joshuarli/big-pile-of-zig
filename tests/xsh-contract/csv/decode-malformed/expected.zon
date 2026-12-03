@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/codec-table.xsh::test_csv_rejects_duplicate_headers_widths_quotes_and_invalid_delimiters",
-    .status = 0,
-    .stdout_hex = "6475706c69636174650a6475706c69636174652d726f770a77696474680a71756f74650a656d7074792d64656c696d0a757466382d64656c696d0a71756f74652d64656c696d0a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

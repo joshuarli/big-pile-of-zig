@@ -1,7 +1,0 @@
-cpu 100 2 30 400 5 6 7 8 9 10
-ctxt 900
-processes 40
-procs_running 2
-procs_blocked 1
-intr 777 1 2
-btime 100

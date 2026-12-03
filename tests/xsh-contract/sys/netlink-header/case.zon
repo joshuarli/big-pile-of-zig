@@ -1,4 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_netlink_route_request.xsh::message",
-    .effects = .{},
-}

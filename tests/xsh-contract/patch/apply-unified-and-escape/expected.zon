@@ -1,9 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/patch.xsh::test_patch_apply",
-    .status = 0,
-    .stdout_hex = "310a310a616c7068610a424554410a67616d6d610a0a70617463682d706174680a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "66696c65733d310a68756e6b733d310a616c7068610a424554410a67616d6d610a6573636170653d70617463682d706174680a" },
-    },
-}

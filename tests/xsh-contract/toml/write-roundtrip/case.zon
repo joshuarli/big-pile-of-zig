@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/config-codecs.xsh::test_toml_encoding_roundtrips_and_preserves_failed_destinations",
-    .effects = .{
-        "effects/config.toml",
-    },
-}

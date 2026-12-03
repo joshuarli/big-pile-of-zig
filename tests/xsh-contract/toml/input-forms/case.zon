@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/config-codecs.xsh::test_toml_arrays_of_tables_and_explicit_representation_limits",
-    .effects = .{},
-}

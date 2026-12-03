@@ -1,4 +1,0 @@
-*.tfstate*
-*.tfvars
-.terraform/
-bench.pem

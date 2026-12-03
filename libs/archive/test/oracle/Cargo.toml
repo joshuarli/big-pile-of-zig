@@ -1,9 +1,0 @@
-[package]
-name = "archive-oracle"
-version = "0.0.0"
-edition = "2024"
-
-[workspace]
-
-[dependencies]
-xsh-archive = { path = "/Users/josh/repos/laputa-systems/xsh/crates/xsh-archive" }

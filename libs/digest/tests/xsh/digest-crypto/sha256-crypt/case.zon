@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/auth.xsh::test_applet_auth_helpers_and_sessions",
-    .effects = .{
-        "effects/crypto.txt",
-    },
-    .password = "Hello world!",
-    .hash = "$5$saltstring$5B8vYYiY.CVt1RlTTf8KbXBH3hsxY/GNooZaBBGWEc5",
-}

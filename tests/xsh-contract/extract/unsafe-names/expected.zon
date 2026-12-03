@@ -1,9 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:crates/xsh-archive/src/extract.rs::normalize",
-    .status = 0,
-    .stdout_hex = "706172656e743a756e736166657c6162736f6c7574653a756e736166657c73796d6c696e6b3a756e736166657c66616c73650a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "706172656e743a756e736166657c6162736f6c7574653a756e736166657c73796d6c696e6b3a756e736166657c66616c7365" },
-    },
-}

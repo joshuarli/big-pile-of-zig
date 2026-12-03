@@ -1,0 +1,1326 @@
+{
+  "description": "Worktree snapshots; each snapshot commit retains the original HEAD as parent. Private exclusions and staged/unstaged index state are preserved separately.",
+  "lanes": [
+    {
+      "branch": "refs/heads/campaign/binding-defects-target-variant",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "a0032521e77d72f15ff8efa43e74bbc31a23990b",
+      "lane": "binding-defects-target-variant",
+      "private_paths": 0,
+      "snapshot": "c73cba2a7d5d076b92ead3197deeaaf1e70a9637",
+      "tree": "846bff119a4731952962eb278d71727adf17ff28"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-z2-followthrough",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "e85ea4a99d03280fdf0273ab53c7d65b38b42e14",
+      "lane": "bpoz-110-broad-match",
+      "private_paths": 0,
+      "snapshot": "2bb578763bb0b8ea19215d99d7e2251623667e4b",
+      "tree": "a8bd4c3753b0b21e5b1ce9750e31a1ea9c74cced"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-z2-stream-clock",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "06b8a31568a6d3575639c43524c9c5966fcb198b",
+      "lane": "bpoz-110-combined",
+      "private_paths": 0,
+      "snapshot": "3e71a2b21b1f96b485ea85ce3b3e4cdecdfab47f",
+      "tree": "849a9198d2f9bd8bfa1132e121d1508f3da4a025"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-110-integrated",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "5cf95c999077a2f4e3ab886103d99fa02183dfec",
+      "lane": "bpoz-110-integrated",
+      "private_paths": 0,
+      "snapshot": "903c2af9565d08e564262d905e3d2ff848a021d9",
+      "tree": "7858e17a6b7600c294f8bdee395a118eae2b29ba"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-110-map-failure",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "21a9397fe28d72dbd8ee5764252e08c2504bc13a",
+      "lane": "bpoz-110-map-failure",
+      "private_paths": 0,
+      "snapshot": "54f9c0f31d8b510a5a1c5c8e771a364023cd84cd",
+      "tree": "43f4d4f6d4abf48acd0a954c679ba2171524751b"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-110-optional-record",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "e25968fcb69033c79b46dbb8f031b3001673b118",
+      "lane": "bpoz-110-optional-record",
+      "private_paths": 0,
+      "snapshot": "990ab5428e4354e26861b67f454cb7ef52cfa8af",
+      "tree": "3855d294a1b9f8e8e45004b3b5c8546b1d9ea87e"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-110-result-handler",
+      "detached": false,
+      "dirty_paths": 8,
+      "head": "5aa8f331f29d1b372a7316a8d44e03cf64c7f696",
+      "lane": "bpoz-110-result-handler",
+      "private_paths": 0,
+      "snapshot": "8c00ed93337d3542d89ad7140b2ae567cd2c3cb6",
+      "tree": "703f5f200fce0646f931cc999fc9702fb9cfd6f8"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-124-combined",
+      "detached": false,
+      "dirty_paths": 12,
+      "head": "8f9058597c4a33da34f77453085ffc9bd64ffa67",
+      "lane": "bpoz-124-combined",
+      "private_paths": 0,
+      "snapshot": "3e85eab497bdb4773e31c5a90ea5d57166dbdaf9",
+      "tree": "52085f2f0e5331787d60fa3f6a70c178923505b9"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-124-forms",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "a934f92cf68fcfba5516bef537d013ca9d91d6a2",
+      "lane": "bpoz-124-forms",
+      "private_paths": 0,
+      "snapshot": "4122a32feda0bbd6fe322c1c45213d06a33966d2",
+      "tree": "dd1479b284cdfdb69412e464b522dd46d3fe2d4e"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 43,
+      "head": "9b50c1d7b7a972d1a26ca404ebed4737c1d42664",
+      "lane": "bpoz-124-release",
+      "private_paths": 0,
+      "snapshot": "f449517c7af12f27b0f6338e978336076ecb94b9",
+      "tree": "ba58b95406082b0f690d261e608b9ba947a693f1"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-if-let-text",
+      "detached": false,
+      "dirty_paths": 17,
+      "head": "3b17d8b01d6ffabfb40208f7932154e184a15bbc",
+      "lane": "bpoz-135-144-integrated",
+      "private_paths": 0,
+      "snapshot": "8f7849359bb44e06dcd223cd06dfb1a2c66b4b38",
+      "tree": "7d4b0e1e5f213297f9e09efb69c7e99908aedf16"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-defaults",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "6982e3d2de8a41d2464bc9afa7f933b9139f7896",
+      "lane": "bpoz-135-defaults",
+      "private_paths": 0,
+      "snapshot": "4022259e49c12502a3ef0296a1a077c6c5502fef",
+      "tree": "d7c223aa00efa8ba768ec466742b2cff4b16f417"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-discard",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "c0ba9ba460f43f59e1badac93c8c8e79c8d49eee",
+      "lane": "bpoz-135-discard",
+      "private_paths": 0,
+      "snapshot": "894c910188c6a940c64cac7d7ab6bac1f8fc95a1",
+      "tree": "7c6435429721c9c9f3cd54289146336dd0707db7"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-forward",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "0465b6869db757e199bf51cb4175490438127743",
+      "lane": "bpoz-135-forward",
+      "private_paths": 0,
+      "snapshot": "bc7b40ff38a0b087ebf43717de7bbf5d421f21ba",
+      "tree": "0738e78cfc5a0c1ff2e87fdb08a66ecdfddcc4e7"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-fstring",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "2c21962af551082ec39d93d0d58aeb2082e5adca",
+      "lane": "bpoz-135-fstring",
+      "private_paths": 0,
+      "snapshot": "a454d518f8a2269efbbb91a66d3f378cce616b1d",
+      "tree": "e8606aa5f5e67d9a086d8921332e801d0b13e278"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-procs",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "f0eb471cf10d8eb38fdddf9cfee7f6c8de613301",
+      "lane": "bpoz-135-procs",
+      "private_paths": 0,
+      "snapshot": "5ef95f8018140457936f81e836a0cb85d3fcbfeb",
+      "tree": "7b91655e86f57e676a25a9fbd6db645c89326ca2"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-guarded-returns",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "85b014e0c5069e3e04be48f87fa1ac5039dc0e21",
+      "lane": "bpoz-135-return-when",
+      "private_paths": 0,
+      "snapshot": "f2da51c4aa9126bbacb06a3c6cf703a72363d20a",
+      "tree": "f25f66df27cc913539a053ce2e9d81d4e645bc7a"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-inferred-add",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "4b6673ed838ec03b84b4ffc1f15a194a2d416267",
+      "lane": "bpoz-135-split",
+      "private_paths": 0,
+      "snapshot": "60d3cf2df17a441d2cc38ca30e5b2660e9d5175b",
+      "tree": "b0be738a8cd49fc4b3b8d5b2f7e32791c4dc4cdd"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-time-now",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "6172f6831a9b450b5487f56a9b9df8328cf57d6a",
+      "lane": "bpoz-135-time-now",
+      "private_paths": 0,
+      "snapshot": "d6bae1d19828e4cca6b76ca71476b8ce55ae8c59",
+      "tree": "7ba214dc12da050198fcec3b6291d6e0d97c4f55"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-uint-div",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "2e4fd71cfd6e1d18e153bde5790b9e21db758a6e",
+      "lane": "bpoz-135-uint-div",
+      "private_paths": 0,
+      "snapshot": "e8ea2b2181ac592a9021f1d2a58dc73997c104aa",
+      "tree": "90c19ae8286f50fa3937049c3a3b08d7d26a4414"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-144-alias",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "a83fc8bd18cdc12103fda964f9101cdfe4b30ec5",
+      "lane": "bpoz-144-alias",
+      "private_paths": 0,
+      "snapshot": "8a36d456daf3dd7cf915f67f5902d7f387722592",
+      "tree": "3b418e557152b169fd11c54831bcb29379308bca"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-144-declarations",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "fba7cfb2c925f3c15e5875d9ac3458409007d7cd",
+      "lane": "bpoz-144-declarations",
+      "private_paths": 0,
+      "snapshot": "6b7bef277533c5cf205ada4a13bc5547bc7d16c5",
+      "tree": "371cec4e5233eef6f24bdac4861d208194184463"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-144-default-contract",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "e5ad5b0f02fb7ed51e512475d8364a1eba39c101",
+      "lane": "bpoz-144-default-contract",
+      "private_paths": 0,
+      "snapshot": "ff5351378bb123282828e07ef9b79fc76750d6be",
+      "tree": "cd4e34afe6496be5b5f46a4a7fe354e66159a5f9"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-144-param",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "d41d156e6e4f88ed5583a4d9eca32304a678f56f",
+      "lane": "bpoz-144-param",
+      "private_paths": 0,
+      "snapshot": "750dbc37b2c2a81a72d954588fde65bff73822ea",
+      "tree": "5da311e28062c85d51e22f3b7556c1ced377adb3"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-144-record-require",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "88d09ac9cfdb8b2f271163e7143dc26617357b04",
+      "lane": "bpoz-144-record-require",
+      "private_paths": 0,
+      "snapshot": "a890d68775c138720ae606d7c2244c31ae7a4b78",
+      "tree": "f1cc54f02bb3330ce90604418324efdffcaa99e8"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-147-child-cwd",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "a4751a098b2305bc55ff47cc5fdebffd532ec7b9",
+      "lane": "bpoz-147-child-cwd",
+      "private_paths": 0,
+      "snapshot": "06db4a5e1b26d1ad791e1c219e46aa2666d1f396",
+      "tree": "ae586218609c8976db496c7ff245e959f104ea17"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-147-dynamic",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "2b7de26ae53ced55002d1f81c02e19e8661335e3",
+      "lane": "bpoz-147-dynamic",
+      "private_paths": 0,
+      "snapshot": "575e0fed1c5978efe49aa0efe29b6f87cfbceca6",
+      "tree": "1eb30086e90d629d12c25cdd9c6e1109cf159d8b"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-147-dynamic-integrated",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "5aa8f331f29d1b372a7316a8d44e03cf64c7f696",
+      "lane": "bpoz-147-dynamic-integrated",
+      "private_paths": 0,
+      "snapshot": "cf90962bee86c0afd503a36e8a6f66ceb6551408",
+      "tree": "abd4f7e92034b67a7c5acfd93bfb8c12cfa3cf7c"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-147-lower",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "6cd8374a7f8dffd2eaca5b5a39a8d32c96a2beea",
+      "lane": "bpoz-147-lower",
+      "private_paths": 0,
+      "snapshot": "563d04bc2e69ac69e9871d2032448e2806458087",
+      "tree": "867c52bfeb2c2242d60776c8676a9a73be0fd435"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-147-stage",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "499339b99877094fa199600091a5834758ebbf2c",
+      "lane": "bpoz-147-stage",
+      "private_paths": 0,
+      "snapshot": "603859311ad53faba6545ed3bf33c7d729dc062f",
+      "tree": "333a7abcfd4941c70b00f901f684a834f0378035"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-147-stage-combined",
+      "detached": false,
+      "dirty_paths": 5,
+      "head": "3b17d8b01d6ffabfb40208f7932154e184a15bbc",
+      "lane": "bpoz-147-stage-combined",
+      "private_paths": 0,
+      "snapshot": "77e7add113e8115589130d8562bdfe5c8257993e",
+      "tree": "a1da153f7a349806f872ff35c78f35a3c8918040"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-147-static-result",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "a7dea194f301265ab748e8c40ec5bc9eb0afbd72",
+      "lane": "bpoz-147-static-result",
+      "private_paths": 0,
+      "snapshot": "a121e79f2c7ce91dd59706037f9de3844e15379c",
+      "tree": "b9c93c6dcf0261a808b43d6455c4d7ee971e35d8"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-148-family",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "6c16decce5d84ee9f70b9d4a1779e749820b8f5c",
+      "lane": "bpoz-148-family",
+      "private_paths": 0,
+      "snapshot": "f1e80922abe29d7313e6222bf5ec453316636e57",
+      "tree": "c9c00baeee6c3c380c9ebacca95f43d76753c83c"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-148-family-integrated",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "27eea7a335a9328ec093b2116d811c3535ec80ac",
+      "lane": "bpoz-148-family-integrated",
+      "private_paths": 0,
+      "snapshot": "7f676894acd3be98f698d94d36d4a460f15aed3f",
+      "tree": "e7ef30334708a62d9212dedfdc41d9870b10cd4c"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-148-proof",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "3b1f8620a8cec61704104397f651aaf835310e54",
+      "lane": "bpoz-148-proof",
+      "private_paths": 0,
+      "snapshot": "06336876e195883f7cc505e51c088f36db4ebcce",
+      "tree": "55256a10894084c86b41f00a983a4a49767daf94"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-148-proof-boundaries-afee",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "9ddc047d4d19f3dec4f19321b17dcba953c7f9de",
+      "lane": "bpoz-148-proof-boundaries",
+      "private_paths": 0,
+      "snapshot": "68c457ec0b18337f3c8569a11a2ea332c7e1f39d",
+      "tree": "92cf21506bb81b22a7d61a007b35d0c40a749ca6"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-148-recovery-afee",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "0e022da1899d007432f25ae249876061d72daddc",
+      "lane": "bpoz-148-recovery",
+      "private_paths": 0,
+      "snapshot": "f4f3c3650313f64bc54d106b439a9dcf7aff6844",
+      "tree": "4838b06d02dfd7798285582b2da13ee358b771a3"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-148-recovery-union",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "6f1a11e04d7770fdf5907a7ea7123d49d001fba4",
+      "lane": "bpoz-148-recovery-union",
+      "private_paths": 0,
+      "snapshot": "9b2ac44147e3f81a7e1e8b0503237d7d018f35ce",
+      "tree": "be571630a876c0cd4e13f876f1bc828470df5734"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-150-helper",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "0f301827d9d3e9e09540d964ae6ddf7a32c0c86b",
+      "lane": "bpoz-150-helper",
+      "private_paths": 0,
+      "snapshot": "cd6111d268fae12fef9173b36e713b3e1052d0d0",
+      "tree": "2504d828651b0261e61f09f85b9b15f135a42d54"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-151-cli-defaults",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "37f5c40eb54fe7c1af6050582b6224f51f548a2f",
+      "lane": "bpoz-151-cli-defaults",
+      "private_paths": 0,
+      "snapshot": "53c49d6f6e6f802f17e60c818daa63f368e13caa",
+      "tree": "e6469a4783956828603049bf87dc94549fc5c373"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-151-constructor-inference",
+      "detached": false,
+      "dirty_paths": 2,
+      "head": "5fa1377c046725d8774a1d8b5a278b4e85496e6d",
+      "lane": "bpoz-151-constructor-inference",
+      "private_paths": 0,
+      "snapshot": "b0c978d4b7c660a109e9fffb05d4484a4ab0fcd3",
+      "tree": "750346a4386d48aae65406729314ac10f1d60cc8"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-135-equality-requirement",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "fee1735e3b20e9effebea8027b7d5f5cd22b574e",
+      "lane": "bpoz-152-collect-context",
+      "private_paths": 0,
+      "snapshot": "7428356c2bd003d5c555f2eaff421df5e6f9b62d",
+      "tree": "9033fcb2400bb78b503c264dfd31898a0982a300"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-153-cwd",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "1ede39a3a6d94951952ac72f7e7665d24ceab969",
+      "lane": "bpoz-153-cwd",
+      "private_paths": 0,
+      "snapshot": "51af0f6dedafb63abe2ddc9d3582bdb4c0a04059",
+      "tree": "7784aa962c190ca4e0d7cc1dd655be5215f8a779"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 10,
+      "head": "aeb5bf47d6b7a44033755dede7c12df0bddaec90",
+      "lane": "bpoz-153-final",
+      "private_paths": 0,
+      "snapshot": "1b90d7f8c57fe78cc2a58131a030c782cbc19a68",
+      "tree": "146fbb47e44dfee41077964cb2898b83d78e62b0"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-153-proof7",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "a859ce7b896f79694352a89b1df59d8714454543",
+      "lane": "bpoz-153-proof7",
+      "private_paths": 0,
+      "snapshot": "f722938dd536512f794f5df79c6c3d98e365b711",
+      "tree": "8eb666cb5c4920e024312d27d4a9bd5d43cee6c2"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-153-record-update",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "831a3e3be020b8db4373bc7efc3206a0d890aef0",
+      "lane": "bpoz-153-record-update",
+      "private_paths": 0,
+      "snapshot": "a58e80d246c3dfb517b1538dccbe73502e8a5277",
+      "tree": "aea158428d4d3438749958a01df2a258910f9ebc"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-z2-module-delivery",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "998f1cc3315c13592467315365ff7a4f96d1aea7",
+      "lane": "bpoz-153-union",
+      "private_paths": 0,
+      "snapshot": "90d334a0b6ba215644050177b314c92694ed51d6",
+      "tree": "d3a72d32388aca27e92c12d44061b4ceddd1199d"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-exit-precedence",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "61a5c971ee41299add6e0142906d398b0746e200",
+      "lane": "bpoz-exit-precedence",
+      "private_paths": 0,
+      "snapshot": "d13016f29ad1a7af49a345e9f1216e71d8f606a1",
+      "tree": "7cfd852f30c8afe33ecdb8018172feaae9a62300"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-map-context-fix",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "263b71235f5a44f0d6360942aaba06f6d9db5ec4",
+      "lane": "bpoz-map-context-fix",
+      "private_paths": 0,
+      "snapshot": "8cd070b92385c989613df19be5c4246bdb8ea471",
+      "tree": "72c5879e42b283db8106c60330298fa1097de0e6"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-operator-routing",
+      "detached": false,
+      "dirty_paths": 29,
+      "head": "e25968fcb69033c79b46dbb8f031b3001673b118",
+      "lane": "bpoz-operator-routing",
+      "private_paths": 0,
+      "snapshot": "e041710c05038eefacd44d07ca16372c35020c53",
+      "tree": "0ea23e11e8003be2fc87a73885952413bff2b5a6"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-z2-stream-lifecycle",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "5aa8f331f29d1b372a7316a8d44e03cf64c7f696",
+      "lane": "bpoz-stream-lifecycle",
+      "private_paths": 0,
+      "snapshot": "d2ef2c2fc06f180aafc217cc0b54762c83ff1056",
+      "tree": "abd4f7e92034b67a7c5acfd93bfb8c12cfa3cf7c"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz-z2-stage-delivery",
+      "detached": false,
+      "dirty_paths": 25,
+      "head": "e2f1aa414204df272539404699697a9db8a1541f",
+      "lane": "bpoz-z2-batch",
+      "private_paths": 0,
+      "snapshot": "e2cc42e6cd833a009a76321674461fab2ef47c39",
+      "tree": "ce5403e6318afa6e4aff807d39e1317dd38631de"
+    },
+    {
+      "branch": "refs/heads/campaign/bpoz135-cli-parse",
+      "detached": false,
+      "dirty_paths": 6,
+      "head": "fee1735e3b20e9effebea8027b7d5f5cd22b574e",
+      "lane": "bpoz135-cli-parse",
+      "private_paths": 0,
+      "snapshot": "a75d39ec5807900c0f274400e13753f060065c58",
+      "tree": "3e8058afd8f71bd4b0064495173d3338a480490c"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-closed-callbacks",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "e117d30a7ca9d827ec8ad47f6b2c51d4265931c7",
+      "lane": "dec03-assertion-capture",
+      "private_paths": 0,
+      "snapshot": "adec483bc14a87ea61ac30293d101bf641d8fc4b",
+      "tree": "b719a1d167041b420a16b7c0eac97b230cff9d4c"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-callback-widen",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "3e750cc32896ffb507e3681a45f9347375502a33",
+      "lane": "dec03-callback-widen",
+      "private_paths": 0,
+      "snapshot": "e0d5ca573d59c8bb15fdad8ca23c422864a15407",
+      "tree": "f871511ba901101193bf859c2fef15b802146945"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-callee-recovery",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "0f1cd7bdd32a6b503b3ddae2434d27e2771f66cb",
+      "lane": "dec03-callee-recovery",
+      "private_paths": 0,
+      "snapshot": "367a873110e22acf37f973a7fa37635eb5a4bc5d",
+      "tree": "6824356e58da3eab25b067fdf9a159d15ab94296"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-context-blocks",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "67b414d6f84bbee849021a192fb8aaf3e7e065d4",
+      "lane": "dec03-context-blocks",
+      "private_paths": 0,
+      "snapshot": "37562b7a248c014a980f57db0613c5c890df6267",
+      "tree": "078ce25b86288e3ffbacd989f2d7f708c034fc4f"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-contextual-result-branch",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "c141454fa73c5e67fb44e38c645790e8a497a05a",
+      "lane": "dec03-contextual-result-branch",
+      "private_paths": 0,
+      "snapshot": "36866903508ad3900f60e0d7ef450fcbfcfb827c",
+      "tree": "d1a4f7aa67b6b49a75b01d5ffa1c018ce2517985"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-default-anchors",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "e4e525f960454179492c33e1c13967b15bfde439",
+      "lane": "dec03-default-anchors",
+      "private_paths": 0,
+      "snapshot": "4d8110964ec3c5add824d8a943c9269f7dd9a877",
+      "tree": "25068ce800be1d7a1025e40272b04cee9b9f3579"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-test-comparisons",
+      "detached": false,
+      "dirty_paths": 4,
+      "head": "e117d30a7ca9d827ec8ad47f6b2c51d4265931c7",
+      "lane": "dec03-default-callable-domain",
+      "private_paths": 0,
+      "snapshot": "cc0256f7014ced96b7e7725e721ebe6e9e34434e",
+      "tree": "70cf4812c693f7c7420f3b08d36bbffaa8488f3d"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-default-uint-origin",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "57e0b8bb4a8bee651b6045540b08955c75fd5692",
+      "lane": "dec03-default-export-alias",
+      "private_paths": 0,
+      "snapshot": "6d7e05fd87db7824df5f49844444983658d6f2d1",
+      "tree": "7716415eeb49a67cd8b71401703b941f2e4c837d"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-default-frames",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "fcd365c85dced727bf7cb6901f8704405e646f1d",
+      "lane": "dec03-default-frames",
+      "private_paths": 0,
+      "snapshot": "90ae5ee8dcf01a1c32e47049607f4ad4c15407a0",
+      "tree": "5f6209b5877923640c79339f8c347240a99f502d"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-default-result-match",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "39b11db850fc96450105c77c34f1b7e38c020f2b",
+      "lane": "dec03-default-result-match",
+      "private_paths": 0,
+      "snapshot": "42e608dc1dc7f3cbd59c335c30b0146dea9f5ef0",
+      "tree": "070263b3971808e97fe35fb7103b6e6171c5b4ba"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-error-projection-empty-list",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "26857160946ed72b0e02cd41fd121a0b26d432b7",
+      "lane": "dec03-default-stream-cursors",
+      "private_paths": 0,
+      "snapshot": "1273ab478b906e8e4ca3941a341000fa3e74f8f9",
+      "tree": "7bbc29666ce34b552c7466d13e9a54aefa892000"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-default-uint-order-pure",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "77964a86e35162be30eb4bbb099a5136b9298f42",
+      "lane": "dec03-default-uint-order-pure",
+      "private_paths": 0,
+      "snapshot": "73abc2249913f36286d55453016d2029547bd5db",
+      "tree": "73a6fe6a74d1a814cfa70d9a3cd4f4cc43ce5f5f"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-else-if-method",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "75b71d325608b35b8a0ccb8925671839303da333",
+      "lane": "dec03-else-if-method",
+      "private_paths": 0,
+      "snapshot": "7fec650ee503872a3698f76625237be157221fcf",
+      "tree": "3baa223d0f65ea5b2f0616c12e61ef16e2726f64"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-error-indexing",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "0acb5393fbbe3a8f1338b38b0f2946c0692e435b",
+      "lane": "dec03-error-projection-regression",
+      "private_paths": 0,
+      "snapshot": "336bbaf4034c78d03aade54608a39ae93490b6c7",
+      "tree": "62c68cad84161852b78e1504a3d859bb823bc5d3"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-integrated-path",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "c6efc5aa425709661374f4f575da0f3c2501824d",
+      "lane": "dec03-index-conversion",
+      "private_paths": 0,
+      "snapshot": "d357c68d743dcc9ee2afbcd4f226e8892d10790e",
+      "tree": "44c50177086399a383b70b85bfd8385fc8c9137c"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-index-domain",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "fd61152e3f4cb8f74f02ef9bf17f1df2549f0595",
+      "lane": "dec03-index-domain",
+      "private_paths": 0,
+      "snapshot": "28c373124e20a98d6c2599fafd9e111ad33fd880",
+      "tree": "7593b3e361c465d0033873b421b8edcd27a42799"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-inferred-default-cycles",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "9a3d23fa325355aff850ccf2ceadefe612eb5517",
+      "lane": "dec03-inferred-default-cycles",
+      "private_paths": 0,
+      "snapshot": "77420c8d216a7d9ae6ee78ad671912c1fe9c04fc",
+      "tree": "021987eca28ebf657d92cfbd0190df6f69821c66"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-typed-set-recovery-preview",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "e614f26d96a452c5d1942f03a863635086b3a114",
+      "lane": "dec03-integrated-cycle-closure",
+      "private_paths": 0,
+      "snapshot": "2965dec23d022a7613ac5ce9de9462de0aa2a9f1",
+      "tree": "d7900343aec96b83af4d73407901865cb9e145a7"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-shorthand-scalar-preview",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "0d8a2450bdd833e0a90b50d39729c191d16a0a9b",
+      "lane": "dec03-item-shorthand",
+      "private_paths": 0,
+      "snapshot": "6a6f121646029170657238cac3b5f9c8545086f4",
+      "tree": "64efa576cc5e53e304d08af7ef085ed094dba15d"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-metamorphic-cli",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "1c3cac1009ce67e16c72830a28ec53fc563cec0e",
+      "lane": "dec03-metamorphic-cli",
+      "private_paths": 0,
+      "snapshot": "c447b525f0f095a842412b75df6287017ba4ba18",
+      "tree": "bd1fade76dd1123c58da7cf0b8fc99e60670ab67"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-post-default-consumers",
+      "detached": false,
+      "dirty_paths": 2,
+      "head": "d8281358a22d0f00832010224963f83f88fb833a",
+      "lane": "dec03-module-load-cause",
+      "private_paths": 0,
+      "snapshot": "a58a009c73cd49ac3ba723a372ea93a94d10ebee",
+      "tree": "9f3ab4bca6937647b7b384ae7cf9793940099b19"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-projected-exports",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "11ea98b95041fc4a8cdc72ba75e8907543c0f899",
+      "lane": "dec03-module-projection",
+      "private_paths": 0,
+      "snapshot": "f07006299d0e45dc8c7078926cab15441289b9e9",
+      "tree": "05a66475a7b6db6bb4dc3c474258ca3e2dfba8db"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-integrated-par-map-ordered",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "252095368064f6943cf58c8bb695d348ad28d84b",
+      "lane": "dec03-mutable-default-frame",
+      "private_paths": 0,
+      "snapshot": "cfc1d37fe986e7984c99b96e121522dac1e287c9",
+      "tree": "5fa2ee33a59fc90fedf95c349fcf99c49098e7be"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-recovery-verifier",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "f2cbc7d30c7e80fd63d77cebcefca95c7ed47927",
+      "lane": "dec03-narrowing-loop-back-edges",
+      "private_paths": 0,
+      "snapshot": "36d31c36b354f535ac49d7aa8e2f263842b58a0f",
+      "tree": "7b80a460055521d08fe14eae9d76ae4cffdf6fd7"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-native-timeout",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "da39d545cdc8b2057b768bf13faeb33034ef2296",
+      "lane": "dec03-native-timeout",
+      "private_paths": 0,
+      "snapshot": "f48796038ab90e2d3dadb568f0fb6cf79bb604ac",
+      "tree": "eed3247f373a72c929683842fb00c7199e5d98dd"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-integrated-returns",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "19556082f82ecbea2815db03fed94a58fdd63016",
+      "lane": "dec03-nonempty-values",
+      "private_paths": 0,
+      "snapshot": "4fb509af99468461d50205c842d1880ac21744d1",
+      "tree": "d066f950bf56a33548955e57665706615e583c88"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-null-schema",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "e347b322408b0177e3294237e2193ed72f234871",
+      "lane": "dec03-null-schema",
+      "private_paths": 0,
+      "snapshot": "c2ab0752c39a8f7f6a51b8caa616727ed3b583d3",
+      "tree": "a0ddf114315f676aaa0d221263bc4592ec02e87e"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-par-map-test-repair",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "547f373b84ac27e6ab3d8382376ee4c9b890849a",
+      "lane": "dec03-par-map-test-repair",
+      "private_paths": 0,
+      "snapshot": "39eac833356a4d9417a556baf08028336c54818e",
+      "tree": "6cc883ff302d1dee9a401d2f849497e646ad14d8"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-projection-values",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "92ab71ff2c461d4b35fb023e6efa7848d55a9c97",
+      "lane": "dec03-projection-values",
+      "private_paths": 0,
+      "snapshot": "e53ba6059207bce7c742b59175f6fc0e7cd0059a",
+      "tree": "c28b7d9f1201a5000c429a36d417aec7a086092e"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-record-projection-width",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "4f1cd7abf26377296bd3e5709b819d677f8ac77a",
+      "lane": "dec03-record-projection-width",
+      "private_paths": 0,
+      "snapshot": "c8511ada6fa5ac58da611046d35e5d08d7293463",
+      "tree": "5b9217786349d69d84966345f1ba52d4318e961a"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-result-parmap",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "1bd9148c6fd631add23f43a5d1a7a51d5131bdd5",
+      "lane": "dec03-result-parmap",
+      "private_paths": 0,
+      "snapshot": "6e65f750406e8df73a80765d96ec0e15aa0f5c52",
+      "tree": "81d178c0668ba2864d643a210f13d6ea630c405e"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-stream-integration",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "6e1ce8f0b0fa7143c8962707dfc4b2f8cd654d46",
+      "lane": "dec03-result-return",
+      "private_paths": 0,
+      "snapshot": "edb15b8230e679467a277f74f9bf98a8b3dedfd5",
+      "tree": "87cf06cb592b46c78d221319312c638d0d66bb51"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-result-success-reuse",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "34f63dfb1f74cc0c0d96f8d0341fcfb827e178d2",
+      "lane": "dec03-result-success-reuse",
+      "private_paths": 0,
+      "snapshot": "131dd963b2ce2a05f21740b0eda8f901ab0b88cb",
+      "tree": "8dd3c9b8f5853834cd57dc5eda55a242e9b66c60"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-scalar-match",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "8ffd5d9e90ba60554f406e0679043af32cb84846",
+      "lane": "dec03-scalar-match",
+      "private_paths": 0,
+      "snapshot": "7674bb69285f4ae27d8f7d5fd9740be54c9bba2f",
+      "tree": "4110fbaaf33fd3579ade3edb4ebc822a87512a74"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-scalar-match-followup",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "6066a0b93a15349328ce04a095f0d7188f1f8475",
+      "lane": "dec03-scalar-match-followup",
+      "private_paths": 0,
+      "snapshot": "12103e4ee2e8ffc431ad3a8779a6b01d21c6a11e",
+      "tree": "d79d73ad6f54786874685a1a2cbc679c5bc2fd2c"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-str-conversion",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "25811a71fa451e06d6222ac24b4dcb6f55dcb8ae",
+      "lane": "dec03-str-conversion",
+      "private_paths": 0,
+      "snapshot": "8a648bf89beb53111e74f86e6f67d24ef892cd61",
+      "tree": "58b5eb034d9ff8925e8fd70b271084b2f38e5f70"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-timeout-event-sink",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "648653a3e6795545939f4ef37872f7510a2cf539",
+      "lane": "dec03-timeout-event-sink",
+      "private_paths": 0,
+      "snapshot": "0bb5fcfba436fa0c835b8502ddc9283ce92d8f03",
+      "tree": "77b2e74d898082a7c79f54f5cd8032c809fda1f4"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-timeout-publication",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "74138752e52a779ba761d5c95c51617daf543be7",
+      "lane": "dec03-timeout-publication",
+      "private_paths": 0,
+      "snapshot": "dca37036e1b9f355c51bf6fa1ddf3641fc7e6d55",
+      "tree": "1c55a613f2d00301b0607f4de59e62d4c8566b70"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-timeout-supervisor",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "46946b10dae72465982d06d4914458e57480c9eb",
+      "lane": "dec03-timeout-sticky",
+      "private_paths": 0,
+      "snapshot": "0191cc3d55cb74272279cfe5965423039fcbc441",
+      "tree": "eed3247f373a72c929683842fb00c7199e5d98dd"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-retry-context",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "fd5b4eead649369793471a8f7534bae7c417b856",
+      "lane": "dec03-value-pipeline-holes",
+      "private_paths": 0,
+      "snapshot": "01ea74d35fe5191227b8aefc35137bcaca9a94eb",
+      "tree": "e867d69f253235866da0e7e3a2b4620f81c1df5b"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-variant-if-let",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "823be9bb7cc569077175e1355de8a8acce9c4035",
+      "lane": "dec03-variant-if-let",
+      "private_paths": 0,
+      "snapshot": "427a6e7ad4e9d2c5ef3298895cb5cd620e61b52d",
+      "tree": "bfeb068efe0a8ff5cf0e6a83769cf1e489e037d0"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-worker-fault-context",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "579fe593f309731a95925cab1489716125f4bbe5",
+      "lane": "dec03-worker-fault-context",
+      "private_paths": 0,
+      "snapshot": "d7ab265ac59458ba6fda1dc4e82fa805e3e31b16",
+      "tree": "e010c30ab7d7a80a8c9ce6aeec4a5dfaa3bfbbcf"
+    },
+    {
+      "branch": "refs/heads/campaign/dec03-integrated-binding-depth-loops",
+      "detached": false,
+      "dirty_paths": 2,
+      "head": "77d1b0514c2612236680a219215a66e5fb58493d",
+      "lane": "dec03-worker-source-diagnostics",
+      "private_paths": 0,
+      "snapshot": "dd4784a404ced55f9602d909beeb69811ef85031",
+      "tree": "db6f197f6ff2a2f834b2023a8ba8b90187f3f64b"
+    },
+    {
+      "branch": "refs/heads/campaign/pure-error-return-domains",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "be826b181291d21afd2755ff5509928d7592c59b",
+      "lane": "pure-error-return-domains",
+      "private_paths": 0,
+      "snapshot": "123689248a36315bf084fa0415c35b487881b7d5",
+      "tree": "2d4c6cc5b42bf82efd414ef3573482339700a8ee"
+    },
+    {
+      "branch": "refs/heads/campaign/recoverable-typed-error-fields",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "5962c6f2fb054519bfa6338db4f9b34b8d324959",
+      "lane": "recoverable-typed-error-fields",
+      "private_paths": 0,
+      "snapshot": "65d0e85f7b69540b83f6b6892bd4ee272d879792",
+      "tree": "a0ae1569ccea909f3aef6959f449ca37b36bdc11"
+    },
+    {
+      "branch": "refs/heads/campaign/resume-z2-aggregate-integration-preview",
+      "detached": false,
+      "dirty_paths": 3,
+      "head": "a5bfa1c7f34f4bb0a7944eebf7bb5087d62e104e",
+      "lane": "resume-z2-aggregate-integration-preview",
+      "private_paths": 0,
+      "snapshot": "bf2ddbe93b795ad5d5e32dc78334d155610f3393",
+      "tree": "9bcb683d0785e5993593c55b910a969aea2f8338"
+    },
+    {
+      "branch": "refs/heads/campaign/resume-z2-inferred-order",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "e02c2056bdaebc7e9e417532c3167cdec19955b9",
+      "lane": "resume-z2-inferred-order",
+      "private_paths": 0,
+      "snapshot": "a58b2666ff53559540bd9c2e1867821602acc0eb",
+      "tree": "a6c5623b44ba587d170dcda48b88a455a7921298"
+    },
+    {
+      "branch": "refs/heads/campaign/resume-z2-named",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "e7d3c03f65557d824e5930e2b087e795567249b4",
+      "lane": "resume-z2-named",
+      "private_paths": 0,
+      "snapshot": "edf62e4befe8cbaf74b6b7350d17544e74fcae01",
+      "tree": "c6c1d9b3de94c00920e8b25a343faf31e3e73a6c"
+    },
+    {
+      "branch": "refs/heads/campaign/resume-z2-pipeline-generic-reduce",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "8067bdc45ada1788dfd2f621de760e760aeb1664",
+      "lane": "resume-z2-pipeline-generic-reduce",
+      "private_paths": 0,
+      "snapshot": "43a5f5c9a344582be056e4a898c06c1e1d19d263",
+      "tree": "cfe0fc1a5254a826a5054ce63ee3bbaab02289aa"
+    },
+    {
+      "branch": "refs/heads/campaign/resume-z2-pipeline-par-map",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "21ce45cf4812983877e765ce1bb408d8abecbce1",
+      "lane": "resume-z2-pipeline-par-map",
+      "private_paths": 0,
+      "snapshot": "808d0b091c4e5a760a05026a3a3910a1211316b9",
+      "tree": "d8830d9691104330bbebe37b82184cc3be71eb73"
+    },
+    {
+      "branch": "refs/heads/campaign/resume-z2-stream",
+      "detached": false,
+      "dirty_paths": 5,
+      "head": "d31eb2c8429e65b711b4352bd37b89680a6f0d21",
+      "lane": "resume-z2-stream",
+      "private_paths": 0,
+      "snapshot": "225ee874401609aafa786da705d55353bf167da6",
+      "tree": "9c3e0810aceaae0ce2154c7e40b56073c87e100d"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "049d052918339dba13cb27614a99be9cd012c9a4",
+      "lane": "standards-gate-049d05291833",
+      "private_paths": 0,
+      "snapshot": "446a08079251e9c562ee2027fe28d83cb37fc029",
+      "tree": "19195316ed9eafcb2db9be887c0bd328550bc617"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "0b870b8e8cd64f0092f9d9c1824c465c71519405",
+      "lane": "standards-gate-0b870b8e8cd6",
+      "private_paths": 0,
+      "snapshot": "9dc50ee44e76b2ebef765cd4de1ffea3d3d5ac22",
+      "tree": "f423d2ac5f4a46a010ce9035b5184df8b7e4e7be"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "0d8a2450bdd833e0a90b50d39729c191d16a0a9b",
+      "lane": "standards-gate-0d8a2450bdd8",
+      "private_paths": 0,
+      "snapshot": "2ec9f4a0074bbcc7f715626768ec794563e28e37",
+      "tree": "64efa576cc5e53e304d08af7ef085ed094dba15d"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "19556082f82ecbea2815db03fed94a58fdd63016",
+      "lane": "standards-gate-19556082f82e",
+      "private_paths": 0,
+      "snapshot": "400c296c326d40361bd153a6a63dc04188bef642",
+      "tree": "d066f950bf56a33548955e57665706615e583c88"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "246ccede8c2a4b451d08e02a96b9257c2d8998a2",
+      "lane": "standards-gate-246ccede8c2a",
+      "private_paths": 0,
+      "snapshot": "0eb70cf5dcebee7253823a7343d56275678b6bae",
+      "tree": "6edb1a16eb7af2fe004404b83589d36aeec83a7b"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "3ccb8eb7616b3a872e1aaf1d3d1c8eab37c9a037",
+      "lane": "standards-gate-3ccb8eb7616b",
+      "private_paths": 0,
+      "snapshot": "460ab078bed2da3ac5ed0aed89bc4140c31abcb5",
+      "tree": "ab99980c6f324166373895bb52c7f9ee00c34f71"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "3f9134054149e85bae72a5c912ae2628628ef5ec",
+      "lane": "standards-gate-3f9134054149",
+      "private_paths": 0,
+      "snapshot": "16d7622bd336c4edcce8a3802329b00e4cf49f2f",
+      "tree": "966b7179f01ade83e0da8ff16869f8efa6ae5db0"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "42469cd3d2e713876c058f0f82606fcb960778d8",
+      "lane": "standards-gate-42469cd3d2e7",
+      "private_paths": 0,
+      "snapshot": "13e0057c435458320cab3c5350f2312491132c5c",
+      "tree": "aaf84207fb536f0284f1b44f8f64ca703c4fe1ba"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "499339b99877094fa199600091a5834758ebbf2c",
+      "lane": "standards-gate-499339b99877",
+      "private_paths": 0,
+      "snapshot": "8b962d8a845271748ebffd944617ce7d9a66066c",
+      "tree": "333a7abcfd4941c70b00f901f684a834f0378035"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "4fdf9e7afb9d51b2a15d91d930bff4b0c1cfce80",
+      "lane": "standards-gate-4fdf9e7afb9d",
+      "private_paths": 0,
+      "snapshot": "c54dcb24ca108d5dbdba679202b4aadadce35046",
+      "tree": "0396c087864f330c5303beabf34fa8492d7db560"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "5866969fcf06995c41f0c6fff3c73dcba0ea2222",
+      "lane": "standards-gate-5866969fcf06",
+      "private_paths": 0,
+      "snapshot": "85c9c93f1e6081c36c80bd1cf1a9be360b65206b",
+      "tree": "ebbd5e8d5f7d7cb22b1bf30a5207f9c2f5b9d07d"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "8067bdc45ada1788dfd2f621de760e760aeb1664",
+      "lane": "standards-gate-8067bdc45ada",
+      "private_paths": 0,
+      "snapshot": "28a8acdc90ef0ff907b1a0bb466150ec88efd9bd",
+      "tree": "cfe0fc1a5254a826a5054ce63ee3bbaab02289aa"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "9568951997522cdbc8038fcf8f31aeac0f57cc72",
+      "lane": "standards-gate-956895199752",
+      "private_paths": 0,
+      "snapshot": "51b36b9cf30eb46ad0d7477c145853c4c1dfdd39",
+      "tree": "e09e8031954451851018579edb7f0a0afc12af2b"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "9caf2e08c0578a3b7ca4a5b608a3a06d580b4d66",
+      "lane": "standards-gate-9caf2e08c057",
+      "private_paths": 0,
+      "snapshot": "4fc73a590cd40bd94c6bf281b0d9e5ce7d67d085",
+      "tree": "c11e73ab47243c6f18f004c73ef557623ec6bf87"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "9ddc047d4d19f3dec4f19321b17dcba953c7f9de",
+      "lane": "standards-gate-9ddc047d4d19",
+      "private_paths": 0,
+      "snapshot": "5f329ebea52340d6b87b62698a7dc67ae4b5b042",
+      "tree": "92cf21506bb81b22a7d61a007b35d0c40a749ca6"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "a67e175fb297657f661928f4a3e41856be419221",
+      "lane": "standards-gate-a67e175fb297",
+      "private_paths": 0,
+      "snapshot": "73b5e1f66e2f55bf02df59c1c777989f88397b1a",
+      "tree": "c95060addc05fb8c7dd60e55f543d9f54ae758ab"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "af4f1611941e4631ebd887743008afbdaf329f2e",
+      "lane": "standards-gate-af4f1611941e",
+      "private_paths": 0,
+      "snapshot": "d9a8cf6ae267f0437127816023e5d62403c77863",
+      "tree": "91e4681335d52e06ee80cc080a846b9bd959f11b"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "afcdfb2394c2be79dcbb16204fa42a5216222061",
+      "lane": "standards-gate-afcdfb2394c2",
+      "private_paths": 0,
+      "snapshot": "2708c1fedf4ff9ac7cbe013613963e99cc1b2598",
+      "tree": "f4c19651c502bbb0014ff40ea1496ea5751852d7"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "b34441c8b44fbff569273fef5b7d824fcf68a107",
+      "lane": "standards-gate-b34441c8b44f",
+      "private_paths": 0,
+      "snapshot": "c8688b2e327d7f7e7a25f9adb76d41cfde65a724",
+      "tree": "6492a199832fecdd865973be91933cf1cbb02a0a"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "b8ac9693cc76ca2478ddd224d7301f8f6c8a07c5",
+      "lane": "standards-gate-b8ac9693cc76",
+      "private_paths": 0,
+      "snapshot": "adb6eff3d665c2488189bb92b5282706be11cf17",
+      "tree": "39c4ee14d996c6d0f3534995e2680ed4df0a74a8"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "d6e94a1e0f16366bd1043114bcf33aa71c0994c4",
+      "lane": "standards-gate-d6e94a1e0f16",
+      "private_paths": 0,
+      "snapshot": "592a42f9a25dbc3705c399132157b43a1b456049",
+      "tree": "67bda7cdbb0c82972cd26205303b2c4e9f6fb7ba"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "e02c2056bdaebc7e9e417532c3167cdec19955b9",
+      "lane": "standards-gate-e02c2056bdae",
+      "private_paths": 0,
+      "snapshot": "d64174d423d5e6d2b7a81d972b63380b23e1b632",
+      "tree": "a6c5623b44ba587d170dcda48b88a455a7921298"
+    },
+    {
+      "branch": "refs/heads/campaign/assertion-cleanup-primary",
+      "detached": false,
+      "dirty_paths": 0,
+      "head": "e117d30a7ca9d827ec8ad47f6b2c51d4265931c7",
+      "lane": "standards-gate-e117d30a7ca9",
+      "private_paths": 0,
+      "snapshot": "59d65d1978e7b62b63136b767d5b9dcb127b16f5",
+      "tree": "b719a1d167041b420a16b7c0eac97b230cff9d4c"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "e7d3c03f65557d824e5930e2b087e795567249b4",
+      "lane": "standards-gate-e7d3c03f6555",
+      "private_paths": 0,
+      "snapshot": "7dcc191b601b1b40e49f6961c4a6289dd7334f5c",
+      "tree": "c6c1d9b3de94c00920e8b25a343faf31e3e73a6c"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "e8716b1b95f0b3c27a5376da134459e954bbed86",
+      "lane": "standards-gate-e8716b1b95f0",
+      "private_paths": 0,
+      "snapshot": "e777d300af0885e56f7e2785dceb41d81d97fefd",
+      "tree": "b0cea91c92ba7513e7913ab90fc3f93de867c910"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "eedd8f27855802f217c2caedf5261f825397edfb",
+      "lane": "standards-gate-eedd8f278558",
+      "private_paths": 0,
+      "snapshot": "145571b7d2b37703a2a39fc93dc1f8e3cc74f86c",
+      "tree": "76f9975b6df3251d6ce82eb7711158adba876469"
+    },
+    {
+      "branch": null,
+      "detached": true,
+      "dirty_paths": 0,
+      "head": "f048f8593fd612f672d982499d1c10e356cdc7a9",
+      "lane": "standards-gate-f048f8593fd6",
+      "private_paths": 0,
+      "snapshot": "1c29402068022324136f23b9b6b2a0d5f355b904",
+      "tree": "b0a6cea91122b5208036a094b21e28b81b2fe215"
+    },
+    {
+      "branch": "refs/heads/verify/bpoz-144-record-require",
+      "detached": false,
+      "dirty_paths": 1,
+      "head": "af4f1611941e4631ebd887743008afbdaf329f2e",
+      "lane": "verify-bpoz-144-record-require",
+      "private_paths": 0,
+      "snapshot": "8c9983e23abc7521cfb055138e65953134baa1ca",
+      "tree": "723789659f2ca59e4768a28bffe7f06ff37d4261"
+    }
+  ],
+  "version": 1
+}

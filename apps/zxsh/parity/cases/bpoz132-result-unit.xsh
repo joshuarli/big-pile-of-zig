@@ -1,2 +1,0 @@
-pure success() { Ok() }
-success()?

@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/regex.xsh::test_regex_bytes_capture_offsets_and_unmatched_groups",
-    .effects = .{},
-}

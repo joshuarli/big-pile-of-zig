@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/regex.xsh::test_regex_bytes_capture_empty_matches_and_errors",
-    .status = 0,
-    .stdout_hex = "6261647061747465726e3d72656765782d6d617463680a6e656761746976653d72656765782d6d617463680a6f7574736964653d72656765782d6d617463680a776f7264626f756e646172793d72656765782d6d617463680a646f6c6c61723d322d320a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

@@ -1,2 +1,0 @@
-utf: ReleaseFast, cpu x86_64_v2, dispatch false
-bench-simdutf: simdutf 9.2.1, kernel westmere

@@ -1,6 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:crates/xsh-archive/src/budget.rs::Budget::count_entry",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/config-codecs.xsh::test_yaml_encoding_roundtrips_nested_values_and_files",
-    .effects = .{
-        "effects/config.yaml",
-    },
-}

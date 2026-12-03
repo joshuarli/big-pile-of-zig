@@ -1,6 +1,0 @@
-.{
-    .origin = "src/runtime/eval/lowered_run.rs::lowered_user_root",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

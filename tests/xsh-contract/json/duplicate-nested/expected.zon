@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/json.xsh::test_json_codec_rejects_duplicates_and_preserves_numeric_boundaries",
-    .status = 0,
-    .stdout_hex = "666c6174206475706c6963617465206b6579206078600a6e6573746564206475706c6963617465206b6579206078600a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

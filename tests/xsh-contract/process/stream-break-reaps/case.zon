@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/process-stream-ownership.xsh::test_break_reaps_process_stream_before_continuing",
-    .effects = .{},
-}

@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/schema-validation-boundaries.xsh::test_decoded_tables_and_objects_require_as_string_keyed_maps",
-    .effects = .{},
-}

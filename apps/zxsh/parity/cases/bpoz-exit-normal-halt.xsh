@@ -1,1 +1,0 @@
-defer { exit 4 }

@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/text.xsh::test_text_wrap_fills_lines_and_cuts_overlong_words",
-    .effects = .{},
-}

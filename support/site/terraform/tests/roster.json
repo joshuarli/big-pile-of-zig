@@ -1,6 +1,0 @@
-{
-  "sites": {
-    "stdx": { "repo": "stdx" },
-    "zig-benchmark": { "repo": "benchmark" }
-  }
-}

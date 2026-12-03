@@ -1,6 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:crates/xsh-archive/tests/extract.rs::destination_collisions_publish_nothing_unless_replace_is_requested",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

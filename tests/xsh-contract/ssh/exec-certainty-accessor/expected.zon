@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/ssh-connect.xsh::ssh_certainty_field_and_accessor_agree",
-    .status = 0,
-    .stdout_hex = "61677265650a707572652d6e6f742d7375626d69747465640a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

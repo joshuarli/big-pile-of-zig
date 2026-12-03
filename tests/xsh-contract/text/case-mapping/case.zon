@@ -1,4 +1,0 @@
-.{
-    .origin = "src/modules/text.rs::lower_text",
-    .effects = .{},
-}

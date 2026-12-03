@@ -1,9 +1,0 @@
-#ifndef BPOZ_POSIX_REGEX_LIMITS_H
-#define BPOZ_POSIX_REGEX_LIMITS_H
-
-#define CHAR_BIT 8
-#define INT_MAX 2147483647
-#define INT_MIN (-2147483647 - 1)
-#define MB_LEN_MAX 16
-
-#endif

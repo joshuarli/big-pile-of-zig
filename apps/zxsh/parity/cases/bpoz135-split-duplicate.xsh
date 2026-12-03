@@ -1,2 +1,0 @@
-proc repeated() {}
-proc repeated() {}

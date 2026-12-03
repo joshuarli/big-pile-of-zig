@@ -1,3 +1,0 @@
-.{
-    .paths = .{ "src", "build.zig", "build_reference.zig" },
-}

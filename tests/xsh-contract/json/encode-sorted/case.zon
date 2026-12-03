@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/json.xsh::test_json_record_keys_are_sorted_in_every_encoder",
-    .effects = .{
-        "effects/encoded.json",
-    },
-}

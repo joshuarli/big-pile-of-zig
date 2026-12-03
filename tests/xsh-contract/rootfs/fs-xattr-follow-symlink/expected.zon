@@ -1,9 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/fs_xattr.xsh::test_xattrs_follow_control_keeps_symlink_and_target_attributes_separate",
-    .status = 0,
-    .stdout_hex = "747275650a747275650a747275650a747275650a747275650a747275650a747275650a747275650a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "747275650a747275650a747275650a747275650a747275650a747275650a747275650a747275650a" },
-    },
-}

@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/codec-sequences.xsh::test_codec_sequences_stop_yaml_and_header_failures",
-    .status = 0,
-    .stdout_hex = "636f756e7420320a6f6b20310a73796e7461780a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

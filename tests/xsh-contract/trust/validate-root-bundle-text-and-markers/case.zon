@@ -1,4 +1,0 @@
-.{
-    .origin = "crates/xsh-net/src/trust.rs::root_bundle_validation",
-    .effects = .{},
-}

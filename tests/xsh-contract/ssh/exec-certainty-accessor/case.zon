@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/ssh-connect.xsh::ssh_certainty_field_and_accessor_agree",
-    .effects = .{},
-}

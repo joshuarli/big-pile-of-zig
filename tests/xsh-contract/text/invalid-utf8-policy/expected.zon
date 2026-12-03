@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/bytes.xsh::test_bytes_methods_and_decode_errors",
-    .status = 0,
-    .stdout_hex = "757466383d6572722c0a61732d7374723d6572722c0a646973706c61793d41efbfbd42efbfbd28efbfbd430a62797465732d6c6f7765723d303030303030302036312066662036322063332032382038302036330a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

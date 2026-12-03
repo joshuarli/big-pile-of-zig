@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/dns.xsh::test_dns_explicit_server_transport",
-    .status = 0,
-    .stdout_hex = "736b69707065640a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/net.xsh::test_net_transport_http_contracts",
-    .status = 0,
-    .stdout_hex = "6e616d653d6e65742d636f6e74726163740a69646c653d310a74696d656f75745f6d733d313030300a636c6f7365640a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

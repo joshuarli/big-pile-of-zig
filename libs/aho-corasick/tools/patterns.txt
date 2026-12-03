@@ -1,5 +1,0 @@
-# One pattern per line. Blank lines and lines that start with # are skipped.
-she
-he
-hers
-his

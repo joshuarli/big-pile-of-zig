@@ -1,6 +1,0 @@
-git-ignored
-!git-kept
-*.log
-!keep.log
-conflict-git
-conflict-fd

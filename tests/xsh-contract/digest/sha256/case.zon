@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/hash.xsh::test_hash_digests_checksums_and_digest_methods",
-    .effects = .{
-        "effects/digest.txt",
-    },
-}

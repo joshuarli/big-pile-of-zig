@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/ini.xsh::test_ini_encode_orders_globals_then_sections_and_preserves_names",
-    .status = 0,
-    .stdout_hex = "0a61203d20310a62203d20320a0a476c6f62616c203d20726f6f740a0a5b7365727665725d0a486f7374203d20776f726b65720a0a5b735d0a486f7374203d20310a686f7374203d20320a0a5b735d0a486f7374203d20310a686f7374203d20320a0a5b73315d0a61203d20310a0a5b73325d0a62203d20320a0a5b735d0a0a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

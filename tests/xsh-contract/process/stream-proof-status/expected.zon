@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/process-stream-proof.xsh::test_default_process_stream_retains_its_initializer_proof",
-    .status = 0,
-    .stdout_hex = "726f770a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

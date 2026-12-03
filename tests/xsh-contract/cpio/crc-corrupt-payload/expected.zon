@@ -1,8 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:crates/xsh-archive/src/cpio_reader.rs::CheckedBody",
-    .status = 0,
-    .stdout_hex = "636f72727570740a66616c73650a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

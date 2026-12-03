@@ -1,6 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:crates/xsh-archive/src/extract.rs::normalize",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

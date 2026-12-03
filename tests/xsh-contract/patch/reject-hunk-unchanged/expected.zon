@@ -1,9 +1,0 @@
-.{
-    .origin = "src/modules/patch.rs::tests::a_failed_patch_keeps_earlier_outputs_and_later_targets_untouched",
-    .status = 0,
-    .stdout_hex = "70617463682d6170706c790a4348414e4745440a0a626574610a0a",
-    .stderr_hex = "",
-    .effects = .{
-        .{ .path = "effects/observed.txt", .content_hex = "6b696e643d70617463682d6170706c790a4348414e4745440a626574610a" },
-    },
-}

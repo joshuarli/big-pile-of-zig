@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/fs_transfer/copy.rs::copy_reports_logical_streamed_and_hole_bytes",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

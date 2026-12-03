@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/compression.xsh::test_compression_auto_detects_every_format_from_the_stream",
-    .effects = .{},
-}

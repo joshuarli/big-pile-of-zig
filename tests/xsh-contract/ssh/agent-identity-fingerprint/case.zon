@@ -1,4 +1,0 @@
-.{
-    .origin = "src/modules/ssh.rs::config_from_options::agent_identity_requires_a_sha256_fingerprint",
-    .effects = .{},
-}

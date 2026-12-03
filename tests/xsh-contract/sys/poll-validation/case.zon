@@ -1,4 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:tests/xsh/stdlib/unix_poll.xsh::test_unix_poll_fds_validates_requests",
-    .effects = .{},
-}

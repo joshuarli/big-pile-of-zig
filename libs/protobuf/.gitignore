@@ -1,8 +1,0 @@
-.direnv/
-.envrc.local
-.zig-cache/
-zig-out/
-zig-pkg/
-docs/data/
-docs/public/
-docs/themes/

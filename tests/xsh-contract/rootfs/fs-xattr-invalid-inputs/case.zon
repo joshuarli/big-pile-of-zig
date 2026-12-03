@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/fs_xattr.xsh::test_xattrs_invalid_modes_names_and_missing_paths_fail",
-    .effects = .{
-        "effects/observed.txt",
-    },
-}

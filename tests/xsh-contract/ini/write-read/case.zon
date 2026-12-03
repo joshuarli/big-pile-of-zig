@@ -1,6 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/ini.xsh::test_ini_decode_encode_and_files",
-    .effects = .{
-        "effects/app.ini",
-    },
-}

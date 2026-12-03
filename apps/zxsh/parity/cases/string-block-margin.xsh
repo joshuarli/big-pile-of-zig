@@ -1,3 +1,0 @@
-let bad = """
-mixed
-  """

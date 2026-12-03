@@ -1,4 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/ini.xsh::test_ini_encode_rejects_unrepresentable_names_and_values",
-    .effects = .{},
-}

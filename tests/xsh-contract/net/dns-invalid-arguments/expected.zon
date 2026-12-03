@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/dns.xsh::test_dns_module_rejects_invalid_arguments",
-    .status = 0,
-    .stdout_hex = "656d7074792d6e616d650a7265636f72640a66616d696c790a616464726573730a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

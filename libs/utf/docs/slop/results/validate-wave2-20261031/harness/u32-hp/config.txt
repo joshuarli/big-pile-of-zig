@@ -1,2 +1,0 @@
-utf: ReleaseFast, cpu native, dispatch default
-bench-simdutf: simdutf 9.2.1, kernel icelake

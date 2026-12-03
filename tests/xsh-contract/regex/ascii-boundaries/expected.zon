@@ -1,8 +1,0 @@
-.{
-    .origin = "xsh-88c37ad::regex-lite-ascii-word-boundaries",
-    .status = 0,
-    .stdout_hex = "65613d747275652073706163655f613d747275650a615f653d747275650a776f72645f65613d313a323a3320776f72645f61653d313a303a310a6e6f745f626f756e646172793d66616c73650a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

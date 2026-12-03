@@ -1,8 +1,0 @@
-.{
-    .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_netlink_fake.xsh::attributes",
-    .status = 0,
-    .stdout_hex = "333a3130382c3131312c302c300a313a312c322c332c340a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}

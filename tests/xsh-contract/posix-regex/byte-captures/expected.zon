@@ -1,8 +1,0 @@
-.{
-    .origin = "tests/xsh/stdlib/regex.xsh::test_regex_bytes_capture_offsets_and_unmatched_groups",
-    .status = 0,
-    .stdout_hex = "6c656e3d31302063303d322d332063316e756c6c3d747275652063323d322d332063396e756c6c3d747275650a7a3d747275650a616e63686f7265643d747275650a69636173653d312d340a",
-    .stderr_hex = "",
-    .effects = .{
-    },
-}
