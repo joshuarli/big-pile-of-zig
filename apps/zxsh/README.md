@@ -303,7 +303,12 @@ and 8,192 items) and nothing is live at the end.
   pure zero-argument calls evaluate defaults on interpreter frames.
   A final typed rest
   parameter collects trailing positional arguments. Fixed arguments can be
-  supplied by name or use defaults. The implicit `main` entry supports
+  supplied by name or use defaults. A parameter of type `Pure` can hold
+  a checked pure function with fixed positional parameters. Calling the
+  handle with `.call(...)` checks the selected function's arity and argument
+  types, evaluates its omitted defaults, and returns `Any`. Use
+  `.require(Int)?`, for example, to recover a checked result.
+  The implicit `main` entry supports
   `List[Str]` rest arguments and a sole `List[Bytes]` rest parameter for raw
   script arguments.
 - Unions: `Union[...]` of two or more supported scalar members, in
