@@ -1909,3 +1909,7 @@ local/default-frame-local-parallel	local:cases/default-frame-local-parallel.xsh	
 local/default-stream-local-slots	local:cases/default-stream-local-slots.xsh	[]
 local/default-stream-local-uint	local:cases/default-stream-local-uint.xsh	[]
 local/default-stream-local-record-uint	local:cases/default-stream-local-record-uint.xsh	[]
+local/default-prepared-uint-order	local:cases/default-prepared-uint-order.xsh	[]
+local/default-prepared-uint-optional	local:cases/default-prepared-uint-optional.xsh	[]
+local/default-prepared-uint-record	local:cases/default-prepared-uint-record.xsh	[]
+local/default-prepared-uint-stream	local:cases/default-prepared-uint-stream.xsh	[]
