@@ -722,6 +722,7 @@ pub const Facts = struct {
     pattern_aliases: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
+    result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
     dynamic_projections: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
@@ -2634,6 +2635,9 @@ const Checker = struct {
             .spread, .named_spread => |inner| self.callsProc(inner),
             .binary => |b| self.callsProc(b.lhs) or self.callsProc(b.rhs),
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
+            .result_match_values => |m| self.callsProc(m.value) or for (m.arms) |arm| {
+                if (self.callsProc(arm.value)) break true;
+            } else false,
             .paren, .@"try", .path_conversion, .text_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
@@ -4345,7 +4349,8 @@ const Checker = struct {
                     std.mem.eql(u8, l.ty.?.name, "Result") and (l.ty.?.args.len == 1 or l.ty.?.args.len == 2);
                 const context_call = unparen(l.value).kind == .call and l.ty != null and l.ty.?.module == null and
                     std.mem.eql(u8, l.ty.?.name, "List") and l.ty.?.args.len == 1 and l.ty.?.args[0].optional;
-                const context_value = context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or unparen(l.value).kind == .@"try";
+                const context_value = context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
+                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .@"try";
                 var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
@@ -4832,12 +4837,7 @@ const Checker = struct {
 
     fn checkResultMatch(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const match = stmt.kind.result_match;
-        const result_type = subject: {
-            const saved = self.ctx.result_match_subject;
-            self.ctx.result_match_subject = unparen(match.value).id;
-            defer self.ctx.result_match_subject = saved;
-            break :subject try self.checkExpr(match.value);
-        };
+        const result_type = try self.checkResultMatchSubject(match.value);
         const descriptor = self.facts.table.desc(result_type);
         const item = switch (descriptor) {
             .result => |ty| ty,
@@ -4896,6 +4896,76 @@ const Checker = struct {
             try self.checkStmt(match.failure);
         }
         try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .failure = failure, .fields = try fields.toOwnedSlice(self.arena) });
+    }
+
+    fn checkResultMatchSubject(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!Type {
+        const saved = self.ctx.result_match_subject;
+        self.ctx.result_match_subject = unparen(expression).id;
+        defer self.ctx.result_match_subject = saved;
+        return self.checkExpr(expression);
+    }
+
+    fn resultMatchConstructors(self: *Checker, expression: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
+        const match = expression.kind.result_match_values;
+        const subject = try self.checkResultMatchSubject(match.value);
+        if (subject == .poison) return .poison;
+        const descriptor = self.facts.table.desc(subject);
+        const success, const failure = switch (descriptor) {
+            .result => |item| .{ item, try self.facts.table.errorValue(self.arena) },
+            .typed_result => |result| .{ result.item, result.failure },
+            .variable => .{
+                (try self.inferProjection(subject, match.value.span, .{ .result_part = .success })) orelse return self.unsupportedTypeExpr(expression, "this inferred match subject"),
+                (try self.inferProjection(subject, match.value.span, .{ .result_part = .failure })) orelse return self.unsupportedTypeExpr(expression, "this inferred match subject"),
+            },
+            else => {
+                if (subject != .any) for (match.arms) |arm| {
+                    const message = "constructor patterns require a Result value";
+                    try self.err("check.pattern-type", message, arm.span, message);
+                };
+                return self.nonExhaustiveValueMatch(expression.span);
+            },
+        };
+        if (match.arms.len != 2 or match.arms[0].pattern == match.arms[1].pattern) return self.nonExhaustiveValueMatch(expression.span);
+        var bindings: [2]?u32 = @splat(null);
+        var arm_types: [2]Type = undefined;
+        for (match.arms, &bindings, &arm_types) |arm, *binding, *arm_type| {
+            try self.pushScope();
+            defer self.popScope();
+            if (arm.binding) |pattern_binding| {
+                const payload = if (arm.pattern == .ok) success else failure;
+                binding.* = (try self.declare(pattern_binding.name, payload, false, pattern_binding.span)).local;
+            }
+            arm_type.* = try self.checkExprExpected(arm.value, expected);
+        }
+        try self.facts.result_value_bindings.put(self.arena, expression, bindings);
+        const first, const second = arm_types;
+        const second_span = match.arms[1].value.span;
+        if (first == .poison or second == .poison) return .poison;
+        if (expected) |ty| {
+            for (match.arms, arm_types) |arm, actual| {
+                if (self.facts.table.isOpen(ty) or self.facts.table.isOpen(actual)) {
+                    try self.unifyTypes(ty, actual, arm.value.span);
+                } else {
+                    try self.mismatch(arm.value.span, ty, actual);
+                }
+            }
+            return ty;
+        }
+        if (first == .null and (second.isScalar() or self.facts.table.isOpen(second))) return self.facts.table.optional(self.arena, second);
+        if (second == .null and (first.isScalar() or self.facts.table.isOpen(first))) return self.facts.table.optional(self.arena, first);
+        if (self.facts.table.isOpen(first) or self.facts.table.isOpen(second)) {
+            try self.unifyTypes(first, second, second_span);
+            return self.solver.substitute(first, &.{}, &.{});
+        }
+        if (self.facts.table.assignable(first, second)) return second;
+        try self.mismatch(second_span, first, second);
+        return first;
+    }
+
+    fn nonExhaustiveValueMatch(self: *Checker, span: Span) error{OutOfMemory}!Type {
+        const message = "value-producing match must be exhaustive";
+        try self.err("check.match-value-exhaustive", message, span, message);
+        return .poison;
     }
 
     fn resultMatchValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!Type {
@@ -5423,7 +5493,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5885,6 +5955,7 @@ const Checker = struct {
     fn exprType(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
         switch (e.kind) {
             .result_match => return self.resultMatchValue(e),
+            .result_match_values => return self.resultMatchConstructors(e, result_expected),
             .int => return .int,
             .float => return .float,
             .uint => return .uint,
@@ -7410,6 +7481,9 @@ const Checker = struct {
         return switch (e.kind) {
             .paren => |inner| self.missingCollectionContract(inner),
             .result_match => |m| self.missingCollectionContract(m.failure) or self.missingCollectionContract(m.otherwise),
+            .result_match_values => |m| for (m.arms) |arm| {
+                if (self.missingCollectionContract(arm.value)) break true;
+            } else false,
             .field => |f| self.missingCollectionContract(f.target),
             .index => |x| self.missingCollectionContract(x.target),
             .binary => |b| b.op == .add and (self.missingCollectionContract(b.lhs) or self.missingCollectionContract(b.rhs)),
@@ -11147,7 +11221,8 @@ const Checker = struct {
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
-        const context = resultConstructor(arg) or arg.kind == .if_expr or child.kind == .if_let_expr or child.kind == .@"try";
+        const context = resultConstructor(arg) or arg.kind == .if_expr or child.kind == .if_let_expr or
+            child.kind == .result_match_values or child.kind == .@"try";
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);

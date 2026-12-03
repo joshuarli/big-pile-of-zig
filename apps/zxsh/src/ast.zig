@@ -269,6 +269,7 @@ pub const Expr = struct {
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         if_let_expr: *Stmt,
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, failure: *Expr, otherwise: *Expr },
+        result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
         block: *Block,
         collect: *Block,
         collect_stream: *Expr,
@@ -369,6 +370,13 @@ pub const RecordEntry = union(enum) {
 };
 
 pub const ErrorBinding = struct { name: []const u8, span: Span };
+
+pub const ResultValueArm = struct {
+    pattern: enum { ok, err },
+    span: Span,
+    binding: ?ErrorBinding,
+    value: *Expr,
+};
 
 pub const BindingField = struct {
     name: []const u8,

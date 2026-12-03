@@ -987,7 +987,12 @@ const Parser = struct {
     }
 
     fn parseResultValueArms(self: *Parser, start: Span, value: *ast.Expr) Error!*ast.Expr {
+        if (self.isIdent("Ok")) return self.parseResultConstructorArms(start, value);
         if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
+        var probe = self.lex;
+        const open = probe.next();
+        const binding = probe.next();
+        if (open.tag == .lparen and binding.tag == .ident and probe.next().tag == .rparen) return self.parseResultConstructorArms(start, value);
         self.advance();
         _ = try self.expect(.lparen, "`(`");
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
@@ -1019,6 +1024,32 @@ const Parser = struct {
         self.skipTerminators();
         const close = (try self.expect(.rbrace, "`}`")).span;
         return self.newExpr(start.join(close), .{ .result_match = .{ .value = value, .module = module, .family = self.text(family), .variant = self.text(variant), .fields = fields, .failure = failure, .otherwise = otherwise } });
+    }
+
+    fn parseResultConstructorArms(self: *Parser, start: Span, subject: *ast.Expr) Error!*ast.Expr {
+        var arms: [2]ast.ResultValueArm = undefined;
+        var count: usize = 0;
+        while (count < arms.len and self.tok.tag != .rbrace) : (count += 1) {
+            const pattern_start = self.tok.span;
+            const pattern: @FieldType(ast.ResultValueArm, "pattern") = if (self.isIdent("Ok")) .ok else if (self.isIdent("Err")) .err else return self.unsupported(pattern_start, "this match pattern");
+            self.advance();
+            _ = try self.expect(.lparen, "`(`");
+            const name = (try self.expect(.ident, "a pattern binder")).span;
+            const close = (try self.expect(.rparen, "`)`")).span;
+            _ = try self.expect(.fat_arrow, "`=>`");
+            arms[count] = .{
+                .pattern = pattern,
+                .span = pattern_start.join(close),
+                .binding = if (std.mem.eql(u8, self.text(name), "_")) null else .{ .name = self.text(name), .span = name },
+                .value = try self.parseExpr(),
+            };
+            if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
+            self.skipTerminators();
+        }
+        if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
+        const close = self.tok.span;
+        self.advance();
+        return self.newExpr(start.join(close), .{ .result_match_values = .{ .value = subject, .arms = try self.arena.dupe(ast.ResultValueArm, arms[0..count]) } });
     }
 
     fn parseModuleContract(self: *Parser) Error!*ast.TypeExpr {

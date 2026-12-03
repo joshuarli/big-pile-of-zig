@@ -2775,6 +2775,25 @@ const Lowerer = struct {
                 self.patchTarget(skip, self.here());
                 return dst;
             },
+            .result_match_values => |m| {
+                const bindings = self.facts.result_value_bindings.get(e).?;
+                const value = try self.expr(m.value);
+                const dst = if (self.typeOf(e) == .unit) ir.none else try self.temp(self.typeOf(e));
+                const failed = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = failed });
+                const first = self.here();
+                try self.lowerResultValueArm(m.arms[0], bindings[0], value, dst);
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                const second = self.here();
+                try self.lowerResultValueArm(m.arms[1], bindings[1], value, dst);
+                self.body.items[branch].b = if (m.arms[0].pattern == .err) first else second;
+                self.body.items[branch].c = if (m.arms[0].pattern == .ok) first else second;
+                self.patchTarget(skip, self.here());
+                return dst;
+            },
             .variant => |name| {
                 const ty = self.typeOf(e);
                 const variants = self.facts.table.desc(ty).enumeration.variants;
@@ -4055,6 +4074,19 @@ const Lowerer = struct {
         }
         try self.emit(.{ .op = .scope_leave, .span = try self.span(b.span) });
         return value;
+    }
+
+    fn lowerResultValueArm(self: *Lowerer, arm: ast.ResultValueArm, binding: ?u32, subject: u32, dst: u32) Error!void {
+        if (binding) |slot| {
+            if (arm.pattern == .ok and self.slots.items[slot] == .unit) {
+                try self.emit(.{ .op = .const_unit, .a = slot });
+            } else {
+                const op: ir.Op = if (arm.pattern == .ok) .result_value else .result_error_value;
+                try self.emit(.{ .op = op, .a = slot, .b = subject, .span = try self.spanPair(arm.span, arm.span) });
+            }
+        }
+        const value = try self.expr(arm.value);
+        if (dst != ir.none) try self.copyInto(dst, value);
     }
 
     fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32) Error!void {
