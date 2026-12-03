@@ -2190,6 +2190,116 @@ test "stream aliases are refused before execution" {
     }
 }
 
+test "par-map joins workers and frees transferred results" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\proc build(n: Int) [error] -> Result[List[Str]] { [f"value {n}"] }
+        \\let values = [3, 2, 1] |> par-map(jobs: 2) { |item| build(item) }
+        \\assert values == [Ok(["value 3"]), Ok(["value 2"]), Ok(["value 1"])]
+        \\
+    ;
+    const arena = arena_state.allocator();
+    const p = try zxsh.prepare(arena, "workers.xsh", source, .run);
+    try testing.expect(p == .program);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    var stats: zxsh.eval.Stats = .{};
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = .failing,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = p.program.source,
+        .stats = &stats,
+    }, p.program.ir);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqual(@as(u64, 0), stats.live_bytes);
+    try testing.expectEqual(stats.allocations, stats.frees);
+}
+
+test "allocation failures release worker frames and partial worker results" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\proc build(n: Int) [error] -> Result[List[Str]] { [f"value {n}"] }
+        \\let values = [1] |> par-map(jobs: 2) { |item| build(item) }
+        \\assert values == [Ok(["value 1"])]
+        \\
+    ;
+    const p = try zxsh.prepare(arena, "workers.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "a worker refuses typed Result propagation to its enclosing function" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\proc parse(x: Int) [error] -> Result[Int, Str] {
+        \\  if x == 0 { return Err("bad") }
+        \\  Ok(x)
+        \\}
+        \\proc apply() [error] -> Result[List[Int], Str] {
+        \\  Ok([1, 0] |> par-map(jobs: 2) { |x| parse(x)? })
+        \\}
+        \\assert apply() == Err("bad")
+        \\
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "workers.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("Result propagation out of a multi-worker par-map callback is not supported by zxsh yet", r.diagnostics[0].message);
+        },
+    }
+}
+
+test "the verifier rejects escaping Result unwrapping in a worker" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\proc parse(x: Int) [error] -> Result[Int, Str] {
+        \\  if x == 0 { return Err("bad") }
+        \\  Ok(x)
+        \\}
+        \\let results = [1, 0] |> par-map(jobs: 2) { |x|
+        \\  { if let Ok(value) = parse(x) { value } else { 0 } }
+        \\}
+        \\assert results == [1, 0]
+        \\
+    ;
+    const p = try prepared(arena, source);
+    var mutable = try Mutable.init(arena, p);
+    const worker = mutable.code[mutable.find(0, .par_map)].d;
+    mutable.code[mutable.find(worker, .result_value)].op = .result_unwrap;
+    try expectRejected(arena, mutable.program(), "a worker propagates control out of its callback");
+}
+
+test "a worker refuses external effects reached through a proc" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\proc emit(n: Int) [io] -> Int { print $n; n }
+        \\let values = [1, 2] |> par-map(jobs: 2) { |item| emit(item) }
+        \\
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "workers.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", r.diagnostics[0].message);
+        },
+    }
+}
+
 test "allocation failures release delegated list and collected stream values" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -2506,6 +2616,40 @@ test "a maltyped child returns a load error and unsupported initialization is re
         try testing.expectEqual(input.status, status);
         try testing.expectEqualStrings("", out.written());
         try testing.expect(std.mem.indexOf(u8, err.written(), input.error_prefix) != null);
+    }
+}
+
+test "result tail completion keeps ordinary branch and empty body limits" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const cases = [_]struct { source: []const u8, code: []const u8 }{
+        .{ .source = "proc f() -> Any {}\n", .code = "check.missing-return" },
+        .{ .source = "proc f() -> Result[Any] {}\n", .code = "check.missing-return" },
+        .{ .source = "proc f() [error] -> Result[Int] { 1 }\nlet x = if true { f() } else { 0 }\n", .code = "check.type-mismatch" },
+        .{ .source = "let path = 1\n", .code = "check.standard-module-shadow" },
+        .{ .source = "proc f() -> Int { let xs = [1]; xs[0]? }\n", .code = "zxsh.unsupported" },
+        .{ .source = "pure f(xs: List[Result[Int]]) -> Int { xs[0]? }\n", .code = "check.try-context" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| try testing.expectEqualStrings(case.code, result.diagnostics[0].code),
+        }
+    }
+}
+
+test "fieldless error constructors refuse unsupported argument shapes" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const sources = [_][]const u8{
+        "error E = A : InvalidData\nlet r: Result[Int] = Err(E.A(message: \"bad\"))\n",
+        "error E = A : InvalidData\nlet r: Result[Int] = Err(E.A(\"one\", \"two\"))\n",
+    };
+    for (sources) |source| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+        }
     }
 }
 

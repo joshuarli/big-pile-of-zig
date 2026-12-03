@@ -139,7 +139,11 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         }
         try exports.append(arena, .{ .name = info.name, .kind = .callable, .function = facts.function_instances[index] + 1, .parameter_names = names, .parameter_defaults = defaults, .parameter_thunks = thunks, .parameter_rest = rests, .effects = effects });
     };
-    return .{
+    var worker: usize = 0;
+    while (worker < l.parallel_callbacks.items.len) : (worker += 1) {
+        try l.lowerParallelCallback(l.parallel_callbacks.items[worker], &captures);
+    }
+    const program: ir.Program = .{
         .exports = exports.items,
         .module_contracts = contracts,
         .types = runtime_types,
@@ -160,6 +164,15 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .cli_name = facts.cli_name,
         .cli_help = facts.cli_help,
     };
+    for (l.parallel_callbacks.items) |callback| {
+        const parent = program.functions[callback.parent];
+        const instruction = program.code[parent.code.start + callback.instruction];
+        if (!try @import("verify.zig").workerCode(arena, program, instruction.d)) {
+            try diags.add(.{ .code = "zxsh.unsupported", .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
+            return error.Reported;
+        }
+    }
+    return program;
 }
 
 fn pathQueryOp(builtin: check.Builtin) ?ir.Op {
@@ -241,6 +254,29 @@ const Lowerer = struct {
     collect_slot: ?u32 = null,
     recovery: ?*Recovery = null,
     deferred_try: ?u32 = null,
+    parallel_callbacks: std.ArrayList(ParallelCallback) = .empty,
+    parallel_captures: ?*ParallelCaptures = null,
+
+    const ParallelCallback = struct {
+        parent: usize,
+        instruction: u32,
+        body: *const ast.Block,
+        instance: ?*const check.Instance,
+        locals: []const check.Type,
+        item: u32,
+        result: ir.Type,
+        span: Span,
+    };
+
+    const ParallelCaptures = struct {
+        item: u32,
+        locals: std.ArrayList(u32) = .empty,
+        globals: std.ArrayList(u32) = .empty,
+
+        fn append(captured: *std.ArrayList(u32), arena: std.mem.Allocator, slot: u32) Error!void {
+            if (std.mem.indexOfScalar(u32, captured.items, slot) == null) try captured.append(arena, slot);
+        }
+    };
 
     const Recovery = struct { result: u32, exits: std.ArrayList(u32) = .empty };
 
@@ -647,6 +683,14 @@ const Lowerer = struct {
                 const result = try self.temp(ret);
                 try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
                 try self.emit(.{ .op = .ret, .a = result });
+            } else if (stmts.len != 0 and stmts[stmts.len - 1].kind == .command and (ret == .any or return_item == .any)) {
+                const unit = try self.temp(.any);
+                try self.emit(.{ .op = .const_unit, .a = unit });
+                if (return_item == .any) {
+                    const result = try self.temp(ret);
+                    try self.emit(.{ .op = .result_ok, .a = result, .b = unit });
+                    try self.emit(.{ .op = .ret, .a = result });
+                } else try self.emit(.{ .op = .ret, .a = unit });
             }
         }
         if (info.decl.kind == .stream or self.body.items.len == 0 or !ir.isTerminator(self.body.items[self.body.items.len - 1].op)) {
@@ -957,10 +1001,56 @@ const Lowerer = struct {
         return result;
     }
 
+    fn lowerParallelCallback(self: *Lowerer, callback: ParallelCallback, globals: *std.ArrayList(u32)) Error!void {
+        self.instance = callback.instance;
+        defer self.instance = null;
+        self.current_return = .unit;
+        try self.begin(callback.locals);
+        var captures: ParallelCaptures = .{ .item = callback.item };
+        try captures.locals.append(self.arena, callback.item);
+        self.parallel_captures = &captures;
+        defer self.parallel_captures = null;
+        const value = try self.blockValue(callback.body);
+        for (self.body.items) |inst| {
+            if (inst.op != .ret and !ir.escapesWorker(inst)) continue;
+            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "control flow out of a multi-worker par-map callback is not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
+            return error.Reported;
+        }
+        try self.emit(.{ .op = .ret, .a = value });
+        const function: u32 = @intCast(self.functions.items.len);
+        const parent = self.functions.items[callback.parent];
+        self.code.items[parent.code.start + callback.instruction].d = function;
+        try self.finish("par-map", .proc, 0, callback.result);
+        self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
+        try self.extra.appendSlice(self.arena, captures.locals.items);
+        self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
+        try globals.appendSlice(self.arena, captures.globals.items);
+    }
+
     fn parMap(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
         const stage = expression.kind.parallel_pipeline;
         const where = try self.span(stage.source.span);
         const stage_span = try self.span(expression.span);
+        const layout = self.facts.parallel_stages.get(expression.id).?;
+        if (layout == .workers) {
+            const input = try self.temp(self.typeOf(stage.source));
+            try self.copyInto(input, try self.expr(stage.source));
+            const jobs = try self.expr(stage.jobs);
+            const result_type = self.typeOf(expression);
+            const result = try self.temp(result_type);
+            try self.parallel_callbacks.append(self.arena, .{
+                .parent = self.functions.items.len,
+                .instruction = self.here(),
+                .body = stage.callback.body,
+                .instance = self.instance,
+                .locals = if (self.instance) |instance| instance.locals else self.facts.entry_locals.items,
+                .item = layout.workers,
+                .result = self.facts.table.desc(result_type).list,
+                .span = expression.span,
+            });
+            try self.emit(.{ .op = .par_map, .a = result, .b = input, .c = jobs, .span = stage_span });
+            return result;
+        }
         const input = if (self.pipelineStream(expression.id)) |stream| blk: {
             try self.emit(.{ .op = .scope_enter, .span = where });
             self.cleanup_depth += 1;
@@ -978,13 +1068,10 @@ const Lowerer = struct {
             try self.emit(.{ .op = .worker_count, .a = workers, .span = stage_span });
             break :blk rows;
         };
-        const item = switch (self.facts.parallel_stages.get(expression.id).?) {
-            .identity => return input,
-            .single_worker => |slot| slot,
-        };
+        if (layout == .identity) return input;
         const result = try self.temp(self.typeOf(expression));
         try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
-        const iteration = try self.beginKeyIteration(input, null, item, where);
+        const iteration = try self.beginKeyIteration(input, null, layout.single_worker, where);
         try self.appendPipelineItem(result, try self.blockValue(stage.callback.body));
         try self.endKeyIteration(iteration);
         return result;
@@ -1641,8 +1728,14 @@ const Lowerer = struct {
     fn read(self: *Lowerer, ref: check.Ref, at: Span) Error!u32 {
         switch (ref) {
             .module, .callable => unreachable,
-            .local => |slot| return slot,
+            .local => |slot| {
+                if (self.parallel_captures) |captures| if (slot < captures.item) {
+                    try ParallelCaptures.append(&captures.locals, self.arena, slot);
+                };
+                return slot;
+            },
             .global => |g| {
+                if (self.parallel_captures) |captures| try ParallelCaptures.append(&captures.globals, self.arena, g);
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;
@@ -2884,7 +2977,15 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .field_get, .a = selected, .b = guard.present, .c = index });
                     return self.finishGuardedSelection(guard, selected);
                 }
-                if (self.facts.table.desc(self.slots.items[target]) == .failure) {
+                const target_desc = self.facts.table.desc(self.slots.items[target]);
+                if (target_desc == .error_family and target_desc.error_family.variants.len == 1 and target_desc.error_family.variants[0].implicit_message) {
+                    const dst = try self.temp(self.typeOf(e));
+                    if (std.mem.eql(u8, f.name, "message")) {
+                        try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = 0, .d = 0 });
+                    } else try self.emit(.{ .op = .const_null, .a = dst });
+                    return dst;
+                }
+                if (target_desc == .failure) {
                     const ty = self.typeOf(e);
                     const dst = try self.temp(ty);
                     try self.emit(.{ .op = if (ty == .str) .failure_message else .failure_errno, .a = dst, .b = target });
@@ -2972,9 +3073,17 @@ const Lowerer = struct {
                     return result;
                 }
                 if (self.facts.builtins[e.id] == .typed_error) {
-                    const fields = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id));
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = try self.list(fields), .c = self.facts.error_variants[e.id] });
+                    const family_type = self.typeOf(e);
+                    const family = self.facts.table.desc(family_type).error_family;
+                    const variant = family.variants[self.facts.error_variants[e.id]];
+                    const fields = if (variant.implicit_message and m.args.len == 0) blk: {
+                        const message = try self.temp(.str);
+                        const name = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
+                        try self.emit(.{ .op = .const_str, .a = message, .b = try self.string(name) });
+                        break :blk try self.list(&.{message});
+                    } else try self.list(try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id)));
+                    const dst = try self.temp(family_type);
+                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_read_text) {
@@ -3313,7 +3422,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .call or inner.kind == .name or inner.kind == .aggregate_pipeline or self.facts.builtins[inner.id] == .json_get or
+                if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or self.facts.builtins[inner.id] == .json_get or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const value = try self.expr(inner);
@@ -3875,7 +3984,7 @@ const Lowerer = struct {
             try self.block(i.then);
             break :blk null;
         } else blk: {
-            try self.copyInto(dst, try self.blockValue(i.then));
+            try self.copyIfValue(dst, try self.blockValue(i.then));
             const at = self.here();
             try self.emit(.{ .op = .jump });
             break :blk at;
@@ -3891,10 +4000,19 @@ const Lowerer = struct {
             .block => |b| if (blockReturns(b)) {
                 try self.block(b);
             } else {
-                try self.copyInto(dst, try self.blockValue(b));
+                try self.copyIfValue(dst, try self.blockValue(b));
             },
-            .@"if" => |nested| try self.copyInto(dst, try self.ifValue(nested)),
+            .@"if" => |nested| try self.copyIfValue(dst, try self.ifValue(nested)),
         }
+    }
+
+    fn copyIfValue(self: *Lowerer, dst: u32, source: u32) Error!void {
+        const dest_type = self.slots.items[dst];
+        const source_type = self.slots.items[source];
+        const desc = self.facts.table.desc(dest_type);
+        if (desc == .result and source_type != dest_type and self.facts.table.assignable(source_type, desc.result)) {
+            try self.emit(.{ .op = .result_ok, .a = dst, .b = source });
+        } else try self.copyInto(dst, source);
     }
 
     fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32, lhs_span: Span) Error!u32 {

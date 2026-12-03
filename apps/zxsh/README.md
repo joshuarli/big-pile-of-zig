@@ -342,6 +342,8 @@ and 8,192 items) and nothing is live at the end.
   Unit. An error constructor accepts all fields by name and evaluates
   their arguments in written order. A two-arm
   statement match can read the success value or the named error fields.
+  A nominal error passed as `Error` retains its message, optional errno
+  and family identity through propagation and facet matching.
   A `Result[T, Str]` has a string failure payload. A contextual `Err` or
   `Ok` can construct it in an annotated binding, an argument, or a
   callable completion. Propagation preserves the string, and equality
@@ -719,10 +721,17 @@ within a group retain their input order. `unique-by` keeps the first item
 per key. Both stages compare whole keys by equality, including Result
 values, and close a live producer when a key callback fails.
 `par-map(jobs: 1)` accepts a block, named callback or field projection.
-A callback that returns its input directly also accepts any positive
-worker count. The stage buffers its source before calling the callback,
-and later stages process its completed output. A callback cannot assign
-directly to a captured binding.
+A List can also use an explicit worker count with a value-producing block
+that reads captured values and calls checked functions or static module
+members. Workers accept ordinary values and Results and return the completed
+items in input order. A runtime fault stops the remaining workers and
+discards buffered worker diagnostics. Returning an `Err` as an item
+preserves the value and forwards buffered diagnostics. Workers
+currently support callbacks whose effects stay inside the evaluator.
+A callback that returns its input directly accepts any positive worker count.
+The stage buffers its source before calling the callback, and later stages
+process its completed output. A callback cannot assign directly to a captured
+binding.
 `reduce-by` projects each item to a record with `key` and `value` fields.
 The key can be Str, Int or Bool and becomes the text key of the result.
 The stage evaluates `sum:`, `min:`, `max:` and `jobs:` in written order

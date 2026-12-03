@@ -136,7 +136,10 @@ tests/xsh/full-inference-equality.xsh::test_equality_preserves_nullable_field_in
 tests/xsh/full-inference-equality.xsh::test_equality_rejects_incompatible_field
 tests/xsh/full-inference-error-projections.xsh::test_full_inference_closed_record_arguments_preserve_empty_fields
 tests/xsh/full-inference-error-projections.xsh::test_full_inference_error_field_requirements_reject_record_coercion
+tests/xsh/full-inference-error-projections.xsh::test_full_inference_error_fields_keep_late_nominal_receivers
 tests/xsh/full-inference-error-projections.xsh::test_full_inference_error_kind_stays_removed_after_a_late_anchor
+tests/xsh/full-inference-error-projections.xsh::test_full_inference_field_requirements_keep_record_and_error_domains
+tests/xsh/full-inference-error-projections.xsh::test_full_inference_field_requirements_reject_unsupported_domains
 tests/xsh/full-inference-generated.xsh::test_generated_alpha_names_and_grounded_type_shapes
 tests/xsh/full-inference-generated.xsh::test_generated_defaults_extraction_and_cleanup_traces
 tests/xsh/full-inference-generated.xsh::test_generated_inference_equivalences_and_type_mutants
@@ -336,6 +339,16 @@ tests/xsh/guarded-opaque-records.xsh::guarded_opaque_records_preserve_typed_fiel
 tests/xsh/guarded-requirements.xsh::guarded_requirements_without_payload_consumption
 tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_leaves_no_traceback_for_a_later_runtime_error
 tests/xsh/handled-error-tracebacks.xsh::test_a_repropagated_error_keeps_its_original_traceback
+tests/xsh/implicit-result-return.xsh::test_bare_block_tail_keeps_the_function_tail_limits
+tests/xsh/implicit-result-return.xsh::test_bare_block_tail_takes_the_function_tail_rule
+tests/xsh/implicit-result-return.xsh::test_command_tail_completes_unit_accepting_return_types
+tests/xsh/implicit-result-return.xsh::test_explicit_result_return_shapes
+tests/xsh/implicit-result-return.xsh::test_implicit_result_return_in_par_map
+tests/xsh/implicit-result-return.xsh::test_implicit_result_return_through_module
+tests/xsh/implicit-result-return.xsh::test_nested_result_calls_in_par_map
+tests/xsh/implicit-result-return.xsh::test_result_alias_return_shape
+tests/xsh/implicit-result-return.xsh::test_result_return_shapes_agree
+tests/xsh/implicit-result-return.xsh::test_value_returning_error_helper
 tests/xsh/inferred-compound-list-append.xsh::inferred_compound_append_preserves_item_and_row_relationships
 tests/xsh/inferred-sort-keys.xsh::inferred_sort_keys_preserve_nullable_siblings_of_any_fields
 tests/xsh/inferred-sort-keys.xsh::inferred_sort_keys_wait_for_the_body_result_context
@@ -378,6 +391,7 @@ tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minim
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
 tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes
 tests/xsh/numeric-aggregate-regressions.xsh::finite_extrema_compare_values
+tests/xsh/numeric-aggregate-regressions.xsh::live_and_fused_overflow
 tests/xsh/numeric-aggregate-regressions.xsh::overflow_closes_a_live_source
 tests/xsh/numeric-aggregate-regressions.xsh::sum_and_reduce_by_report_overflow
 tests/xsh/operand-order-collections.xsh::test_expr_binary_evaluates_left_then_right_once
