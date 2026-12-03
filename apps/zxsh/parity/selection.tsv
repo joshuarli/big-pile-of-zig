@@ -1466,6 +1466,7 @@ local/module-dynamic-standalone-reload	local:cases/module-dynamic/standalone-rel
 local/module-dynamic-standalone-load-failure	local:cases/module-dynamic/standalone-load-failure.xsh	[]
 local/module-dynamic-standalone-load-propagation	local:cases/module-dynamic/standalone-load-propagation.xsh	[]
 local/module-dynamic-standalone-check-propagation	local:cases/module-dynamic/standalone-check-propagation.xsh	[]
+local/module-dynamic-standalone-contexts	local:cases/module-dynamic/standalone-contexts.xsh	[]
 local/module-static-mixed-missing	local:cases/module-values/static-mixed-missing.xsh	[]
 local/module-static-value-widened	local:cases/module-values/static-widened.xsh	[]
 local/module-dynamic-value-widened	local:cases/module-values/dynamic-widened.xsh	[]

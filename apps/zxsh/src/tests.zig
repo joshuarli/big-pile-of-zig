@@ -185,7 +185,7 @@ test "dynamic module preparation rejects mutable top level" {
     }
 }
 
-test "dynamic module loading does not bypass recovery or deferred cleanup" {
+test "direct module propagation in recovery and cleanup is refused" {
     const cases = [_][]const u8{
         "type A = module { export pure f(value: Str) -> Str }\nlet r: Result[Int] = try { let m = module.load(p\"x.xsh\")?.require(A)?; 1 }\n",
         "type A = module { export pure f(value: Str) -> Str }\nproc p() [fs, error] { defer { let m = module.load(p\"x.xsh\")?.require(A)? } }\np()\n",
@@ -2418,7 +2418,7 @@ test "replaced module versions are released when their handles are dropped" {
     try testing.expect(large.peak_live_bytes <= small.peak_live_bytes * 3);
 }
 
-test "a rejected dynamic child is explicitly refused" {
+test "a maltyped child returns a load error and unsupported initialization is refused" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -2434,11 +2434,20 @@ test "a rejected dynamic child is explicitly refused" {
     , .run);
     try testing.expect(p == .program);
     var env: std.process.Environ.Map = .init(arena);
-    for ([_][]const u8{
-        "##! A module.\n## Label.\nexport pure label(value: Str) -> Str { missing(value) }\n",
-        "##! A module.\nproc init() [io] -> Str { print \"side\"; \"x\" }\nlet value = init()\n## Label.\nexport pure label(value: Str) -> Str { value }\n",
-    }) |text| {
-        try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = text });
+    const cases = [_]struct { source: []const u8, status: u8, error_prefix: []const u8 }{
+        .{
+            .source = "##! A module.\n## Label.\nexport pure label(value: Str) -> Str { missing(value) }\n",
+            .status = 3,
+            .error_prefix = "err: module-load: ",
+        },
+        .{
+            .source = "##! A module.\nproc init() [io] -> Str { print \"side\"; \"x\" }\nlet value = init()\n## Label.\nexport pure label(value: Str) -> Str { value }\n",
+            .status = 2,
+            .error_prefix = "err[zxsh.unsupported]",
+        },
+    };
+    for (cases) |input| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = input.source });
         var out: std.Io.Writer.Allocating = .init(arena);
         var err: std.Io.Writer.Allocating = .init(arena);
         const status = try zxsh.eval.run(arena, .{
@@ -2452,9 +2461,9 @@ test "a rejected dynamic child is explicitly refused" {
             .source = p.program.source,
             .compile_module = zxsh.prepareModule,
         }, p.program.ir);
-        try testing.expectEqual(@as(u8, 2), status);
+        try testing.expectEqual(input.status, status);
         try testing.expectEqualStrings("", out.written());
-        try testing.expect(std.mem.indexOf(u8, err.written(), "err[zxsh.unsupported]") != null);
+        try testing.expect(std.mem.indexOf(u8, err.written(), input.error_prefix) != null);
     }
 }
 

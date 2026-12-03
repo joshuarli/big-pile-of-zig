@@ -8828,6 +8828,7 @@ const Checker = struct {
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
         if (std.mem.eql(u8, module, "module") and std.mem.eql(u8, m.name, "load")) {
+            if (self.ctx.in_default) return self.unsupportedTypeExpr(e, "loading a module in a default expression");
             const path = if (m.args.len == 1 and m.named.len == 0) m.args[0]
                 else if (m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "path")) m.named[0].value
                 else return self.unsupportedTypeExpr(e, "these arguments to `module.load`");
@@ -9275,6 +9276,13 @@ const Checker = struct {
                 return result.item;
             },
             .result => |item| {
+                if (self.ctx.in_defer) {
+                    const payload = self.facts.table.desc(item);
+                    if (payload == .loaded_module or payload == .module_handle) {
+                        try self.unsupported(at, "propagating a module Result during deferred cleanup");
+                        return .poison;
+                    }
+                }
                 if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
                     try self.unsupported(at, "propagating an untyped error into a typed Result");
                     return .poison;
@@ -9371,6 +9379,9 @@ const Checker = struct {
         }
         const ty = try self.methodType(inner, inner.kind.method, true, expected);
         self.facts.types[inner.id] = ty;
+        if (self.facts.builtins[inner.id] == .module_load or self.facts.builtins[inner.id] == .module_check) {
+            return self.checkPropagationType(ty, e.span);
+        }
         if (self.path_line_method == inner.id and self.facts.table.desc(ty) == .stream) {
             try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
             return ty;
