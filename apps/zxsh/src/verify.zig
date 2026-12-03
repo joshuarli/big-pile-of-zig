@@ -1130,7 +1130,14 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.op == .assert and pure and s.table().desc(f.ret) != .result) return "a pure function asserts without a Result";
             if (inst.op == .assert_capture) {
                 const result = s.typeOf(inst.a) orelse return "bad assertion result";
-                if (s.table().desc(result) != .result) return "bad assertion result";
+                const result_desc = s.table().desc(result);
+                if (inst.c >= p.types.len) return "bad assertion family";
+                const family: ir.Type = @enumFromInt(inst.c);
+                const desc = s.table().desc(family);
+                if (desc != .error_family or desc.error_family.module != null or !std.mem.eql(u8, desc.error_family.name, "AssertionError") or desc.error_family.variants.len != 1) return "bad assertion family";
+                const variant = desc.error_family.variants[0];
+                if (!std.mem.eql(u8, variant.name, "Failed") or variant.fields.len != 1 or variant.fields[0].ty != .str or !std.mem.eql(u8, variant.fields[0].name, "message")) return "bad assertion family";
+                if (result_desc != .result and (result_desc != .typed_result or result_desc.typed_result.failure != family)) return "bad assertion result";
             }
             if (inst.b >= p.assertions.len) return "bad assert";
             const a = p.assertions[inst.b];

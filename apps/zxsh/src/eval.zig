@@ -4591,11 +4591,7 @@ const Machine = struct {
                     var temporary: std.heap.ArenaAllocator = .init(self.heap);
                     defer temporary.deinit();
                     const body = std.mem.trimEnd(u8, self.assertionBody(temporary.allocator(), inst.b) catch return error.OutOfMemory, "\n");
-                    const message = try self.ownStr(try self.heap.dupe(u8, body));
-                    errdefer self.release(message);
-                    const failure = try self.heap.create(ResultFailure);
-                    failure.* = .{ .detail = .{ .text = message.str }, .kind = .assertion_failed, .refs = 1 };
-                    self.store(&s[inst.a], .{ .result_fail = failure });
+                    self.store(&s[inst.a], try self.comparisonFailure(@enumFromInt(inst.c), body));
                 },
                 .list_join => {
                     const items = s[inst.b].list.items.items;

@@ -664,6 +664,7 @@ const GenericCallEntry = struct {
 
 pub const Facts = struct {
     types: []Type,
+    assertion_error: ?Type = null,
     /// Every compound type the program uses.
     table: types.Table,
     refs: []Ref,
@@ -1000,6 +1001,9 @@ const Context = struct {
     retry_attempt: ?*RetryAttempt = null,
     direct_recovery: ?*const ast.Expr = null,
     recovery_failure: ?Type = null,
+    recovery_broad: bool = false,
+    recovery_expected_failure: ?Type = null,
+    recovery_invalid_failure: bool = false,
     return_reachable: bool = true,
     loops: u32 = 0,
     collect: ?*CollectScope = null,
@@ -4601,7 +4605,7 @@ const Checker = struct {
                 self.return_expression = .{ .id = stmt.kind.expr.id, .expected = ret };
                 defer self.return_expression = saved_return_expression;
                 self.expectCollectType(stmt.kind.expr, ret);
-                if (stmt.kind.expr.kind == .recovery and self.facts.table.desc(ret) == .result) self.list_expected = ret;
+                if (stmt.kind.expr.kind == .recovery and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .variant or stmt.kind.expr.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
                 const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
@@ -5294,7 +5298,7 @@ const Checker = struct {
                     defer self.ctx.callback_tail = saved_tail;
                     if (self.ctx.inferred_proc and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
                     self.expectCollectType(v, self.ctx.ret);
-                    if (v.kind == .recovery and self.facts.table.desc(self.ctx.ret) == .result) self.list_expected = self.ctx.ret;
+                    if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
                         try self.checkArgAs(v, self.ctx.ret);
@@ -5360,6 +5364,15 @@ const Checker = struct {
                 }
             },
             .assert => |a| {
+                const assertion_family = try self.facts.table.assertionError(self.arena);
+                self.facts.assertion_error = assertion_family;
+                if (self.ctx.in_recovery) {
+                    self.noteRecoveryFailure(assertion_family);
+                    if (self.ctx.recovery_expected_failure) |expected_failure| if (expected_failure != assertion_family) {
+                        try self.mismatch(stmt.span, expected_failure, assertion_family);
+                        self.ctx.recovery_invalid_failure = true;
+                    };
+                }
                 if (!self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "an assertion in a typed Result callable");
                 self.producer_contracts_required = true;
                 if (!self.ctx.in_recovery and self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
@@ -5446,7 +5459,7 @@ const Checker = struct {
             if (match.error_binding) |binding| {
                 const failure_type = switch (descriptor) {
                     .result => try self.facts.table.errorValue(self.arena),
-                    .typed_result => |result| if (result.failure == .str) .str else return self.unsupported(binding.span, "binding this typed failure"),
+                    .typed_result => |result| if (result.failure == .str or isAssertionFamily(self.facts.table.view(), result.failure)) result.failure else return self.unsupported(binding.span, "binding this typed failure"),
                     .variable => (try self.inferProjection(result_type, match.value.span, .{ .result_part = .failure })) orelse unreachable,
                     else => unreachable,
                 };
@@ -6949,7 +6962,7 @@ const Checker = struct {
                 const always_fails = for (body.stmts) |stmt| {
                     if (stmt.kind == .assert and constantBoolean(stmt.kind.assert.cond, 0) == false) break true;
                 } else false;
-                if (always_fails and (expected == null or self.facts.table.desc(expected.?) != .result)) {
+                if (always_fails and (expected == null or (self.facts.table.desc(expected.?) != .result and self.facts.table.desc(expected.?) != .typed_result))) {
                     if (self.ctx.ret == .poison and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.ret != null) return .poison;
                     const message = "cannot infer try success type; annotate Result success type";
                     try self.err("check.try-success-type", message, e.span, message);
@@ -6958,13 +6971,26 @@ const Checker = struct {
                 self.ctx.in_recovery = true;
                 self.ctx.direct_recovery = directRecoveryPropagation(body);
                 const prior_recovery_failure = self.ctx.recovery_failure;
+                const prior_recovery_broad = self.ctx.recovery_broad;
+                const prior_expected_failure = self.ctx.recovery_expected_failure;
+                const prior_invalid_failure = self.ctx.recovery_invalid_failure;
                 self.ctx.recovery_failure = null;
+                self.ctx.recovery_broad = false;
+                self.ctx.recovery_expected_failure = if (expected) |ty| switch (self.facts.table.desc(ty)) {
+                    .typed_result => |result| result.failure,
+                    else => null,
+                } else null;
+                self.ctx.recovery_invalid_failure = false;
                 defer {
                     self.ctx.in_recovery = false;
                     self.ctx.direct_recovery = null;
                     self.ctx.recovery_failure = prior_recovery_failure;
+                    self.ctx.recovery_broad = prior_recovery_broad;
+                    self.ctx.recovery_expected_failure = prior_expected_failure;
+                    self.ctx.recovery_invalid_failure = prior_invalid_failure;
                 }
                 const value = try self.blockValue(body, .expression);
+                if (self.ctx.recovery_invalid_failure) return .poison;
                 if (value == .poison) return .poison;
                 if (self.ctx.direct_recovery) |propagation| {
                     const call = propagation.kind.@"try";
@@ -6977,7 +7003,7 @@ const Checker = struct {
                     if (layout == .typed_result and self.facts.table.desc(layout.typed_result.failure) == .error_family) return result;
                 }
                 const expected_result = if (expected) |context| self.facts.table.desc(context) == .result else false;
-                if (!expected_result) if (self.ctx.recovery_failure) |failure| return try self.facts.table.typedResult(self.arena, value, failure);
+                if (!expected_result and !self.ctx.recovery_broad) if (self.ctx.recovery_failure) |failure| return try self.facts.table.typedResult(self.arena, value, failure);
                 if (value == .bool and expected != null and self.facts.table.desc(expected.?) == .result and self.facts.table.desc(expected.?).result == .unit) {
                     const tail = body.stmts[body.stmts.len - 1];
                     if (tail.kind == .expr) {
@@ -7240,6 +7266,7 @@ const Checker = struct {
                 const view = self.facts.table.view();
                 if (view.desc(target) == .error_family) {
                     const family = view.desc(target).error_family;
+                    if (isAssertionFamily(view, target) and std.mem.eql(u8, f.name, "message")) return .str;
                     if (family.variants.len == 1 and family.variants[0].implicit_message) {
                         if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
                     }
@@ -10611,6 +10638,12 @@ const Checker = struct {
         }
     }
 
+    fn noteRecoveryFailure(self: *Checker, failure: Type) void {
+        if (self.ctx.recovery_failure) |prior| {
+            if (prior != failure) self.ctx.recovery_broad = true;
+        } else self.ctx.recovery_failure = failure;
+    }
+
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const operand = unparen(inner);
         if (self.ctx.in_default_return and operand.kind != .call and operand.kind != .name) return self.unsupportedTypeExpr(e, "this propagation in a parameter-default return");
@@ -10622,7 +10655,10 @@ const Checker = struct {
             {
                 const ty = try self.checkExpr(inner);
                 if (ty == .poison) return .poison;
-                if (self.ctx.in_recovery) return .unit;
+                if (self.ctx.in_recovery) {
+                    self.noteRecoveryFailure(self.facts.table.desc(ty).typed_result.failure);
+                    return .unit;
+                }
                 if (self.facts.table.desc(self.ctx.ret) == .result or self.ctx.in_test) {
                     try self.requirePropagation(e.span);
                     return .unit;
@@ -10636,12 +10672,11 @@ const Checker = struct {
                 const descriptor = self.facts.table.desc(ty);
                 if (self.ctx.in_pipeline and descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) {
                     const failure = descriptor.typed_result.failure;
-                    if (self.ctx.recovery_failure) |prior| {
-                        if (prior != failure) {
-                            try self.unsupported(e.span, "mixed typed error families in a try block");
-                            return .poison;
-                        }
-                    } else self.ctx.recovery_failure = failure;
+                    if (self.ctx.recovery_failure) |prior| if (prior != failure) {
+                        try self.unsupported(e.span, "mixed typed error families in a try block");
+                        return .poison;
+                    };
+                    self.noteRecoveryFailure(failure);
                     return descriptor.typed_result.item;
                 }
                 if (self.ctx.direct_recovery == e) {
@@ -10649,7 +10684,10 @@ const Checker = struct {
                     if (descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) return descriptor.typed_result.item;
                     if (descriptor != .result and self.callsProc(inner)) return self.unsupportedTypeExpr(e, "a proc call in a try block");
                 }
-                if (descriptor == .result) return descriptor.result;
+                if (descriptor == .result) {
+                    self.ctx.recovery_broad = true;
+                    return descriptor.result;
+                }
                 if (ty == .poison) return .poison;
             }
             try self.unsupported(e.span, "Result propagation in a try block");
@@ -15328,6 +15366,11 @@ fn plainValueCallback(body: *const ast.Block) bool {
         else => return false,
     };
     return true;
+}
+
+fn isAssertionFamily(view: types.View, ty: Type) bool {
+    const desc = view.desc(ty);
+    return desc == .error_family and desc.error_family.module == null and std.mem.eql(u8, desc.error_family.name, "AssertionError");
 }
 
 fn directRecoveryPropagation(body: *const ast.Block) ?*const ast.Expr {

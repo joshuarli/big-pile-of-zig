@@ -2785,7 +2785,7 @@ const Lowerer = struct {
 
     fn emitAssertion(self: *Lowerer, info: u32, at: Span) Error!void {
         if (self.recovery) |recovery| {
-            try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .span = try self.span(at) });
+            try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .c = @intFromEnum(self.facts.assertion_error.?), .span = try self.span(at) });
             try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
             try recovery.exits.append(self.arena, self.here());
             try self.emit(.{ .op = .jump });
@@ -3388,7 +3388,7 @@ const Lowerer = struct {
                     return self.finishGuardedSelection(guard, selected);
                 }
                 const target_desc = self.facts.table.desc(self.slots.items[target]);
-                if (target_desc == .error_family and target_desc.error_family.variants.len == 1 and target_desc.error_family.variants[0].implicit_message) {
+                if (target_desc == .error_family and target_desc.error_family.variants.len == 1 and (target_desc.error_family.variants[0].implicit_message or (target_desc.error_family.module == null and std.mem.eql(u8, target_desc.error_family.name, "AssertionError")))) {
                     const dst = try self.temp(self.typeOf(e));
                     if (std.mem.eql(u8, f.name, "message")) {
                         try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
