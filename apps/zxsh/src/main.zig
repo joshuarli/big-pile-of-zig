@@ -9,6 +9,10 @@ const zxsh = @import("zxsh.zig");
 pub const std_options: std.Options = .{ .log_level = .err };
 
 pub fn main(init: std.process.Init) !u8 {
+    const stdin_closed = try descriptorClosed(0);
+    if (stdin_closed and std.c.open("/dev/null", .{ .ACCMODE = .RDONLY }) != 0) return error.Unexpected;
+    const stdout_absent = try descriptorClosed(1);
+    if (stdout_absent and std.c.open("/dev/null", .{ .ACCMODE = .WRONLY }) != 1) return error.Unexpected;
     const gpa = init.gpa;
     var runtime = try zio.Runtime.init(gpa, .{});
     defer runtime.deinit();
@@ -23,7 +27,9 @@ pub fn main(init: std.process.Init) !u8 {
     var out_buffer: [64 * 1024]u8 = undefined;
     var err_buffer: [16 * 1024]u8 = undefined;
     var out = std.Io.File.stdout().writerStreaming(io, &out_buffer);
-    var script_out: @import("cli_stdout.zig") = .{ .file = &out };
+    var ordinary_out: @import("cli_stdout.zig") = .{ .file = &out };
+    var script_out: @import("CheckedStdout.zig") = .{ .allocator = gpa, .ordinary = &ordinary_out.interface, .absent = stdout_absent };
+    defer script_out.deinit();
     var err = std.Io.File.stderr().writerStreaming(io, &err_buffer);
 
     var rest: []const [:0]const u8 = argv[@min(argv.len, 1)..];
@@ -55,5 +61,15 @@ pub fn main(init: std.process.Init) !u8 {
         .arg_number_start = 2,
         .env = init.environ_map,
         .stdout_file = .stdout(),
+        .stdin_closed = stdin_closed,
+        .checked_stdout = &script_out,
     });
+}
+
+fn descriptorClosed(fd: std.posix.fd_t) !bool {
+    return switch (std.c.errno(std.c.fcntl(fd, std.posix.F.GETFD))) {
+        .SUCCESS => false,
+        .BADF => true,
+        else => error.Unexpected,
+    };
 }

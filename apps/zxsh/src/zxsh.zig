@@ -26,6 +26,8 @@ pub const Options = struct {
     arg_number_start: usize = 2,
     env: *const std.process.Environ.Map,
     stdout_file: ?std.Io.File = null,
+    stdin_closed: bool = false,
+    checked_stdout: ?*@import("CheckedStdout.zig") = null,
 };
 
 pub const Prepared = union(enum) {
@@ -181,6 +183,8 @@ pub fn runScript(options: Options) !u8 {
                 .args = options.args,
                 .env = options.env,
                 .stdout_file = options.stdout_file,
+                .stdin_closed = options.stdin_closed,
+                .checked_stdout = options.checked_stdout,
                 .source = p.source,
                 .compile_module = prepareModule,
             }, p.ir);

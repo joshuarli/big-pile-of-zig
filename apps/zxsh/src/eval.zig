@@ -75,8 +75,9 @@ pub const Host = struct {
     args: []const []const u8,
     env: *const std.process.Environ.Map,
     source: Source,
-    stdin_closed: bool = false,
     stdout_file: ?std.Io.File = null,
+    stdin_closed: bool = false,
+    checked_stdout: ?*@import("CheckedStdout.zig") = null,
     compile_module: ?ModuleCompiler = null,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
@@ -4993,6 +4994,24 @@ const Machine = struct {
                     if (inst.c == 1) try w.flush();
                 },
                 .io_write_stderr => try self.host.err.writeAll(s[inst.a].str.bytes),
+                .io_write_stdout, .io_write_stdout_bytes => {
+                    try self.host.out.writeAll(if (inst.op == .io_write_stdout) s[inst.b].str.bytes else s[inst.b].bytes.bytes);
+                    self.store(&s[inst.a], .{ .result_ok = null });
+                },
+                .io_flush_stdout => {
+                    if (self.host.checked_stdout) |output| {
+                        if (self.host.out == &output.interface) {
+                            if (output.flushChecked()) |errno| {
+                                const message = try @import("CheckedStdout.zig").errorMessage(self.arena, errno);
+                                const failure = try self.failureValue(message, "io-flush-stdout", inst.span);
+                                failure.result_fail.errno = @intFromEnum(errno);
+                                self.store(&s[inst.a], failure);
+                                continue;
+                            }
+                        }
+                    }
+                    self.store(&s[inst.a], .{ .result_ok = null });
+                },
                 .run => try self.runCommand(s, inst),
                 .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
                 .assert_capture => {

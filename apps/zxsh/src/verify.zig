@@ -128,7 +128,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback,
             .io_stdin_bytes, .fs_cwd, .path_read_text, .path_read_bytes, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
             .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
-            .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .run, .exit, .halt,
+            .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .run, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .retry_sleep, .main_arity,
             .table_print, .par_map, .pure_call => return false,
             else => {},
@@ -1136,6 +1136,14 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 if (inst.b != ir.none) return "Unit stream propagation writes a slot";
             } else if (!s.is(inst.b, item)) return "bad stream result payload";
         },
+        .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout => {
+            const result = s.typeOf(inst.a) orelse return "bad stdout result";
+            const desc = s.table().desc(result);
+            if (pure or desc != .result or desc.result != .unit) return "bad stdout operation";
+            if (inst.op == .io_flush_stdout) {
+                if (inst.b != ir.none) return "bad stdout flush argument";
+            } else if (!s.is(inst.b, if (inst.op == .io_write_stdout) .str else .bytes)) return "bad stdout write argument";
+        },
         .io_write_stderr => {
             if (pure) return "a pure function writes to stderr";
             if (!s.is(inst.a, .str)) return "io_write_stderr input is not Str";
@@ -1677,6 +1685,8 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
+        .io_write_stdout, .io_write_stdout_bytes => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
+        .io_flush_stdout => &.{},
         .io_write_stderr, .branch, .exit, .list_len, .map_len, .main_arity, .cli_validate => blk: {
             buffer[0] = if (inst.op == .list_len or inst.op == .map_len) inst.b else inst.a;
             break :blk buffer[0..1];
@@ -1778,7 +1788,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .test_eq, .test_ne, .test_error_kind, .cli_parse, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
+        .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_error_kind, .cli_parse, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .const_pure_handle, .pure_call, .io_stdin_bytes, .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
