@@ -169,7 +169,8 @@ pub const Op = enum(u8) {
     /// pool index of the argument count followed by argument slots, d =
     /// `call_observe_result` when the caller uses a Result without immediate propagation
     call,
-    /// a = src, or `none` for a Unit function
+    /// a = src, or `none` for a Unit function; d = 1 for a worker's
+    /// return from its enclosing function, otherwise `none`.
     ret,
     /// a = 0 for stdout, 1 for stderr; b = extra index (count, Str slots)
     print,

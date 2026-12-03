@@ -908,6 +908,7 @@ const ParallelWorker = struct {
     failure: ?(Error || error{Failed}) = null,
     canceled: bool = false,
     transferred: bool = false,
+    propagated: bool = false,
     control: ?Slot = null,
 
     fn run(worker: *ParallelWorker) void {
@@ -1335,7 +1336,7 @@ const Machine = struct {
         };
     }
 
-    const ParallelOutcome = union(enum) { list: *ListObj, returned: Slot };
+    const ParallelOutcome = union(enum) { list: *ListObj, returned: struct { value: Slot, propagated: bool } };
 
     fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed})!ParallelOutcome {
         const jobs: i64 = if (inst.c == ir.none) @intCast(@min(@max(std.Thread.getCpuCount() catch 1, 1), 6)) else slots[inst.c].int;
@@ -1392,7 +1393,7 @@ const Machine = struct {
             if (worker.control) |value| {
                 const transferred = try self.transferSlot(value, inst.span);
                 self.release(.{ .list = result });
-                return .{ .returned = transferred };
+                return .{ .returned = .{ .value = transferred, .propagated = worker.propagated } };
             }
             switch (worker.failure orelse continue) {
                 error.Failed => {
@@ -3928,7 +3929,10 @@ const Machine = struct {
                             (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result));
                         const call: ?ResultCall = if (returns_result and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
-                        if (worker_transfer) self.parallel_worker.?.transferred = true;
+                        if (worker_transfer) {
+                            self.parallel_worker.?.transferred = true;
+                            self.parallel_worker.?.propagated = true;
+                        }
                         if (returns_result) return .{ .returned = .{ .result_fail = failure } };
                         return self.fail(.{ .result_failure = failure });
                     } else if (inst.op == .result_unwrap or inst.op == .result_value) {
@@ -4123,7 +4127,10 @@ const Machine = struct {
                     }
                     if (inst.b != ir.none) self.store(&s[inst.b], share(s[inst.a].result_ok.?.value));
                 },
-                .ret => return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else if (frame.boxes_unit) .unit else .none },
+                .ret => {
+                    if (inst.d == 1) self.parallel_worker.?.transferred = true;
+                    return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else if (frame.boxes_unit) .unit else .none };
+                },
                 .print => {
                     const w = if (inst.a == 0) self.host.out else self.host.err;
                     for (self.operands(inst.b), 0..) |arg, i| {
@@ -4162,8 +4169,9 @@ const Machine = struct {
                 .worker_count => if (s[inst.a].int <= 0) return self.fail(.{ .stream_jobs = inst.span }),
                 .par_map => switch (try self.mapInWorkers(s, inst)) {
                     .list => |list| self.store(&s[inst.a], .{ .list = list }),
-                    .returned => |value| {
-                        if (value != .result_fail) return .{ .returned = value };
+                    .returned => |control| {
+                        const value = control.value;
+                        if (!control.propagated) return .{ .returned = value };
                         defer self.release(value);
                         const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(value.result_fail, inst.span, call) } };

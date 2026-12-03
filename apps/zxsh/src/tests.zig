@@ -2402,6 +2402,32 @@ test "allocation failures release propagated worker results" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
 }
 
+test "the verifier rejects worker returns with a mismatched enclosing type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc choose(xs: List[Int]) -> Str {
+        \\  let values = xs |> par-map(jobs: 2) { |x|
+        \\    return "found" when x == 1
+        \\    x
+        \\  }
+        \\  "missing"
+        \\}
+        \\assert choose([1, 2]) == "found"
+        \\
+    ;
+    const p = try prepared(arena, source);
+    var mutable = try Mutable.init(arena, p);
+    const parent: u32 = for (mutable.functions, 0..) |function, i| {
+        if (std.mem.eql(u8, function.name, "choose")) break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    const worker = mutable.code[mutable.find(parent, .par_map)].d;
+    const ret = mutable.find(worker, .ret);
+    mutable.code[ret].a = mutable.program().extra[mutable.program().functions[worker].worker_slots.?.start];
+    try expectRejected(arena, mutable.program(), "return value does not match the return type");
+}
+
 test "a worker refuses external effects reached through a proc" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
