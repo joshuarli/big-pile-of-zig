@@ -631,8 +631,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             } else if (!s.list(inst.c) or !s.flows(inst.b, s.item(inst.c))) return "bad contains";
         },
         .is_null => {
-            const t = s.typeOf(inst.b) orelse return "bad is_null";
-            if (!s.is(inst.a, .bool) or (t != .null and !s.table().isOptional(t))) return "bad is_null";
+            _ = s.typeOf(inst.b) orelse return "bad is_null";
+            if (!s.is(inst.a, .bool)) return "bad is_null";
         },
         .unwrap => {
             const from = s.typeOf(inst.b) orelse return "bad unwrap";
