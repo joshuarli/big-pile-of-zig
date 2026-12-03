@@ -2794,7 +2794,7 @@ const Parser = struct {
             if (access != .direct or self.tok.tag != .rbracket) return self.unsupported(operator, "slicing");
             const close = self.tok.span;
             self.advance();
-            return self.newExpr(target.span.join(close), .{ .list_slice = .{ .target = target, .start = index } });
+            return self.newExpr(target.span.join(close), .{ .slice = .{ .target = target, .start = index } });
         }
         if (self.tok.tag != .rbracket) return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
         const close = self.tok.span;

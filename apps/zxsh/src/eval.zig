@@ -3656,17 +3656,35 @@ const Machine = struct {
                     const l = try self.newList(&.{items[start..]}, 0);
                     self.store(&s[inst.a], .{ .list = l });
                 },
-                .list_slice => {
-                    const items = s[inst.b].list.items.items;
+                .slice => {
+                    const value = s[inst.b];
                     const offset = s[inst.c].int;
-                    const start: usize = if (offset >= 0)
-                        @intCast(@min(@as(u64, @intCast(offset)), items.len))
-                    else blk: {
-                        const magnitude: u64 = @intCast(-(@as(i128, offset)));
-                        break :blk if (magnitude >= items.len) 0 else items.len - @as(usize, @intCast(magnitude));
-                    };
-                    const l = try self.newList(&.{items[start..]}, 0);
-                    self.store(&s[inst.a], .{ .list = l });
+                    switch (value) {
+                        .list => |list| {
+                            const items = list.items.items;
+                            const result = try self.newList(&.{items[sliceOffset(items.len, offset)..]}, 0);
+                            self.store(&s[inst.a], .{ .list = result });
+                        },
+                        .str, .bytes => |text| {
+                            const is_text = value == .str;
+                            var count: usize = 0;
+                            if (is_text) {
+                                for (text.bytes) |byte| if (byte & 0xc0 != 0x80) { count += 1; };
+                            } else count = text.bytes.len;
+                            const start = sliceOffset(count, offset);
+                            var byte_start = start;
+                            if (is_text) {
+                                byte_start = 0;
+                                var position: usize = 0;
+                                while (position < start) : (position += 1) {
+                                    byte_start += std.unicode.utf8ByteSequenceLength(text.bytes[byte_start]) catch unreachable;
+                                }
+                            }
+                            const result: Str = .{ .bytes = text.bytes[byte_start..], .obj = if (is_text) share(value).str.obj else share(value).bytes.obj };
+                            self.store(&s[inst.a], if (is_text) .{ .str = result } else .{ .bytes = result });
+                        },
+                        else => unreachable,
+                    }
                 },
                 .list_tail => {
                     const items = s[inst.b].list.items.items;
@@ -4849,6 +4867,12 @@ fn parseDecimal(text: []const u8) ?i64 {
 
 /// `text` without leading and trailing Unicode `White_Space`, as Rust's
 /// `str::trim` removes it. `text` is valid UTF-8.
+fn sliceOffset(length: usize, offset: i64) usize {
+    if (offset >= 0) return @intCast(@min(@as(u64, @intCast(offset)), length));
+    const magnitude: u64 = @intCast(-(@as(i128, offset)));
+    return if (magnitude >= length) 0 else length - @as(usize, @intCast(magnitude));
+}
+
 fn textBoundary(text: []const u8, offset: usize) bool {
     return offset == text.len or text[offset] & 0xc0 != 0x80;
 }

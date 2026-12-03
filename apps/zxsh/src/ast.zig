@@ -324,7 +324,7 @@ pub const Expr = struct {
         /// Postfix `?`.
         @"try": *Expr,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
-        list_slice: struct { target: *Expr, start: *Expr },
+        slice: struct { target: *Expr, start: *Expr },
         record: []const RecordField,
         record_spread: []const RecordEntry,
         record_update: []const RecordEntry,
