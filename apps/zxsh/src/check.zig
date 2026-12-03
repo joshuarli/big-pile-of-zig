@@ -924,6 +924,8 @@ const Narrowing = struct {
 
 const CollectScope = struct {
     expected: ?Type,
+    defer_empty_splices: bool = false,
+    empty_splices: std.ArrayList(*const ast.Expr) = .empty,
     item: ?Type = null,
 };
 
@@ -4108,7 +4110,7 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and (isValueIf(stmt) or (stmt.kind == .if_let and mixedValueIf(stmt)))) {
-                const ty = try self.ifValueExpected(stmt, .expression, if (ret.isScalar() or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret))) ret else null);
+                const ty = try self.ifValueExpected(stmt, .expression, if (ret.isScalar() or self.isList(ret) or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret))) ret else null);
                 const desc = self.facts.table.desc(ret);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
@@ -4447,13 +4449,16 @@ const Checker = struct {
                     try self.checkPlaceAssignment(stmt, a.name, a.name_span, target, a.op, a.value);
                     return;
                 }
-                if (a.value.kind == .list or unparen(a.value).kind == .collect) {
-                    if (self.lookup(a.name)) |target| self.list_expected = target.ty;
+                const target_type = if (self.lookup(a.name)) |target| target.ty else null;
+                var expected: ?Type = null;
+                if (target_type) |ty| {
+                    if (a.value.kind == .list or unparen(a.value).kind == .collect) self.list_expected = ty;
+                    if (a.op == .set and unparen(a.value).kind == .if_expr and self.isList(ty)) expected = ty;
                 }
-                var value_ty = if (a.op == .set and a.value.kind == .record and self.lookup(a.name) != null and self.facts.table.view().isRecord(self.lookup(a.name).?.ty)) blk: {
-                    try self.checkArgAs(a.value, self.lookup(a.name).?.ty);
+                var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
+                    try self.checkArgAs(a.value, target_type.?);
                     break :blk self.facts.types[a.value.id];
-                } else try self.checkExpr(a.value);
+                } else try self.checkExprExpected(a.value, expected);
                 var binding = self.lookup(a.name) orelse {
                     const message = try self.diags.fmt("unresolved name `{s}`", .{a.name});
                     return self.err("check.unresolved-name", message, a.name_span, "unresolved name");
@@ -4651,7 +4656,7 @@ const Checker = struct {
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
-                    } else try self.checkExprExpected(v, if (unparen(v).kind == .if_expr and self.facts.table.view().isOptional(self.ctx.ret)) self.ctx.ret else null);
+                    } else try self.checkExprExpected(v, if (unparen(v).kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret))) self.ctx.ret else null);
                     if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
                         if (ty != self.ctx.ret) try self.mismatch(v.span, self.facts.table.desc(self.ctx.ret).typed_result.item, ty);
                         return;
@@ -5702,7 +5707,7 @@ const Checker = struct {
         const value_ty = if (op == .set and value.kind == .record and self.facts.table.view().isRecord(target_ty)) blk: {
             try self.checkArgAs(value, target_ty);
             break :blk self.facts.types[value.id];
-        } else try self.checkExpr(value);
+        } else try self.checkExprExpected(value, if (op == .set and unparen(value).kind == .if_expr and self.isList(target_ty)) target_ty else null);
         if (target_ty == .poison or value_ty == .poison) return;
         if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) {
             if (op != .set or target.kind != .field) return self.unsupported(stmt.span, "a var store involving an inferred type");
@@ -6385,7 +6390,7 @@ const Checker = struct {
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or (self.isList(ty) and self.facts.table.view().isOptional(self.itemOf(ty)))) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty.isScalar() or self.isList(ty)) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -7465,22 +7470,29 @@ const Checker = struct {
     fn collectType(self: *Checker, e: *const ast.Expr, body: *const ast.Block) error{OutOfMemory}!Type {
         const expected_list = self.facts.table.view().present(self.list_expected orelse .poison);
         self.list_expected = null;
-        var scope: CollectScope = .{ .expected = if (self.isList(expected_list)) self.itemOf(expected_list) else null };
+        var scope: CollectScope = .{ .expected = if (self.isList(expected_list)) self.itemOf(expected_list) else null, .defer_empty_splices = true };
         const outer = self.ctx.collect;
         self.ctx.collect = &scope;
         defer self.ctx.collect = outer;
         try self.checkBlock(body);
+        if (scope.expected == null) try self.missing_collection_contracts.put(self.arena, e.id, {});
         const item = scope.expected orelse scope.item orelse {
+            if (scope.empty_splices.items.len != 0) {
+                try self.unsupported(e.span, "a collect block with only untyped empty list splices");
+                return .poison;
+            }
             const message = "cannot infer the item type of a `collect` block that never yields; annotate the binding as `List[T]`";
             try self.err("check.collect-item", message, e.span, message);
             return .poison;
         };
         const resolved = try self.solver.substitute(item, &.{}, &.{});
         if (resolved == .poison) return .poison;
-        return try self.listOf(resolved) orelse {
+        const list = try self.listOf(resolved) orelse {
             try self.unsupported(e.span, "a list of this type");
             return .poison;
         };
+        for (scope.empty_splices.items) |empty| self.facts.types[empty.id] = list;
+        return list;
     }
 
     fn checkYield(self: *Checker, span: Span, value: *const ast.Expr, splice: bool) error{OutOfMemory}!void {
@@ -7506,6 +7518,11 @@ const Checker = struct {
             if (scope.expected) |want| return self.checkArgAs(value, want);
         }
         const context_item = scope.expected orelse scope.item;
+        if (scope.defer_empty_splices and context_item == null and splice and value.kind == .list and value.kind.list.len == 0) {
+            try scope.empty_splices.append(self.arena, value);
+            if (self.ctx.func) |owner| try self.facts.funcs[owner].expressions.append(self.arena, value.id);
+            return;
+        }
         if (value.kind == .list or unparen(value).kind == .collect) {
             if (context_item) |wanted| {
                 self.list_expected = if (splice) try self.listOf(wanted) else wanted;

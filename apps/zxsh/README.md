@@ -199,7 +199,8 @@ and 8,192 items) and nothing is live at the end.
   `collect { ... }` runs its block once and returns a list. `yield value`
   appends one item and `yield @list` appends the items in order. Each yield
   belongs to the nearest enclosing collect block. A block with no yields
-  needs a contextual list type.
+  needs a contextual list type, including through value branches. A leading
+  empty list splice takes its item type from a later yield.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `$call(args)`, `${expr}`, typed arguments `(expr)`,
   `f"..."` and unspaced calls; `run` with the same words, which asserts success.
