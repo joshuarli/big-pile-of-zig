@@ -152,9 +152,8 @@ pub const Op = enum(u8) {
     test_script,
     test_script_io,
     test_temp,
-    /// a = contract-typed handle, b = Path slot, c = contract index.
-    /// Consecutive spans locate propagated load and require failures.
-    module_require,
+    module_load,
+    module_check,
     /// a = result, b = handle, c = extra (contract, method, count, slots).
     module_call,
     module_value,
@@ -273,6 +272,7 @@ pub const Op = enum(u8) {
     pipeline_list,
     observer_propagate,
     is_result_error_variant,
+    is_result_error_facet,
     batch_limits,
     batch_push,
     list_repeat,
@@ -288,6 +288,7 @@ pub const Op = enum(u8) {
 pub const ReduceOp = enum(u32) { sum, min, max };
 
 pub const call_observe_result: u32 = 0;
+pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
 pub const Inst = struct {
     op: Op,

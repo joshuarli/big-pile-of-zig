@@ -205,6 +205,8 @@ pub const Builtin = enum {
     test_fail,
     test_error_kind,
     test_temp,
+    module_load,
+    module_check,
     /// `alias.f(...)`: a call to an imported module's exported callable.
     module_call,
     /// `alias.name`: an imported module's exported binding.
@@ -720,7 +722,6 @@ pub const Facts = struct {
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
-    dynamic_requires: std.AutoHashMapUnmanaged(*const ast.Stmt, DynamicRequire) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
     dynamic_projections: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
     dynamic_value_reads: std.AutoHashMapUnmanaged(u32, DynamicValueRead) = .empty,
@@ -745,7 +746,6 @@ pub const ContractValue = struct {
     ty: Type,
     optional: bool,
 };
-pub const DynamicRequire = struct { contract: u32, path: *const ast.Expr, load_span: Span, require_span: Span };
 pub const DynamicCall = struct { contract: u32, method: u32, receiver: Ref };
 pub const DynamicValueRead = struct {
     access: union(enum) { field: u32, key: []const u8 },
@@ -756,32 +756,6 @@ pub const RecordGet = struct {
     access: union(enum) { field: u32, key: *const ast.Expr },
     optional_receiver: ?*const ast.Expr = null,
 };
-
-const DynamicRequireShape = struct {
-    path: *const ast.Expr,
-    contract_name: []const u8,
-    contract_span: Span,
-    load_span: Span,
-    require_span: Span,
-};
-
-/// Only the fused, propagated load-and-require form can produce a module
-/// handle. Unchecked modules and callable values need their own type model.
-fn dynamicRequireShape(expression: *const ast.Expr) ?DynamicRequireShape {
-    const outer = unparen(expression);
-    if (outer.kind != .@"try") return null;
-    const require = unparen(outer.kind.@"try");
-    if (require.kind != .method) return null;
-    const m = require.kind.method;
-    if (!std.mem.eql(u8, m.name, "require") or m.args.len != 1 or m.named.len != 0 or m.args[0].kind != .name) return null;
-    const receiver = unparen(m.receiver);
-    if (receiver.kind != .@"try") return null;
-    const load = unparen(receiver.kind.@"try");
-    if (load.kind != .method) return null;
-    const call = load.kind.method;
-    if (!std.mem.eql(u8, call.name, "load") or call.args.len != 1 or call.named.len != 0 or call.receiver.kind != .name or !std.mem.eql(u8, call.receiver.kind.name, "module")) return null;
-    return .{ .path = call.args[0], .contract_name = m.args[0].kind.name, .contract_span = m.args[0].span, .load_span = receiver.span, .require_span = outer.span };
-}
 
 pub const ResultMatch = struct {
     success: ?u32,
@@ -1605,25 +1579,6 @@ const Checker = struct {
             const actual = try self.checkExpr(default);
             if (!(field.ty == .uint and actual == .int)) try self.mismatch(default.span, field.ty, actual);
         }
-    }
-
-    fn bindDynamicRequire(self: *Checker, stmt: *const ast.Stmt, shape: DynamicRequireShape) error{OutOfMemory}!void {
-        const binding = stmt.kind.let;
-        if (binding.mutable or binding.fields != null or binding.name == null or binding.exported or binding.ty != null) return self.unsupported(stmt.span, "this dynamic module binding");
-        if (self.ctx.in_recovery or self.ctx.in_defer or self.ctx.in_default) return self.unsupported(stmt.span, "loading a module in this context");
-        if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "loading a module in a pure function");
-        const decl_index = self.module_types[self.module].get(shape.contract_name) orelse return self.unsupported(shape.contract_span, "this dynamic module contract");
-        const decl = self.type_decls.items[decl_index];
-        if (decl.stmt.kind.type_decl.value.module_contract == null) return self.unsupported(shape.contract_span, "this dynamic module contract");
-        const contract = try self.runtimeModuleContract(decl_index, shape.contract_span) orelse return;
-        try self.checkArgAs(shape.path, .path);
-        try self.requireEffect(.fs, shape.load_span, "`module.load` requires the `fs` effect");
-        try self.requireEffect(.@"error", shape.load_span, "`?` requires the `error` effect");
-        const ty = try self.facts.table.moduleHandle(self.arena, contract);
-        const ref = try self.declare(binding.name.?, ty, false, stmt.span);
-        try self.facts.bindings.put(self.arena, stmt, ref);
-        self.facts.types[binding.value.id] = ty;
-        try self.facts.dynamic_requires.put(self.arena, stmt, .{ .contract = contract, .path = shape.path, .load_span = shape.load_span, .require_span = shape.require_span });
     }
 
     fn dynamicContractOf(self: *Checker, binding: Binding) ?u32 {
@@ -4315,12 +4270,6 @@ const Checker = struct {
                 if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
                 if (l.constant) return self.checkConstant(stmt);
                 if (try self.bindCallableAlias(stmt)) return;
-                if (dynamicRequireShape(l.value)) |shape| {
-                    if (self.lookup("module") == null) {
-                        try self.bindDynamicRequire(stmt, shape);
-                        return;
-                    }
-                }
                 const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc else false;
                 const can_bind_stream = in_proc and !l.mutable and !l.exported and l.fields == null and l.ty == null and l.name != null;
                 if (can_bind_stream and l.value.kind == .call) {
@@ -6188,12 +6137,16 @@ const Checker = struct {
                 const observed = try self.checkExpr(x.value);
                 const value = if (observed == .unit) (try self.liftImplicitUnitResult(x.value)) orelse observed else observed;
                 if (value == .poison) return .bool;
-                if (x.binding) |binding| {
+                const binding = switch (x.payload) {
+                    .ok, .err => |name| name,
+                    .err_facet => null,
+                };
+                if (binding) |name| {
                     const message = "pattern tests cannot bind names; use `_` or a non-binding pattern";
-                    try self.err("check.pattern-test-binding", message, binding, message);
+                    try self.err("check.pattern-test-binding", message, name, message);
                     return .bool;
                 }
-                const name = if (x.variant == .ok) "Ok" else "Err";
+                const name = if (x.payload == .ok) "Ok" else "Err";
                 if (self.module_types[self.module].contains(name)) return self.unsupportedTypeExpr(e, "a shadowed Result constructor test");
                 var declarations = self.module_types[self.module].iterator();
                 while (declarations.next()) |entry| {
@@ -6208,6 +6161,10 @@ const Checker = struct {
                 if (ty != .result and ty != .typed_result) {
                     const message = "constructor patterns require a Result value";
                     try self.err("check.pattern-type", message, x.pattern, message);
+                } else if (x.payload == .err_facet) {
+                    if (ty != .result or types.ErrorFacet.fromName(self.source.slice(x.payload.err_facet)) == null) {
+                        return self.unsupportedTypeExpr(e, "this Result error facet");
+                    }
                 }
                 return .bool;
             },
@@ -7931,6 +7888,10 @@ const Checker = struct {
                 return self.moduleCall(e, m, propagated);
             };
             const receiver = self.facts.table.desc(binding.ty);
+            if (receiver == .loaded_module and std.mem.eql(u8, m.name, "require")) {
+                _ = try self.checkExprExpected(m.receiver, binding.ty);
+                return self.dynamicModuleCheck(e, m);
+            }
             if (receiver == .module_callable and std.mem.eql(u8, m.name, "call")) {
                 const target = receiver.module_callable;
                 const result = try self.dynamicCall(e, binding, target.contract, target.index, m.args, m.named);
@@ -7941,6 +7902,10 @@ const Checker = struct {
                 const method_index = for (methods, 0..) |method, i| {
                     if (std.mem.eql(u8, method.syntax.name, m.name)) break i;
                 } else {
+                    if (std.mem.eql(u8, m.name, "require")) {
+                        _ = try self.checkExprExpected(m.receiver, binding.ty);
+                        return self.dynamicModuleCheck(e, m);
+                    }
                     if (std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
                         const key = (try self.dynamicModuleKey(m.args[0])) orelse return .poison;
                         if (propagated) if (try self.dynamicModuleProjection(e, binding, contract, key)) |ty| return ty;
@@ -8241,6 +8206,7 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         var receiver = try self.checkOperand(m.receiver);
+        if (self.facts.table.desc(receiver) == .loaded_module and std.mem.eql(u8, m.name, "require")) return self.dynamicModuleCheck(e, m);
         if (find and self.findMethodReceiver(receiver)) return self.checkFindMethod(e, m, receiver);
         if (!propagated and m.args.len == 0 and std.mem.eql(u8, m.name, "byte_len") and self.facts.table.view().isOptional(receiver)) {
             return self.rejectOptionalMethod(e, m.name, receiver);
@@ -8739,6 +8705,21 @@ const Checker = struct {
         return null;
     }
 
+    fn dynamicModuleCheck(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        if (m.args.len != 1 or m.named.len != 0 or m.args[0].kind != .name) {
+            return self.unsupportedTypeExpr(e, "this dynamic module requirement");
+        }
+        const argument = m.args[0];
+        const decl = self.module_types[self.module].get(argument.kind.name) orelse return self.unsupportedTypeExpr(argument, "this dynamic module contract");
+        if (self.type_decls.items[decl].stmt.kind.type_decl.value.module_contract == null) {
+            return self.unsupportedTypeExpr(argument, "this dynamic module contract");
+        }
+        const contract = try self.runtimeModuleContract(decl, argument.span) orelse return .poison;
+        const ty = try self.facts.table.moduleHandle(self.arena, contract);
+        self.facts.builtins[e.id] = .module_check;
+        return self.facts.table.result(self.arena, ty);
+    }
+
     fn dynamicCall(self: *Checker, e: *const ast.Expr, binding: Binding, contract: u32, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const method = self.facts.dynamic_contracts.items[contract].methods[index];
         for (args) |argument| {
@@ -8846,6 +8827,16 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "module") and std.mem.eql(u8, m.name, "load")) {
+            const path = if (m.args.len == 1 and m.named.len == 0) m.args[0]
+                else if (m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "path")) m.named[0].value
+                else return self.unsupportedTypeExpr(e, "these arguments to `module.load`");
+            try self.checkArgAs(path, .path);
+            if (self.ctx.kind == .pure) return self.unsupportedTypeExpr(e, "loading a module in a pure function");
+            try self.requireEffect(.fs, e.span, "`module.load` requires the `fs` effect");
+            self.facts.builtins[e.id] = .module_load;
+            return self.facts.table.result(self.arena, try self.facts.table.loadedModule(self.arena));
+        }
         if (std.mem.eql(u8, module, "cli") and std.mem.eql(u8, m.name, "parse") and m.args.len == 2 and m.named.len == 0) {
             const argv = unparen(m.args[0]);
             if (argv.kind == .list and argv.kind.list.len == 0) return self.checkCliDefaults(e, m.args);

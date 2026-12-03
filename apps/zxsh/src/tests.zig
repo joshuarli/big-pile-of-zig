@@ -279,11 +279,17 @@ test "module handles retain their verified contract" {
     mutated.extra[operands + 1] = 1;
     try expectRejected(arena, mutated.program(), "module call contract");
 
+    const require_index = mutated.find(0, .module_check);
+    mutated.extra[operands + 1] = p.extra[operands + 1];
+    mutated.code[require_index].c = 1;
+    try expectRejected(arena, mutated.program(), "bad module check contract");
+
     var container = p;
     const descs = try arena.alloc(ir.types.Desc, p.types.len + 1);
     @memcpy(descs[0..p.types.len], p.types);
-    const require = p.code[mutated.find(0, .module_require)];
-    const handle = p.slot_types[p.functions[0].slots.start + require.a];
+    const require = p.code[require_index];
+    const result = p.slot_types[p.functions[0].slots.start + require.a];
+    const handle = p.types[@intFromEnum(result)].result;
     descs[p.types.len] = .{ .list = handle };
     container.types = descs;
     try expectRejected(arena, container, "list of an invalid item type");

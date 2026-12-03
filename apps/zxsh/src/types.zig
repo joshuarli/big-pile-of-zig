@@ -88,12 +88,25 @@ pub fn streamErrorMessageField(variant: ErrorVariant) ?usize {
 
 pub const TypedResult = struct { item: Type, failure: Type };
 pub const ModuleMethod = struct { contract: u32, index: u32 };
+pub const ErrorFacet = enum {
+    missing_export,
+    mismatched_export,
+    unexpected_export,
+
+    pub fn fromName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "MissingExport")) return .missing_export;
+        if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
+        if (std.mem.eql(u8, name, "UnexpectedExport")) return .unexpected_export;
+        return null;
+    }
+};
 
 pub const Desc = union(enum) {
     scalar,
     variable: u32,
     /// An opaque child handle carrying its parent program's contract index.
     module_handle: u32,
+    loaded_module,
     module_callable: ModuleMethod,
     function_ref: u32,
     list: Type,
@@ -118,6 +131,7 @@ pub const Desc = union(enum) {
 pub const RuntimeDesc = union(enum) {
     scalar,
     module_handle: u32,
+    loaded_module,
     module_callable: ModuleMethod,
     list: Type,
     nonempty: Type,
@@ -288,6 +302,10 @@ pub const Table = struct {
         return self.intern(arena, .{ .module_handle = contract });
     }
 
+    pub fn loadedModule(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
+        return self.intern(arena, .loaded_module);
+    }
+
     pub fn moduleCallable(self: *Table, arena: std.mem.Allocator, method: ModuleMethod) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .module_callable = method });
     }
@@ -403,6 +421,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .scalar => .scalar,
             .failure => .failure,
             .module_handle => |contract| .{ .module_handle = contract },
+            .loaded_module => .loaded_module,
             .module_callable => |method| .{ .module_callable = method },
             .function_ref => |declaration| .{ .function_ref = declaration },
             .list => |t| .{ .list = t },
@@ -422,7 +441,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     fn isOpaqueReference(self: Self, ty: Type) bool {
         const descriptor = self.desc(ty);
-        return descriptor == .module_handle or descriptor == .function_ref or descriptor == .failure;
+        return descriptor == .module_handle or descriptor == .loaded_module or descriptor == .function_ref or descriptor == .failure;
     }
 
     /// Why the descriptors are not a table interning could have built, or
@@ -441,7 +460,7 @@ fn ViewFor(comptime Descriptor: type) type {
             switch (asDesc(d)) {
                 .scalar => return "a compound type is marked scalar",
                 .variable => return "an unresolved inference type",
-                .module_handle, .module_callable, .function_ref => {},
+                .module_handle, .loaded_module, .module_callable, .function_ref => {},
                 .enumeration => |e| {
                     if (e.variants.len == 0) return "an enum without variants";
                     for (e.variants, 0..) |variant, vi| {
@@ -449,7 +468,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         for (e.variants[0..vi]) |prior| if (std.mem.eql(u8, variant, prior)) return "a repeated enum variant";
                     }
                 },
-                .result => |t| if (!earlier(t, i) or self.isOpaqueReference(t)) return "a result of an invalid type",
+                .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .function_ref or self.descs[@intFromEnum(t)] == .failure) return "a result of an invalid type",
                 .typed_result => |r| {
                     if (!earlier(r.item, i) or !earlier(r.failure, i) or
                         (r.failure != .str and self.descs[@intFromEnum(r.failure)] != .error_family)) return "a typed result of invalid types";
@@ -473,7 +492,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
                 .optional => |t| {
                     if (!earlier(t, i) or t == .unit or t == .null) return "an optional of an invalid type";
-                    if (self.descs[@intFromEnum(t)] == .optional or self.descs[@intFromEnum(t)] == .module_handle) return "a nested optional or module handle";
+                    if (self.descs[@intFromEnum(t)] == .optional or self.descs[@intFromEnum(t)] == .module_handle or self.descs[@intFromEnum(t)] == .loaded_module) return "a nested optional or module handle";
                     if (self.descs[@intFromEnum(t)] == .function_ref) return "an optional function reference";
                 },
                 .record => |fields| for (fields, 0..) |f, fi| {
@@ -684,14 +703,14 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
-    pub fn containsModuleCallable(self: Self, ty: Type) bool {
+    pub fn containsModuleReference(self: Self, ty: Type) bool {
         return switch (self.desc(ty)) {
-            .module_callable => true,
-            .list, .nonempty, .stream, .result, .optional => |child| self.containsModuleCallable(child),
-            .typed_result => |result| self.containsModuleCallable(result.item),
-            .map => |map| self.containsModuleCallable(map.key) or self.containsModuleCallable(map.value),
+            .module_handle, .loaded_module, .module_callable => true,
+            .list, .nonempty, .stream, .result, .optional => |child| self.containsModuleReference(child),
+            .typed_result => |result| self.containsModuleReference(result.item),
+            .map => |map| self.containsModuleReference(map.key) or self.containsModuleReference(map.value),
             .record => |fields| for (fields) |entry| {
-                if (self.containsModuleCallable(entry.ty)) break true;
+                if (self.containsModuleReference(entry.ty)) break true;
             } else false,
             else => false,
         };
@@ -828,7 +847,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         .scalar => unreachable,
                         .failure => try w.writeAll("Error"),
                         .variable => try w.writeAll("<type needs an annotation>"),
-                        .module_handle => try w.writeAll("Module"),
+                        .module_handle, .loaded_module => try w.writeAll("Module"),
                         .function_ref, .module_callable => try w.writeAll("callable"),
                         .enumeration => |e| try w.writeAll(e.name),
                         .error_family => |e| {
@@ -915,7 +934,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
         .scalar => false,
-        .failure => true,
+        .failure, .loaded_module => true,
         .variable => |v| v == b.variable,
         .module_handle => |contract| contract == b.module_handle,
         .module_callable => |method| method.contract == b.module_callable.contract and method.index == b.module_callable.index,
