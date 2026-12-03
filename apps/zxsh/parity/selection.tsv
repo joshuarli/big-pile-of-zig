@@ -1881,3 +1881,8 @@ local/default-runtime-frames-conditional	local:cases/default-runtime-frames-cond
 local/default-runtime-frames-shared	local:cases/default-runtime-frames-shared.xsh	[]
 local/export-alias-inferred-return	local:cases/export-alias-inferred-return.xsh	[]
 local/export-alias-inferred-effects	local:cases/export-alias-inferred-effects.xsh	[]
+local/error-projection-unbound-nested	local:cases/error-projection-unbound-nested.xsh	[]
+local/error-projection-unbound-map	local:cases/error-projection-unbound-map.xsh	[]
+local/error-projection-unbound-error	local:cases/error-projection-unbound-error.xsh	[]
+local/error-projection-closed-field	local:cases/error-projection-closed-field.xsh	[]
+local/error-projection-grounded-lists	local:cases/error-projection-grounded-lists.xsh	[]
