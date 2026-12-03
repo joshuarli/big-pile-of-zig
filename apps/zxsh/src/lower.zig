@@ -278,6 +278,7 @@ const Lowerer = struct {
         locals: []const check.Type,
         item: u32,
         result: ir.Type,
+        enclosing_return: ir.Type,
         span: Span,
     };
 
@@ -1109,15 +1110,19 @@ const Lowerer = struct {
     fn lowerParallelCallback(self: *Lowerer, callback: ParallelCallback, globals: *std.ArrayList(u32)) Error!void {
         self.instance = callback.instance;
         defer self.instance = null;
-        self.current_return = .unit;
+        self.current_return = callback.enclosing_return;
         try self.begin(callback.locals);
         var captures: ParallelCaptures = .{ .item = callback.item };
         try captures.locals.append(self.arena, callback.item);
         self.parallel_captures = &captures;
         defer self.parallel_captures = null;
         const value = try self.blockValue(callback.body);
-        for (self.body.items) |inst| {
-            if (inst.op != .ret and !ir.escapesWorker(inst)) continue;
+        for (self.body.items) |*inst| {
+            if (inst.op == .ret) {
+                inst.d = 1;
+                continue;
+            }
+            if (!ir.escapesWorker(inst.*)) continue;
             try self.diags.add(.{ .code = "zxsh.unsupported", .message = "control flow out of a multi-worker par-map callback is not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
             return error.Reported;
         }
@@ -1127,6 +1132,7 @@ const Lowerer = struct {
         self.code.items[parent.code.start + callback.instruction].d = function;
         try self.finish("par-map", .proc, 0, callback.result);
         self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
+        self.functions.items[function].worker_return = callback.enclosing_return;
         try self.extra.appendSlice(self.arena, captures.locals.items);
         self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
         try globals.appendSlice(self.arena, captures.globals.items);
@@ -1140,7 +1146,7 @@ const Lowerer = struct {
         if (layout == .workers) {
             const input = try self.temp(self.typeOf(stage.source));
             try self.copyInto(input, try self.expr(stage.source));
-            const jobs = try self.expr(stage.jobs);
+            const jobs = if (stage.jobs) |value| try self.expr(value) else ir.none;
             const result_type = self.typeOf(expression);
             const result = try self.temp(result_type);
             try self.parallel_callbacks.append(self.arena, .{
@@ -1151,6 +1157,7 @@ const Lowerer = struct {
                 .locals = if (self.instance) |instance| instance.locals else self.facts.entry_locals.items,
                 .item = layout.workers,
                 .result = self.facts.table.desc(result_type).list,
+                .enclosing_return = self.current_return,
                 .span = expression.span,
             });
             try self.emit(.{ .op = .par_map, .a = result, .b = input, .c = jobs, .span = stage_span });
@@ -1161,16 +1168,14 @@ const Lowerer = struct {
             self.cleanup_depth += 1;
             defer self.cleanup_depth -= 1;
             const cursor = try self.openStream(stream, where);
-            const workers = try self.expr(stage.jobs);
-            try self.emit(.{ .op = .worker_count, .a = workers, .span = stage_span });
+            if (stage.jobs) |value| try self.emit(.{ .op = .worker_count, .a = try self.expr(value), .span = stage_span });
             const rows = try self.collectStream(cursor, stream.next, stream.collected_list.?, where);
             try self.emit(.{ .op = .scope_leave, .span = where });
             break :blk rows;
         } else blk: {
             const rows = try self.temp(self.typeOf(stage.source));
             try self.copyInto(rows, try self.expr(stage.source));
-            const workers = try self.expr(stage.jobs);
-            try self.emit(.{ .op = .worker_count, .a = workers, .span = stage_span });
+            if (stage.jobs) |value| try self.emit(.{ .op = .worker_count, .a = try self.expr(value), .span = stage_span });
             break :blk rows;
         };
         if (layout == .identity) return input;
@@ -3156,6 +3161,11 @@ const Lowerer = struct {
                 const target = try self.expr(x.target);
                 if (x.access == .guarded) {
                     const guard = try self.beginGuardedSelection(target, self.typeOf(e), x.target.span);
+                    if (self.facts.table.desc(self.slots.items[guard.present]) == .map) {
+                        const item = self.facts.table.desc(self.slots.items[guard.present]).map.value;
+                        const selected = try self.mapLookup(.map_index, guard.present, x.index, item, try self.span(e.span));
+                        return self.finishGuardedSelection(guard, selected);
+                    }
                     const item = self.facts.table.item(self.slots.items[guard.present]);
                     const index = try self.expr(x.index);
                     const selected = try self.temp(item);

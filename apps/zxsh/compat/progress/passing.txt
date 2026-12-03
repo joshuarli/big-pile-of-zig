@@ -355,6 +355,7 @@ tests/xsh/guarded-requirements.xsh::guarded_requirements_without_payload_consump
 tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_in_the_same_statement_leaves_no_traceback
 tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_leaves_no_traceback_for_a_later_propagation
 tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_leaves_no_traceback_for_a_later_runtime_error
+tests/xsh/handled-error-tracebacks.xsh::test_a_par_map_worker_reports_its_own_failure_after_handling_one
 tests/xsh/handled-error-tracebacks.xsh::test_a_repropagated_error_keeps_its_original_traceback
 tests/xsh/implicit-result-return.xsh::test_bare_block_tail_keeps_the_function_tail_limits
 tests/xsh/implicit-result-return.xsh::test_bare_block_tail_takes_the_function_tail_rule
@@ -446,6 +447,13 @@ tests/xsh/operand-order-simple-statements.xsh::test_simple_statement_expression_
 tests/xsh/optional-access-diagnostics.xsh::test_optional_access_preserves_present_narrowing_and_guarded_values
 tests/xsh/optional-access-diagnostics.xsh::test_optional_field_diagnostic_names_presence_and_guarded_access
 tests/xsh/optional-access-diagnostics.xsh::test_optional_index_diagnostic_keeps_its_recovery
+tests/xsh/par-map-result.xsh::test_par_map_all_ok
+tests/xsh/par-map-result.xsh::test_par_map_callback_return_err_fails_the_enclosing_function
+tests/xsh/par-map-result.xsh::test_par_map_collect_all_retains_nominal_error_data_in_order
+tests/xsh/par-map-result.xsh::test_par_map_explicit_propagation_stops_on_error
+tests/xsh/par-map-result.xsh::test_par_map_propagation_fails_the_enclosing_function_like_map
+tests/xsh/par-map-result.xsh::test_par_map_uncaught_propagation_traces_the_callers
+tests/xsh/par-map-result.xsh::test_par_map_worker_calls_observe_outer_capture_updates
 tests/xsh/parametric-records.xsh::test_parametric_record_aliases_keep_selected_field_types
 tests/xsh/parametric-records.xsh::test_parametric_record_instances_keep_exact_field_types
 tests/xsh/parametric-records.xsh::test_parametric_record_mismatch_names_the_type_applications

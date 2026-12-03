@@ -2246,7 +2246,7 @@ const Checker = struct {
     }
 
     fn requireResultPropagation(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
-        if (self.ctx.parallel_worker and !self.ctx.in_recovery) return self.unsupported(span, "Result propagation out of a multi-worker par-map callback");
+        if (self.ctx.parallel_worker and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) != .result) return self.unsupported(span, "Result propagation from a worker without a Result-returning enclosing function");
         try self.noteInferredFailure(.ordinary, span);
         const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
         const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;
@@ -4677,7 +4677,7 @@ const Checker = struct {
 
     fn checkStmt(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         if (self.ctx.parallel_worker) switch (stmt.kind) {
-            .@"return", .@"fail", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
+            .@"fail", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
@@ -6787,14 +6787,23 @@ const Checker = struct {
             },
             .is_type => |x| {
                 const value = try self.checkExpr(x.value);
-                const tested = try self.resolveType(x.ty);
+                const bare_variant = if (x.error_variant == null and self.facts.table.desc(value) == .failure and x.ty.module != null)
+                    x.ty.name
+                else
+                    null;
+                var family_type = x.ty.*;
+                if (bare_variant != null) {
+                    family_type.name = x.ty.module.?;
+                    family_type.module = null;
+                }
+                const tested = try self.resolveType(&family_type);
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
                 if (view.desc(tested) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty type pattern");
-                if (x.error_variant) |name| {
+                if (x.error_variant orelse bare_variant) |name| {
                     const result = view.desc(value);
                     const family = view.desc(tested);
-                    if (family != .error_family or (result != .result and result != .typed_result)) {
+                    if (family != .error_family or (result != .result and result != .typed_result and result != .failure)) {
                         return self.unsupportedTypeExpr(e, "this Result error pattern");
                     }
                     const variant = errorVariantIndex(family.error_family, name) orelse
@@ -7051,6 +7060,7 @@ const Checker = struct {
                     if (mapped == .poison or self.isList(mapped)) return mapped;
                     return self.unsupportedTypeExpr(e, "collecting this pipeline value");
                 }
+                if (source.kind == .parallel_pipeline) return self.checkExpr(iterable);
                 if (source.kind == .name) {
                     if (self.lookup(source.kind.name)) |binding| {
                         if (try self.boundStream(binding)) |stream| {
@@ -7184,6 +7194,12 @@ const Checker = struct {
                 break :blk view.desc(present).record[index].ty;
             },
             .index => |index| blk: {
+                const collection = view.desc(present);
+                if (collection == .map) {
+                    const key = try self.checkExpr(index.index);
+                    if (!self.mapKeyFits(collection.map.key, key)) try self.mismatch(index.index.span, collection.map.key, key);
+                    break :blk collection.map.value;
+                }
                 if (!self.isList(present)) return self.unsupportedTypeExpr(expression, "guarded indexing on this receiver");
                 try self.mismatch(index.index.span, .int, try self.checkExpr(index.index));
                 break :blk self.itemOf(present);
@@ -7878,12 +7894,12 @@ const Checker = struct {
 
     fn parallelPipelineType(self: *Checker, expression: *const ast.Expr, stage: anytype) error{OutOfMemory}!Type {
         const callback = stage.callback;
-        if (!plainValueCallback(callback.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (!parallelValueCallback(callback.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const statements = callback.body.stmts;
         const tail = statements[statements.len - 1].kind.expr;
         const identity = statements.len == 1 and tail.kind == .name and std.mem.eql(u8, tail.kind.name, callback.binding);
-        const jobs = unparen(stage.jobs);
-        const workers = !identity and (jobs.kind != .int or jobs.kind.int != 1);
+        const jobs = if (stage.jobs) |value| unparen(value) else null;
+        const workers = !identity and (jobs == null or jobs.?.kind != .int or jobs.?.kind.int != 1);
         const list = if (self.namedStreamProducer(stage.source)) |index| blk: {
             if (workers) return self.unsupportedTypeExpr(expression, "a multi-worker par-map over a stream");
             if (unparen(stage.source).kind == .take_stream) return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -7896,7 +7912,7 @@ const Checker = struct {
         } else try self.checkExpr(stage.source);
         if (list == .poison) return .poison;
         if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
-        try self.checkArgAs(stage.jobs, .int);
+        if (stage.jobs) |value| try self.checkArgAs(value, .int);
         if (identity) {
             try self.facts.parallel_stages.put(self.arena, expression.id, .identity);
             return list;
@@ -14505,6 +14521,16 @@ fn isNonpositiveIntLiteral(expression: *const ast.Expr) bool {
     const value = unparen(expression);
     return (value.kind == .int and value.kind.int <= 0) or
         (value.kind == .unary and value.kind.unary.op == .neg and value.kind.unary.operand.kind == .int);
+}
+
+fn parallelValueCallback(body: *const ast.Block) bool {
+    const stmts = body.stmts;
+    if (stmts.len == 0 or stmts[stmts.len - 1].kind != .expr) return false;
+    for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
+        .let, .assign, .expr, .command, .@"if", .@"return" => {},
+        else => return false,
+    };
+    return true;
 }
 
 fn plainValueCallback(body: *const ast.Block) bool {
