@@ -892,6 +892,7 @@ const Binding = struct {
     entry_stream: bool = false,
     stream_may_fail: bool = false,
     copied_storage_projection: ?usize = null,
+    unknown: bool = false,
 };
 
 const GenericOrigin = struct { name: []const u8, args: []const Type };
@@ -1051,6 +1052,7 @@ const Checker = struct {
     depth_refused: bool = false,
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    unknown_expressions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     source: Source,
     diags: *diag.List,
     facts: Facts,
@@ -4428,7 +4430,7 @@ const Checker = struct {
                 .sum => |sum| try self.checkSum(sum, .stage),
                 .collect_item => |value| value.kind == .delegation or try self.checkCollectItem(value.item, value.span, .stage),
                 .extrema_item => |value| try self.checkExtremaItem(value.item, value.stage, .stage, value.inferred_literal_operands),
-                .reduce_value => |value| try self.checkReduceValue(value.item, value.mode, value.stage),
+                .reduce_value => |value| try self.checkReduceValue(value.item, value.mode, value.stage, .stage),
             };
         }
         if (info.decl.kind == .stream) {
@@ -5132,6 +5134,7 @@ const Checker = struct {
                     try self.facts.bindings.put(self.arena, stmt, ref);
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
                     const binding = &scope.items[scope.items.len - 1];
+                    binding.unknown = l.ty == null and self.unknown_expressions.contains(unparen(l.value).id);
                     binding.empty_set_diagnostic = empty_set_diagnostic;
                     binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
                     binding.nonempty_list = nonempty_list;
@@ -6334,7 +6337,7 @@ const Checker = struct {
                 for (items, values) |item, *slot| {
                     const result = try self.constExpr(item, depth + 1);
                     if (result == .failed) return result;
-                    if (!result.value.typeOf().isScalar() and result.value != .record) return unsupported_form;
+                    if (!result.value.typeOf().isScalar() and result.value != .record and result.value != .list) return unsupported_form;
                     slot.* = result.value;
                 }
                 const item_type = values[0].typeOf();
@@ -6371,21 +6374,15 @@ const Checker = struct {
                         const same = left == right;
                         return .{ .value = .{ .boolean = if (b.op == .eq) same else !same } };
                     }
+                    if (lhs == .list and lhs.list.ty != rhs.list.ty) {
+                        return .{ .failed = .{ .span = e.span, .message = "constant equality operands have incompatible types" } };
+                    }
                     const same = switch (lhs) {
-                        .int => |v| v == rhs.int,
-                        .float => |v| v == rhs.float,
-                        .uint => |v| v == rhs.uint,
-                        .duration => |v| v == rhs.duration,
                         .regex => return outside,
-                        .record => return unsupported_form,
-                        .list, .set => return unsupported_form,
+                        .record, .set => return unsupported_form,
+                        .list => |v| constantListEqual(v.values, rhs.list.values, 0) orelse return unsupported_form,
                         .uint_list => |v| std.mem.eql(u64, v.values, rhs.uint_list.values),
-                        .boolean => |v| v == rhs.boolean,
-                        .str => |v| std.mem.eql(u8, v, rhs.str),
-                        .bytes => |v| std.mem.eql(u8, v, rhs.bytes),
-                        .path => |v| std.mem.eql(u8, v, rhs.path),
-                        .enum_value => |v| v.ty == rhs.enum_value.ty and v.index == rhs.enum_value.index,
-                        .null => true,
+                        else => constantScalarEqual(lhs, rhs) orelse return unsupported_form,
                     };
                     return .{ .value = .{ .boolean = if (b.op == .eq) same else !same } };
                 }
@@ -6457,6 +6454,37 @@ const Checker = struct {
                 } };
             },
         }
+    }
+
+    fn constantScalarEqual(lhs: ConstValue, rhs: ConstValue) ?bool {
+        if (std.meta.activeTag(lhs) != std.meta.activeTag(rhs)) return null;
+        return switch (lhs) {
+            .int => |v| v == rhs.int,
+            .float => |v| v == rhs.float,
+            .uint => |v| v == rhs.uint,
+            .duration => |v| v == rhs.duration,
+            .boolean => |v| v == rhs.boolean,
+            .str => |v| std.mem.eql(u8, v, rhs.str),
+            .bytes => |v| std.mem.eql(u8, v, rhs.bytes),
+            .path => |v| std.mem.eql(u8, v, rhs.path),
+            .enum_value => |v| v.ty == rhs.enum_value.ty and v.index == rhs.enum_value.index,
+            .null => true,
+            else => null,
+        };
+    }
+
+    fn constantListEqual(lhs: []const ConstValue, rhs: []const ConstValue, depth: u32) ?bool {
+        if (depth >= max_const_depth) return null;
+        std.debug.assert(depth < max_const_depth);
+        if (lhs.len != rhs.len) return false;
+        for (lhs, rhs) |left, right| {
+            const same = if (left == .list and right == .list)
+                constantListEqual(left.list.values, right.list.values, depth + 1) orelse return null
+            else
+                constantScalarEqual(left, right) orelse return null;
+            if (!same) return false;
+        }
+        return true;
     }
 
     fn foldConstant(self: *Checker, op: ast.BinaryOp, lhs: ConstValue, rhs: ConstValue) error{OutOfMemory}!?ConstValue {
@@ -7088,6 +7116,7 @@ const Checker = struct {
                     if (binding.ref != .local or !expected_stream) return self.unsupportedTypeExpr(e, "using a stream as a value");
                 }
                 self.facts.refs[e.id] = binding.ref;
+                if (binding.unknown) try self.unknown_expressions.put(self.arena, e.id, {});
                 try self.capture(binding.ref);
                 if (binding.missing_collection_contract) try self.missing_collection_contracts.put(self.arena, e.id, {});
                 switch (binding.ref) {
@@ -7850,7 +7879,9 @@ const Checker = struct {
         return self.facts.table.result(self.arena, item);
     }
 
-    fn checkExtremaItem(self: *Checker, item: Type, at: Span, site: enum { stage, application }, inferred_literal_operands: bool) error{OutOfMemory}!bool {
+    const ExtremaSite = enum { stage, application };
+
+    fn checkExtremaItem(self: *Checker, item: Type, at: Span, site: ExtremaSite, inferred_literal_operands: bool) error{OutOfMemory}!bool {
         const view = self.facts.table.view();
         if (inferred_literal_operands and view.isRecord(item) and containsAny(self.facts.table, item, 0)) {
             try self.unsupported(at, "an extrema stage over inferred record operands with Any");
@@ -7858,7 +7889,7 @@ const Checker = struct {
         }
         if (view.isExtremaItem(item)) return true;
         if (item != .any) {
-            const message = try self.diags.fmt("MinMaxItem does not support {s}", .{try self.typeName(item)});
+            const message = try self.diags.fmt("{s}MinMaxItem does not support {s}", .{ if (site == .application) "callable application requirement failed: " else "", try self.typeName(item) });
             try self.err("check.dynamic-boundary", message, at, message);
             return false;
         }
@@ -8220,16 +8251,14 @@ const Checker = struct {
             try self.unsupported(stage, "this reduce-by value type");
             return false;
         }
-        return self.checkReduceValue(item, mode, stage);
+        return self.checkReduceValue(item, mode, stage, .stage);
     }
 
-    fn checkReduceValue(self: *Checker, item: Type, mode: ast.ReduceMode, at: Span) error{OutOfMemory}!bool {
-        const view = self.facts.table.view();
-        const supported = switch (mode) {
-            .sum => view.isReduceSumItem(item),
-            .min, .max => view.isExtremaItem(item),
-        };
-        if (supported) return true;
+    fn checkReduceValue(self: *Checker, item: Type, mode: ast.ReduceMode, at: Span, site: ExtremaSite) error{OutOfMemory}!bool {
+        switch (mode) {
+            .min, .max => return self.checkExtremaItem(item, at, site, false),
+            .sum => if (self.facts.table.view().isReduceSumItem(item)) return true,
+        }
         try self.unsupported(at, "this reduce-by value type");
         return false;
     }
@@ -9552,6 +9581,12 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         var receiver = try self.checkOperand(m.receiver);
+        if (self.unknown_expressions.contains(unparen(m.receiver).id)) {
+            for (m.args) |argument| _ = try self.checkExpr(argument);
+            for (m.named) |argument| _ = try self.checkExpr(argument.value);
+            try self.unknown_expressions.put(self.arena, e.id, {});
+            return .poison;
+        }
         if (receiver == .poison and (std.mem.eql(u8, m.name, "add") or std.mem.eql(u8, m.name, "remove"))) {
             self.refuseMutableEmptySetInference(m.receiver);
         }
@@ -11750,6 +11785,12 @@ const Checker = struct {
             lhs = try self.pathLiteralAs(b.lhs, lhs, if (rhs == .rel_path) .path else rhs);
             rhs = try self.pathLiteralAs(b.rhs, rhs, if (lhs == .rel_path) .path else lhs);
         }
+        if (b.op == .fallback and lhs == .poison and self.unknown_expressions.contains(unparen(b.lhs).id)) {
+            const message = "`??` requires a Result or Optional value";
+            try self.err("check.result-fallback", message, b.lhs.span, message);
+            try self.unknown_expressions.put(self.arena, e.id, {});
+            return .poison;
+        }
         const view = self.facts.table.view();
         const fallback_payload = view.fallbackPayload(lhs);
         const typed_fallback = b.op == .fallback and (fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
@@ -13927,7 +13968,13 @@ const Checker = struct {
         const call = self.facts.generic_calls.get(expression.id) orelse return result;
         const projected = try self.applyCallProjections(call, expression.id, result, args, named);
         if (projected == .poison) return projected;
-        try self.applyOperatorRequirements(call, expression.id, args, named);
+        if (!try self.applyOperatorRequirements(call, expression.id, args, named)) {
+            const inferring = if (call.owner) |owner| self.facts.funcs[owner].signature == .active else false;
+            if (!inferring) {
+                try self.unknown_expressions.put(self.arena, expression.id, {});
+                return .poison;
+            }
+        }
         return projected;
     }
 
@@ -14974,7 +15021,7 @@ const Checker = struct {
             .sum => |sum| self.checkSum(sum, .{ .application = .{ .call = at } }),
             .collect_item => |value| if (value.kind == .delegation) true else self.checkCollectItem(value.item, at, .application),
             .extrema_item => |value| self.checkExtremaItem(value.item, at, .application, value.inferred_literal_operands),
-            .reduce_value => |value| self.checkReduceValue(value.item, value.mode, at),
+            .reduce_value => |value| self.checkReduceValue(value.item, value.mode, at, .application),
         };
     }
 
@@ -15341,10 +15388,10 @@ const Checker = struct {
         return requirement;
     }
 
-    fn applyOperatorRequirements(self: *Checker, call: GenericCall, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+    fn applyOperatorRequirements(self: *Checker, call: GenericCall, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!bool {
         const info = self.facts.funcs[call.callee];
         const requirements = info.callOperators();
-        if (requirements.len == 0) return;
+        if (requirements.len == 0) return true;
         const scheme = info.scheme.?;
         const arguments = try self.arena.alloc(Type, call.arguments.len);
         for (call.arguments, arguments) |replacement, *argument| argument.* = try self.solver.substitute(replacement, &.{}, &.{});
@@ -15361,7 +15408,7 @@ const Checker = struct {
                         const value = requirement.path_operand.value;
                         if (value != .str and value != .bytes and value != .poison) {
                             try self.rejectSlicePathOperand(value, call.span);
-                            return;
+                            return false;
                         }
                     }
                     const argument = switch (template) {
@@ -15397,10 +15444,11 @@ const Checker = struct {
                     if (accepted) continue;
                     if (info.rejected_operator_application) try self.unsupported(call.span, "an invalid generic application inside an already rejected declaration");
                     if (call.owner) |owner| self.facts.funcs[owner].rejected_operator_application = true;
-                    return;
+                    return false;
                 },
             }
         }
+        return true;
     }
 
     fn checkCallSpread(self: *Checker, arg: *const ast.Expr) error{OutOfMemory}!Type {

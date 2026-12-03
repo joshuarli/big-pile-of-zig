@@ -3961,6 +3961,8 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
         \\test t_skip {
         \\  test.skip("not here")?
         \\}
+        \\test t_comparison_pass { test.eq(1, 1)? }
+        \\test t_comparison_fail { test.eq(1, 2)? }
         \\
     ;
     const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
@@ -3983,10 +3985,12 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
             .source = p.source,
         }, p.ir, @intCast(index), f.name));
     }
-    try testing.expectEqual(@as(usize, 3), outcomes.items.len);
+    try testing.expectEqual(@as(usize, 5), outcomes.items.len);
     try testing.expect(outcomes.items[0] == .passed);
     try testing.expect(outcomes.items[1] == .failed);
     try testing.expectEqualStrings("not here", outcomes.items[2].skipped);
+    try testing.expect(outcomes.items[3] == .passed);
+    try testing.expect(outcomes.items[4] == .failed);
 }
 
 /// Runs each test of `text` with `/bin/sh` standing in for zxsh, in a fresh
