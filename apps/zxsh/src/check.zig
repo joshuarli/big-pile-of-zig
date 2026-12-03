@@ -7857,12 +7857,6 @@ const Checker = struct {
             (pipeline.suffix == .sort and pipeline.suffix.sort.take != null)) {
             return self.unsupportedTypeExpr(expression, "the `|>` operator");
         }
-        if (pipeline.iterable.kind == .pipeline) {
-            const predecessor = pipeline.iterable.kind.pipeline;
-            if (predecessor.stage == .flat_map) {
-                return self.unsupportedTypeExpr(expression, "the `|>` operator");
-            }
-        }
         const item_type = if (self.namedStreamProducer(pipeline.iterable)) |index| blk: {
             if (pipeline.suffix == .sort or unparen(pipeline.iterable).kind == .take_stream) {
                 return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -10849,7 +10843,7 @@ const Checker = struct {
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
             if (operand.kind == .aggregate_pipeline or operand.kind == .sort_pipeline or operand.kind == .count_pipeline or operand.kind == .key_pipeline or
                 operand.kind == .parallel_pipeline or operand.kind == .fold_pipeline or
-                (operand.kind == .pipeline and operand.kind.pipeline.stage != .each) or isValueCallPipeline(operand)) {
+                (operand.kind == .pipeline and operand.kind.pipeline.stage != .each) or (operand.kind == .method and operand.kind.method.pipeline_count) or isValueCallPipeline(operand)) {
                 try self.diags.add(.{
                     .phase = phase_grouping,
                     .code = "check.ambiguous-grouping",
@@ -15084,6 +15078,7 @@ fn isValueCallPipeline(expr: *const ast.Expr) bool {
 }
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
+    if (inner.kind == .method and inner.kind.method.pipeline_count) return position != .none;
     if (isValueCallPipeline(inner) or inner.kind == .collect_stream) return position != .none;
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or
         inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or

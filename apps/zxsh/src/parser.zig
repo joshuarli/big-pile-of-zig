@@ -91,6 +91,7 @@ const Parser = struct {
     key_item: ?[]const u8 = null,
     explicit_item: ?[]const u8 = null,
     item_used: ?*bool = null,
+    fold_item: bool = false,
     shorthand_pipeline_depth: ?u32 = null,
 
     fn advance(self: *Parser) void {
@@ -1282,15 +1283,18 @@ const Parser = struct {
         const saved_item = self.key_item;
         const saved_explicit = self.explicit_item;
         const saved_used = self.item_used;
+        const saved_fold = self.fold_item;
         var used = false;
         self.key_item = if (explicit) null else "\x00fallback-item";
         self.explicit_item = if (binder) |name| self.text(name.span) else null;
         self.item_used = &used;
+        self.fold_item = false;
         defer {
             self.block_param = null;
             self.key_item = saved_item;
             self.explicit_item = saved_explicit;
             self.item_used = saved_used;
+            self.fold_item = saved_fold;
         }
         const block = try self.parseBlock();
         if (block.stmts.len != 0 and parameter != null and std.mem.eql(u8, self.text(parameter.?), "_")) switch (block.stmts[block.stmts.len - 1].kind) {
@@ -2098,15 +2102,18 @@ const Parser = struct {
             const saved_item = self.key_item;
             const saved_explicit = self.explicit_item;
             const saved_used = self.item_used;
+            const saved_fold = self.fold_item;
             const saved_depth = self.shorthand_pipeline_depth;
             self.key_item = binding;
             self.explicit_item = null;
             self.item_used = null;
+            self.fold_item = false;
             self.shorthand_pipeline_depth = self.depth;
             defer {
                 self.key_item = saved_item;
                 self.explicit_item = saved_explicit;
                 self.item_used = saved_used;
+                self.fold_item = saved_fold;
                 self.shorthand_pipeline_depth = saved_depth;
             }
             const value = try self.parseBinary(1);
@@ -2475,9 +2482,29 @@ const Parser = struct {
         else
             return self.unsupported(pipe, "the `|>` operator");
         var probe = self.lex;
-        if (self.tok.tag != .lbrace or probe.next().tag != .pipe or probe.next().tag != .ident or
-            probe.next().tag != .comma or probe.next().tag != .ident or probe.next().tag != .pipe)
+        const pair = self.tok.tag == .lbrace and probe.next().tag == .pipe and probe.next().tag == .ident and
+            probe.next().tag == .comma and probe.next().tag == .ident and probe.next().tag == .pipe;
+        if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
+        const saved_fold = self.fold_item;
+        const saved_item = self.key_item;
+        const saved_explicit = self.explicit_item;
+        self.fold_item = true;
+        self.key_item = null;
+        self.explicit_item = null;
+        defer {
+            self.fold_item = saved_fold;
+            self.key_item = saved_item;
+            self.explicit_item = saved_explicit;
+        }
+        if (!pair) {
+            var parameter: ?Span = null;
+            self.block_param = &parameter;
+            defer self.block_param = null;
+            const prior_diagnostics = self.diags.items.items.len;
+            _ = try self.parseBlock();
+            if (self.diags.items.items.len != prior_diagnostics) return error.Reported;
             return self.unsupported(pipe, "the `|>` operator");
+        }
         var parameters: [2]Span = undefined;
         const body = try self.parseBlockWithPair(&parameters);
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
@@ -2545,15 +2572,18 @@ const Parser = struct {
             const saved_item = self.key_item;
             const saved_explicit = self.explicit_item;
             const saved_used = self.item_used;
+            const saved_fold = self.fold_item;
             const saved_depth = self.shorthand_pipeline_depth;
             self.key_item = binding;
             self.explicit_item = null;
             self.item_used = null;
+            self.fold_item = false;
             self.shorthand_pipeline_depth = self.depth;
             defer {
                 self.key_item = saved_item;
                 self.explicit_item = saved_explicit;
                 self.item_used = saved_used;
+                self.fold_item = saved_fold;
                 self.shorthand_pipeline_depth = saved_depth;
             }
             const value = try self.parseBinary(1);
@@ -2573,8 +2603,10 @@ const Parser = struct {
         const outer_item = self.key_item;
         const outer_explicit = self.explicit_item;
         const outer_used = self.item_used;
+        const outer_fold = self.fold_item;
         self.key_item = if (first.tag == .pipe) null else binding;
         self.item_used = null;
+        self.fold_item = false;
         var parameter_probe = self.lex;
         self.explicit_item = if (parameter_probe.next().tag == .pipe) self.text(parameter_probe.next().span) else null;
         defer {
@@ -2582,6 +2614,7 @@ const Parser = struct {
             self.key_item = outer_item;
             self.explicit_item = outer_explicit;
             self.item_used = outer_used;
+            self.fold_item = outer_fold;
         }
         const body = try self.parseBlock();
         end.* = body.span;
@@ -2688,6 +2721,19 @@ const Parser = struct {
                 if (min_level != 1) return lhs;
                 const operator = self.tok.span;
                 self.advance();
+                if (self.isIdent("count")) {
+                    var probe = self.lex;
+                    if (probe.next().tag == .lparen) {
+                        const name = self.tok.span;
+                        self.advance();
+                        const args = try self.parseArgs(name);
+                        if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(operator, "arguments to pipeline count");
+                        lhs = try self.newExpr(lhs.span.join(args.close), .{ .method = .{
+                            .receiver = lhs, .name = "len", .name_span = name, .args = &.{}, .pipeline_count = true,
+                        } });
+                        continue;
+                    }
+                }
                 const aggregate: ?ast.AggregateStage = if (self.isIdent("sum"))
                     .sum
                 else if (self.isIdent("min"))
@@ -2801,14 +2847,17 @@ const Parser = struct {
                     const saved_item = self.key_item;
                     const saved_explicit = self.explicit_item;
                     const saved_used = self.item_used;
+                    const saved_fold = self.fold_item;
                     const explicit = probe.next().tag == .pipe;
                     self.key_item = if (explicit) null else "\x00stage-item";
                     self.explicit_item = if (explicit) self.text(probe.next().span) else null;
                     self.item_used = null;
+                    self.fold_item = false;
                     defer {
                         self.key_item = saved_item;
                         self.explicit_item = saved_explicit;
                         self.item_used = saved_used;
+                        self.fold_item = saved_fold;
                     }
                     break :blk try self.parseBlock();
                 };
@@ -3493,6 +3542,7 @@ const Parser = struct {
             .slash => return self.barePath(t.span.start),
             .dot, .dotdot => {
                 if (t.span.end < self.source.text.len and self.source.text[t.span.end] == '/') return self.barePath(t.span.start);
+                if (t.tag == .dot and self.fold_item) return self.fail("check.stream-item", "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`", t.span, "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`");
                 if (t.tag == .dot) if (self.explicit_item) |binding| {
                     const message = if (std.mem.eql(u8, binding, "_"))
                         "this block discards its parameter with `_`; name it instead of using `.`"
