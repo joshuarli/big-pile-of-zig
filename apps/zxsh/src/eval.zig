@@ -4910,9 +4910,11 @@ const Machine = struct {
                     if (observed.typed) |error_value| {
                         const family = self.p.types[@intFromEnum(error_value.family)].error_family;
                         const variant = family.variants[error_value.variant];
-                        const message_index = @import("types.zig").streamErrorMessageField(variant).?;
-                        const message = error_value.fields[message_index].str;
-                        observed.detail = .{ .text = message };
+                        if (observed.annotations == null) {
+                            const message_index = @import("types.zig").streamErrorMessageField(variant).?;
+                            const message = error_value.fields[message_index].str;
+                            observed.detail = .{ .text = message };
+                        }
                         observed.kind_label = try self.namedFailureLabel(error_value);
                     }
                     const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
