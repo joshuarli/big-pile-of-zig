@@ -1011,13 +1011,11 @@ const Lowerer = struct {
         self.parallel_captures = &captures;
         defer self.parallel_captures = null;
         const value = try self.blockValue(callback.body);
-        for (self.body.items) |inst| switch (inst.op) {
-            .ret, .exit, .halt, .result_propagate, .observer_propagate, .stream_propagate => {
-                try self.diags.add(.{ .code = "zxsh.unsupported", .message = "control flow out of a multi-worker par-map callback is not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
-                return error.Reported;
-            },
-            else => {},
-        };
+        for (self.body.items) |inst| {
+            if (inst.op != .ret and !ir.escapesWorker(inst)) continue;
+            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "control flow out of a multi-worker par-map callback is not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
+            return error.Reported;
+        }
         try self.emit(.{ .op = .ret, .a = value });
         const function: u32 = @intCast(self.functions.items.len);
         const parent = self.functions.items[callback.parent];

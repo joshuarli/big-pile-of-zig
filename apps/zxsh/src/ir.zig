@@ -468,6 +468,14 @@ pub const Program = struct {
     assertions: []const Assertion,
 };
 
+pub fn escapesWorker(inst: Inst) bool {
+    return switch (inst.op) {
+        .result_unwrap, .result_propagate => inst.d == none,
+        .observer_propagate, .stream_propagate, .exit, .halt => true,
+        else => false,
+    };
+}
+
 pub fn isTerminator(op: Op) bool {
     return switch (op) {
         .jump, .ret, .exit, .halt, .assert, .test_stop, .defer_end => true,

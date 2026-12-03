@@ -648,8 +648,10 @@ const module_cache_limit = 16;
 
 const ParallelAllocator = struct {
     child: std.mem.Allocator,
-    io: std.Io,
     mutex: std.Io.Mutex = .init,
+
+    // Raw worker threads need OS futexes even when the host uses evented I/O.
+    const sync_io = std.Io.Threaded.global_single_threaded.io();
 
     fn allocator(self: *ParallelAllocator) std.mem.Allocator {
         return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
@@ -657,29 +659,29 @@ const ParallelAllocator = struct {
 
     fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, address: usize) ?[*]u8 {
         const self: *ParallelAllocator = @ptrCast(@alignCast(ctx));
-        self.mutex.lockUncancelable(self.io);
-        defer self.mutex.unlock(self.io);
+        self.mutex.lockUncancelable(sync_io);
+        defer self.mutex.unlock(sync_io);
         return self.child.rawAlloc(len, alignment, address);
     }
 
     fn resize(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, address: usize) bool {
         const self: *ParallelAllocator = @ptrCast(@alignCast(ctx));
-        self.mutex.lockUncancelable(self.io);
-        defer self.mutex.unlock(self.io);
+        self.mutex.lockUncancelable(sync_io);
+        defer self.mutex.unlock(sync_io);
         return self.child.rawResize(memory, alignment, len, address);
     }
 
     fn remap(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, address: usize) ?[*]u8 {
         const self: *ParallelAllocator = @ptrCast(@alignCast(ctx));
-        self.mutex.lockUncancelable(self.io);
-        defer self.mutex.unlock(self.io);
+        self.mutex.lockUncancelable(sync_io);
+        defer self.mutex.unlock(sync_io);
         return self.child.rawRemap(memory, alignment, len, address);
     }
 
     fn free(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, address: usize) void {
         const self: *ParallelAllocator = @ptrCast(@alignCast(ctx));
-        self.mutex.lockUncancelable(self.io);
-        defer self.mutex.unlock(self.io);
+        self.mutex.lockUncancelable(sync_io);
+        defer self.mutex.unlock(sync_io);
         self.child.rawFree(memory, alignment, address);
     }
 };
@@ -1099,7 +1101,7 @@ const Machine = struct {
         errdefer self.release(.{ .list = result });
         if (count == 0) return result;
 
-        var synchronized: ParallelAllocator = .{ .child = self.heap, .io = self.host.io };
+        var synchronized: ParallelAllocator = .{ .child = self.heap };
         const heap = synchronized.allocator();
         const output = try self.heap.alloc(Slot, input.len);
         defer self.heap.free(output);
@@ -1147,7 +1149,8 @@ const Machine = struct {
             if (worker.index != cutoff) continue;
             switch (worker.failure orelse continue) {
                 error.Failed => {
-                    if (worker.machine.failure.? == .dynamic_unsupported) return self.fail(worker.machine.failure.?);
+                    const failure = worker.machine.failure.?;
+                    if (failure == .dynamic_unsupported or failure == .null_unwrapped) return self.fail(failure);
                     self.failure_rendered = try self.arena.dupe(u8, try worker.machine.renderFailure());
                     return self.fail(.{ .rendered = self.failure_rendered.? });
                 },
@@ -2739,7 +2742,7 @@ const Machine = struct {
     fn step(self: *Machine) (Error || error{Failed})!Step {
         while (true) {
             if (self.parallel_worker) |worker| {
-                if (self.unwinds.items.len == 0 and worker.stage.cutoff.load(.acquire) != std.math.maxInt(usize)) {
+                if (!worker.canceled and worker.stage.cutoff.load(.acquire) != std.math.maxInt(usize)) {
                     worker.canceled = true;
                     return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "worker canceled", .span = worker.stage.span } });
                 }
@@ -4734,8 +4737,7 @@ const Machine = struct {
         switch (failure) {
             .rendered => |diagnostic| return w.writeAll(diagnostic),
             .missing_field => |missing| {
-                try diag.render(w, source, .{ .code = "runtime.error", .message = missing.name, .span = self.p.spans[missing.span], .label = "" });
-                try w.print("err: missing-field: {s}\n", .{missing.name});
+                try self.reportRuntimeError(w, "missing-field", missing.name, missing.span);
                 span = missing.span;
             },
             .arithmetic => |a| {
@@ -4773,20 +4775,23 @@ const Machine = struct {
             },
             .shape_capacity => |capacity| {
                 const message = "Cannot allocate memory (os error 12)";
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[capacity.span], .label = "" });
-                try w.print("err: {s}: {s}\n", .{ @tagName(capacity.kind), message });
+                try self.reportRuntimeError(w, @tagName(capacity.kind), message, capacity.span);
                 span = capacity.span;
             },
             .uint_conversion => |u| {
                 const message = if (u.mode == 0) "expected UInt, found Int" else if (u.mode == 1) "assignment violates UInt constraint in UInt" else if (u.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[u.mode - 2];
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
-                try w.print("err: type-error: {s}\n", .{message});
+                try self.reportRuntimeError(w, "type-error", message, u.span);
                 span = u.span;
             },
             .uint_schema => |at| {
-                try w.writeAll("err: schema: schema check failed: expected UInt, found Int\n");
+                const message = "schema check failed: expected UInt, found Int";
+                if (self.parallel_worker != null) {
+                    try self.reportRuntimeError(w, "schema", message, at);
+                } else {
+                    try w.print("err: schema: {s}\n", .{message});
+                    call_path = true;
+                }
                 span = at;
-                call_path = true;
             },
             .main_cast => |m| {
                 const view: ir.types.View = .{ .descs = self.p.types };
@@ -4798,14 +4803,12 @@ const Machine = struct {
             },
             .uint_list => |u| {
                 const message = "value violates UInt constraint in List[UInt]";
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
-                try w.print("err: type-error: {s}\n", .{message});
+                try self.reportRuntimeError(w, "type-error", message, u.span);
                 span = u.span;
             },
             .uint_record => |u| {
                 const message = if (u.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[u.message];
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
-                try w.print("err: type-error: {s}\n", .{message});
+                try self.reportRuntimeError(w, "type-error", message, u.span);
                 span = u.span;
             },
             .abort => |a| {
@@ -4824,8 +4827,7 @@ const Machine = struct {
             },
             .nul_path => |p| {
                 const message = "paths cannot contain NUL bytes";
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[p.span], .label = "" });
-                try w.print("err: nul-path: {s}\n", .{message});
+                try self.reportRuntimeError(w, "nul-path", message, p.span);
                 span = p.span;
             },
             .stack_overflow => |o| {
@@ -4837,20 +4839,23 @@ const Machine = struct {
                 }
                 try text.writer.writeAll(self.p.functions[o.callee].name);
                 const message = text.written();
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[o.span], .label = "" });
-                try w.print("err: stack-overflow: {s}\n", .{message});
+                try self.reportRuntimeError(w, "stack-overflow", message, o.span);
                 span = o.span;
             },
             .uninitialized => |u| {
                 const message = try std.fmt.allocPrint(self.arena, "unknown captured name `{s}`", .{self.p.global_names[u.global]});
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
-                try w.print("err: unknown-name: {s}\n", .{message});
+                try self.reportRuntimeError(w, "unknown-name", message, u.span);
                 span = u.span;
             },
             .index => |x| {
-                try w.print("err: index-out-of-bounds: list index {d} is out of bounds\n", .{x.index});
+                if (self.parallel_worker != null) {
+                    const message = try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{x.index});
+                    try self.reportRuntimeError(w, "index-out-of-bounds", message, x.span);
+                } else {
+                    try w.print("err: index-out-of-bounds: list index {d} is out of bounds\n", .{x.index});
+                    call_path = true;
+                }
                 span = x.span;
-                call_path = true;
             },
             .nested_refusal => |message| {
                 try w.writeAll(message);
@@ -4902,13 +4907,17 @@ const Machine = struct {
             },
             .assertion => |a| {
                 const body = try self.assertionBody(self.arena, a.info);
-                if (crossed) {
-                    try w.print("err[runtime.error]: {s}", .{body});
-                    try diag.excerpt(w, source, self.p.spans[a.span], "");
+                if (crossed and self.parallel_worker != null) {
+                    try self.reportRuntimeError(w, "AssertionError.Failed", std.mem.trimEnd(u8, body, "\n"), a.span);
+                } else {
+                    if (crossed) {
+                        try w.print("err[runtime.error]: {s}", .{body});
+                        try diag.excerpt(w, source, self.p.spans[a.span], "");
+                    }
+                    try w.print("err: AssertionError.Failed: {s}", .{body});
+                    call_path = true;
                 }
-                try w.print("err: AssertionError.Failed: {s}", .{body});
                 span = a.span;
-                call_path = true;
             },
             .command => |c| {
                 const name = c.argv[0];
@@ -4940,11 +4949,17 @@ const Machine = struct {
                 span = c.span;
                 call_path = true;
             },
-            .result_failure => |e| {
+            .result_failure => |e| result: {
                 if (e.cleanup_rendered) |rendered| {
                     try w.writeAll(rendered);
                     try w.flush();
                     return;
+                }
+                if (self.parallel_worker != null) {
+                    const frame = self.frames.items[self.frames.items.len - 1];
+                    span = frame.call_span;
+                    try self.reportRuntimeError(w, e.kindName(), e.message, span);
+                    break :result;
                 }
                 try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), e.message, self.host.executable });
                 try diag.writeRange(w, source, self.p.spans[e.origin.?]);
@@ -4973,13 +4988,18 @@ const Machine = struct {
                 return;
             },
             .propagated => |e| {
-                if (crossed) {
-                    try w.print("err[runtime.error]: {s}\n", .{e.message});
-                    try diag.excerpt(w, source, self.p.spans[e.span], "");
+                if (self.parallel_worker != null) {
+                    span = e.span;
+                    try self.reportRuntimeError(w, e.kind, e.message, span);
+                } else {
+                    if (crossed) {
+                        try w.print("err[runtime.error]: {s}\n", .{e.message});
+                        try diag.excerpt(w, source, self.p.spans[e.span], "");
+                    }
+                    try w.print("err: {s}: {s}\n", .{ e.kind, e.message });
+                    span = e.span + 1;
+                    call_path = true;
                 }
-                try w.print("err: {s}: {s}\n", .{ e.kind, e.message });
-                span = e.span + 1;
-                call_path = true;
             },
             .stream_producer => |e| {
                 if (crossed) {

@@ -9316,6 +9316,10 @@ const Checker = struct {
         const in_stream = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
         switch (descriptor) {
             .typed_result => |result| {
+                if (self.ctx.parallel_worker) {
+                    try self.unsupported(at, "Result propagation out of a multi-worker par-map callback");
+                    return .poison;
+                }
                 const context = self.facts.table.desc(self.ctx.ret);
                 const stream_failure = in_stream and self.facts.table.desc(result.failure) == .error_family;
                 if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
