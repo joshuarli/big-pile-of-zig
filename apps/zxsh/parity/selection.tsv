@@ -1916,3 +1916,7 @@ local/default-pure-handle-argument	local:cases/default-pure-handle-argument.xsh	
 local/default-pure-handle-arity	local:cases/default-pure-handle-arity.xsh	[]
 local/default-pure-handle-schema	local:cases/default-pure-handle-schema.xsh	[]
 local/default-pure-handle-unit	local:cases/default-pure-handle-unit.xsh	[]
+local/default-prepared-uint-order	local:cases/default-prepared-uint-order.xsh	[]
+local/default-prepared-uint-optional	local:cases/default-prepared-uint-optional.xsh	[]
+local/default-prepared-uint-record	local:cases/default-prepared-uint-record.xsh	[]
+local/default-prepared-uint-stream	local:cases/default-prepared-uint-stream.xsh	[]

@@ -791,6 +791,7 @@ const Lowerer = struct {
         var defaults: []bool = &.{};
         for (info.decl.params, 0..) |param, i| {
             const value = param.default orelse continue;
+            if (self.preparedUnsignedDefault(instance.*, value) != null) continue;
             if (defaults.len == 0) {
                 defaults = try self.arena.alloc(bool, info.decl.params.len);
                 @memset(defaults, false);
@@ -1654,7 +1655,8 @@ const Lowerer = struct {
         return self.argumentsWithMode(positional, named, plan, .normal);
     }
 
-    const ArgumentMode = enum { normal, snapshot };
+    const DefaultBinding = struct { callee: check.Instance, span: u32 };
+    const ArgumentMode = union(enum) { normal, call: DefaultBinding, stream: DefaultBinding };
 
     fn lowerGivenArgument(self: *Lowerer, expression: *const ast.Expr, mode: ArgumentMode) Error!u32 {
         const existing_slots = self.slots.items.len;
@@ -1664,7 +1666,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .const_unit, .a = unit });
             return unit;
         }
-        if (mode == .snapshot and value < existing_slots) {
+        if (mode == .stream and value < existing_slots) {
             const ty = self.slots.items[value];
             // Stream bindings are immutable and retain their cursor identity.
             if (ty == .unit or self.facts.table.desc(ty) == .stream) return value;
@@ -1699,7 +1701,13 @@ const Lowerer = struct {
         }
         const sources = plan orelse return given;
         const out = try self.arena.alloc(u32, sources.len);
-        for (sources, out) |source, *slot| slot.* = switch (source) {
+        @memset(out, ir.none);
+        // Prepared defaults are bound before any initializer runs.
+        switch (mode) {
+            .normal => {},
+            .call, .stream => |binding| try self.bindPreparedDefaults(sources, out, binding),
+        }
+        for (sources, out) |source, *slot| slot.* = if (slot.* != ir.none) slot.* else switch (source) {
             .positional => |i| given[i],
             .named => |k| by_name[k],
             .callee_default => ir.none,
@@ -1771,6 +1779,27 @@ const Lowerer = struct {
             },
         };
         return out;
+    }
+
+    fn preparedUnsignedDefault(self: *const Lowerer, callee: check.Instance, value: *const ast.Expr) ?check.ConstValue {
+        if (self.facts.funcs[callee.func].scheme != null) return null;
+        return self.facts.prepared_uint_defaults.get(value.id);
+    }
+
+    fn bindPreparedDefaults(self: *Lowerer, sources: []const check.ArgSource, out: []u32, binding: DefaultBinding) Error!void {
+        const parameters = self.facts.funcs[binding.callee.func].decl.params;
+        // A caller with an already bound positional prefix can pass just the omitted suffix.
+        const first = parameters.len - sources.len;
+        for (sources, out, first..) |source, *slot, index| {
+            const default = switch (source) {
+                .default => |value| value,
+                .callee_default => parameters[index].default orelse continue,
+                else => continue,
+            };
+            const value = self.preparedUnsignedDefault(binding.callee, default) orelse continue;
+            const argument = try self.constantValue(value);
+            slot.* = try self.materializeCallArgument(argument, binding.callee, index, binding.span, .supplied);
+        }
     }
 
     fn construct(self: *Lowerer, e: *const ast.Expr, positional: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
@@ -1857,7 +1886,7 @@ const Lowerer = struct {
         const initial_args = if (self.facts.main_spreads.get(e.id)) |script_args| blk: {
             const source = try self.expr(positional[0].kind.spread);
             break :blk try self.mainArguments(self.facts.funcs[index], source, if (script_args) self.entry_status_span else e.span, !script_args);
-        } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
+        } else try self.argumentsWithMode(positional, named, self.facts.call_plans.get(e.id), .{ .call = .{ .callee = callee, .span = try self.span(e.span) } });
         const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span), self.facts.call_plans.get(e.id));
         const observes_result = self.facts.table.desc(ret) == .result and !self.facts.eager_result_uses.contains(e.id);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
@@ -4155,7 +4184,7 @@ const Lowerer = struct {
             self.facts.function_instances[stream_value.function];
         const callee = self.facts.instances.items[target];
         const argument_slots = if (callee.params.len == 0) ir.none else blk: {
-            const given = try self.argumentsWithMode(stream_value.arguments, stream_value.named, stream_value.plan, .snapshot);
+            const given = try self.argumentsWithMode(stream_value.arguments, stream_value.named, stream_value.plan, .{ .stream = .{ .callee = callee, .span = where } });
             break :blk try self.list(try self.materializeCallArguments(given, callee, where, null));
         };
         try self.emit(.{ .op = .stream_open, .a = cursor, .b = target + 1, .d = argument_slots, .span = where });
