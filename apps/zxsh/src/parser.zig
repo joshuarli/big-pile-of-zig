@@ -3418,13 +3418,24 @@ const Parser = struct {
         self.advance();
         const iterable = try self.parseExpr();
         self.skipNewlines();
+        const condition = if (self.isIdent("if")) blk: {
+            self.advance();
+            break :blk try self.parseExpr();
+        } else null;
+        self.skipNewlines();
         if (self.tok.tag != .rbracket) return self.unsupported(self.tok.span, "this comprehension");
         const close = self.tok.span;
         self.bracket_depth -= 1;
         self.advance();
         const yield_stmt = try self.newStmt(item.span, .{ .yield = .{ .value = item, .splice = false } });
-        const inner = try self.arena.create(ast.Block);
-        inner.* = .{ .span = item.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{yield_stmt}) };
+        const yielded = try self.arena.create(ast.Block);
+        yielded.* = .{ .span = item.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{yield_stmt}) };
+        const inner = if (condition) |cond| blk: {
+            const branch = try self.newStmt(open.join(close), .{ .@"if" = .{ .cond = cond, .then = yielded, .otherwise = null, .comprehension_filter = true } });
+            const body = try self.arena.create(ast.Block);
+            body.* = .{ .span = open.join(close), .stmts = try self.arena.dupe(*ast.Stmt, &.{branch}) };
+            break :blk body;
+        } else yielded;
         const loop = try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = .{ .name = binding }, .iterable = iterable, .body = inner } });
         const outer = try self.arena.create(ast.Block);
         outer.* = .{ .span = open.join(close), .stmts = try self.arena.dupe(*ast.Stmt, &.{loop}) };
