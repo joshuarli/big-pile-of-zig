@@ -19,11 +19,14 @@ embedded writers retain their own error behavior.
 
 `zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
 native tests the files declare, each in a fresh evaluator after its file's
-top level, and reports each `FILE::name` as passed, failed or skipped, with
-xsht's `case_finished` events. A nested script still running when its
-test's time limit ends (120 s, or `--timeout` as whole `ms` or `s`) is
-killed with its process group and the test fails; the time limit does not
-yet stop a test's own code. `--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht check FILE...` checks files without running them. Discovery
+top level, and emits xsht's `case_finished` events. The default test
+deadline is 120 seconds. Use `--timeout` to set a whole number of
+milliseconds, seconds, minutes or hours, or `--timeout none` to disable it.
+With a deadline enabled, `test.timeout(ctx, duration)` replaces the limit
+measured from the start of that test. Calls and loop back-edges check the
+deadline. It also bounds waits for commands and nested scripts, which are
+cancelled with their process groups. Expiry reports `timed_out`.
+Blocking filesystem calls can still outlast the deadline. `--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht check FILE...` checks files without running them. Discovery
 through `xsht-config.ini` and xsht's other options are not implemented.
 
 | Exit status | Meaning |
@@ -356,16 +359,23 @@ and 8,192 items) and nothing is live at the end.
   `Result[T, Str]`, with direct positional literal or binding arguments.
   The block handles the call's error effect and retains the string in its
   result.
+  A `ctx "label" { ... }` block evaluates its label on entry. An error
+  propagated through the block retains its call path and gains the label.
+  Nested labels appear from the innermost context outward.
   An error family can declare fieldless variants and variants with named
   scalar fields. A function
   returning `Result[T, Family]` can construct either case, propagate a
   failure of that family with `?`, and return the success value, including
   Unit. An error constructor accepts all fields by name and evaluates
-  their arguments in written order. A two-arm
+  their arguments in written order. When the expected type identifies the
+  error family, `.Bad(code: 9)` constructs the variant directly, including
+  inside `Err(.Bad(code: 9))`. A two-arm
   statement match can read the success value or the named error fields.
   A value-producing match accepts an `Ok` arm and an `Err` arm in either
   order. Each arm can bind its payload by name or discard it with `_`.
   The subject is evaluated once, and only the selected arm is evaluated.
+  A plain success value can join a Result-valued arm when the enclosing
+  return type supplies the Result contract.
   A nominal error passed as `Error` retains its message, optional errno
   and family identity through propagation and facet matching.
   A `Result[T, Str]` has a string failure payload. A contextual `Err` or
