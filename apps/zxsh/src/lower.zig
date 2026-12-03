@@ -3165,7 +3165,8 @@ const Lowerer = struct {
                     return dst;
                 }
                 const record_get = self.facts.record_gets.get(e.id);
-                const checked_receiver = if (record_get) |get| get.optional_receiver orelse m.receiver else m.receiver;
+                const optional_replace = self.facts.optional_str_replaces.get(e.id);
+                const checked_receiver = if (optional_replace) |value| value else if (record_get) |get| get.optional_receiver orelse m.receiver else m.receiver;
                 const receiver = try self.expr(checked_receiver);
                 if (self.facts.builtins[e.id] == .any_require) {
                     return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
@@ -3206,6 +3207,8 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .str_replace) {
+                    const guard = if (optional_replace != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                    const present = if (guard) |selection| selection.present else receiver;
                     var from: ?*const ast.Expr = if (m.args.len == 1) m.args[0] else null;
                     var with: ?*const ast.Expr = null;
                     for (m.named) |arg| {
@@ -3217,8 +3220,8 @@ const Lowerer = struct {
                     const second_slot = try self.expr(second);
                     const dst = try self.temp(.str);
                     const args = if (first == from.?) [2]u32{ first_slot, second_slot } else [2]u32{ second_slot, first_slot };
-                    try self.emit(.{ .op = .str_replace, .a = dst, .b = receiver, .c = try self.list(&args) });
-                    return dst;
+                    try self.emit(.{ .op = .str_replace, .a = dst, .b = present, .c = try self.list(&args) });
+                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (self.facts.builtins[e.id] == .str_split) {
                     const input = try self.temp(.str);
