@@ -2,6 +2,8 @@
 
 ## Status
 
+Winding down the zxsh campaign on 2026-12-03. Keep the published checkpoint while in-flight work is qualified or parked.
+
 Z2 remains open. At BPOZ `bda619cd` and XSH `389b6ab57`, the macOS native comparison matched 898 original test IDs, retaining all 793 earlier matches. The explicit Z2 gate matched 640 of 856 IDs and 96 of 130 complete files. Closure requires another 216 IDs and 34 complete files.
 
 The bounded Z3 echo lane runs unchanged `core/echo.xsh` with its complete `core/lib/gnu.xsh` import. Its ten native tests pass on macOS arm64 and Linux arm64. Ten paired output checks cover ordinary output, GNU write and flush failures, closed stdout and a broken pipe. The full Z3 proposal and independent milestone review remain due at Z2 closure.
