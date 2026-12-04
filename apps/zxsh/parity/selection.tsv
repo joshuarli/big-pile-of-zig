@@ -2229,3 +2229,4 @@ local/scalar-match-guarded-incomplete	local:cases/scalar-match-guarded-incomplet
 local/scalar-match-binding-constant	local:cases/scalar-match-binding-constant.xsh	[]
 local/scalar-match-guarded-invalid	local:cases/scalar-match-guarded-invalid.xsh	[]
 local/scalar-match-guarded-pure-effect	local:cases/scalar-match-guarded-pure-effect.xsh	[]
+local/typed-unit-result-branches	local:cases/typed-unit-result-branches.xsh	[]
