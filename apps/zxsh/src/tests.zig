@@ -2266,6 +2266,114 @@ test "closed callable target is read before its argument effects" {
     try testing.expectEqualStrings("11\n21\n", ran.stdout);
 }
 
+test "enum payload values preserve identity and aliases" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\enum Event { Ready, Count(Int), Text(Str) }
+        \\let n = Count(5)
+        \\let alias = n
+        \\assert alias == Count(5)
+        \\assert alias != Count(6)
+        \\assert Ready != n
+        \\let text = Text("abc")
+        \\assert text == Text("abc")
+        \\print "ok"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+}
+
+test "prepared enum payload constants retain their values" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\const first = later + 1
+        \\const later = 4
+        \\enum Event { Ready, Count(Int) }
+        \\const event: Event = Count(first)
+        \\assert event == Count(5)
+        \\assert event != Count(6)
+        \\print "ok"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+}
+
+test "discarded enum payloads release their fields and aliases" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\enum Event { Text(Str) }
+        \\var i = 0
+        \\while i < 100 {
+        \\  let original = Text(f"item {i}")
+        \\  let alias = original
+        \\  assert alias == Text(f"item {i}")
+        \\  i += 1
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "enum payload construction cleans up after allocation failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const p = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\enum Event { Text(Str) }
+        \\let value = Text(f"item {7}")
+        \\let alias = value
+        \\assert alias == Text("item 7")
+        \\
+    , .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "the verifier rejects enum payloads for the wrong variant" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\enum Event { Ready, Count(Int) }
+        \\let value = Count(3)
+        \\assert value != Ready
+        \\
+    );
+    const code = try arena.dupe(ir.Inst, program.code);
+    for (code) |*inst| {
+        if (inst.op == .enum_new) {
+            inst.b = 0;
+            break;
+        }
+    } else return error.TestUnexpectedResult;
+    var invalid = program;
+    invalid.code = code;
+    try expectRejected(arena, invalid, "bad enum payload");
+}
+
+test "enum payloads keep list values when an alias changes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\enum Event { Values(List[Int]) }
+        \\var xs = [1]
+        \\let stored = Values(xs)
+        \\xs += [2]
+        \\assert stored == Values([1])
+        \\assert stored != Values(xs)
+        \\print "ok"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 const Ran = struct {
     status: u8,
     stdout: []const u8,

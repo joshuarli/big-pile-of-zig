@@ -55,7 +55,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
         .record => |fields| .{ .record = fields },
         .@"union" => |members| .{ .@"union" = members },
-        .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants, .wire_values = e.wire_values } },
+        .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants, .wire_values = e.wire_values, .payloads = e.payloads } },
     };
     const globals = try arena.alloc(ir.Type, facts.globals.items.len);
     for (facts.globals.items, globals) |t, *g| g.* = irType(t);
@@ -2161,8 +2161,14 @@ const Lowerer = struct {
             },
             .enum_value => |v| blk: {
                 const slot = try self.temp(v.ty);
-                try self.ints.append(self.arena, v.index);
-                try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                if (v.payload.len == 0) {
+                    try self.ints.append(self.arena, v.index);
+                    try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                } else {
+                    const operands = try self.arena.alloc(u32, v.payload.len);
+                    for (v.payload, operands) |item, *operand| operand.* = try self.materializeConstant(item, slots, depth + 1);
+                    try self.emit(.{ .op = .enum_new, .a = slot, .b = v.index, .c = try self.list(operands) });
+                }
                 break :blk slot;
             },
             .null => blk: {
@@ -3255,6 +3261,13 @@ const Lowerer = struct {
             },
             .binary => |b| return self.binary(e, b),
             .call => |call| {
+                if (self.facts.enum_constructors.get(e.id)) |variant| {
+                    const args = try self.arena.alloc(u32, call.args.len);
+                    for (call.args, args) |arg, *slot| slot.* = try self.expr(arg);
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .enum_new, .a = result, .b = variant, .c = try self.list(args) });
+                    return result;
+                }
                 const result_constructor = self.facts.generic_constructors.get(e.id) orelse self.facts.builtins[e.id];
                 if (result_constructor == .authored_proc_error) {
                     const message = try self.displayed(call.args[0]);

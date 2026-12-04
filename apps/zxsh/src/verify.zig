@@ -86,6 +86,12 @@ fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const
         .record => |fields| for (fields) |field| {
             if (earlier[@intFromEnum(field.ty)]) break true;
         } else false,
+        .enumeration => |enumeration| payloads: {
+            if (enumeration.payloads) |variants| for (variants) |fields| for (fields) |field| {
+                if (earlier[@intFromEnum(field)]) break :payloads true;
+            };
+            break :payloads false;
+        },
         else => false,
     };
 }
@@ -823,12 +829,22 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
             if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
+        .enum_new => {
+            const ty = s.typeOf(inst.a) orelse return "bad enum destination";
+            const desc = s.table().desc(ty);
+            if (desc != .enumeration or inst.b >= desc.enumeration.variants.len) return "bad enum variant";
+            const payloads = desc.enumeration.payloads orelse return "bad enum payload";
+            const args = operands(p, inst.c) orelse return "bad enum operands";
+            if (args.len == 0 or args.len != payloads[inst.b].len) return "bad enum payload";
+            for (args, payloads[inst.b]) |arg, field| if (!s.argument(arg, field)) return "bad enum payload type";
+        },
         .const_int => {
             const t = s.typeOf(inst.a) orelse return "bad const_int";
             if (inst.b >= p.ints.len) return "bad const_int";
             if (t != .int) {
                 const desc = s.table().desc(t);
                 if (desc != .enumeration or p.ints[inst.b] < 0 or p.ints[inst.b] >= desc.enumeration.variants.len) return "bad const_int";
+                if (desc.enumeration.payloads) |payloads| if (payloads[@intCast(p.ints[inst.b])].len != 0) return "bad enum constant";
             }
         },
         .const_float => if (!s.is(inst.a, .float) or inst.b >= p.ints.len) return "bad const_float",
@@ -1864,7 +1880,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
-        .call => operands(p, inst.c).?,
+        .call, .enum_new => operands(p, inst.c).?,
         .typed_error_new => operands(p, inst.b).?,
         .print => operands(p, inst.b).?,
         .run => operands(p, inst.a).?,
@@ -1890,7 +1906,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_error_kind, .cli_parse, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
-        .const_pure_handle, .const_closed_callable, .pure_call, .io_stdin_bytes, .fs_cwd, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
+        .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .io_stdin_bytes, .fs_cwd, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
         .map_keys, .path_bytes, .path_strip_prefix, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant => inst.a,
         .require_uint_record, .list_set, .field_set, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .empty_stream => inst.a,
         .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
