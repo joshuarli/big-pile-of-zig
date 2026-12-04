@@ -2854,6 +2854,21 @@ test "known tag patterns infer the enum and check dynamic family identity" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "dynamic enum tests refuse nested nominal payloads before lowering" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\nominal type Person = {name: Str}
+        \\enum E { A(Person), B }
+        \\pure decode(value: Any) -> Bool { if let A(_) = value { return true }; false }
+        \\
+    ;
+    switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+    }
+}
+
 test "target typed enum payloads preserve their arguments" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

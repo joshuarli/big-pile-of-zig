@@ -6674,6 +6674,11 @@ const Checker = struct {
                     if (dynamic_family) |family| {
                         if (arm.alternatives.len != 0) return self.unsupportedTypeExpr(pattern, "alternative dynamic enum patterns");
                         if (unparen(pattern).kind != .call) return self.unsupportedTypeExpr(pattern, "this dynamic enum pattern");
+                        if (self.facts.table.desc(family).enumeration.payloads) |payloads| {
+                            for (payloads) |fields| for (fields) |field| {
+                                if (!field.isScalar()) return self.unsupportedTypeExpr(pattern, "dynamic enum patterns with non-scalar payloads");
+                            };
+                        }
                         var pattern_type = family;
                         const variants = self.facts.table.desc(family).enumeration.variants;
                         const dynamic_covered = try self.arena.alloc(bool, variants.len);
