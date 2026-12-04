@@ -2303,11 +2303,37 @@ test "UInt error payloads convert checked integers and reject negatives" {
     try expectRefusedSource(arena_state.allocator(), "error F = Rejected(code: UInt)\nproc make() -> Result[Unit, F] { Err(F.Rejected(3)) }\nmatch make() { Err(F.Rejected {code: 3}) => print \"three\"; else => print \"other\" }\n");
 }
 
+test "declared schema slots ground nested and receiver constructors" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\type Marker[T] = {name: Str}
+        \\type Inner[T] = {value: T?}
+        \\type Outer[T] = {inner: Inner[T], markers: List[Marker[T]], anchor: T}
+        \\pure marker() -> Marker[Int] { Marker(name: "return") }
+        \\pure boxed(value) -> Inner[Str] { Inner(value: value) }
+        \\let nested = Outer(inner: Inner(value: null), markers: [Marker(name: "list")], anchor: 7)
+        \\let declared: List[Marker[Int]] = []
+        \\let alias = declared
+        \\let pushed = alias.push(Marker(name: "receiver"))
+        \\print ${nested.inner.value ?? nested.anchor} ${nested.markers[0].name}
+        \\print ${marker().name} ${boxed("s").value ?? "none"} ${pushed[0].name}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("7 list\nreturn s receiver\n", ran.stdout);
+}
+
+test "a literal receiver cannot ground a phantom constructor argument" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    try expectFirstCode(arena_state.allocator(), "type Marker[T] = {name: Str}\nlet values = [{name: \"plain\"}]\nlet more = values.push(Marker(name: \"x\"))\n", "check.constructor-inference");
+}
+
 test "generic constructors refuse unsupported contextual relationships" {
     const cases = [_][]const u8{
-        "type Inner[T] = {value: T?}\ntype Outer[T] = {inner: Inner[T], anchor: T}\nlet x = Outer(inner: Inner(value: null), anchor: 7)\n",
-        "type Marker[T] = {name: Str}\npure marker() -> Marker[Int] { Marker(name: \"return\") }\n",
-        "type Box[T] = {item: T?}\npure inferred(value) -> Box[Str] { Box(item: value) }\nlet _ = inferred(null)\n",
+        "type Marker[T] = {name: Str}\nvar markers: List[Marker[Int]] = []\nmarkers = [Marker(name: \"assigned\")]\n",
+        "type Marker[T] = {name: Str}\nlet first: Marker[Int] = Marker(name: \"a\")\nlet more = [first].push(Marker(name: \"b\"))\n",
+        "type Box[T] = {value: T?}\ntype Other[T] = {value: T?}\npure read(box: Other[Int]) -> Int { box.value ?? 1 }\nlet _ = read(Box(value: null))\n",
         "type Box[T] = {value: T, items: List[T]? = []}\npure boxed(value) { Box(value:) }\nlet _ = boxed(1)\n",
         "type Box[T] = {item: T?, anchor: T}\npure make(item, anchor) { Box(item: item, anchor: anchor) }\nlet _ = make(null, \"ok\")\n",
     };

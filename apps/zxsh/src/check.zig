@@ -1021,6 +1021,37 @@ const Binding = struct {
     stream_may_fail: bool = false,
     copied_storage_projection: ?usize = null,
     unknown: bool = false,
+    schema_context: ?*const SchemaContext = null,
+    literal_data: bool = false,
+};
+
+/// A written type annotation together with the scope its names resolve in.
+const SchemaContext = struct {
+    syntax: *const ast.TypeExpr,
+    module: u32,
+    parameters: []const []const u8 = &.{},
+    arguments: []const SchemaArgument = &.{},
+};
+
+const SchemaArgument = struct { ty: Type, context: ?*const SchemaContext };
+
+const SchemaShape = union(enum) {
+    application: struct { declaration: u32, arguments: []const SchemaArgument },
+    list: *const SchemaContext,
+    map: *const SchemaContext,
+    result: *const SchemaContext,
+    other,
+};
+
+const PendingConstructor = struct {
+    expression: *const ast.Expr,
+    declaration: u32,
+    variables: []const Type,
+    schema: []const SchemaField,
+    filled: []const ?ArgSource,
+    args: []const *ast.Expr,
+    named: []const ast.NamedArg,
+    ty: Type,
 };
 
 const GenericOrigin = struct { name: []const u8, args: []const Type };
@@ -1241,7 +1272,10 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
-    constructor_annotation: ?struct { expr: u32, decl: u32, args: ?[]const Type } = null,
+    schema_contexts: std.AutoHashMapUnmanaged(u32, *const SchemaContext) = .empty,
+    uncontextual_constructors: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    enclosing_constructors: std.ArrayList([]const Type) = .empty,
+    pending_constructors: std.ArrayList(PendingConstructor) = .empty,
     /// The one name expression allowed to read a Unit binding: the whole
     /// initializer of an annotated immutable binding.
     unit_name_initializer: ?u32 = null,
@@ -3998,6 +4032,235 @@ const Checker = struct {
         return ty;
     }
 
+    fn annotationContext(self: *Checker, syntax: *const ast.TypeExpr, module: u32) error{OutOfMemory}!*const SchemaContext {
+        const context = try self.arena.create(SchemaContext);
+        context.* = .{ .syntax = syntax, .module = module, .parameters = self.type_parameters, .arguments = &.{} };
+        if (self.type_parameters.len != 0) {
+            const arguments = try self.arena.alloc(SchemaArgument, self.type_arguments.len);
+            for (self.type_arguments, arguments) |ty, *argument| argument.* = .{ .ty = ty, .context = null };
+            context.arguments = arguments;
+        }
+        return context;
+    }
+
+    fn innerContext(self: *Checker, context: *const SchemaContext, syntax: *const ast.TypeExpr) error{OutOfMemory}!*const SchemaContext {
+        const inner = try self.arena.create(SchemaContext);
+        inner.* = context.*;
+        inner.syntax = syntax;
+        return inner;
+    }
+
+    fn contextType(self: *Checker, context: *const SchemaContext, syntax: *const ast.TypeExpr) error{OutOfMemory}!Type {
+        const saved_module = self.module;
+        const saved_parameters = self.type_parameters;
+        const saved_arguments = self.type_arguments;
+        defer {
+            self.module = saved_module;
+            self.type_parameters = saved_parameters;
+            self.type_arguments = saved_arguments;
+        }
+        const arguments = try self.arena.alloc(Type, context.arguments.len);
+        for (context.arguments, arguments) |argument, *ty| ty.* = argument.ty;
+        self.module = context.module;
+        self.type_parameters = context.parameters;
+        self.type_arguments = arguments;
+        return self.resolveType(syntax);
+    }
+
+    fn schemaShape(self: *Checker, start: *const SchemaContext) error{OutOfMemory}!SchemaShape {
+        var context = start;
+        var steps: u32 = 0;
+        next: while (steps < types.max_type_depth) : (steps += 1) {
+            const syntax = context.syntax;
+            if (syntax.callable_type != null) return .other;
+            if (syntax.module == null) for (context.parameters, 0..) |parameter, i| {
+                if (!std.mem.eql(u8, parameter, syntax.name)) continue;
+                context = context.arguments[i].context orelse return .other;
+                continue :next;
+            };
+            const module = if (syntax.module) |alias| module: {
+                if (context.module == self.scope_module) {
+                    const binding = self.lookup(alias) orelse return .other;
+                    if (binding.ref != .module) return .other;
+                    break :module binding.ref.module;
+                }
+                for (self.module_top[context.module]) |member| {
+                    if (std.mem.eql(u8, member.name, alias) and member.ref == .module) break :module member.ref.module;
+                }
+                return .other;
+            } else context.module;
+            if (self.module_types[module].get(syntax.name)) |index| {
+                const target = self.type_decls.items[index].stmt.kind.type_decl;
+                if (target.parameters.len != syntax.args.len) return .other;
+                const arguments = try self.arena.alloc(SchemaArgument, syntax.args.len);
+                for (syntax.args, arguments) |arg, *argument| argument.* = .{ .ty = try self.contextType(context, arg), .context = try self.innerContext(context, arg) };
+                if (target.value.record != null) return .{ .application = .{ .declaration = index, .arguments = arguments } };
+                if (target.value.variants != null or target.value.error_variants.len != 0 or target.value.module_contract != null) return .other;
+                const alias = try self.arena.create(SchemaContext);
+                alias.* = .{ .syntax = target.value, .module = self.type_decls.items[index].module, .parameters = target.parameters, .arguments = arguments };
+                context = alias;
+                continue;
+            }
+            if (syntax.module != null or syntax.args.len == 0) return .other;
+            const last = try self.innerContext(context, syntax.args[syntax.args.len - 1]);
+            const first = try self.innerContext(context, syntax.args[0]);
+            if (std.mem.eql(u8, syntax.name, "List") or std.mem.eql(u8, syntax.name, "NonEmpty")) return .{ .list = first };
+            if (std.mem.eql(u8, syntax.name, "Map")) return .{ .map = last };
+            if (std.mem.eql(u8, syntax.name, "Result")) return .{ .result = first };
+            return .other;
+        }
+        return .other;
+    }
+
+    fn fieldContext(self: *Checker, context: *const SchemaContext, name: []const u8) error{OutOfMemory}!?*const SchemaContext {
+        const shape = try self.schemaShape(context);
+        if (shape != .application) return null;
+        const declaration = self.type_decls.items[shape.application.declaration];
+        const syntax = declaration.stmt.kind.type_decl;
+        for (syntax.value.record.?) |field| {
+            if (!std.mem.eql(u8, field.name, name)) continue;
+            const inner = try self.arena.create(SchemaContext);
+            inner.* = .{ .syntax = field.ty, .module = declaration.module, .parameters = syntax.parameters, .arguments = shape.application.arguments };
+            return inner;
+        }
+        return null;
+    }
+
+    fn provideSchemaContext(self: *Checker, expression: *const ast.Expr, context: *const SchemaContext) error{OutOfMemory}!void {
+        const value = unparen(expression);
+        switch (value.kind) {
+            .call => |call| {
+                if (self.module_types[self.module].contains(call.callee)) return self.schema_contexts.put(self.arena, value.id, context);
+                if (!std.mem.eql(u8, call.callee, "Ok") or call.args.len != 1) return;
+                const shape = try self.schemaShape(context);
+                if (shape == .result) try self.provideSchemaContext(call.args[0], shape.result);
+            },
+            .method => try self.schema_contexts.put(self.arena, value.id, context),
+            .list => |items| {
+                const shape = try self.schemaShape(context);
+                if (shape == .result) return self.provideSchemaContext(value, shape.result);
+                if (shape == .list) for (items) |item| try self.provideSchemaContext(item, shape.list);
+            },
+            .record => |fields| {
+                const shape = try self.schemaShape(context);
+                if (shape == .result) return self.provideSchemaContext(value, shape.result);
+                for (fields) |field| {
+                    const inner = if (shape == .map) shape.map else (try self.fieldContext(context, field.name)) orelse continue;
+                    try self.provideSchemaContext(field.value, inner);
+                }
+            },
+            .map => |entries| {
+                const shape = try self.schemaShape(context);
+                if (shape == .result) return self.provideSchemaContext(value, shape.result);
+                if (shape != .map) return;
+                for (entries) |entry| switch (entry) {
+                    .pair => |pair| try self.provideSchemaContext(pair.value, shape.map),
+                    .field => |field| try self.provideSchemaContext(field.value, shape.map),
+                    .spread => {},
+                };
+            },
+            else => {},
+        }
+    }
+
+    fn provideReturnContext(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
+        const function = self.ctx.func orelse return;
+        if (self.ctx.in_default) return;
+        const info = self.facts.funcs[function];
+        const annotation = info.decl.ret orelse return;
+        const context = try self.annotationContext(annotation, info.module);
+        const value = unparen(expression);
+        if (value.kind == .call and !self.module_types[self.module].contains(value.kind.call.callee) and !std.mem.eql(u8, value.kind.call.callee, "Ok")) return;
+        const shape = try self.schemaShape(context);
+        if (shape == .result and !(value.kind == .call and std.mem.eql(u8, value.kind.call.callee, "Ok"))) return self.provideSchemaContext(value, shape.result);
+        return self.provideSchemaContext(value, context);
+    }
+
+    fn provideParameterContexts(self: *Checker, function: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const info = self.facts.funcs[function];
+        const params = info.decl.params;
+        for (args, 0..) |arg, i| {
+            if (i >= params.len or params[i].rest or arg.kind == .spread or arg.kind == .named_spread) break;
+            if (params[i].ty) |annotation| try self.provideSchemaContext(arg, try self.annotationContext(annotation, info.module));
+        }
+        for (named) |arg| for (params) |param| {
+            if (param.rest or !std.mem.eql(u8, param.name, arg.name)) continue;
+            if (param.ty) |annotation| try self.provideSchemaContext(arg.value, try self.annotationContext(annotation, info.module));
+        };
+    }
+
+    fn declaredContext(self: *Checker, expression: *const ast.Expr, depth: u32) error{OutOfMemory}!?*const SchemaContext {
+        if (depth > types.max_type_depth) return null;
+        const value = unparen(expression);
+        return switch (value.kind) {
+            .name => |name| if (self.lookup(name)) |binding| binding.schema_context else null,
+            .field => |field| if (try self.declaredContext(field.target, depth + 1)) |context| self.fieldContext(context, field.name) else null,
+            .call => |call| if (self.callableTarget(call.callee)) |function| if (self.facts.funcs[function].decl.ret) |annotation| try self.annotationContext(annotation, self.facts.funcs[function].module) else null else null,
+            else => null,
+        };
+    }
+
+    fn noteBindingContext(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+        const l = stmt.kind.let;
+        const context = if (l.ty) |annotation| try self.annotationContext(annotation, self.module) else if (!l.mutable) try self.declaredContext(l.value, 0) else null;
+        const scope = self.scopes.items[self.scopes.items.len - 1].items;
+        if (l.name) |name| {
+            const binding = lastNamed(scope, name) orelse return;
+            binding.schema_context = context;
+            binding.literal_data = l.ty == null and literalData(l.value, 0);
+        }
+        const fields = l.fields orelse return;
+        const known = context orelse return;
+        for (fields) |field| {
+            if (field.target != .name) continue;
+            const bound = field.target.name orelse continue;
+            const binding = lastNamed(scope, bound) orelse continue;
+            binding.schema_context = try self.fieldContext(known, field.name);
+        }
+    }
+
+    fn provideReceiverContext(self: *Checker, receiver: *const ast.Expr, name: []const u8, args: []const *ast.Expr) error{OutOfMemory}!void {
+        const push = std.mem.eql(u8, name, "push") and args.len == 1;
+        const extend = std.mem.eql(u8, name, "extend") and args.len == 1;
+        const set = std.mem.eql(u8, name, "set") and args.len == 2;
+        if (!push and !extend and !set) return;
+        const stored = args[args.len - 1];
+        const context = (try self.declaredContext(receiver, 0)) orelse {
+            const target = unparen(receiver);
+            if (target.kind != .name) return;
+            const binding = self.lookup(target.kind.name) orelse return;
+            if (binding.literal_data and unparen(stored).kind == .call) try self.uncontextual_constructors.put(self.arena, unparen(stored).id, {});
+            return;
+        };
+        if (extend) return self.provideSchemaContext(stored, context);
+        const shape = try self.schemaShape(context);
+        if (push and shape == .list) try self.provideSchemaContext(stored, shape.list);
+        if (set and shape == .map) try self.provideSchemaContext(stored, shape.map);
+    }
+
+    fn provideFieldContexts(self: *Checker, index: u32, variables: []const Type, applied: []const SchemaArgument, schema: []const SchemaField, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const declaration = self.type_decls.items[index];
+        const syntax = declaration.stmt.kind.type_decl;
+        const arguments = try self.arena.alloc(SchemaArgument, variables.len);
+        for (variables, arguments, 0..) |variable, *argument, i| argument.* = .{ .ty = variable, .context = if (i < applied.len) applied[i].context else null };
+        const own = try self.arena.create(SchemaContext);
+        if (syntax.value.record != null) {
+            const names = try self.arena.alloc(*ast.TypeExpr, syntax.parameters.len);
+            for (syntax.parameters, names) |parameter, *item| {
+                item.* = try self.arena.create(ast.TypeExpr);
+                item.*.* = .{ .name = parameter, .span = syntax.name_span, .args = &.{} };
+            }
+            const self_syntax = try self.arena.create(ast.TypeExpr);
+            self_syntax.* = .{ .name = syntax.name, .span = syntax.name_span, .args = names };
+            own.* = .{ .syntax = self_syntax, .module = declaration.module, .parameters = syntax.parameters, .arguments = arguments };
+        } else own.* = .{ .syntax = syntax.value, .module = declaration.module, .parameters = syntax.parameters, .arguments = arguments };
+        for (args, 0..) |arg, i| {
+            if (i >= schema.len or arg.kind == .named_spread) break;
+            if (try self.fieldContext(own, schema[i].name)) |context| try self.provideSchemaContext(arg, context);
+        }
+        for (named) |arg| if (try self.fieldContext(own, arg.name)) |context| try self.provideSchemaContext(arg.value, context);
+    }
+
     fn aliasedSchema(self: *Checker, value: *const ast.TypeExpr) ?[]const SchemaField {
         if (value.args.len != 0) return self.specialized_schema;
         if (value.module != null or value.optional) return null;
@@ -4562,7 +4825,8 @@ const Checker = struct {
         const saved_narrowings = self.narrowings;
         const saved_narrowing_marks = self.narrowing_marks;
         const saved_list_expected = self.list_expected;
-        const saved_constructor_annotation = self.constructor_annotation;
+        const saved_enclosing_constructors = self.enclosing_constructors;
+        const saved_pending_constructors = self.pending_constructors;
         const saved_expression_depth = self.expression_depth;
         const saved_literal_inference = self.literal_inference;
         const saved_variant_expected = self.variant_expected;
@@ -4573,14 +4837,16 @@ const Checker = struct {
             self.narrowings = saved_narrowings;
             self.narrowing_marks = saved_narrowing_marks;
             self.list_expected = saved_list_expected;
-            self.constructor_annotation = saved_constructor_annotation;
+            self.enclosing_constructors = saved_enclosing_constructors;
+            self.pending_constructors = saved_pending_constructors;
             self.expression_depth = saved_expression_depth;
             self.literal_inference = saved_literal_inference;
             self.variant_expected = saved_variant_expected;
             self.hoisting = saved_hoisting;
         }
         self.list_expected = null;
-        self.constructor_annotation = null;
+        self.enclosing_constructors = .empty;
+        self.pending_constructors = .empty;
         self.expression_depth = 0;
         self.literal_inference = null;
         self.variant_expected = null;
@@ -4712,6 +4978,7 @@ const Checker = struct {
             try self.checkBindingName(param.name, param.span);
             try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = param.name, .ref = .{ .local = @intCast(position) }, .ty = ty, .mutable = false });
             if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].failed_constructor_default = true;
+            if (param.ty) |annotation| self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].schema_context = try self.annotationContext(annotation, info.module);
         }
         try self.checkBody(func.body, info.ret);
         if (self.ctx.inferred_pure) {
@@ -5597,6 +5864,7 @@ const Checker = struct {
                 self.return_expression = .{ .id = stmt.kind.expr.id, .expected = ret };
                 defer self.return_expression = saved_return_expression;
                 self.expectCollectType(stmt.kind.expr, ret);
+                try self.provideReturnContext(stmt.kind.expr);
                 if (stmt.kind.expr.kind == .recovery and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .variant or stmt.kind.expr.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
@@ -5850,6 +6118,7 @@ const Checker = struct {
             else => return self.unsupported(stmt.span, "this statement in a try block"),
         };
         try self.checkStmtInner(stmt);
+        if (stmt.kind == .let) try self.noteBindingContext(stmt);
         _ = try self.refuseDepth(stmt.span);
     }
 
@@ -6000,27 +6269,7 @@ const Checker = struct {
                         }
                     }
                 }
-                const saved_constructor_annotation = self.constructor_annotation;
-                defer self.constructor_annotation = saved_constructor_annotation;
-                if (l.ty) |annotation| {
-                    const value = unparen(l.value);
-                    if (annotation.module == null and !annotation.optional and value.kind == .call) {
-                        if (self.module_types[self.module].get(value.kind.call.callee)) |decl| {
-                            const syntax = self.type_decls.items[decl].stmt.kind.type_decl;
-                            if (syntax.parameters.len != 0) {
-                                var arguments: ?[]const Type = null;
-                                if (std.mem.eql(u8, value.kind.call.callee, annotation.name) and annotation.args.len == syntax.parameters.len) {
-                                    const resolved = try self.arena.alloc(Type, annotation.args.len);
-                                    for (annotation.args, resolved) |arg, *out| out.* = try self.resolveType(arg);
-                                    arguments = resolved;
-                                } else if (try self.genericOrigin(annotation)) |origin| {
-                                    if (std.mem.eql(u8, origin.name, syntax.name)) arguments = origin.args;
-                                }
-                                self.constructor_annotation = .{ .expr = value.id, .decl = decl, .args = arguments };
-                            }
-                        }
-                    }
-                }
+                if (l.ty) |annotation| try self.provideSchemaContext(l.value, try self.annotationContext(annotation, self.module));
                 self.list_expected = if (context_value) null else early;
                 if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = early;
                 const diagnostics_start = self.diags.items.items.len;
@@ -6532,6 +6781,7 @@ const Checker = struct {
                     defer self.ctx.callback_tail = saved_tail;
                     if ((self.ctx.inferred_proc or self.ctx.inferred_pure) and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
                     self.expectCollectType(v, self.ctx.ret);
+                    try self.provideReturnContext(v);
                     try self.expectInferredReturnCollection(v);
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
@@ -11400,6 +11650,7 @@ const Checker = struct {
     }
 
     fn plainMethodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        try self.provideReceiverContext(m.receiver, m.name, m.args);
         if (!propagated and freshMapSet(e) and self.lookup("map") == null and !self.module_types[self.module].contains("map") and
             (expected == null or self.facts.table.desc(expected.?) != .map)) {
             try self.redundantParens(m.receiver, .postfix);
@@ -15968,16 +16219,18 @@ const Checker = struct {
         for (variables) |*variable| variable.* = try self.solver.fresh(e.span);
         var explicitly_grounded = false;
         var missing_context = false;
-        if (self.constructor_annotation) |annotation| {
-            if (annotation.expr == e.id and annotation.decl == index) {
-                if (annotation.args) |arguments| {
-                    if (arguments.len == variables.len) {
-                        explicitly_grounded = true;
-                        for (variables, arguments) |variable, arg| try self.unifyTypes(variable, arg, e.span);
-                    }
-                } else missing_context = true;
-            }
-        }
+        var applied: []const SchemaArgument = &.{};
+        if (variables.len != 0) if (self.schema_contexts.get(e.id)) |context| {
+            const shape = try self.schemaShape(context);
+            if (shape == .application and shape.application.declaration == index) {
+                applied = shape.application.arguments;
+                explicitly_grounded = true;
+                for (variables, applied) |variable, argument| {
+                    if (self.facts.table.isOpen(argument.ty)) explicitly_grounded = false;
+                    try self.unifyTypes(variable, argument.ty, e.span);
+                }
+            } else missing_context = true;
+        };
         for (args) |arg| if (arg.kind == .spread) {
             _ = try self.checkExpr(arg.kind.spread);
             try self.unsupported(arg.span, "argument spreads");
@@ -16020,6 +16273,14 @@ const Checker = struct {
                 break :outer;
             }
         }
+        try self.provideFieldContexts(index, variables, applied, schema, args, named);
+        const pending_start = self.pending_constructors.items.len;
+        defer if (self.enclosing_constructors.items.len == 0) self.pending_constructors.shrinkRetainingCapacity(pending_start);
+        if (variables.len != 0) try self.enclosing_constructors.append(self.arena, variables);
+        var enclosing = variables.len != 0;
+        defer if (enclosing) {
+            _ = self.enclosing_constructors.pop();
+        };
         const filled = try self.arena.alloc(?ArgSource, schema.len);
         @memset(filled, null);
         for (args, 0..) |arg, i| {
@@ -16058,12 +16319,85 @@ const Checker = struct {
             const message = try self.diags.fmt("missing required constructor field `{s}`", .{f.name});
             try self.err("check.record-constructor", message, e.span, message);
         }
+        if (enclosing) {
+            _ = self.enclosing_constructors.pop();
+            enclosing = false;
+        }
+        const pending: PendingConstructor = .{ .expression = e, .declaration = index, .variables = variables, .schema = schema, .filled = filled, .args = args, .named = named, .ty = ty };
+        if (try self.awaitsEnclosingConstructor(variables)) {
+            try self.pending_constructors.append(self.arena, pending);
+            return self.solver.substitute(ty, &.{}, &.{});
+        }
+        if (self.pending_constructors.items.len != pending_start and self.diags.items.items.len != diagnostic_start) return .poison;
+        var inner_failed = false;
+        for (self.pending_constructors.items[pending_start..]) |inner| {
+            const finished = try self.finishConstructor(inner, false, false, self.diags.items.items.len);
+            if (finished == .poison) inner_failed = true;
+            self.facts.types[inner.expression.id] = finished;
+        }
+        const own_start = if (self.pending_constructors.items.len == pending_start) diagnostic_start else self.diags.items.items.len;
+        const result = try self.finishConstructor(pending, explicitly_grounded, missing_context, own_start);
+        if (result == .poison or inner_failed) return .poison;
+        self.pending_constructors.shrinkRetainingCapacity(pending_start);
+        if (variables.len != 0) for (args) |arg| try self.settleArgumentTypes(arg, 0);
+        if (variables.len != 0) for (named) |arg| try self.settleArgumentTypes(arg.value, 0);
+        return result;
+    }
+
+    fn awaitsEnclosingConstructor(self: *Checker, variables: []const Type) error{OutOfMemory}!bool {
+        if (variables.len == 0 or self.enclosing_constructors.items.len == 0) return false;
+        var open: std.ArrayList(Type) = .empty;
+        for (variables) |variable| try self.solver.collect(try self.solver.substitute(variable, &.{}, &.{}), &open);
+        if (open.items.len == 0) return false;
+        for (open.items) |variable| {
+            const owned = owned: for (self.enclosing_constructors.items) |outer| {
+                for (outer) |candidate| if (self.solver.occurs(variable, try self.solver.substitute(candidate, &.{}, &.{}))) break :owned true;
+            } else false;
+            if (!owned) return false;
+        }
+        return true;
+    }
+
+    fn settleArgumentTypes(self: *Checker, expression: *const ast.Expr, depth: u32) error{OutOfMemory}!void {
+        if (depth > types.max_type_depth) return;
+        const recorded = self.facts.types[expression.id];
+        if (self.facts.table.isOpen(recorded)) self.facts.types[expression.id] = try self.solver.substitute(recorded, &.{}, &.{});
+        switch (expression.kind) {
+            .paren => |inner| try self.settleArgumentTypes(inner, depth + 1),
+            .list => |items| for (items) |item| try self.settleArgumentTypes(item, depth + 1),
+            .record => |fields| for (fields) |field| try self.settleArgumentTypes(field.value, depth + 1),
+            .map => |entries| for (entries) |entry| switch (entry) {
+                .pair => |pair| {
+                    try self.settleArgumentTypes(pair.key, depth + 1);
+                    try self.settleArgumentTypes(pair.value, depth + 1);
+                },
+                .field => |field| try self.settleArgumentTypes(field.value, depth + 1),
+                .spread => |spread| try self.settleArgumentTypes(spread.value, depth + 1),
+            },
+            .call => |call| {
+                for (call.args) |arg| try self.settleArgumentTypes(arg, depth + 1);
+                for (call.named) |arg| try self.settleArgumentTypes(arg.value, depth + 1);
+            },
+            else => {},
+        }
+    }
+
+    fn finishConstructor(self: *Checker, pending: PendingConstructor, explicitly_grounded: bool, missing_context: bool, diagnostic_start: usize) error{OutOfMemory}!Type {
+        const e = pending.expression;
+        const declaration = self.type_decls.items[pending.declaration].stmt.kind.type_decl;
+        const variables = pending.variables;
+        const schema = pending.schema;
+        const filled = pending.filled;
+        const args = pending.args;
+        const named = pending.named;
+        const ty = pending.ty;
         for (variables, declaration.parameters) |variable, parameter| {
             const resolved = try self.solver.substitute(variable, &.{}, &.{});
             if (self.facts.table.isOpen(resolved) and try self.constructorTypeAnchored(resolved)) continue;
             if (self.facts.table.isOpen(resolved) or resolved == .poison or (resolved == .null and !explicitly_grounded)) {
                 if (self.diags.items.items.len != diagnostic_start) return .poison;
-                if (missing_context or self.expression_depth > 1 or (!self.ctx.in_default and self.ctx.func != null and self.facts.table.view().isRecord(self.ctx.ret))) {
+                const proven_phantom = self.uncontextual_constructors.contains(e.id) and !self.solver.occurs(self.solver.resolve(variable), try self.solver.substitute(ty, &.{}, &.{}));
+                if (!proven_phantom and (missing_context or self.expression_depth > 1 or (!self.ctx.in_default and self.ctx.func != null and self.facts.table.view().isRecord(self.ctx.ret)))) {
                     try self.unsupported(e.span, "a generic constructor requiring enclosing type context");
                     return .poison;
                 }
@@ -16865,6 +17199,7 @@ const Checker = struct {
             try self.facts.expanded_calls.put(self.arena, e.id, flattened);
             return self.checkCall(e, index, flattened, named, contract, expected_result);
         }
+        if (contract == null) try self.provideParameterContexts(index, args, named);
         var info = self.facts.funcs[index];
         if (info.decl.kind == .stream) {
             if (self.ctx.kind == .pure) {
@@ -19949,6 +20284,30 @@ fn isNullList(expression: *const ast.Expr) bool {
 }
 
 const SetConstructor = enum { empty, from };
+
+fn lastNamed(bindings: []Binding, name: []const u8) ?*Binding {
+    var i = bindings.len;
+    while (i != 0) {
+        i -= 1;
+        if (std.mem.eql(u8, bindings[i].name, name)) return &bindings[i];
+    }
+    return null;
+}
+
+fn literalData(expression: *const ast.Expr, depth: u32) bool {
+    if (depth > types.max_type_depth) return false;
+    return switch (expression.kind) {
+        .int, .uint, .float, .string, .boolean, .null, .path, .bytes, .duration => true,
+        .paren => |inner| literalData(inner, depth + 1),
+        .list => |items| for (items) |item| {
+            if (!literalData(item, depth + 1)) break false;
+        } else true,
+        .record => |fields| for (fields) |field| {
+            if (!literalData(field.value, depth + 1)) break false;
+        } else true,
+        else => false,
+    };
+}
 
 fn setConstructor(expression: *const ast.Expr) ?SetConstructor {
     const e = unparen(expression);
