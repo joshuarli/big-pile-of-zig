@@ -174,15 +174,6 @@ Next: 161
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-160 · P2 · zxsh accepts a parenthesized pipeline method call as a command argument
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/parser.zig command argument parsing (parseCommand args); reproduction: `let xs = ["a", "b", "c"]` then `print (xs |> drop(1)).join("")`
-- **Problem:** Rust XSH at the pinned target rejects `print (xs |> drop(1)).join("")` with parse.command-call-expr (exit 2). zxsh, on main before and after the z2 pipe slice, runs it and prints `bc`. zxsh accepts a program Rust rejects, which the compatibility rule forbids.
-- **Recommendation:** Reject a call or method postfix applied to a parenthesized command argument with parse.command-call-expr at Rust's span, and add the reproduction as a parity case.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
