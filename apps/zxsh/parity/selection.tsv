@@ -2407,3 +2407,5 @@ local/record-pattern-annotation-copy	local:cases/record-pattern-annotation-copy.
 local/record-pattern-guard-reject	local:cases/record-pattern-guard-reject.xsh	[]
 local/map-iteration-snapshot	local:cases/map-iteration-snapshot.xsh	[]
 local/generic-comprehension-map-values	local:cases/generic-comprehension-map-values.xsh	[]
+local/inferred-record-copy	local:cases/inferred-record-copy.xsh	[]
+local/inferred-record-copy-missing	local:cases/inferred-record-copy-missing.xsh	[]
