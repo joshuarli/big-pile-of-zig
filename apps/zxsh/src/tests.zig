@@ -7300,3 +7300,29 @@ test "inferred emptiness checks multiple container representations" {
         .rejected => |result| try testing.expect(result.diagnostics.len != 0),
     }
 }
+
+test "inferred values in optional record fields retain deferred constraints" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\type Options = {output: Str?, tries: Int}
+        \\pure number(text: Str) -> Int { text.byte_len() }
+        \\pure make(value) -> Options {
+        \\  let options: Options = {output: value, tries: 1}
+        \\  {...options, tries: number(value)}
+        \\}
+        \\pure box(value) -> Options { let options: Options = {output: value, tries: 1}; options }
+        \\assert make("xyz").tries == 3
+        \\assert make("xyz").output == "xyz"
+        \\assert box(null).output == null
+        \\assert box("yes").output == "yes"
+    ;
+    const program = try zxsh.prepare(state.allocator(), "optional-field.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    const invalid = "type Options = {output: Str?, tries: Int}\npure box(value) -> Options { let options: Options = {output: value, tries: 1}; options }\nprint \"before\"\nlet _ = box(7)\n";
+    switch (try zxsh.prepare(state.allocator(), "invalid.xsh", invalid, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+    }
+}

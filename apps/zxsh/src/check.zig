@@ -15083,7 +15083,11 @@ const Checker = struct {
             if (!scope.subject_on_left or self.solver.resolve(scope.source) != self.solver.resolve(actual)) return false;
             return self.recordNullableStore(.{ .destination = want, .value = actual, .span = arg.span, .kind = .nullable_branch });
         }
-        return if (site == .parameter) self.recordNullableStore(.{ .destination = want, .value = actual, .span = arg.span, .kind = .nullable_parameter }) else false;
+        return switch (site) {
+            .parameter => self.recordNullableStore(.{ .destination = want, .value = actual, .span = arg.span, .kind = .nullable_parameter }),
+            .expression => self.recordNullableStore(.{ .destination = want, .value = actual, .span = arg.span, .kind = .nullable_local }),
+            else => false,
+        };
     }
 
     fn checkArgType(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite) error{OutOfMemory}!Type {
@@ -15126,7 +15130,7 @@ const Checker = struct {
                     } else unreachable;
                     const present = self.facts.table.view().present(field_type);
                     const numeric = present == .uint or (present == .int and self.facts.table.view().isOptional(field_type));
-                    const actual = if (numeric) blk: {
+                    const raw_actual = if (numeric) blk: {
                         const found = try self.checkExpr(field.value);
                         const converted = (present == .uint and found == .int) or (present == .int and found == .uint);
                         if (self.facts.table.isOpen(found)) {
@@ -15138,9 +15142,11 @@ const Checker = struct {
                         } else if (!converted) try self.mismatch(field.value.span, field_type, found);
                         break :blk found;
                     } else try self.checkArgType(field.value, field_type, .expression);
+                    const actual = try self.solver.substitute(raw_actual, &.{}, &.{});
                     const converted = !self.facts.table.assignable(actual, field_type) and ((present == .uint and actual == .int) or (present == .int and actual == .uint));
                     const record_conversion = self.facts.table.view().recordUintConvertible(actual, field_type);
-                    const accepted = self.facts.table.assignable(actual, field_type) or converted or record_conversion;
+                    const deferred_optional = self.facts.table.desc(actual) == .variable and self.facts.table.view().isOptional(field_type);
+                    const accepted = self.facts.table.assignable(actual, field_type) or converted or record_conversion or deferred_optional;
                     try actual_fields.append(self.arena, .{ .name = field.name, .ty = if (accepted) field_type else actual });
                     const input = if (converted or (record_conversion and actual != field_type)) actual else self.facts.uint_record_inputs.get(field.value.id) orelse if (accepted) field_type else actual;
                     try input_fields.append(self.arena, .{ .name = field.name, .ty = input });
