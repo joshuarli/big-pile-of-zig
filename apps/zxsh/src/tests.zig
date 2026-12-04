@@ -6524,7 +6524,7 @@ test "the verifier rejects invalid random byte instructions" {
     {
         var changed = try Mutable.init(arena, program);
         changed.code[changed.find(0, .random_bytes)].span = @intCast(program.spans.len);
-        try expectRejected(arena, changed.program(), "bad random bytes");
+        try expectRejected(arena, changed.program(), "span index out of bounds");
     }
 }
 
