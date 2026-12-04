@@ -7329,3 +7329,32 @@ test "inferred null guarded projections close only branch-local types" {
         .rejected => |result| try testing.expect(result.diagnostics.len != 0),
     }
 }
+
+test "inferred guarded Result fields retain nested completion and failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\type Row = {name: Str}
+        \\proc retained(row, value) { let _ = row?.name; value }
+        \\let ok: Result[Row, Str] = Ok({name: "demo"})
+        \\let failure: Result[Row, Str] = Err("outer")
+        \\let nested: Result[Result[Row, Str], Str] = Ok(Err("inner"))
+        \\assert retained(ok, Err("inner")) == nested
+        \\assert nested == retained(ok, Err("inner"))
+        \\let failed: Result[Result[Row, Str], Str] = Err("outer")
+        \\assert retained(failure, Err("inner")) == failed
+    ;
+    const program = try zxsh.prepare(arena, "guarded-result.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    const invalid = [_][]const u8{
+        "proc retained(row, value) { let _ = row?.name; value }\nprint \"before\"\nlet row: Result[Int, Str] = Ok(7)\nlet _ = retained(row, 1)\n",
+        "type Row = {name: Str}\nproc retained(row, value) { let _ = row?.name; value }\nlet row: Result[Row, Str] = Ok({name: \"demo\"})\nlet nested: Result[Result[Int, Str], Str] = Ok(Err(\"inner\"))\nprint \"before\"\nassert retained(row, Err(\"inner\")) == nested\nassert retained(row, Err(7)) == nested\n",
+        "type Row = {name: Str}\nproc retained(row) { let _ = row?.name; let other: Result[Int, Str] = Ok(7); other? }\nprint \"before\"\nlet row: Result[Row, Str] = Ok({name: \"demo\"})\nlet _ = retained(row)\n",
+    };
+    for (invalid) |text| switch (try zxsh.prepare(arena, "invalid.xsh", text, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+    };
+}
