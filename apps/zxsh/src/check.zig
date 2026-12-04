@@ -548,7 +548,7 @@ const OperatorRequirement = union(enum) {
     guarded_field: struct { field_type: Type, declared: Type, span: Span },
     fallback: FallbackRequirement,
     path_operand: struct { value: Type, span: Span },
-    receiver_method: struct { receiver: Type, method: ReceiverMethod, span: Span },
+    receiver_method: struct { receiver: Type, method: ReceiverMethod, span: Span, guarded: bool = false },
     byte_at: struct { receiver: Type, index: Type, span: Span },
     pipeline_key: struct { item: Type, span: Span, domain: PipelineKeyDomain },
     table_rows: TableRowsRequirement,
@@ -699,6 +699,7 @@ pub const Facts = struct {
     generic_constructors: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
     guarded_displays: std.AutoHashMapUnmanaged(u32, void) = .empty,
     inferred_methods: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
+    guarded_inferred_methods: std.AutoHashMapUnmanaged(u32, void) = .empty,
     null_guard_tests: std.AutoHashMapUnmanaged(u32, NullGuardTest) = .empty,
     null_effect_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -4554,7 +4555,7 @@ const Checker = struct {
                 .guarded_field => |field| try self.checkGuardedFieldRequirement(field.field_type, field.declared, field.span),
                 .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
                 .path_operand => |value| try self.checkPathOperand(value.value, value.span),
-                .receiver_method => |method| try self.checkReceiverMethod(method.receiver, method.method, method.span),
+                .receiver_method => |method| try self.checkReceiverMethod(method.receiver, method.method, method.span, method.guarded),
                 .byte_at => |byte| try self.checkByteAtRequirement(byte.receiver, byte.index, byte.span),
                 .pipeline_key => |key| try self.checkPipelineKey(key.domain, key.item, key.span, .stage),
                 .table_rows => |rows| try self.checkTableRows(rows, .stage),
@@ -9984,14 +9985,23 @@ const Checker = struct {
                     self.facts.builtins[e.id] = method.builtin();
                     return if (method.preservesReceiver()) receiver else .int;
                 }
-                if (self.facts.table.desc(receiver) == .variable and !try self.inferredPresence(m.receiver)) {
+                if (self.facts.table.desc(receiver) == .variable) {
                     if (self.ctx.func) |function| {
                         const info = &self.facts.funcs[function];
                         if (info.signature == .active) {
+                            const guarded = try self.inferredPresence(m.receiver);
+                            if (guarded) {
+                                if (method != .parent and method != .normalize) return self.unsupportedTypeExpr(e, "this inferred guarded method");
+                                const scope = self.scoped_null_guard orelse return self.unsupportedTypeExpr(e, "this inferred guarded method");
+                                if (scope.function != function or self.solver.resolve(scope.source) != self.solver.resolve(receiver)) return self.unsupportedTypeExpr(e, "this inferred guarded method");
+                                try self.facts.null_guard_tests.put(self.arena, scope.condition, scope.comparison);
+                                try self.facts.guarded_inferred_methods.put(self.arena, e.id, {});
+                            }
                             try info.operator_requirements.append(self.arena, .{ .receiver_method = .{
                                 .receiver = receiver,
                                 .method = method,
                                 .span = m.receiver.span,
+                                .guarded = guarded,
                             } });
                             try self.facts.inferred_methods.put(self.arena, e.id, method.builtin());
                             return if (method.preservesReceiver()) receiver else .int;
@@ -11867,6 +11877,10 @@ const Checker = struct {
                 },
             };
             break :blk .{ matched, alternative };
+        };
+        if (contextual == null) if (try self.guardOptionalResult(i.cond, then, otherwise, stmt.span)) |guarded_result| {
+            try self.facts.value_ifs.put(self.arena, stmt, guarded_result);
+            return guarded_result;
         };
         if (position == .proc_completion and (then == .unit or otherwise == .unit) and then != otherwise) {
             const value = if (then == .unit) otherwise else then;
@@ -15206,7 +15220,7 @@ const Checker = struct {
             return false;
         }
         if (requirement.selection == .guarded_optional) {
-            try self.unifyTypes(expected, try self.facts.table.optional(self.arena, receiver), at);
+            try self.unifyTypes(expected, receiver, at);
             return true;
         }
         if (requirement.selection == .fallback_constructor) {
@@ -15546,6 +15560,7 @@ const Checker = struct {
                 .receiver = try self.solver.substitute(method.receiver, variables, replacements),
                 .method = method.method,
                 .span = method.span,
+                .guarded = method.guarded,
             } },
             .extrema_item => |value| .{ .extrema_item = .{
                 .item = try self.solver.substitute(value.item, variables, replacements),
@@ -15595,7 +15610,7 @@ const Checker = struct {
             .guarded_field => |field| self.checkGuardedFieldRequirement(field.field_type, field.declared, at),
             .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
             .path_operand => |value| self.checkPathOperand(value.value, at),
-            .receiver_method => |method| self.checkReceiverMethod(method.receiver, method.method, at),
+            .receiver_method => |method| self.checkReceiverMethod(method.receiver, method.method, at, method.guarded),
             .byte_at => |byte| self.checkByteAtRequirement(byte.receiver, byte.index, at),
             .pipeline_key => |key| self.checkPipelineKey(key.domain, key.item, at, .application),
             .table_rows => |rows| self.checkTableRows(rows, .{ .application = .{ .call = at } }),
@@ -15770,8 +15785,10 @@ const Checker = struct {
         return false;
     }
 
-    fn checkReceiverMethod(self: *Checker, receiver: Type, method: ReceiverMethod, at: Span) error{OutOfMemory}!bool {
-        if (method.accepts(receiver, self.facts.table.view()) or receiver == .poison) return true;
+    fn checkReceiverMethod(self: *Checker, receiver: Type, method: ReceiverMethod, at: Span, guarded: bool) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        const present = if (guarded) view.present(receiver) else receiver;
+        if ((guarded and receiver == .null) or method.accepts(present, view) or receiver == .poison) return true;
         const message = try self.diags.fmt("callable application requirement failed: {s} has no canonical result for {s}", .{ method.schemeName(), try self.typeName(receiver) });
         try self.err("check.callable-mismatch", message, at, message);
         return false;
