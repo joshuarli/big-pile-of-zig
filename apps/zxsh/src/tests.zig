@@ -66,6 +66,41 @@ test "inferred local stores preserve the collection item contract" {
     try testing.expectEqualStrings("zxsh.unsupported", separate.rejected.diagnostics[0].code);
 }
 
+test "inferred stream callbacks run lazily and retain effect bounds" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\proc apply(transform, value) { transform(value) }
+        \\stream each(transform, value) { yield apply(transform, value) }
+        \\proc observe(value: Str) [io, error] -> Result[Str] { print "callback"; Ok(value) }
+        \\let source = each(value: "demo", transform: observe)
+        \\print "before"
+        \\let values = source |> collect()
+        \\assert values == [Ok("demo")]
+        \\print "after"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("before\ncallback\nafter\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const cases = [_]struct { source: []const u8, code: []const u8 }{
+        .{
+            .source = "proc apply(f, v) { f(v) }\nstream each(f, v) { yield apply(f, v) }\nproc observe(v: Int) [io, error] -> Result[Int] { print \"callback\"; Ok(v) }\nproc forbidden() [error] { let values = each(observe, 2) |> collect(); let _ = values }\nprint \"must not run\"\nforbidden()\n",
+            .code = "check.effect-violation",
+        },
+        .{
+            .source = "proc apply(f, v) { f(v) }\nstream each(f, v) { yield apply(f, v) }\npure increment(v: Int) -> Int { v + 1 }\nprint \"must not run\"\nlet values = each(increment, \"bad\") |> collect()\n",
+            .code = "check.callable-mismatch",
+        },
+    };
+    for (cases) |case| {
+        const result = try zxsh.prepare(arena, "bad-stream-callback.xsh", case.source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqualStrings(case.code, result.rejected.diagnostics[0].code);
+    }
+}
+
 const CancelFileIo = struct {
     stage: enum { open, read, create, stat, timestamps },
 
