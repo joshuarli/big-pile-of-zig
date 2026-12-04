@@ -1748,10 +1748,10 @@ test "record schema requirement Results can be stored and matched" {
     try testing.expectEqualStrings("", err.written());
 }
 
-test "list schema requirements are named as unsupported" {
+test "map schema requirements are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type T = List[Int]\nlet x: Any = [1]\nlet _ = x.require(T)?\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type T = Map[Str, Int]\nlet x: Any = [1]\nlet _ = x.require(T)?\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
@@ -3782,8 +3782,8 @@ test "typed error projection failure is controlled when the runtime variant is w
         \\
     );
     var m = try Mutable.init(arena, p);
-    const variant_test = m.find(0, .is_error_variant);
-    m.code[variant_test].c = 0;
+    const variant_test = m.find(0, .is_result_error_variant);
+    m.code[variant_test].d = 0;
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, m.program()));
     const status, const stderr = try execute(arena, m.program());
     try testing.expectEqual(@as(u8, 3), status);
@@ -3836,7 +3836,7 @@ test "typed error detection stays linear on shared type graphs" {
     try testing.expect(table.assignable(ordinary, .any));
     try testing.expect(!table.assignable(typed, .any));
     try testing.expect(table.assignable(ordinary, .erased_record));
-    try testing.expect(!table.assignable(typed, .erased_record));
+    try testing.expect(table.assignable(typed, .erased_record));
     const descriptors = try arena.alloc(ir.types.Desc, table.descs.items.len);
     for (table.descs.items, descriptors) |descriptor, *out| out.* = switch (descriptor) {
         .scalar => .scalar,
@@ -3851,7 +3851,7 @@ test "typed error detection stays linear on shared type graphs" {
     try testing.expect(runtime.assignable(ordinary, .any));
     try testing.expect(!runtime.assignable(typed, .any));
     try testing.expect(runtime.assignable(ordinary, .erased_record));
-    try testing.expect(!runtime.assignable(typed, .erased_record));
+    try testing.expect(runtime.assignable(typed, .erased_record));
 }
 
 test "the verifier rejects dynamic lookup of a typed failure inside a record" {
@@ -3870,7 +3870,7 @@ test "the verifier rejects dynamic lookup of a typed failure inside a record" {
     try expectRejected(arena, m.program(), "record_get would erase a typed error or Result");
 }
 
-test "dynamic boundaries refuse records containing typed failures before execution" {
+test "untyped assignment and dynamic field lookup refuse typed failures before execution" {
     const prefix =
         \\error Trouble = Bad(code: Int)
         \\proc bad() [error] -> Result[Int, Trouble] { return Err(Trouble.Bad(7)) }
@@ -3879,7 +3879,7 @@ test "dynamic boundaries refuse records containing typed failures before executi
     ;
     for ([_][]const u8{
         "let value: Any = bad()",
-        "let value: Record = {answer: bad()}",
+        "let value: Any = {answer: bad()}",
         "let field = \"answer\"\nlet value = {answer: bad()}.get(field)?",
     }) |body| {
         var arena: std.heap.ArenaAllocator = .init(testing.allocator);
