@@ -1015,6 +1015,7 @@ const Context = struct {
     inferred_type: ?Type = null,
     inferred_failure: ?InferredFailure = null,
     inferred_returns: std.ArrayList(InferredReturnCandidate) = .empty,
+    inferred_pure_propagations: std.ArrayList(Span) = .empty,
     callback_failure: ?Type = null,
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
@@ -2428,7 +2429,9 @@ const Checker = struct {
         const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
         const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;
         if (self.ctx.kind == .pure and needs_result) {
-            try self.err("check.try-context", "`?` requires a Result-returning context", span, "`?` requires a Result-returning context");
+            if (self.ctx.inferred_pure and !self.ctx.in_default) {
+                try self.ctx.inferred_pure_propagations.append(self.arena, span);
+            } else try self.err("check.try-context", "`?` requires a Result-returning context", span, "`?` requires a Result-returning context");
         }
         try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
     }
@@ -4233,7 +4236,14 @@ const Checker = struct {
             if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].failed_constructor_default = true;
         }
         try self.checkBody(func.body, info.ret);
-        if (self.ctx.inferred_pure) try self.validateInferredPureReturns(func);
+        if (self.ctx.inferred_pure) {
+            try self.validateInferredPureReturns(func);
+            const inferred = self.solver.resolve(self.ctx.inferred_type orelse .unit);
+            if (inferred != .poison and self.facts.table.desc(inferred) != .result) {
+                const message = "propagation requires a Result return determined by the body; declare a return annotation";
+                for (self.ctx.inferred_pure_propagations.items) |span| try self.err("check.try-context", message, span, message);
+            }
+        }
         if (self.ctx.authored_error) |authored| {
             const success = self.solver.resolve(authored.success);
             if (self.facts.table.desc(success) == .variable) {

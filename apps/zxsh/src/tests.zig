@@ -2374,6 +2374,30 @@ test "enum payloads keep list values when an alias changes" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "inferred pure Result bodies propagate failures after local bindings" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure propagated(value: Str) { let parsed = value.parse_int()?; Ok(parsed) }
+        \\pure nested(value: Str) { if true { let parsed = value.parse_int()?; Ok(parsed) } else { Ok(8) } }
+        \\assert propagated("bad") is Err(_)
+        \\assert nested("bad") is Err(_)
+        \\assert nested("4")? == 4
+        \\print (propagated("4")?)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("4\n", ran.stdout);
+}
+
+test "inferred pure non-Result bodies reject propagation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "t.xsh", "pure parsed(value: Str) { value.parse_int()? }\n", .run);
+    try testing.expect(result == .rejected);
+    try testing.expectEqualStrings("check.try-context", result.rejected.diagnostics[0].code);
+}
+
 const Ran = struct {
     status: u8,
     stdout: []const u8,
