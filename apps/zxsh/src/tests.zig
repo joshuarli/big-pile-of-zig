@@ -2668,31 +2668,69 @@ test "a binding, parameter, loop variable or function named like a standard modu
     }
 }
 
-test "an empty local set only refuses inference when an update supplies its element type" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const cases = [_]struct { tail: []const u8, code: []const u8, message: []const u8 }{
-        .{ .tail = "", .code = "check.local-inference", .message = "the empty set needs an element type" },
-        .{
-            .tail = "  seen = alias.add(1)\n",
-            .code = "zxsh.unsupported",
-            .message = "inferring the element type of a mutable empty set is not supported by zxsh yet",
-        },
-    };
-    for (cases) |case| {
-        const source = try std.fmt.allocPrint(arena, "proc inspect() -> Unit {{\n  var seen = set.empty()\n  let alias = seen\n{s}}}\n", .{case.tail});
-        switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
-            .program => return error.TestUnexpectedResult,
-            .rejected => |r| {
-                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
-                const diagnostic = r.diagnostics[0];
-                try testing.expectEqualStrings(case.code, diagnostic.code);
-                try testing.expectEqualStrings(case.message, diagnostic.message);
-                try testing.expectEqualStrings("set.empty()", source[diagnostic.span.start..diagnostic.span.end]);
-            },
-        }
-    }
+test "a mutable empty local set takes its element type from later stores" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure gather(words: List[Str], branch: Bool) -> Str {
+        \\  var seen = set.empty()
+        \\  let before = seen
+        \\  if branch and before.is_empty() { seen = seen.add("branch") }
+        \\  for word in words { seen = seen.add(word) }
+        \\  f"{before.len()} {seen.to_list().join(",")}"
+        \\}
+        \\proc replaced() -> Int {
+        \\  var seen = set.empty()
+        \\  seen = set.from([1, 2])
+        \\  seen.len()
+        \\}
+        \\proc returned() -> Set[Str] {
+        \\  var seen = set.empty()
+        \\  seen
+        \\}
+        \\print ${gather(["one", "two", "one"], true)}
+        \\print ${gather([], false)} ${replaced()} ${returned().len()}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("0 branch,one,two\n0  2 0\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectFirstCode(arena, "proc f() {\n  var seen = set.empty()\n  seen = seen.add(\"a\")\n  seen = seen.add(1)\n}\n", "check.type-mismatch");
+    try expectFirstCode(arena, "proc f() {\n  var seen = set.empty()\n  seen = seen.add(1.5)\n}\n", "check.set-element-type");
+    for ([_][]const u8{
+        "proc f() { var seen = set.empty(); let copy = seen }\n",
+        "proc f() -> Int { var seen = set.empty(); seen.len() }\n",
+        "proc f() { let seen = set.empty() }\n",
+        "var seen = set.empty()\n",
+    }) |source| try expectFirstCode(arena, source, "check.local-inference");
+    for ([_][]const u8{
+        "pure f(x) -> Int { var seen = set.empty(); seen = seen.add(x); seen.len() }\nprint ${f(1)}\n",
+    }) |source| try expectRefusedSource(arena, source);
+}
+
+test "membership in an empty local collection fixes its element type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\proc distinct(words: List[Str]) -> List[Str] {
+        \\  var values = []
+        \\  for word in words { if word not in values { values = values.push(word) } }
+        \\  values
+        \\}
+        \\proc seen_numbers() -> Int {
+        \\  var seen = set.empty()
+        \\  for number in [1, 2, 1] { if number not in seen { seen = seen.add(number) } }
+        \\  seen.len()
+        \\}
+        \\print ${distinct(["b", "a", "b"]).join(",")} ${seen_numbers()}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("b,a 2\n", ran.stdout);
+    try expectFirstCode(arena, "proc f() -> Int { var v = []; if 1 in v { return 1 }; v += [\"a\"]; v.len() }\n", "check.type-mismatch");
+    try expectRefusedSource(arena, "proc f() -> Int { var v = []; if null in v { return 1 }; v += [\"a\"]; v.len() }\n");
 }
 
 test "a rejected literal, sigil or operator is named by its form" {
