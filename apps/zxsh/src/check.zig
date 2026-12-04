@@ -372,7 +372,7 @@ pub const FuncInfo = struct {
     empty_return_map: ?Type = null,
     dynamic_push_items: std.ArrayList(Type) = .empty,
     dynamic_push_projections: std.ArrayList(struct { item: Type, span: Span }) = .empty,
-    empty_list_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
+    empty_collection_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     guard_requirements: std.ArrayList(GuardRequirement) = .empty,
     guarded_requirements: std.ArrayList(GuardedRequirement) = .empty,
@@ -4692,7 +4692,7 @@ const Checker = struct {
         }
         if (self.ctx.inferred_guarded_result and self.ctx.inferred_failure != null) try self.unsupported(func.body.span, "mixing inferred guarded Result propagation with another failure source");
         info.inferred_failure = self.ctx.inferred_failure;
-        if (info.signature != .active) try self.checkEmptyListInitializers(info, &.{});
+        if (info.signature != .active) try self.checkEmptyCollectionInitializers(info, &.{});
         if (info.signature == .active) {
             if (func.ret == null and func.kind != .stream) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
@@ -5022,7 +5022,7 @@ const Checker = struct {
                 _ = try self.resolveProjection(requirement, receiver, field_types.field_type, .{ .declaration = requirement.span });
             }
         }
-        try self.checkEmptyListInitializers(info, projections.items);
+        try self.checkEmptyCollectionInitializers(info, projections.items);
         const scheme = self.solver.generalize(info.params, info.stream_item orelse info.ret, projections.items) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             error.UnanchoredVariable => {
@@ -5077,7 +5077,7 @@ const Checker = struct {
         if (scheme.variables.len != 0) info.scheme = scheme;
     }
 
-    fn checkEmptyListInitializers(self: *Checker, info: *FuncInfo, projections: []const infer.Solver.Projection) error{OutOfMemory}!void {
+    fn checkEmptyCollectionInitializers(self: *Checker, info: *FuncInfo, projections: []const infer.Solver.Projection) error{OutOfMemory}!void {
         for (info.dynamic_push_items.items) |item| {
             const resolved = try self.solver.substitute(item, &.{}, &.{});
             if (!self.facts.table.isOpen(resolved) and resolved != .any and !self.diags.has()) try self.compactGroundFailure();
@@ -5091,7 +5091,7 @@ const Checker = struct {
                 try self.err("check.dynamic-boundary", message, selection.span, message);
             }
         }
-        if (info.empty_list_initializers.items.len == 0) return;
+        if (info.empty_collection_initializers.items.len == 0) return;
         var anchored: std.ArrayList(Type) = .empty;
         for (info.params) |parameter| try self.solver.collect(parameter, &anchored);
         for (projections) |requirement| try self.solver.collect(requirement.field_type, &anchored);
@@ -5108,7 +5108,14 @@ const Checker = struct {
             if (refused) for (call.arguments) |argument| try self.solver.collect(argument, &deferred);
         }
         var remaining: std.ArrayList(Type) = .empty;
-        for (info.empty_list_initializers.items) |initializer| {
+        for (info.empty_collection_initializers.items) |initializer| {
+            if (self.facts.table.desc(initializer.item) == .map) {
+                const resolved = try self.solver.substitute(initializer.item, &.{}, &.{});
+                const map = self.facts.table.desc(resolved).map;
+                if ((!self.facts.table.isOpen(map.key) and !mapKeyType(map.key)) or map.value == .unit) {
+                    try self.unsupported(initializer.span, "this inferred map type");
+                }
+            }
             remaining.clearRetainingCapacity();
             try self.solver.collect(initializer.item, &remaining);
             for (remaining.items) |variable| {
@@ -5442,6 +5449,7 @@ const Checker = struct {
                     break :blk self.facts.types[stmt.kind.expr.id];
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
+                    if (stmt.kind.expr.kind == .paren and kind == .name) break :blk try self.checkOperand(stmt.kind.expr);
                     const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and self.facts.table.view().isOptional(ret)) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
                     break :blk try self.checkExprExpected(stmt.kind.expr, if (ret == .pure_handle or contextual) ret else null);
@@ -5813,8 +5821,20 @@ const Checker = struct {
                         const info = &self.facts.funcs[function];
                         if (info.signature == .active or l.mutable) {
                             const item = try self.solver.fresh(l.value.span);
-                            try info.empty_list_initializers.append(self.arena, .{ .item = item, .span = l.value.span });
+                            try info.empty_collection_initializers.append(self.arena, .{ .item = item, .span = l.value.span });
                             early = try self.listOf(item);
+                        }
+                    }
+                }
+                if (l.ty == null and l.name != null and l.value.kind == .method and isEmptyMapCall(l.value.kind.method) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
+                    if (self.ctx.func) |function| {
+                        const info = &self.facts.funcs[function];
+                        if (!self.facts.table.isOpen(info.ret) and info.decl.ret != null) {
+                            const key = try self.solver.fresh(l.value.span);
+                            const value = try self.solver.fresh(l.value.span);
+                            const map = try self.facts.table.map(self.arena, key, value);
+                            try info.empty_collection_initializers.append(self.arena, .{ .item = map, .span = l.value.span });
+                            self.empty_map_expected = .{ .id = l.value.id, .ty = map };
                         }
                     }
                 }
@@ -8094,7 +8114,10 @@ const Checker = struct {
                             try self.unsupported(index.index.span, "a UInt map assignment key");
                             return .poison;
                         }
-                        try self.mismatch(index.index.span, descriptor.map.key, actual_key);
+                        if (self.facts.table.isOpen(descriptor.map.key)) {
+                            if (!mapKeyType(actual_key)) return self.unsupportedTypeExpr(index.index, "this inferred map key");
+                            try self.unifyTypes(descriptor.map.key, actual_key, index.index.span);
+                        } else try self.mismatch(index.index.span, descriptor.map.key, actual_key);
                         break :blk descriptor.map.value;
                     }
                     if (!self.isList(current)) {
@@ -8252,7 +8275,10 @@ const Checker = struct {
         } else try self.checkExprExpected(value, if (op == .set and contextual) target_ty else null);
         if (target_ty == .poison or value_ty == .poison) return;
         if (op == .add and self.facts.table.desc(target_ty) == .map) return self.rejectMapAddition(assignment_span, target_ty);
-        if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) {
+        if (op == .set and target.kind == .index and self.facts.table.desc(root_type) == .map and self.facts.table.isOpen(target_ty)) {
+            if (value_ty == .unit or value_ty == .null) return self.unsupported(value.span, "this inferred map value");
+            try self.unifyTypes(target_ty, value_ty, value.span);
+        } else if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) {
             if (op != .set or target.kind != .field) return self.unsupported(stmt.span, "a var store involving an inferred type");
             const function = self.ctx.func orelse return self.unsupported(stmt.span, "a var store involving an inferred type");
             const info = &self.facts.funcs[function];
@@ -10818,7 +10844,7 @@ const Checker = struct {
                 const info = &self.facts.funcs[function];
                 if (!self.ctx.in_default) {
                     const item = try self.solver.fresh(e.span);
-                    try info.empty_list_initializers.append(self.arena, .{ .item = item, .span = e.span });
+                    try info.empty_collection_initializers.append(self.arena, .{ .item = item, .span = e.span });
                     return self.facts.table.list(self.arena, item);
                 }
             }
@@ -11754,7 +11780,7 @@ const Checker = struct {
                 if (push) {
                     const item = self.itemOf(receiver);
                     const actual = try self.checkExpr(m.args[0]);
-                    const open_initializer = if (self.ctx.func) |function| for (self.facts.funcs[function].empty_list_initializers.items) |initializer| {
+                    const open_initializer = if (self.ctx.func) |function| for (self.facts.funcs[function].empty_collection_initializers.items) |initializer| {
                         if (initializer.item == item) break true;
                     } else false else false;
                     if (open_initializer and actual == .any) {
@@ -11775,7 +11801,7 @@ const Checker = struct {
                 }
             }
         }
-        if (self.facts.table.isOpen(receiver) and !(self.isList(receiver) and std.mem.eql(u8, m.name, "len") and m.args.len == 0 and m.named.len == 0 and !propagated)) {
+        if (self.facts.table.isOpen(receiver) and !((self.isList(receiver) or self.facts.table.desc(receiver) == .map) and std.mem.eql(u8, m.name, "len") and m.args.len == 0 and m.named.len == 0 and !propagated)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
             try self.unsupported(e.span, try self.diags.fmt("method `{s}` on an inferred type", .{m.name}));
