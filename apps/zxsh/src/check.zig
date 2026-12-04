@@ -434,6 +434,7 @@ const ReceiverMethod = enum {
     lines,
     find,
     len,
+    byte_len,
 
     fn builtin(method: ReceiverMethod) Builtin {
         return switch (method) {
@@ -444,6 +445,7 @@ const ReceiverMethod = enum {
             .lines => .str_lines,
             .find => .str_find,
             .len => .list_len,
+            .byte_len => .str_byte_len,
         };
     }
 
@@ -453,6 +455,7 @@ const ReceiverMethod = enum {
             .normalize => "PathNormalize",
             .trim, .count_lines, .lines, .find => @tagName(method),
             .len => "Length",
+            .byte_len => "ByteLength",
         };
     }
 
@@ -461,6 +464,7 @@ const ReceiverMethod = enum {
             .parent, .normalize => receiver == .path or receiver == .rel_path,
             .trim, .count_lines, .lines => receiver == .str or receiver == .bytes,
             .find => receiver == .str,
+            .byte_len => receiver == .str,
             .len => receiver == .bytes or switch (table.desc(receiver)) {
                 .list, .nonempty, .map => true,
                 else => false,
@@ -471,7 +475,7 @@ const ReceiverMethod = enum {
     fn preservesReceiver(method: ReceiverMethod) bool {
         return switch (method) {
             .parent, .normalize, .trim => true,
-            .count_lines, .lines, .find, .len => false,
+            .count_lines, .lines, .find, .len, .byte_len => false,
         };
     }
 };
@@ -1008,7 +1012,7 @@ const CollectScope = struct {
     item: ?Type = null,
 };
 
-const InferredFailure = enum { ordinary, string };
+const InferredFailure = enum { ordinary, string, nominal };
 
 const InferredReturnCandidate = struct {
     ty: Type,
@@ -1034,6 +1038,7 @@ const Context = struct {
     inferred_proc: bool = false,
     inferred_type: ?Type = null,
     inferred_failure: ?InferredFailure = null,
+    inferred_nominal_failure: ?Type = null,
     inferred_returns: std.ArrayList(InferredReturnCandidate) = .empty,
     inferred_pure_propagations: std.ArrayList(Span) = .empty,
     callback_failure: ?Type = null,
@@ -4393,6 +4398,11 @@ const Checker = struct {
                             },
                             else => info.ret = try self.facts.table.typedResult(self.arena, inferred, .str),
                         }
+                    } else if (self.ctx.inferred_failure == .nominal) {
+                        const failure = self.ctx.inferred_nominal_failure.?;
+                        if (result == .result or (result == .typed_result and result.typed_result.failure != failure)) {
+                            try self.unsupported(func.body.span, "inferred mixed Result failure types");
+                        } else if (result != .typed_result) info.ret = try self.facts.table.typedResult(self.arena, inferred, failure);
                     } else if (result != .result and result != .typed_result) {
                         info.ret = if (self.ctx.inferred_failure == .ordinary)
                             try self.facts.table.result(self.arena, inferred)
@@ -8132,6 +8142,10 @@ const Checker = struct {
                 if (ty != .result and ty != .typed_result) {
                     const message = "constructor patterns require a Result value";
                     try self.err("check.pattern-type", message, x.pattern, message);
+                } else if (x.literal) |literal| {
+                    const literal_type = try self.checkExpr(literal);
+                    const payload = if (x.payload == .ok) (if (ty == .result) ty.result else ty.typed_result.item) else (if (ty == .result) .poison else ty.typed_result.failure);
+                    if (literal_type != payload) return self.unsupportedTypeExpr(e, "a literal Result pattern for this payload type");
                 } else if (x.payload == .err_facet) {
                     if (ty != .result or types.ErrorFacet.fromName(self.source.slice(x.payload.err_facet)) == null) {
                         return self.unsupportedTypeExpr(e, "this Result error facet");
@@ -10514,8 +10528,14 @@ const Checker = struct {
                         const info = &self.facts.funcs[function];
                         if (info.signature == .active) {
                             const guarded = try self.inferredPresence(m.receiver);
+                            if (method == .byte_len and !guarded) {
+                                try self.unifyTypes(.str, receiver, m.receiver.span);
+                                self.facts.types[m.receiver.id] = .str;
+                                self.facts.builtins[e.id] = .str_byte_len;
+                                return .int;
+                            }
                             if (guarded) {
-                                if (method != .parent and method != .normalize) return self.unsupportedTypeExpr(e, "this inferred guarded method");
+                                if (method != .parent and method != .normalize and method != .byte_len) return self.unsupportedTypeExpr(e, "this inferred guarded method");
                                 const scope = self.scoped_null_guard orelse return self.unsupportedTypeExpr(e, "this inferred guarded method");
                                 if (scope.function != function or self.solver.resolve(scope.source) != self.solver.resolve(receiver)) return self.unsupportedTypeExpr(e, "this inferred guarded method");
                                 try self.facts.null_guard_tests.put(self.arena, scope.condition, scope.comparison);
@@ -12030,7 +12050,13 @@ const Checker = struct {
                 const entry_failure = self.ctx.kind == .entry and !self.ctx.in_defer and !self.ctx.in_default and self.facts.table.desc(result.failure) == .error_family;
                 if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
                     try self.noteInferredFailure(.string, at);
-                } else if (!stream_failure and !entry_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
+                } else if (self.ctx.inferred_proc and !self.ctx.in_default and self.facts.table.desc(result.failure) == .error_family) {
+                    try self.noteInferredFailure(.nominal, at);
+                    if (self.ctx.inferred_nominal_failure) |prior| {
+                        if (prior != result.failure) try self.unsupported(at, "inferred mixed Result failure types");
+                    } else self.ctx.inferred_nominal_failure = result.failure;
+                } else if (!(self.ctx.inferred_proc and !self.ctx.in_default and self.facts.table.desc(result.failure) == .variable and self.ctx.callback_failure == result.failure) and
+                    !stream_failure and !entry_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
                     try self.unsupported(at, "propagating this typed error");
                     return .poison;
                 }
@@ -15374,7 +15400,11 @@ const Checker = struct {
                 self.ctx.callback_failure = failure;
                 break :blk try self.facts.table.typedResult(self.arena, .unit, failure);
             } else try self.facts.table.result(self.arena, .unit),
-            .propagation => try self.facts.table.result(self.arena, try self.solver.fresh(span)),
+            .propagation => if (self.ctx.inferred_proc) blk: {
+                const failure = self.ctx.callback_failure orelse try self.solver.fresh(span);
+                self.ctx.callback_failure = failure;
+                break :blk try self.facts.table.typedResult(self.arena, try self.solver.fresh(span), failure);
+            } else try self.facts.table.result(self.arena, try self.solver.fresh(span)),
         } else try self.solver.fresh(span);
         try info.projection_requirements.append(self.arena, .{
             .types = .{ .receiver = receiver, .field_type = field_type },
@@ -15647,6 +15677,12 @@ const Checker = struct {
                     return .poison;
                 }
             }
+            if (requirement.selection == .list_index and self.facts.table.desc(receiver) == .map and
+                self.facts.table.desc(receiver).map.key == .uint and self.facts.table.desc(info.ret) != .result)
+            {
+                try self.unsupported(call.span, "an inferred UInt map index with this failure type");
+                return .poison;
+            }
             const site: ProjectionSite = switch (requirement.selection) {
                 .field => |field| switch (field.access) {
                     .read => |root| .{ .application = if (root) |ty|
@@ -15887,7 +15923,7 @@ const Checker = struct {
             }
         }
         if ((use == .value and (result_desc == .result or result_desc == .typed_result)) or
-            ((use == .propagation or use == .proc_tail) and result_desc == .typed_result))
+            (use == .proc_tail and result_desc == .typed_result))
         {
             try self.unsupported(call.span, "a Result-returning inferred callback");
             return false;
@@ -15904,7 +15940,7 @@ const Checker = struct {
             .value, .proc_tail => null,
             .pure_statement => if (resolved_result == .unit) null else "Unit",
             .proc_statement => if (result_desc == .result or result_desc == .typed_result) null else "Result[Unit, <type needs an annotation>]",
-            .propagation => if (result_desc == .result) null else "Result[<type needs an annotation>, <type needs an annotation>]",
+            .propagation => if (result_desc == .result or result_desc == .typed_result) null else "Result[<type needs an annotation>, <type needs an annotation>]",
         };
         if (expected) |expected_type| {
             try self.callbackTypeMismatch(call.span, expected_type, resolved_result);
@@ -16185,6 +16221,10 @@ const Checker = struct {
             if (self.facts.table.desc(receiver) == .map) {
                 const key = self.facts.table.desc(receiver).map.key;
                 if (self.mapKeyFits(key, .int)) {
+                    if (key == .uint) {
+                        try self.unifyTypes(expected, self.facts.table.desc(receiver).map.value, at);
+                        return true;
+                    }
                     try self.unsupported(at, "indexing an inferred Map");
                 } else {
                     const message = try self.diags.fmt("callable application requirement failed: operation requires {s}, found Int", .{try self.typeName(key)});

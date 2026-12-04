@@ -376,6 +376,7 @@ pub const Expr = struct {
             value: *Expr,
             payload: union(enum) { ok: ?Span, err: ?Span, err_facet: Span },
             pattern: Span,
+            literal: ?*Expr = null,
         },
     };
 };

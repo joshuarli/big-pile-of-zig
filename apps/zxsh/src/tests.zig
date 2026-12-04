@@ -3914,6 +3914,16 @@ test "the verifier rejects unsigned list checks on other item types" {
     try expectRejected(arena, m.program(), "bad require_uint_list");
 }
 
+test "the verifier rejects unsigned schema propagation outside Result functions" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let values: Map[UInt, Str] = {[0]: \"value\"}\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .require_uint_schema)].c = 1;
+    try expectRejected(arena, m.program(), "bad require_uint_schema");
+}
+
 test "the verifier rejects unsigned record checks on unrelated types" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
