@@ -379,6 +379,8 @@ const ResultFailureKind = enum {
     map_missing,
     index_out_of_bounds,
     cleanup,
+    nul_argv,
+    env_value,
     assertion_failed,
     parse_int,
     parse_uint,
@@ -395,6 +397,8 @@ const ResultFailureKind = enum {
     fn name(self: ResultFailureKind) []const u8 {
         return switch (self) {
             .empty_stream => "empty-stream",
+            .nul_argv => "nul-argv",
+            .env_value => "env-value",
             .missing_field => "missing-field",
             .validation => "validation",
             .module_load => "module-load",
@@ -973,9 +977,12 @@ const Frame = struct {
     recovery: ?Recovery = null,
 };
 
+const SavedEnvironment = struct { previous: ?std.process.Environ.Map };
+
 const Cleanup = union(enum) {
     scope: ?Str,
     resource,
+    environment: *SavedEnvironment,
     action: u32,
     stream: *StreamCursor,
 };
@@ -1509,6 +1516,7 @@ const Machine = struct {
         switch (cleanup) {
             .scope => |label| if (label) |value| self.release(.{ .str = value }),
             .stream => |stream| self.release(.{ .stream = stream }),
+            .environment => |saved| self.restoreEnvironment(saved),
             .action, .resource => {},
         }
     }
@@ -3787,6 +3795,42 @@ const Machine = struct {
         unreachable;
     }
 
+    fn enterEnvironment(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!void {
+        if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "an `env` scope in a parallel worker is not supported by zxsh yet", .span = span } });
+        const state = self.host.environment orelse return error.OutOfMemory;
+        var joined: std.ArrayList(u8) = .empty;
+        defer joined.deinit(self.heap);
+        const text = switch (value) {
+            .str => |v| v.bytes,
+            .path => |v| v.bytes,
+            .list => |list| blk: {
+                for (list.items.items, 0..) |entry, i| {
+                    if (std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) return self.propagateOrdinary(.env_value, try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i}), span);
+                    if (i != 0) try joined.append(self.heap, ':');
+                    try joined.appendSlice(self.heap, entry.path.bytes);
+                }
+                break :blk joined.items;
+            },
+            else => unreachable,
+        };
+        if (std.mem.indexOfScalar(u8, text, 0) != null) return self.propagateOrdinary(.nul_argv, "argv items cannot contain NUL bytes", span);
+        try self.cleanups.ensureUnusedCapacity(self.heap, 1);
+        var next = try state.get().clone(self.heap);
+        errdefer next.deinit();
+        try next.put("PATH", text);
+        const saved = try self.heap.create(SavedEnvironment);
+        saved.* = .{ .previous = state.current };
+        state.current = next;
+        self.cleanups.appendAssumeCapacity(.{ .environment = saved });
+    }
+
+    fn restoreEnvironment(self: *Machine, saved: *SavedEnvironment) void {
+        const state = self.host.environment.?;
+        if (state.current) |*map| map.deinit();
+        state.current = saved.previous;
+        self.heap.destroy(saved);
+    }
+
     fn envPathSnapshot(self: *Machine) Error!Slot {
         const list = try self.newList(&.{}, 0);
         errdefer self.release(.{ .list = list });
@@ -3948,6 +3992,7 @@ const Machine = struct {
                     const item = self.cleanups.pop().?;
                     switch (item) {
                         .resource => self.closeResource(),
+                        .environment => |saved| self.restoreEnvironment(saved),
                         .scope => {
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
@@ -5222,6 +5267,7 @@ const Machine = struct {
                 .scope_leave => return .{ .scope = inst.span },
                 .defer_register => try self.cleanups.append(self.heap, .{ .action = inst.a }),
                 .defer_end => return .{ .action_end = inst.span },
+                .env_enter => try self.enterEnvironment(s[inst.a], inst.span),
                 .resource_enter => {
                     const db = s[inst.a].database;
                     try self.resources.append(self.heap, db);

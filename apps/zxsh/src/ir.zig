@@ -56,6 +56,7 @@ pub const Op = enum(u8) {
     defer_end,
     resource_enter,
     resource_leave,
+    env_enter,
     stream_open,
     /// a = parameter slot, b = target when supplied, c = target when omitted.
     stream_default,

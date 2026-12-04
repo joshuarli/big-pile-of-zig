@@ -3380,6 +3380,7 @@ const Checker = struct {
                 .@"while" => |w| try self.scanAssignments(w.body, calls_proc),
                 .@"for" => |f| try self.scanAssignments(f.body, calls_proc),
                 .@"with" => |w| try self.scanAssignments(w.body, calls_proc),
+                .env_scope => |scope| try self.scanAssignments(scope.body, calls_proc),
                 .deferred => |body| try self.scanAssignments(body, calls_proc),
                 .guard => |g| try self.scanAssignments(g.otherwise, calls_proc),
                 .result_match => |m| {
@@ -3404,6 +3405,7 @@ const Checker = struct {
             .@"while" => |w| &.{w.cond},
             .@"for" => |f| &.{f.iterable},
             .@"with" => |w| &.{w.value},
+            .env_scope => |scope| &.{scope.overlay},
             .@"return" => |v| &.{v},
             .break_value => |v| &.{v},
             .@"fail" => |v| &.{v},
@@ -5700,6 +5702,12 @@ const Checker = struct {
                     }
                 }
             }
+            if (last and stmt.kind == .env_scope and ret != .unit and !alwaysReturns(stmt) and
+                !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit))
+            {
+                try self.unsupported(stmt.span, "an `env` scope completing a value");
+                continue;
+            }
             const command_unit = stmt.kind == .command and (ret == .any or
                 (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .any));
             if (last and ret != .unit and ret != .poison and !alwaysReturns(stmt) and !command_unit and return_item != .unit) {
@@ -5853,7 +5861,7 @@ const Checker = struct {
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
-            .let, .assign, .assert, .expr => {},
+            .let, .assign, .assert, .expr, .env_scope => {},
             .deferred => {},
             .command => |command| if (!self.ctx.in_defer and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
             .@"for" => {},
@@ -6448,6 +6456,7 @@ const Checker = struct {
                 defer self.ctx.value_loop = saved_loop;
                 try self.checkBlockAssuming(w.body, w.cond, true, .other);
             },
+            .env_scope => |scope| try self.checkEnvScope(stmt, scope.overlay, scope.body, scope.propagated),
             .@"with" => |w| {
                 const ty = try self.checkExpr(w.value);
                 if (ty != .sqlite_db and ty != .poison) {
@@ -6859,6 +6868,38 @@ const Checker = struct {
         const stmts = value.kind.block.stmts;
         if (stmts.len == 0 or stmts[stmts.len - 1].kind != .expr) return null;
         return unparen(stmts[stmts.len - 1].kind.expr).id;
+    }
+
+    fn checkEnvScope(self: *Checker, stmt: *const ast.Stmt, overlay: *const ast.Expr, body: *const ast.Block, propagated: bool) error{OutOfMemory}!void {
+        const streaming = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
+        if (streaming or self.ctx.parallel_worker or self.ctx.in_defer) return self.unsupported(stmt.span, "an `env` scope in a stream, worker or defer");
+        if (self.ctx.in_recovery and !self.ctx.recovery_expects_any_failure) return self.unsupported(stmt.span, "an `env` scope in a try block without a `Result` annotation");
+        if (self.ctx.kind == .pure) {
+            const message = "context scopes are not allowed in pure functions";
+            try self.err("check.pure-effect", message, stmt.span, message);
+        } else try self.requireEffect(.env, stmt.span, "context scopes requires the `env` effect");
+        if (propagated) try self.requirePropagation(stmt.span) else try self.noteInferredFailure(.ordinary, stmt.span);
+        if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
+        const record = unparen(overlay);
+        if (record.kind != .record or record.kind.record.len != 1 or !std.mem.eql(u8, record.kind.record[0].name, "PATH")) return self.unsupported(overlay.span, "this `env` overlay");
+        const value = record.kind.record[0].value;
+        const literal = unparen(value);
+        const scalar_message = "environment values must convert to one scalar argv item or be a List[Path]";
+        if (literal.kind == .null or (literal.kind == .list and literal.kind.list.len == 0)) return self.err("check.env-value", scalar_message, record.span, scalar_message);
+        const ty = try self.checkExpr(value);
+        if (ty == .poison) return;
+        const desc = self.facts.table.desc(ty);
+        const paths = (desc == .list or desc == .nonempty) and switch (self.facts.table.item(ty)) {
+            .path, .rel_path => true,
+            else => false,
+        };
+        if (!paths and ty != .str and ty != .path and ty != .rel_path) {
+            if (ty == .null or ((desc == .list or desc == .nonempty) and (self.facts.table.item(ty) == .int or self.facts.table.item(ty) == .str))) return self.err("check.env-value", scalar_message, record.span, scalar_message);
+            return self.unsupported(value.span, "this `env` value");
+        }
+        try self.pushScope();
+        defer self.popScope();
+        try self.checkBlock(body);
     }
 
     fn openProcTail(self: *Checker, expected: ?Type) bool {
@@ -9509,6 +9550,7 @@ const Checker = struct {
                         }
                         return self.moduleMember(e, binding.ref.module, f.name);
                     };
+                    if (std.mem.eql(u8, f.target.kind.name, "env") and std.mem.eql(u8, f.name, "PathList") and self.lookup("env") == null) return self.unsupportedTypeExpr(e, "`env.PathList`");
                     if (std.mem.eql(u8, f.target.kind.name, "env") and std.mem.eql(u8, f.name, "PATH") and self.lookup("env") == null) {
                         self.facts.builtins[e.id] = .env_path_value;
                         return .env_path_list;
@@ -10911,7 +10953,7 @@ const Checker = struct {
             try self.err("check.map-key-type", message, span, message);
             return .poison;
         }
-        if (value == .unit or value == .null) {
+        if (value == .unit or (value == .null and want != null)) {
             try self.unsupported(span, "this type");
             return .poison;
         }
@@ -20114,6 +20156,7 @@ fn containsFail(block: *const ast.Block) bool {
             .@"while" => |loop| if (containsFail(loop.body)) return true,
             .@"for" => |loop| if (containsFail(loop.body)) return true,
             .@"with" => |scope| if (containsFail(scope.body)) return true,
+            .env_scope => return true,
             .guard => |guard| if (containsFail(guard.otherwise)) return true,
             else => {},
         }
@@ -20143,6 +20186,7 @@ fn alwaysReturns(stmt: *const ast.Stmt) bool {
         },
         .result_match => |m| alwaysReturns(m.success) and alwaysReturns(m.failure),
         .@"with" => |scope| diverges(scope.body),
+        .env_scope => |scope| diverges(scope.body),
         .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and diverges(guard.otherwise) else false,
         .@"if" => |i| {
             if (ast.literalBool(i.cond)) |value| {

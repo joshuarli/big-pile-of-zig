@@ -342,6 +342,7 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
+            if (std.mem.eql(u8, word, "env") and self.nextIsParen()) return self.parseEnvScope();
             if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try") and !(std.mem.eql(u8, word, "env") and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
@@ -483,6 +484,11 @@ const Parser = struct {
     fn nextIsDot(self: *Parser) bool {
         var probe = self.lex;
         return probe.next().tag == .dot;
+    }
+
+    fn nextIsParen(self: *Parser) bool {
+        var probe = self.lex;
+        return probe.next().tag == .lparen;
     }
 
     fn nextIsIdent(self: *Parser) bool {
@@ -2002,6 +2008,25 @@ const Parser = struct {
             .lbrace => .{ .record = (try self.parseBindingFields(null)).fields },
             else => self.unsupported(self.tok.span, "this `for` binding"),
         };
+    }
+
+    fn parseEnvScope(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const overlay = try self.parseExpr();
+        if (overlay.kind != .paren or self.tok.tag != .lbrace) return self.unsupported(start, "this `env` form");
+        const body = try self.parseBlock();
+        var end = body.span;
+        const propagated = self.tok.tag == .question;
+        if (propagated) {
+            end = self.tok.span;
+            self.advance();
+        }
+        switch (self.tok.tag) {
+            .newline, .semicolon, .rbrace, .eof => {},
+            else => return self.unsupported(self.tok.span, "an `env` scope used as a value"),
+        }
+        return self.newStmt(start.join(end), .{ .env_scope = .{ .overlay = overlay, .body = body, .propagated = propagated } });
     }
 
     fn parseWith(self: *Parser) Error!*ast.Stmt {

@@ -609,6 +609,7 @@ pub const Stmt = struct {
         @"while": While,
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: bool = false },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
+        env_scope: struct { overlay: *Expr, body: *Block, propagated: bool },
         @"return": ?*Expr,
         @"fail": *Expr,
         yield: struct { value: *Expr, splice: bool },

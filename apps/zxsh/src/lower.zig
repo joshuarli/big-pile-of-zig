@@ -226,6 +226,7 @@ fn statementReturns(stmt: *const ast.Stmt) bool {
         },
         .result_match => |m| statementReturns(m.success) and statementReturns(m.failure),
         .@"with" => |scope| blockReturns(scope.body),
+        .env_scope => |scope| blockReturns(scope.body),
         .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and blockReturns(guard.otherwise) else false,
         .@"if" => |branch| if (ast.literalBool(branch.cond)) |value| blk: {
             if (value) break :blk blockReturns(branch.then);
@@ -2629,6 +2630,17 @@ const Lowerer = struct {
                 for (loop.breaks.items) |at| self.patchTarget(at, exit);
                 for (loop.continues.items) |at| self.patchTarget(at, top);
                 loop.breaks.deinit(self.arena);
+            },
+            .env_scope => |scope| {
+                var overlay = scope.overlay;
+                while (overlay.kind == .paren) overlay = overlay.kind.paren;
+                const value = try self.expr(overlay.kind.record[0].value);
+                try self.emit(.{ .op = .scope_enter, .span = try self.span(s.span) });
+                self.cleanup_depth += 1;
+                defer self.cleanup_depth -= 1;
+                try self.emit(.{ .op = .env_enter, .a = value, .span = try self.spanPair(s.span, s.span) });
+                try self.block(scope.body);
+                if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
             },
             .@"with" => |w| {
                 const value = try self.expr(w.value);

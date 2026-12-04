@@ -1068,6 +1068,100 @@ test "block expressions in a try block assign in source order" {
     try testing.expectEqualStrings("101 11\n", ran.stdout);
 }
 
+test "env PATH scopes nest and restore on every exit" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc show(tag: Str) [env, error, io] { print $tag ${env.get("PATH")?} }
+        \\proc leave() [env, error, io] -> Result[Unit] {
+        \\  env ({PATH: "/outer"}) {
+        \\    defer show("outer-defer")
+        \\    env ({PATH: [p"/c", p"/d"]}) {
+        \\      defer show("inner-defer")
+        \\      return
+        \\    }
+        \\  }
+        \\}
+        \\env ({PATH: "/base"}) {
+        \\  leave()?
+        \\  show("restored")
+        \\  for i in [1, 2, 3] {
+        \\    env ({PATH: f"/loop{i}"}) {
+        \\      continue when i == 1
+        \\      show("loop")
+        \\      break
+        \\    }?
+        \\  }
+        \\  let failed: Result[Unit] = try {
+        \\    env ({PATH: "/fail"}) {
+        \\      assert false, "boom"
+        \\    }?
+        \\  }
+        \\  match failed { Ok(_) => print "ok"; Err(error) => print $error.message }
+        \\  show("after")
+        \\}?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("inner-defer /c:/d\nouter-defer /outer\nrestored /base\nloop /loop2\nassertion failed: false: boom\nafter /base\n", ran.stdout);
+}
+
+test "an invalid env PATH value fails before the scope body" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const caught = try runCounted(state.allocator(),
+        \\proc enter() {
+        \\  env ({PATH: [p"/a", p"/b:c"]}) {
+        \\    print "body"
+        \\  }
+        \\}
+        \\match enter() { Ok(_) => print "ok"; Err(error) => print $error.message }
+        \\env ({PATH: "x\u{0}y"}) {
+        \\  print "body"
+        \\}?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), caught.status);
+    try testing.expectEqualStrings("environment path list entry 1 contains the separator `:`\n", caught.stdout);
+    try testing.expect(std.mem.indexOf(u8, caught.stderr, "nul-argv: argv items cannot contain NUL bytes") != null);
+    for ([_][]const u8{
+        "env ({PATH: [1]}) {\n}?\n",
+        "env ({PATH: []}) {\n}?\n",
+        "env ({PATH: null}) {\n}?\n",
+    }) |source| try expectFirstCode(state.allocator(), source, "check.env-value");
+    try expectFirstCode(state.allocator(), "proc f() [error] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.effect-violation");
+    try expectFirstCode(state.allocator(), "pure f() -> Result[Unit] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.pure-effect");
+    for ([_][]const u8{
+        "env ({HOME: \"/a\"}) {\n}?\n",
+        "let r: Result[Unit] = env ({PATH: \"/a\"}) {\n}\n",
+        "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n",
+    }) |source| try expectRefusedSource(state.allocator(), source);
+}
+
+test "a child process sees the scoped PATH" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test child { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let out = fp"{dir}/out"
+        \\  env ({PATH: "/scoped:/bin"}) {
+        \\    let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "printf %s \"$PATH\""], dir, {}, b"", out, fp"{dir}/err")
+        \\    assert process.run(plan)?.exit_code()? == 0
+        \\  }?
+        \\  assert out.read_text()? == "/scoped:/bin"
+        \\  assert env.get("PATH")? != "/scoped:/bin"
+        \\}
+        \\
+    , root, .zero);
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
 test "module handles retain their verified contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
