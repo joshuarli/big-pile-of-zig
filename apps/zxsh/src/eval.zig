@@ -5906,6 +5906,23 @@ const Machine = struct {
                     } else self.store(&copy.items.items[position + 1], share(s[args[2]]));
                     self.store(&s[inst.a], .{ .map = copy });
                 },
+                .map_merge => {
+                    const left = s[inst.b].map.items.items;
+                    const right = s[inst.c].map.items.items;
+                    const merged = try self.newList(&.{left}, right.len);
+                    var i: usize = 0;
+                    while (i < right.len) : (i += 2) {
+                        var position: usize = 0;
+                        while (position < merged.items.items.len) : (position += 2) {
+                            if (valuesEqual(merged.items.items[position], right[i])) break;
+                        }
+                        if (position == merged.items.items.len) {
+                            merged.items.appendAssumeCapacity(share(right[i]));
+                            merged.items.appendAssumeCapacity(share(right[i + 1]));
+                        } else self.store(&merged.items.items[position + 1], share(right[i + 1]));
+                    }
+                    self.store(&s[inst.a], .{ .map = merged });
+                },
                 .record_new => {
                     const t = self.p.slot_types[f.slots.start + inst.a];
                     const fields: ir.types.View = .{ .descs = self.p.types };

@@ -3096,6 +3096,36 @@ const Lowerer = struct {
         return text;
     }
 
+    fn mapLiteral(self: *Lowerer, entries: []const ast.MapEntry, ty: ir.Type) Error!u32 {
+        const result = try self.temp(ty);
+        try self.emit(.{ .op = .map_new, .a = result, .b = try self.list(&.{}) });
+        const map = self.facts.table.desc(ty).map;
+        for (entries) |entry| switch (entry) {
+            .pair => |pair| {
+                var key = try self.expr(pair.key);
+                if (map.key == .uint and self.slots.items[key] == .int) {
+                    const converted = try self.temp(.uint);
+                    try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .span = try self.span(pair.key.span) });
+                    key = converted;
+                }
+                const saved = try self.temp(self.slots.items[key]);
+                try self.copyInto(saved, key);
+                const value = try self.expr(pair.value);
+                try self.emit(.{ .op = .map_set, .a = result, .b = try self.list(&.{ result, saved, value }) });
+            },
+            .field => |field| {
+                const key = if (map.key == .path) try self.constData(field.name, .path) else try self.constStr(field.name);
+                const value = try self.expr(field.value);
+                try self.emit(.{ .op = .map_set, .a = result, .b = try self.list(&.{ result, key, value }) });
+            },
+            .spread => |spread| {
+                const value = try self.expr(spread.value);
+                try self.emit(.{ .op = .map_merge, .a = result, .b = result, .c = value });
+            },
+        };
+        return result;
+    }
+
     fn bindRecord(self: *Lowerer, fields: []const ast.BindingField, source: u32) Error!void {
         var selected: std.ArrayList(SelectedBinding) = .empty;
         try self.bindingFields(fields, source, &selected);
@@ -3551,14 +3581,9 @@ const Lowerer = struct {
             .record => |fields| {
                 const ty = self.typeOf(e);
                 if (self.facts.table.desc(ty) == .map) {
-                    const entries = try self.arena.alloc(u32, fields.len * 2);
-                    for (fields, 0..) |field, i| {
-                        entries[i * 2] = try self.constStr(field.name);
-                        entries[i * 2 + 1] = try self.expr(field.value);
-                    }
-                    const dst = try self.temp(ty);
-                    try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(entries) });
-                    return dst;
+                    const entries = try self.arena.alloc(ast.MapEntry, fields.len);
+                    for (fields, entries) |field, *entry| entry.* = .{ .field = field };
+                    return self.mapLiteral(entries, ty);
                 }
                 const values = try self.arena.alloc(u32, fields.len);
                 for (fields, values) |f, *v| v.* = try self.expr(f.value);
@@ -3576,6 +3601,14 @@ const Lowerer = struct {
             },
             .record_spread => |entries| {
                 const ty = self.typeOf(e);
+                if (self.facts.table.desc(ty) == .map) {
+                    const map_entries = try self.arena.alloc(ast.MapEntry, entries.len);
+                    for (entries, map_entries) |entry, *target| target.* = switch (entry) {
+                        .field => |field| .{ .field = field },
+                        .spread => |spread| .{ .spread = .{ .value = spread.value, .span = spread.span } },
+                    };
+                    return self.mapLiteral(map_entries, ty);
+                }
                 const operands = try self.arena.alloc(u32, self.facts.table.desc(ty).record.len);
                 for (entries) |entry| {
                     const value = try self.expr(entry.expression());
@@ -3612,22 +3645,7 @@ const Lowerer = struct {
                 }
                 return result;
             },
-            .map => |entries| {
-                const values = try self.arena.alloc(u32, entries.len * 2);
-                for (entries, 0..) |entry, i| {
-                    values[i * 2] = try self.expr(entry.key);
-                    const map = self.facts.table.view().desc(self.typeOf(e)).map;
-                    if (map.key == .uint and self.slots.items[values[i * 2]] == .int) {
-                        const converted = try self.temp(.uint);
-                        try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = values[i * 2], .span = try self.span(entry.key.span) });
-                        values[i * 2] = converted;
-                    }
-                    values[i * 2 + 1] = try self.expr(entry.value);
-                }
-                const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(values) });
-                return dst;
-            },
+            .map => |entries| return self.mapLiteral(entries, self.typeOf(e)),
             .is_result => |x| {
                 const value = try self.expr(x.value);
                 const failed = try self.temp(.bool);

@@ -7730,3 +7730,42 @@ test "inferred values in optional record fields retain deferred constraints" {
         .rejected => |result| try testing.expect(result.diagnostics.len != 0),
     }
 }
+
+test "map literal spreads are checked by the verifier" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\let source: Map[Int] = {one: 1}
+        \\let values = {...source, ["two"]: 2}
+        \\assert values.get("one")? == 1
+        \\
+    );
+    for (0..3) |operand| {
+        var changed = try Mutable.init(arena, program);
+        const merge = changed.find(0, .map_merge);
+        const wrong = changed.code[changed.find(0, .const_int)].a;
+        switch (operand) {
+            0 => changed.code[merge].a = wrong,
+            1 => changed.code[merge].b = wrong,
+            2 => changed.code[merge].c = wrong,
+            else => unreachable,
+        }
+        try expectRejected(arena, changed.program(), "bad map_merge");
+    }
+}
+
+test "allocation failures release map literal spreads" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\let base: Map[List[Str]] = {first: ["before"], second: ["other"]}
+        \\let values = {...base, ["first"]: ["after"], last: ["tail"]}
+        \\assert values.get("first")? == ["after"]
+        \\assert base.get("first")? == ["before"]
+        \\
+    ;
+    const program = try zxsh.prepare(state.allocator(), "map-literal.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
