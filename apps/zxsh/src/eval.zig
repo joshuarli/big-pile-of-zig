@@ -5328,6 +5328,8 @@ const Machine = struct {
                         if (!control.propagated) return .{ .returned = value };
                         defer self.release(value);
                         const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
+                        const return_kind = self.p.types[@intFromEnum(f.ret)];
+                        if (return_kind != .result and return_kind != .typed_result) return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, call) });
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(value.result_fail, inst.span, call) } };
                     },
                 },
