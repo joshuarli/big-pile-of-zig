@@ -7970,3 +7970,21 @@ test "inferred pure nominal failures join plain completions" {
         .rejected => |result| try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code),
     }
 }
+
+test "inferred pure generic result keeps explicit success completions" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error Problem = Stopped
+        \\pure problem() -> Error { Problem.Stopped() }
+        \\pure attempt(flag, value) { return Err(problem()) when flag; Ok(value) }
+        \\let integer: Result[Int] = attempt(false, 7)
+        \\let word: Result[Str] = attempt(false, "kept")
+        \\assert integer == Ok(7)
+        \\assert word == Ok("kept")
+        \\assert attempt(true, 7) is Err(_)
+    ;
+    const program = try zxsh.prepare(state.allocator(), "generic-result.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}

@@ -1116,6 +1116,7 @@ const Context = struct {
     inferred_nominal_failure: ?Type = null,
     inferred_returns: std.ArrayList(InferredReturnCandidate) = .empty,
     inferred_pure_error_items: std.ArrayList(Type) = .empty,
+    inferred_pure_plain_error_items: std.ArrayList(Type) = .empty,
     inferred_pure_propagations: std.ArrayList(Span) = .empty,
     callback_failure: ?Type = null,
     inferred_guarded_result: bool = false,
@@ -4640,7 +4641,7 @@ const Checker = struct {
         try self.checkBody(func.body, info.ret);
         if (self.ctx.inferred_pure) {
             try self.validateInferredPureReturns(func);
-            for (self.ctx.inferred_pure_error_items.items) |item| {
+            for (self.ctx.inferred_pure_plain_error_items.items) |item| {
                 const root = self.solver.resolve(item);
                 var variables: std.ArrayList(Type) = .empty;
                 try self.solver.collect(root, &variables);
@@ -5318,6 +5319,7 @@ const Checker = struct {
                 if (self.solver.resolve(error_item) == self.solver.resolve(item)) break true;
             } else false;
             if (owned) {
+                try self.ctx.inferred_pure_plain_error_items.append(self.arena, item);
                 const joined = try self.joinReturnTypes(item, plain, span);
                 if (joined == .poison) return .poison;
                 return if (wrapper == .result) self.facts.table.result(self.arena, joined) else self.facts.table.typedResult(self.arena, joined, wrapper.typed_result.failure);
