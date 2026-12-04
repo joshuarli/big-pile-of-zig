@@ -419,6 +419,7 @@ pub const ScalarMatchArm = struct {
     alternatives: []const *Expr = &.{},
     wildcard: bool = false,
     binding: ?ErrorBinding = null,
+    alias: ?ErrorBinding = null,
     facet: ?Span = null,
     error_fields: ?[]const BindingField = null,
     error_literals: []const ErrorFieldLiteral = &.{},

@@ -2316,3 +2316,4 @@ local/error-match-annotated-mismatch	local:cases/error-match-annotated-mismatch.
 local/error-match-facet	local:cases/error-match-facet.xsh	[]
 local/error-match-facet-guard	local:cases/error-match-facet-guard.xsh	[]
 local/error-match-fields	local:cases/error-match-fields.xsh	[]
+local/enum-match-imported-grouped	local:cases/enum-match-imported/grouped.xsh	[]
