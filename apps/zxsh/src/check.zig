@@ -806,6 +806,8 @@ pub const Facts = struct {
     expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
     main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
     eager_result_uses: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// Conditions of type `Result[Bool]`, which propagate their failure as `?` does.
+    result_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     implicit_unit_results: std.AutoHashMapUnmanaged(u32, void) = .empty,
     uint_list_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     nonempty_list_proofs: std.AutoHashMapUnmanaged(u32, usize) = .empty,
@@ -7455,6 +7457,31 @@ const Checker = struct {
         return false;
     }
 
+    fn resultCondition(self: *Checker, cond: *const ast.Expr, ty: Type) error{OutOfMemory}!bool {
+        const descriptor = self.facts.table.desc(ty);
+        const typed_family = descriptor == .typed_result and descriptor.typed_result.item == .bool and
+            self.facts.table.desc(descriptor.typed_result.failure) == .error_family;
+        if (!(descriptor == .result and descriptor.result == .bool) and !typed_family) return false;
+        const target = self.facts.table.desc(self.ctx.ret);
+        if (self.ctx.kind == .pure and target != .result and target != .typed_result) {
+            const shown = if (descriptor == .result) "Result[Bool]" else try self.typeName(ty);
+            const message = try self.diags.fmt("a `{s}` condition propagates its failure, which requires a Result-returning context", .{shown});
+            try self.err("check.try-context", message, cond.span, message);
+            return true;
+        }
+        if (self.ctx.kind != .proc or self.ctx.retry_attempt != null or self.ctx.parallel_worker or self.ctx.in_recovery or self.ctx.in_defer) {
+            try self.unsupported(cond.span, "a `Result` condition");
+            return true;
+        }
+        if (target == .typed_result and (!typed_family or target.typed_result.failure != descriptor.typed_result.failure)) {
+            try self.unsupported(cond.span, "a `Result` condition");
+            return true;
+        }
+        try self.facts.result_conditions.put(self.arena, cond.id, {});
+        try self.requireEffect(.@"error", cond.span, "condition failure propagation requires the `error` effect");
+        return true;
+    }
+
     fn condition(self: *Checker, cond: *const ast.Expr, code: []const u8) error{OutOfMemory}!void {
         self.producer_contracts_required = true;
         const saved = self.implicit_path_condition;
@@ -7469,6 +7496,7 @@ const Checker = struct {
             return;
         }
         if (ty == .bool or ty == .poison) return;
+        if (try self.resultCondition(cond, ty)) return;
         if (self.facts.table.desc(ty) == .result) return self.unsupported(cond.span, "a `Result` condition");
         if (std.mem.eql(u8, code, "check.listcomp-condition")) {
             try self.err(code, "comprehension condition must be Bool or Status", cond.span, "comprehension condition must be Bool or Status");
@@ -9027,6 +9055,9 @@ const Checker = struct {
                     }
                     try self.unifyTypes(want, ty, u.operand.span);
                     self.facts.types[u.operand.id] = .bool;
+                } else if (u.op == .not and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) {
+                    try self.unsupported(e.span, "negation of a `Result`");
+                    return .poison;
                 } else try self.mismatch(u.operand.span, want, ty);
                 return want;
             },
@@ -11224,6 +11255,9 @@ const Checker = struct {
             const actual = try self.listItemType(item, first, scope);
             if (self.facts.table.isOpen(first) or self.facts.table.isOpen(actual)) {
                 try self.unifyTypes(first, actual, item.span);
+            } else if (first != actual and (self.hasErasedRecordField(first) or self.hasErasedRecordField(actual))) {
+                try self.unsupported(item.span, "a list of records whose field types differ");
+                return .poison;
             } else try self.mismatch(item.span, first, actual);
         }
         if (inference.empty.items.len != 0) {
@@ -11241,6 +11275,17 @@ const Checker = struct {
             try self.unsupported(items[0].span, "a list of this type");
             return .poison;
         };
+    }
+
+    fn hasErasedRecordField(self: *Checker, ty: Type) bool {
+        const descriptor = self.facts.table.desc(ty);
+        if (descriptor != .record) return false;
+        for (descriptor.record) |field| {
+            if (field.ty == .erased_record) return true;
+            const inner = self.facts.table.desc(field.ty);
+            if (inner == .record and inner.record.len == 0) return true;
+        }
+        return false;
     }
 
     fn listItemType(self: *Checker, item: *const ast.Expr, expected: ?Type, context: ?*LiteralInference) error{OutOfMemory}!Type {
@@ -11328,6 +11373,15 @@ const Checker = struct {
     }
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        if (!m.conversion) return self.plainMethodType(e, m, propagated, expected);
+        const diagnostics_start = self.diags.items.items.len;
+        const ty = try self.plainMethodType(e, m, propagated, expected);
+        if (self.facts.types[m.receiver.id] == .str) return ty;
+        self.diags.items.shrinkRetainingCapacity(diagnostics_start);
+        return self.unsupportedTypeExpr(e, "the `as` operator");
+    }
+
+    fn plainMethodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
         if (!propagated and freshMapSet(e) and self.lookup("map") == null and !self.module_types[self.module].contains("map") and
             (expected == null or self.facts.table.desc(expected.?) != .map)) {
             try self.redundantParens(m.receiver, .postfix);
@@ -13239,6 +13293,11 @@ const Checker = struct {
         }
         if (!isStandardModule(module)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
+            if (builtinTypeName(module)) {
+                const what = try self.diags.fmt("`{s}.{s}`", .{ module, m.name });
+                try self.unsupported(e.span, what);
+                return .poison;
+            }
             if (self.forward_missing) |missing| {
                 missing.* = true;
                 return .poison;
@@ -19624,12 +19683,21 @@ fn isValueCallPipeline(expr: *const ast.Expr) bool {
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .method and inner.kind.method.pipeline_count) return position != .none;
+    if (inner.kind == .method and !inner.kind.method.conversion) {
+        var receiver = inner.kind.method.receiver;
+        while (receiver.kind == .method) receiver = receiver.kind.method.receiver;
+        if (receiver.kind == .shape_pipeline) return position != .none;
+    }
     if (isValueCallPipeline(inner) or inner.kind == .collect_stream) return position != .none;
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or
         inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or
         inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline or inner.kind == .buffer_adapter or inner.kind == .shape_pipeline) return position != .none;
     if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
+    // A conversion binds looser than a prefix operator and takes no postfix.
+    const conversion = inner.kind == .text_conversion or inner.kind == .path_conversion or
+        (inner.kind == .@"try" and inner.kind.@"try".kind == .method and inner.kind.@"try".kind.method.conversion);
+    if (conversion) return position == .unary or position == .postfix;
     if (inner.kind == .@"try" and position == .postfix) return true;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
@@ -19977,6 +20045,12 @@ fn isBroadResult(t: *const ast.TypeExpr) bool {
     if (t.args.len != 2) return false;
     const failure = t.args[1];
     return failure.module == null and !failure.optional and failure.args.len == 0 and std.mem.eql(u8, failure.name, "Error");
+}
+
+fn builtinTypeName(name: []const u8) bool {
+    const names = [_][]const u8{ "Bool", "Bytes", "Digest", "Duration", "Float", "Int", "Path", "Regex", "RelPath", "Str", "UInt" };
+    for (names) |n| if (std.mem.eql(u8, name, n)) return true;
+    return false;
 }
 
 /// Names XSH defines that zxsh still refuses as unsupported.

@@ -2715,8 +2715,8 @@ const Parser = struct {
                 break :blk .{ .range = try self.arena.dupe(ast.RangeBound, &bounds) };
             },
         };
-        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
-        return self.newExpr(source.span.join(stage), .{ .shape_pipeline = .{ .source = source, .stage = stage, .operator = operator } });
+        const shaped = try self.newExpr(source.span.join(stage), .{ .shape_pipeline = .{ .source = source, .stage = stage, .operator = operator } });
+        return if (self.tok.tag == .dot) self.parsePostfixOn(shaped) else shaped;
     }
 
     fn parseBatchOptions(self: *Parser, args: Args, pipe: Span) Error!ast.BatchStage {
@@ -2923,7 +2923,11 @@ const Parser = struct {
                 .body = try self.singleStatementBlock(try self.newStmt(call.span, .{ .expr = call })),
             };
         }
-        if (self.tok.tag == .dot) {
+        const call_key = self.tok.tag == .ident and blk: {
+            var probe = self.lex;
+            break :blk probe.next().tag == .lparen;
+        };
+        if (self.tok.tag == .dot or call_key) {
             const saved_item = self.key_item;
             const saved_explicit = self.explicit_item;
             const saved_used = self.item_used;
@@ -3271,6 +3275,17 @@ const Parser = struct {
             if (self.isIdent("as") and min_level <= ast.BinaryOp.mul.level() + 1) {
                 const operator = self.tok.span;
                 self.advance();
+                const parse_method: ?[]const u8 = if (self.isIdent("Int")) "parse_int" else if (self.isIdent("UInt")) "parse_uint" else null;
+                if (parse_method) |name| {
+                    const end = self.tok.span;
+                    self.advance();
+                    const span = lhs.span.join(end);
+                    const parsed = try self.newExpr(span, .{ .method = .{
+                        .receiver = lhs, .name = name, .name_span = operator.join(end), .args = &.{}, .conversion = true,
+                    } });
+                    lhs = try self.newExpr(span, .{ .@"try" = parsed });
+                    continue;
+                }
                 const path = self.isIdent("Path");
                 if (!path and !self.isIdent("Str")) return self.unsupported(operator, "the `as` operator");
                 const end = self.tok.span;
@@ -3356,7 +3371,11 @@ const Parser = struct {
     }
 
     fn parsePostfix(self: *Parser) Error!*ast.Expr {
-        var e = try self.parsePrimary();
+        return self.parsePostfixOn(try self.parsePrimary());
+    }
+
+    fn parsePostfixOn(self: *Parser, primary: *ast.Expr) Error!*ast.Expr {
+        var e = primary;
         while (true) {
             if (self.tok.tag == .newline) {
                 var probe = self.lex;

@@ -2600,7 +2600,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .jump });
                 self.body.items[registration].a = self.here();
                 const saved_try = self.deferred_try;
-                if (body.deferred_call == .propagated) self.deferred_try = body.stmts[0].kind.expr.id;
+                if (body.deferred_call != .none) self.deferred_try = body.stmts[0].kind.expr.id;
                 defer self.deferred_try = saved_try;
                 try self.block(body);
                 self.body.items[registration].b = self.here();
@@ -3170,6 +3170,12 @@ const Lowerer = struct {
     }
 
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (!self.facts.result_conditions.contains(e.id)) return self.exprValue(e);
+        const value = try self.exprValue(e);
+        return self.propagateResult(value, .bool, try self.spanPair(e.span, e.span), e.span);
+    }
+
+    fn exprValue(self: *Lowerer, e: *const ast.Expr) Error!u32 {
         if (self.facts.poly_calls.get(e.id)) |choice| {
             const selected = try self.read(choice.selector, e.span);
             const alternate = if (self.instance) |instance| instance.poly_targets.get(e.id).? else self.facts.entry_poly_targets.get(e.id).?;
@@ -5540,7 +5546,7 @@ const Lowerer = struct {
         const value = try self.expr(e);
         if (self.facts.table.desc(self.typeOf(e)) == .result or self.facts.table.desc(self.typeOf(e)) == .typed_result) {
             const origin = try self.span(e.span);
-            _ = try self.spanThroughLine(e.span);
+            _ = if (self.deferred_try == e.id) try self.span(e.span) else try self.spanThroughLine(e.span);
             const source = self.facts.table.desc(self.typeOf(e));
             const target = self.facts.table.desc(self.current_return);
             if (source == .typed_result and target == .result) {

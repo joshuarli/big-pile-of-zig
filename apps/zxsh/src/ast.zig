@@ -359,7 +359,7 @@ pub const Expr = struct {
         named_spread: *Expr,
         /// `receiver.name(args)`: a method, or a module function when the
         /// receiver names a standard module.
-        method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false },
+        method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false },
         /// Postfix `?`.
         @"try": *Expr,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },

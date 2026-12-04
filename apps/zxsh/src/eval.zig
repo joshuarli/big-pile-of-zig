@@ -1155,6 +1155,7 @@ const CleanupFailure = struct {
     identity: []const u8,
     recoverable: ?RecoverableError = null,
     observed_error: ?RecoverableError = null,
+    result: ?*ResultFailure = null,
     from_stream_close: bool = false,
 };
 
@@ -1670,6 +1671,7 @@ const Machine = struct {
     }
 
     fn releaseCapturedPayload(self: *Machine, failure: CleanupFailure) void {
+        if (failure.result) |result| self.release(.{ .result_fail = result });
         if (failure.recoverable) |recoverable| {
             if (recoverable.typed) |typed| self.release(.{ .typed_error = typed });
             if (recoverable.annotations) |annotations| self.releaseAnnotations(annotations);
@@ -3615,6 +3617,7 @@ const Machine = struct {
             .rendered = rendered,
             .secondary = rendered,
             .identity = identity,
+            .result = share(.{ .result_fail = result }).result_fail,
         };
     }
 
@@ -4039,6 +4042,8 @@ const Machine = struct {
                         const failure = conversion.failure;
                         const result = if (conversion.observed) |observed|
                             try self.capturedResult(observed)
+                        else if (failure.result) |own|
+                            share(.{ .result_fail = own }).result_fail
                         else cleanup: {
                             const result = try self.arena.create(ResultFailure);
                             result.* = .{

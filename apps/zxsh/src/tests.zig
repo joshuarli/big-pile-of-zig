@@ -7,6 +7,126 @@ const process = @import("process");
 
 const testing = std.testing;
 
+test "shape stages take methods, key stages take call keys, and text converts with as" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type P = {n: Int, s: Str}
+        \\pure k(p: P) -> Str { p.s }
+        \\pure m(p: P, d: Int) -> Int { p.n % d }
+        \\let ps = [P(n: 1, s: "b"), P(n: 2, s: "a"), P(n: 3, s: "b")]
+        \\assert ("-12".split("") |> drop(1).join("")) == "12"
+        \\assert ([1, 2, 3, 4] |> drop(2).len()) == 2
+        \\let groups = ps |> group-by k(.) |> sort-by .key
+        \\assert groups[0].key == "a"
+        \\let parity = ps |> group-by m(., 2) |> sort-by .key
+        \\assert parity[0].key == 0
+        \\assert (ps |> unique-by k(.)).len() == 2
+        \\let offset = -("12" as Int)
+        \\assert offset == -12
+        \\assert " 0x1_0" as Int == 16
+        \\assert "9" as UInt == 9
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const failed = try runCounted(state.allocator(), "let v = \"5x\" as Int\nprint $v\n", &.{});
+    try testing.expectEqual(@as(u8, 3), failed.status);
+}
+
+test "a failing deferred call in a Result proc becomes its Err at the call" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const release =
+        \\error Stop = Bad(message: Str)
+        \\proc release(x: Int) [error] -> Result[Unit] {
+        \\  return Err(Stop.Bad(message: "not released")) when x == 2
+        \\  Ok()
+        \\}
+        \\
+    ;
+    const propagated = try runCounted(arena, release ++
+        \\proc d(x: Int) [error] -> Result[Int] {
+        \\  defer release(x)
+        \\  Ok(x)
+        \\}
+        \\let v = d(2)?
+        \\print $v
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), propagated.status);
+    try testing.expect(std.mem.startsWith(u8, propagated.stderr, "err: Stop.Bad: not released\n"));
+    try testing.expect(std.mem.indexOf(u8, propagated.stderr, "at t.xsh:7:9-7:19\n") != null);
+    try testing.expect(std.mem.indexOf(u8, propagated.stderr, "1. proc d at t.xsh:10:9-10:13") != null);
+    const caught = try runCounted(arena, release ++
+        \\proc d(x: Int) [error] -> Result[Int] {
+        \\  defer release(x)
+        \\  Ok(x)
+        \\}
+        \\if let Err(e) = d(2) { print "caught" }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), caught.status);
+    try testing.expectEqualStrings("caught\n", caught.stdout);
+}
+
+test "a Result[Bool] condition propagates its failure from a proc" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\error Stop = Bad(message: Str)
+        \\proc ready(x: Int) [error] -> Result[Bool] {
+        \\  return Err(Stop.Bad(message: "unready")) when x == 2
+        \\  Ok(x == 1)
+        \\}
+        \\proc check(x: Int) [error] -> Result[Str] {
+        \\  if ready(x) { return Ok("yes") }
+        \\  Ok("no")
+        \\}
+        \\print (check(1)?)
+        \\print (check(0)?)
+        \\if let Err(e) = check(2) { print "failed" }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("yes\nno\nfailed\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "negated Result conditions, built-in type methods and records with differing empty fields are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{
+        "proc ready() [error] -> Result[Bool] { Ok(true) }\nproc check() [error] -> Result[Unit] {\n  if ! ready() { print \"no\" }\n  Ok()\n}\n",
+        "let p = Path.parse_bytes(b\"/tmp\")\n",
+        "for row in [{vars: {}}, {vars: {P: \"1\"}}] { print \"row\" }\n",
+    }) |source| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            },
+        }
+    }
+}
+
+test "as Int on a value that is not Str is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{ "let n = 5\nlet v = n as Int\n", "let n = 5\nlet v = n as UInt\n" }) |source| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            },
+        }
+    }
+}
+
 test "inferred division and subtraction retain their operand domains" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
