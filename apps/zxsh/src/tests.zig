@@ -4317,6 +4317,32 @@ test "the verifier refuses malformed place updates" {
     }
 }
 
+test "the verifier refuses malformed list lookup results" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let values = [1]\nlet hit = values.get(0)\n");
+    var m = try Mutable.init(arena, p);
+    const instruction = &m.code[m.find(0, .list_get_result)];
+    instruction.a = instruction.c;
+    try expectRejected(arena, m.program(), "bad list_get_result");
+}
+
+test "list lookup results release success and failure values" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let values: List[Str?] = [null, "item"]
+        \\for index in [0, 1, 9, -1] {
+        \\  let found = values.get(index) ?? "fallback"
+        \\  assert found == found
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "the verifier refuses malformed union instructions" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

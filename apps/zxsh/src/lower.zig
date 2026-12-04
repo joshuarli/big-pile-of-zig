@@ -3872,8 +3872,17 @@ const Lowerer = struct {
                     }
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
-                if ((self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id]) == .map_get) {
+                const lookup_builtin = self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id];
+                if (lookup_builtin == .map_get and self.facts.table.desc(self.slots.items[receiver]) != .list) {
                     return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span));
+                }
+                if (lookup_builtin == .list_get or lookup_builtin == .map_get) {
+                    const snapshot = try self.temp(self.slots.items[receiver]);
+                    try self.copyInto(snapshot, receiver);
+                    const index = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .list_get_result, .a = dst, .b = snapshot, .c = index, .span = try self.spanPair(e.span, e.span) });
+                    return dst;
                 }
                 if (self.facts.builtins[e.id] == .list_join) {
                     const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
@@ -3995,8 +4004,10 @@ const Lowerer = struct {
                 };
                 if (string_op) |op| {
                     const dst = try self.temp(self.typeOf(e));
-                    const arg = if (m.args.len == 0) ir.none else try self.expr(m.args[0]);
-                    try self.emit(.{ .op = op, .a = dst, .b = receiver, .c = arg });
+                    const snapshot = try self.temp(self.slots.items[receiver]);
+                    try self.copyInto(snapshot, receiver);
+                    const arg = if (m.args.len != 0) try self.expr(m.args[0]) else if (m.named.len != 0) try self.expr(m.named[0].value) else ir.none;
+                    try self.emit(.{ .op = op, .a = dst, .b = snapshot, .c = arg });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .regex_matches) {
@@ -4197,8 +4208,10 @@ const Lowerer = struct {
                 switch (self.facts.builtins[inner.id]) {
                     .list_get => {
                         const receiver = try self.expr(m.receiver);
+                        const snapshot = try self.temp(self.slots.items[receiver]);
+                        try self.copyInto(snapshot, receiver);
                         const index = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
-                        try self.emit(.{ .op = .list_get_try, .a = dst, .b = receiver, .c = index, .span = spans });
+                        try self.emit(.{ .op = .list_get_try, .a = dst, .b = snapshot, .c = index, .span = spans });
                     },
                     .path_read_text, .path_read_bytes, .path_exists, .path_is_dir => |builtin| {
                         const receiver = try self.expr(m.receiver);

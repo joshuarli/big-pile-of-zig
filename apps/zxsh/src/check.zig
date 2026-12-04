@@ -10235,6 +10235,29 @@ const Checker = struct {
                 }
                 return .poison;
             }
+            if (std.mem.eql(u8, m.name, "byte_at") and (receiver == .str or receiver == .bytes or self.facts.table.desc(receiver) == .variable)) {
+                if (m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "index")) return self.checkByteAtMethod(e, receiver, m.named[0].value);
+                for (m.args) |arg| _ = try self.checkExpr(arg);
+                for (m.named) |arg| _ = try self.checkExpr(arg.value);
+                if (m.args.len != 0 and m.named[0].span.start < m.args[0].span.start) {
+                    try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                    return .poison;
+                }
+                var given = m.args.len != 0;
+                for (m.named) |arg| {
+                    const message = if (!std.mem.eql(u8, arg.name, "index"))
+                        try self.diags.fmt("unknown named parameter `{s}`", .{arg.name})
+                    else if (given)
+                        "parameter `index` supplied more than once"
+                    else {
+                        given = true;
+                        continue;
+                    };
+                    try self.err("check.arity", message, arg.span, message);
+                    return .poison;
+                }
+                return .poison;
+            }
             if (self.facts.table.isOpen(receiver)) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
                 for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -10268,9 +10291,8 @@ const Checker = struct {
                     given = true;
                     try self.mismatch(arg.value.span, .int, try self.checkExpr(arg.value));
                 }
-                if (!propagated) return self.resultValue(e);
                 self.facts.builtins[e.id] = .list_get;
-                return self.itemOf(receiver);
+                return if (propagated) self.itemOf(receiver) else self.facts.table.result(self.arena, self.itemOf(receiver));
             }
             if (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")) and (m.args.len == 0 or m.named.len != 0)) {
                 const has_mode = std.mem.eql(u8, m.name, "write") and
@@ -10395,15 +10417,21 @@ const Checker = struct {
             (receiver == .str or receiver == .bytes or
                 (self.facts.table.desc(receiver) == .variable and !try self.inferredPresence(m.receiver))))
         {
-            const index = try self.checkExpr(m.args[0]);
-            if (self.facts.table.isOpen(receiver) or self.facts.table.isOpen(index)) {
-                const function = self.ctx.func orelse return self.unsupportedTypeExpr(e, "`byte_at` on an inferred type");
-                const info = &self.facts.funcs[function];
-                if (info.signature != .active) return self.unsupportedTypeExpr(e, "`byte_at` on an inferred type");
-                try info.operator_requirements.append(self.arena, .{ .byte_at = .{ .receiver = receiver, .index = index, .span = e.span } });
-            } else try self.mismatch(m.args[0].span, .int, index);
-            self.facts.builtins[e.id] = .str_byte_at;
-            return self.facts.table.optional(self.arena, .int);
+            return self.checkByteAtMethod(e, receiver, m.args[0]);
+        }
+        if (m.args.len == 0 and ((std.mem.eql(u8, m.name, "byte_at") and (receiver == .str or receiver == .bytes)) or
+            (std.mem.eql(u8, m.name, "get") and self.isList(receiver))))
+        {
+            const message = "missing required parameter `index`";
+            try self.err("check.arity", message, e.span, message);
+            return .poison;
+        }
+        if (m.args.len > 1 and ((std.mem.eql(u8, m.name, "byte_at") and (receiver == .str or receiver == .bytes)) or
+            (std.mem.eql(u8, m.name, "get") and (self.isList(receiver) or self.facts.table.desc(receiver) == .map or self.facts.table.view().isRecord(receiver)))))
+        {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            try self.err("check.arity", "too many positional arguments", m.args[1].span, "too many positional arguments");
+            return .poison;
         }
         if (self.facts.table.isOpen(receiver) and m.args.len == 0 and m.named.len == 0 and !propagated and (std.mem.eql(u8, m.name, "name") or std.mem.eql(u8, m.name, "display"))) {
             try self.unifyTypes(.path, receiver, m.receiver.span);
@@ -10675,10 +10703,9 @@ const Checker = struct {
             }
             if (std.mem.eql(u8, m.name, "get") and m.args.len == 1) {
                 try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
-                if (!propagated) return self.resultValue(e);
                 self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
                 self.facts.builtins[e.id] = .list_get;
-                return self.itemOf(receiver);
+                return if (propagated) self.itemOf(receiver) else self.facts.table.result(self.arena, self.itemOf(receiver));
             }
         }
         for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -10692,6 +10719,18 @@ const Checker = struct {
     fn findMethodReceiver(self: *const Checker, receiver: Type) bool {
         const desc = self.facts.table.desc(receiver);
         return receiver == .str or receiver == .bytes or desc == .variable or desc == .optional;
+    }
+
+    fn checkByteAtMethod(self: *Checker, e: *const ast.Expr, receiver: Type, argument: *const ast.Expr) error{OutOfMemory}!Type {
+        const index = try self.checkExpr(argument);
+        if (self.facts.table.isOpen(receiver) or self.facts.table.isOpen(index)) {
+            const function = self.ctx.func orelse return self.unsupportedTypeExpr(e, "`byte_at` on an inferred type");
+            const info = &self.facts.funcs[function];
+            if (info.signature != .active) return self.unsupportedTypeExpr(e, "`byte_at` on an inferred type");
+            try info.operator_requirements.append(self.arena, .{ .byte_at = .{ .receiver = receiver, .index = index, .span = e.span } });
+        } else try self.mismatch(argument.span, .int, index);
+        self.facts.builtins[e.id] = .str_byte_at;
+        return self.facts.table.optional(self.arena, .int);
     }
 
     fn byteSliceType(self: *Checker, e: *const ast.Expr, method: anytype, receiver: Type) error{OutOfMemory}!Type {
@@ -13977,7 +14016,7 @@ const Checker = struct {
             const map = view.desc(want).map;
             for (arg.kind.record) |field| {
                 const actual = try self.checkArgType(field.value, map.value, .expression);
-                if (actual == .unit or actual == .null) try self.unsupported(field.value.span, "this type");
+                if (actual == .unit or (actual == .null and !view.isOptional(map.value))) try self.unsupported(field.value.span, "this type");
             }
             self.facts.types[arg.id] = want;
             return want;
@@ -15742,9 +15781,10 @@ const Checker = struct {
                     try self.err("check.index-type", message, at, message);
                     return false;
                 }
-            } else if (descriptor == .list and key == .int) {
-                try self.unsupported(at, "an inferred List get used as a Result value");
-                return false;
+            } else if (descriptor == .list and (key == .int or self.facts.table.desc(key) == .variable)) {
+                if (self.facts.table.desc(key) == .variable) try self.unifyTypes(.int, key, at);
+                try self.unifyTypes(expected, descriptor.list, at);
+                return true;
             }
             const message = try self.diags.fmt("callable application requirement failed: get has no canonical result for {s}", .{try self.typeName(receiver)});
             try self.err("check.callable-mismatch", message, at, message);

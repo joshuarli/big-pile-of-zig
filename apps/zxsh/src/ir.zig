@@ -226,6 +226,7 @@ pub const Op = enum(u8) {
     /// an `Err` propagated to the script, located at `span` (the call) and
     /// `span + 1` (the `?`).
     list_get_try,
+    list_get_result,
     /// `list[index]`: a = dst (item), b = list, c = index (Int). A negative
     /// index counts from the end; one outside the list fails.
     list_index,
