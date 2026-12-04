@@ -388,7 +388,7 @@ const Lowerer = struct {
                     .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
-                    .record, .list, .set, .bytes, .enum_value, .regex, .uint_list => unreachable,
+                    .record, .list, .set, .map, .optional, .bytes, .enum_value, .regex, .uint_list => unreachable,
                     .null => "null",
                 };
             }
@@ -421,7 +421,7 @@ const Lowerer = struct {
                 };
                 break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
             },
-            .record, .set, .bytes, .enum_value, .regex => unreachable,
+            .record, .set, .map, .optional, .bytes, .enum_value, .regex => unreachable,
             .null => "null",
         };
         return self.source.slice(expression.span);
@@ -2132,10 +2132,11 @@ const Lowerer = struct {
     fn materializeConstant(self: *Lowerer, value: check.ConstValue, slots: *ConstantSlots, depth: usize) Error!u32 {
         std.debug.assert(depth <= types.max_type_depth);
         return switch (value) {
-            .record, .list => blk: {
+            .record, .list, .map => blk: {
                 const aggregate: struct { ty: ir.Type, values: []const check.ConstValue } = switch (value) {
                     .record => |record| .{ .ty = record.ty, .values = record.values },
                     .list => |items| .{ .ty = items.ty, .values = items.values },
+                    .map => |map| .{ .ty = map.ty, .values = map.entries },
                     else => unreachable,
                 };
                 const key: ConstantAggregate = .{ .ty = aggregate.ty, .address = @intFromPtr(aggregate.values.ptr) };
@@ -2145,9 +2146,15 @@ const Lowerer = struct {
                     operand.* = try self.materializeConstant(item, slots, depth + 1);
                 }
                 const dst = try self.temp(aggregate.ty);
-                try self.emit(.{ .op = if (value == .record) .record_new else .list_new, .a = dst, .b = try self.list(operands) });
+                try self.emit(.{ .op = switch (value) { .record => .record_new, .list => .list_new, .map => .map_new, else => unreachable }, .a = dst, .b = try self.list(operands) });
                 try slots.put(self.arena, key, dst);
                 break :blk dst;
+            },
+            .optional => |optional| blk: {
+                const item = if (optional.value) |present| try self.materializeConstant(present.*, slots, depth + 1) else try self.materializeConstant(.null, slots, depth + 1);
+                const result = try self.temp(optional.ty);
+                try self.emit(.{ .op = .copy, .a = result, .b = item });
+                break :blk result;
             },
             .set => |set| blk: {
                 const dst = try self.temp(set.ty);
@@ -2263,7 +2270,7 @@ const Lowerer = struct {
                     const position = self.facts.table.view().field(self.slots.items[current], field.name).?;
                     try self.emit(.{ .op = .field_get, .a = child, .b = current, .c = position });
                 },
-                .index => try self.emit(.{ .op = .list_place_get, .a = child, .b = current, .c = step.selector, .span = try self.spanAssignment(statement.span) }),
+                .index => try self.emit(.{ .op = if (self.facts.table.desc(self.slots.items[current]) == .map) .map_index else .list_place_get, .a = child, .b = current, .c = step.selector, .span = try self.spanAssignment(statement.span) }),
                 else => unreachable,
             }
             current = child;
@@ -2301,7 +2308,7 @@ const Lowerer = struct {
                     const position = self.facts.table.view().field(parent_type, field.name).?;
                     try self.emit(.{ .op = .field_set, .a = result, .b = try self.list(&.{ step.parent, value }), .c = position });
                 },
-                .index => try self.emit(.{ .op = .list_set, .a = result, .b = try self.list(&.{ step.parent, step.selector, value }), .span = try self.spanAssignment(statement.span) }),
+                .index => try self.emit(.{ .op = if (self.facts.table.desc(parent_type) == .map) .map_set else .list_set, .a = result, .b = try self.list(&.{ step.parent, step.selector, value }), .span = try self.spanAssignment(statement.span) }),
                 else => unreachable,
             }
             value = result;
