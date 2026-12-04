@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 164
+Next: 165
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -280,5 +280,14 @@ Next: 164
 - **Problem:** Unconfirmed at the XSH tip and unfiled. (1) `let opts = cli.applet(["-a", "x", "-b"], {a: {form: "-a V", repeated: true}, b: {form: "-b", default: false, conflicts: "a"}})?` then `let values: List[Str] = opts.a` exits 3 with `expected List[Str], found Null`. (2) `type Box[T] = {value: T}`, `const n = 3`, `const a = Box(value: n)` is rejected with check.const. (3) Less certain: `type Marker[T] = {name: Str}` with `proc f(m: Marker[Int] = Marker(name: "d"))` is rejected with check.constructor-inference. (4) Printing an Any value reports check.dynamic-boundary in Rust where zxsh reports check.display-conversion; decide which is intended.
 - **Recommendation:** Reproduce each at the XSH default-branch tip; file the ones that still fail in laputa-systems/xsh with the bug-report skill and record the issue numbers in the roadmap.
 - **Fix with:** bug-report
+- **Effort:** S
+
+### BPOZ-164 · P3 · Value block under a list annotation is checked without the annotation context
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig let-binding early context (context_value) for value blocks
+- **Problem:** `let braced: List[Int?] = { [86549, null] }` reports check.type-mismatch (expected Int, found Null; expected List[Int?], found List[Int]); Rust XSH 389b6ab57 accepts it. Present on main before the match lane merge; that merge unmasked it in tests/xsh/ground-producer-contracts.xsh test_checked_list_storage_accepts_conditional_arms_with_null_and_empty_lists.
+- **Recommendation:** Pass the binding annotation into the value block tail the way list literals receive it, add the program as a paired parity case, and confirm the native ratchet holds.
+- **Fix with:** root-cause
 - **Effort:** S
 
