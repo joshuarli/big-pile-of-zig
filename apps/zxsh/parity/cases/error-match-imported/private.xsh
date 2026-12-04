@@ -1,0 +1,2 @@
+##! Private.
+error Hidden = Absent
