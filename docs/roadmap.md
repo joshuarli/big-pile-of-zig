@@ -624,6 +624,8 @@ At pin `389b6ab57`, the owner assigned two additional files to Z3 after checking
 
 The owner also assigned `tests/xsh/generic-env-values.xsh` and `tests/xsh/resource-scope-return.xsh` to Z3. The former loads `tests/fixtures/runtime/generic-env-values.xsh`, which checks conversions inside scoped environment overrides. The latter loads `tests/fixtures/runtime/resource-scope-return.xsh`, which acquires and releases filesystem locks inside a temporary directory and checks cleanup on return. The three original IDs remain in the global inventory. The fixed Z2 closing set now has 856 IDs across 130 files.
 
+The owner retained `tests/xsh/full-inference-membership.xsh` in Z2. Its first embedded program exercises membership in a PATH list under a scoped PATH override. That environment behavior belongs to this file’s acceptance. The other seven tests remain in the same file and the full Z2 denominator stays fixed.
+
 Work comes from the slice table, in order. Parent tickets are never picked
 directly: after each slice, close every parent whose acceptance now holds.
 A closed slice stays listed as a record. When no slice is open, file the
