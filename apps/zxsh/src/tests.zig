@@ -2775,16 +2775,30 @@ test "pattern conditions bind fields at each error variant's position" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const ran = try runCounted(state.allocator(),
-        \\error F = A(name: Str, number: Int) | B(number: Int, name: Str)
+        \\error F = A(message: Str, number: Int) | B(number: Int, message: Str)
         \\proc show(failure: F) {
-        \\  if let (F.A {name} | F.B {name}) as original = failure { print $name ${original.name} }
+        \\  if let (F.A {message} | F.B {message}) as original = failure { print $message ${original.message} }
         \\}
-        \\show(F.A(name: "a", number: 1))
-        \\show(F.B(number: 2, name: "b"))
+        \\show(F.A(message: "a", number: 1))
+        \\show(F.B(number: 2, message: "b"))
         \\
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("a a\nb b\n", ran.stdout);
+}
+
+test "other shared error payload fields are not exposed as family fields" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error F = A(name: Str) | B(name: Str)
+        \\pure name(value: F) -> Str { value.name }
+        \\
+    ;
+    switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+    }
 }
 
 test "pattern tests do not introduce bindings" {
