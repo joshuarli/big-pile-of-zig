@@ -101,6 +101,48 @@ test "inferred stream callbacks run lazily and retain effect bounds" {
     }
 }
 
+test "inferred guarded fields retain optionality per application" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure name(value) { value?.name }
+        \\pure fields(value) { {a: value?.name, b: value?.count} }
+        \\pure relay(value) { fields(value) }
+        \\type Text = {name: Str}
+        \\type Number = {name: Int}
+        \\type Maybe = {name: Str?}
+        \\type Both = {name: Str, count: Int}
+        \\let text: Text? = {name: "demo"}
+        \\let number: Number? = {name: 7}
+        \\let missing: Text? = null
+        \\let nested: Maybe? = {name: null}
+        \\let both: Both? = {name: "demo", count: 3}
+        \\let a: Str? = name(text)
+        \\let b: Int? = name(number)
+        \\let c: Str? = name(missing)
+        \\let d: Str? = name(nested)
+        \\assert a == "demo"
+        \\assert b == 7
+        \\assert c == null
+        \\assert d == null
+        \\let pair = relay(both)
+        \\assert pair.a == "demo"
+        \\assert pair.b == 3
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    for ([_][]const u8{
+        "pure name(value) { value?.name }\nprint \"must not run\"\nlet result = name(3)\n",
+        "pure name(value) { value?.name }\ntype Row = {other: Str}\nlet row: Row? = {other: \"x\"}\nprint \"must not run\"\nlet result = name(row)\n",
+    }) |source| {
+        const result = try zxsh.prepare(arena, "bad-guarded-field.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqualStrings("zxsh.unsupported", result.rejected.diagnostics[0].code);
+    }
+}
+
 const CancelFileIo = struct {
     stage: enum { open, read, create, stat, timestamps },
 
