@@ -2403,11 +2403,21 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = failed });
                 self.body.items[branch].b = self.here();
+                if (plan.variant) |variant| {
+                    const matches = try self.temp(.bool);
+                    const family = self.facts.table.desc(self.typeOf(m.value)).typed_result.failure;
+                    try self.emit(.{ .op = .is_result_error_variant, .a = matches, .b = value, .c = @intFromEnum(family), .d = variant });
+                    const variant_branch = self.here();
+                    try self.emit(.{ .op = .branch, .a = matches });
+                    self.body.items[variant_branch].c = self.here();
+                    try self.emit(.{ .op = .match_no_arm, .span = try self.span(s.span) });
+                    self.body.items[variant_branch].b = self.here();
+                }
                 if (plan.failure) |slot| try self.emit(.{ .op = .result_error_value, .a = slot, .b = value, .span = try self.span(s.span) });
                 if (plan.fields.len != 0) {
                     const failure = try self.temp(self.facts.table.desc(self.typeOf(m.value)).typed_result.failure);
                     try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(s.span) });
-                    try self.bindErrorFields(plan.fields, failure, 0);
+                    try self.bindErrorFields(plan.fields, failure, plan.variant orelse 0);
                 }
                 try self.stmt(m.failure);
                 const skip = if (statementReturns(m.failure)) null else self.here();

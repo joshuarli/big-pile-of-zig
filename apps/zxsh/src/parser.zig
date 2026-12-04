@@ -1032,6 +1032,15 @@ const Parser = struct {
         const pattern_start = self.tok.span;
         self.advance();
         _ = try self.expect(.lparen, "`(`");
+        if (self.tok.tag == .dot) {
+            self.advance();
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
+            const variant = self.text(self.tok.span);
+            self.advance();
+            const close = try self.expect(.rparen, "`)`");
+            _ = try self.expect(.fat_arrow, "`=>`");
+            return .{ .span = pattern_start.join(close.span), .pattern = .{ .family = "", .variant = variant, .fields = &.{} }, .binding = null, .body = try self.parseResultArmStatement() };
+        }
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
         const family = self.tok.span;
         self.advance();
