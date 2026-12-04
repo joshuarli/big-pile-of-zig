@@ -1394,6 +1394,19 @@ const Lowerer = struct {
         const output = try self.temp(ty);
         switch (stage.operator) {
             .batch => |batch| try self.batchShape(input, batch, output, source_span, where),
+            .drop => |count| {
+                const amount = try self.expr(count);
+                const zero = try self.constInt(0);
+                const negative = try self.temp(.bool);
+                try self.emit(.{ .op = .lt, .a = negative, .b = amount, .c = zero });
+                const start = try self.temp(.int);
+                try self.copyInto(start, zero);
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = negative, .b = branch + 2, .c = branch + 1 });
+                try self.copyInto(start, amount);
+                const items = try self.shapeList(input.slot, where);
+                try self.emit(.{ .op = .slice, .a = output, .b = items, .c = start, .d = ir.none });
+            },
             .range => |bounds| {
                 var slots: [2]u32 = undefined;
                 for (bounds) |bound| {

@@ -2428,6 +2428,44 @@ const Ran = struct {
     stats: zxsh.eval.Stats,
 };
 
+test "pipeline value blocks keep local loops and materialized results" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let values = [0] |> map { |_|
+        \\  var total = 0
+        \\  for number in [1, 2, 3] {
+        \\    let item = if number == 2 { continue } else { number }
+        \\    total += item
+        \\  }
+        \\  total
+        \\}
+        \\let sorted = [2, 1] |> sort-by { |number| let key = number; key } |> collect()
+        \\let dropped = sorted |> drop(1)
+        \\let negative = sorted |> drop(-1)
+        \\let beyond = sorted |> drop(9)
+        \\let grouped = [1, 2] |> reduce-by(sum: true) { |number|
+        \\  let key = "all"
+        \\  if number == 1 { {key, value: number} } else { {key, value: number} }
+        \\}
+        \\print ${values.get(0)?} ${dropped.get(0)?} ${negative.len()} ${beyond.len()} ${grouped.get("all") ?? 0}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("4 2 2 0 3\n", ran.stdout);
+    const invalid = "for n in [1] { [n] |> each { |item| continue } }\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", invalid, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            var found = false;
+            for (result.diagnostics) |diagnostic| if (std.mem.eql(u8, diagnostic.code, "check.loop-control")) {
+                found = true;
+            };
+            try testing.expect(found);
+        },
+    }
+}
+
 test "value branches preserve control transfer and cleanup" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

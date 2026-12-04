@@ -5675,8 +5675,9 @@ const Checker = struct {
                         try self.declareBindingFields(fields, false, missing_contract);
                     },
                 }
-                self.ctx.loops += 1;
-                defer self.ctx.loops -= 1;
+                const outer_loops = self.ctx.loops;
+                self.ctx.loops = if (f.pipeline) 0 else outer_loops + 1;
+                defer self.ctx.loops = outer_loops;
                 try self.invalidateForLoop(f.body);
                 const outer_pipeline = self.ctx.in_pipeline;
                 const outer_tail = self.ctx.pipeline_tail;
@@ -5857,7 +5858,12 @@ const Checker = struct {
                 f.span.join(f.body.span),
                 "declarations are allowed only at the top level of a script or module",
             ),
-            .@"break", .@"continue" => if (self.ctx.in_defer) try self.unsupported(stmt.span, "control flow in a defer block") else if (self.ctx.loops == 0) try self.unsupported(stmt.span, "`break` or `continue` outside a loop"),
+            .@"break", .@"continue" => if (self.ctx.in_defer) try self.unsupported(stmt.span, "control flow in a defer block") else if (self.ctx.loops == 0) {
+                if (self.ctx.in_pipeline) {
+                    const message = "loop control is valid only inside a loop in this callback";
+                    try self.err("check.loop-control", message, stmt.span, message);
+                } else try self.unsupported(stmt.span, "`break` or `continue` outside a loop");
+            },
             .use, .type_decl => try self.err(
                 "check.nested-declaration",
                 "declarations are allowed only at the top level of a script or module",
@@ -8234,7 +8240,7 @@ const Checker = struct {
             },
             .collect_stream => |iterable| {
                 const source = unparen(iterable);
-                if (source.kind == .pipeline and source.kind.pipeline.stage.transformsItems()) {
+                if ((source.kind == .pipeline and (source.kind.pipeline.stage.transformsItems() or source.kind.pipeline.stage == .tee)) or source.kind == .sort_pipeline) {
                     const mapped = try self.checkExpr(iterable);
                     if (mapped == .poison or self.isList(mapped)) return mapped;
                     return self.unsupportedTypeExpr(e, "collecting this pipeline value");
@@ -8657,6 +8663,9 @@ const Checker = struct {
     fn pipelineCallbackValue(self: *Checker, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
         const previous = self.enterPureCallback();
         defer self.ctx.pure_callback_scope = previous;
+        const outer_loops = self.ctx.loops;
+        self.ctx.loops = 0;
+        defer self.ctx.loops = outer_loops;
         return self.blockValueExpected(body, .expression, expected);
     }
 
@@ -8732,6 +8741,7 @@ const Checker = struct {
     }
 
     fn shapePipelineType(self: *Checker, expression: *const ast.Expr, stage: anytype) error{OutOfMemory}!Type {
+        if (stage.operator == .drop and self.namedStreamProducer(stage.source) != null) return self.unsupportedTypeExpr(expression, "drop on a stream");
         const item = try self.shapeItemType(stage.source, expression);
         if (item == .poison) return .poison;
         switch (stage.operator) {
@@ -8766,7 +8776,7 @@ const Checker = struct {
                 })).?;
                 return self.facts.table.list(self.arena, row);
             },
-            .repeat => |count| try self.checkArgAs(count, .int),
+            .drop, .repeat => |count| try self.checkArgAs(count, .int),
             .shuffle => |seed| if (seed) |value| try self.checkArgAs(value, .int),
             .range => |bounds| for (bounds) |bound| try self.checkArgAs(bound.value, .int),
         }
@@ -8872,25 +8882,7 @@ const Checker = struct {
     }
 
     fn pipelineType(self: *Checker, e: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
-        if (pipeline.stage != .each or e.eachUsesCallback()) return self.valuePipelineType(e, pipeline);
-        const iterable = try self.checkExpr(pipeline.iterable);
-        if (iterable == .poison) return .poison;
-        if (!self.isList(iterable)) {
-            try self.unsupported(pipeline.iterable.span, "a pipeline over this value");
-            return .poison;
-        }
-        const before = self.diags.items.items.len;
-        try self.invalidateForLoop(pipeline.body);
-        try self.pushScope();
-        defer self.popScope();
-        _ = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
-        self.ctx.loops += 1;
-        defer self.ctx.loops -= 1;
-        const previous = self.enterPureCallback();
-        defer self.ctx.pure_callback_scope = previous;
-        try self.checkBlock(pipeline.body);
-        if (self.diags.items.items.len == before) try self.unsupported(e.span, "executing this value pipeline");
-        return .unit;
+        return self.valuePipelineType(e, pipeline);
     }
 
     fn valuePipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
@@ -8899,7 +8891,7 @@ const Checker = struct {
         const observes = pipeline.stage == .each or pipeline.stage == .tee;
         if (statements.len == 0 and !observes) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         for (statements[0 .. statements.len -| 1]) |statement| switch (statement.kind) {
-            .let, .assign, .expr, .command => {},
+            .let, .assign, .expr, .command, .deferred, .@"for", .@"if" => {},
             else => return self.unsupportedTypeExpr(expression, "the `|>` operator"),
         };
         const tail = if (statements.len == 0) null else statements[statements.len - 1];
@@ -16776,7 +16768,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
 
 fn plainValueCallback(body: *const ast.Block) bool {
     const stmts = body.stmts;
-    if (stmts.len == 0 or stmts[stmts.len - 1].kind != .expr) return false;
+    if (stmts.len == 0 or (stmts[stmts.len - 1].kind != .expr and !isValueIf(stmts[stmts.len - 1]))) return false;
     for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
         .let, .assign, .expr, .command => {},
         else => return false,
