@@ -2,35 +2,16 @@
 
 ## Status
 
-Winding down the zxsh campaign on 2026-12-03. Keep the published checkpoint while in-flight work is qualified or parked.
-
-Z2 remains open. At BPOZ `bda619cd` and XSH `389b6ab57`, the macOS native comparison matched 898 original test IDs, retaining all 793 earlier matches. The explicit Z2 gate matched 640 of 856 IDs and 96 of 130 complete files. Closure requires another 216 IDs and 34 complete files.
-
-The bounded Z3 echo lane runs unchanged `core/echo.xsh` with its complete `core/lib/gnu.xsh` import. Its ten native tests pass on macOS arm64 and Linux arm64. Ten paired output checks cover ordinary output, GNU write and flush failures, closed stdout and a broken pipe. The full Z3 proposal and independent milestone review remain due at Z2 closure.
-
-At the current target the committed macOS inventory and native passing IDs give these counts:
-
-| Original test bodies | Reference passes | Matching passes |
-| --- | ---: | ---: |
-| Language/runtime outside stdlib | 3,942 | 862 |
-| Standard library | 980 | 18 |
-| Core command suites | 9,214 | 17 |
-| Development tooling | 254 | 1 |
-| Showcases | 85 | 0 |
-
-The core total comprises ten echo tests, two each from the true and false suites, and three btop-loop helper tests. The tooling match exercises the stage runner. `zxsht` implements portions of `test` and `check`. Feature-enabled interactive `xshi` remains open. The selected suite contains 2,258 local witnesses and 85 invocations of unchanged target files.
-
-On native macOS arm64 at `bda619cd`, the app suite, repository check and lint, and fresh and relocated Z0 gates passed. All 57 controls, 2,343 selected pairs and ten checked-output comparisons matched. The 1,565-file sweep recorded 151 executed matches, 58 matching rejections, 195 native files matched as scripts, 1,155 explicit refusals, six unmeasured inputs and zero divergences.
-
-At `bda619cd`, the native Linux arm64 reference passed all 1,325 IDs in files the candidate executed. The candidate matched 898 and encountered an unsupported nested program in 427. All 2,343 selected pairs, 57 comparison controls and ten checked-output probes matched. The Linux sweep observed a difference in the order of concurrent tar warnings in `07-backup.xsh`; comparing pinned Rust against itself reproduced it. The [platform verification record](../apps/zxsh/README.md#verification) gives commands and execution classes.
-
-After the cancellation repair at `81b2f92c`, native macOS arm64 passed the full release comparison again, including the 1,565-file sweep with zero divergences. The Linux arm64 container reran all 2,343 selected pairs, ten checked-output probes and the 898-ID ratchet successfully. The Linux sweep and full platform-specific reference replay above were run at `bda619cd`.
-
-The release includes inferred stream reassignment, typed set operations, nominal assertion recovery across procedure calls and empty-list membership with effectful operands. An assertion in deferred cleanup inside a recovery block still requires support for secondary errors. The traced module-call witness belongs to Z5 as described in [Closing sets](#closing-sets).
-On native macOS, run `todo list --json`, then `git fetch origin`. A fresh host needs the pinned reference repository: `mkdir -p ~/repos/laputa-systems && git clone https://github.com/laputa-systems/xsh.git ~/repos/laputa-systems/xsh`. Verify the pin with `git -C ~/repos/laputa-systems/xsh cat-file -e '389b6ab570f1ac8dd39645d4c909af0413895908^{commit}'`. From this repository, run `./zig version`, `(cd apps/zxsh && ../../zig build)`, then `PATH="$HOME/.local/bin:$PATH" ./zig build zxsh-parity`. The launcher restores Zig and the parity gate rebuilds the pinned oracle.
-All five `float-equality.xsh` tests, both `pure-error-return-domains.xsh` tests and the complete `full-inference-closed-callbacks.xsh` and `full-inference-lines-chain.xsh` files match at this revision.
-For historical checkout contents, run `git show origin/archive/zxsh-dec03-lanes:manifest.json`, then `git worktree add --detach .work/wt/restore SNAPSHOT` with the listed commit. The original branches and commands to restore all 17 stashes are in `git show origin/archive/zxsh-dec03-ref-history:VACATION-REF-HISTORY.md`. Restore the 1,194 source probes with `mkdir -p .work/tmp/restore && git archive origin/archive/zxsh-dec03-scratch .work/wt | tar -x -C .work/tmp/restore`.
-The external Mac backup is `~/Backups/bpoz-vacation-20261203`. Its `release-proof/` contains the final gate evidence, `lanes/` contains the original dirty indexes and patches, and `non-worktree-audit-20261203/INVENTORY.md` gives the verified private archive restore commands. To recover the XSH cycle-layout instrumentation, check out the SHA in `xsh-cycle-layout-trace.base` in the XSH repository and run `git apply ~/Backups/bpoz-vacation-20261203/xsh-cycle-layout-trace.patch`.
+Paused 2026-12-03 during Z2 language and ownership qualification. To continue, say “resume the roadmap”. Start with `todo list --json`, then `git fetch origin`.
+The last accepted checkpoint is `15b50ff9` (implementation `81b2f92c`). Main passed the macOS arm64 release gates. XSH stays at `389b6ab57` and the foundation oracle at `88c37ad65`.
+The explicit Z2 gate remains open at 640/856 original IDs and 96/130 complete files. Of 898 original matches, 862 are language/runtime, 18 stdlib, 17 core and one development tooling. Core comprises echo 10, true 2, false 2 and three btop helper tests. Interactive xshi and showcases have zero demonstrated matches.
+Unchanged echo, its complete GNU helper, and all ten native echo tests ran on macOS arm64 and Linux arm64. Both review repairs landed. The 2,343 selected pairs comprise 2,258 local witnesses and 85 invocations of unchanged files. Both hosts passed ten additional checked-output comparisons. The Linux sweep reproduced concurrent tar-warning reordering with Rust against itself. See [platform receipts](../apps/zxsh/README.md#verification).
+Resume first on `origin/campaign/dec3-filesystem-observation` at `f1085d41`. It combines the later language slices and resolves their merge conflicts. The preceding full macOS run at `0d19ce71` found 1,029 native matches, including 742/856 Z2 IDs and 109/130 files, but lost two prior matches. Its app suite also had a stale inferred-operator refusal. The parked tip builds, restores the two original tests and passes 24 paired controls. Run the app suite, full progress ratchet, platform gates and independent review before merging or updating published counts.
+`origin/campaign/dec3-set-inference` at `ce37f763` needs the pinned Float rejection diagnostics and verifier controls. `origin/campaign/dec3-generic-membership` at `4f11ba8e` needs UInt-key validation before evaluating the container, recoverable versus fatal failure handling, and verification. Neither prototype is in the combined candidate.
+`origin/campaign/dec3-value-blocks-current` at `e5c78aa5` preserves an unqualified diverging-block inference prototype. Retry its original value-block tests before adoption. The other published `campaign/dec3-*` branches preserve the component and proof revisions for comparison if combined qualification fails.
+Keep `full-inference-membership.xsh` in Z2. The owner authorized its scoped PATH behavior. `campaign/dec3-scoped-path` has reference probes only. Implement nested restoration on exits and errors, child visibility, and rejection of invalid values before effects. The four prior file moves to Z3 stand.
+The one-line `pure choose(flag: Bool, value) { return Err("bad") when flag; value }` raises `compact.indexed-build` at both the pin and XSH tip `4f6e96e2`. File the confirmed reference diagnostic under the roadmap’s issue procedure on resume. The independent Z2 closure review and remaining Z3 proposal are due only after the explicit gate passes.
+Historical checkout and stash recovery remains on `origin/archive/zxsh-dec03-lanes`, `origin/archive/zxsh-dec03-ref-history` and `origin/archive/zxsh-dec03-scratch`. The earlier private Mac backup is `~/Backups/bpoz-vacation-20261203`.
 
 ## Repository and pins
 
