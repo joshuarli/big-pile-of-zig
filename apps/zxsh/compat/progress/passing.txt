@@ -562,7 +562,9 @@ tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_in_the_same_stateme
 tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_leaves_no_traceback_for_a_later_propagation
 tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_leaves_no_traceback_for_a_later_runtime_error
 tests/xsh/handled-error-tracebacks.xsh::test_a_par_map_worker_reports_its_own_failure_after_handling_one
+tests/xsh/handled-error-tracebacks.xsh::test_a_propagation_inside_a_function_reports_its_own_place
 tests/xsh/handled-error-tracebacks.xsh::test_a_repropagated_error_keeps_its_original_traceback
+tests/xsh/handled-error-tracebacks.xsh::test_a_returned_error_is_reported_from_the_propagation_that_meets_it
 tests/xsh/implicit-result-return.xsh::test_bare_block_tail_keeps_the_function_tail_limits
 tests/xsh/implicit-result-return.xsh::test_bare_block_tail_takes_the_function_tail_rule
 tests/xsh/implicit-result-return.xsh::test_command_tail_completes_unit_accepting_return_types
