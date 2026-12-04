@@ -3786,8 +3786,8 @@ const Lowerer = struct {
                     return dst;
                 }
                 const record_get = self.facts.record_gets.get(e.id);
-                const optional_replace = self.facts.optional_str_replaces.get(e.id);
-                const checked_receiver = if (optional_replace) |value| value else if (record_get) |get| get.optional_receiver orelse m.receiver else m.receiver;
+                const guarded_receiver = self.facts.guarded_method_receivers.get(e.id);
+                const checked_receiver = if (guarded_receiver) |value| value else if (record_get) |get| get.optional_receiver orelse m.receiver else m.receiver;
                 const receiver = try self.expr(checked_receiver);
                 if (self.facts.builtins[e.id] == .any_require) {
                     return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
@@ -3833,15 +3833,17 @@ const Lowerer = struct {
                     return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span));
                 }
                 if (self.facts.builtins[e.id] == .list_join) {
-                    const snapshot = try self.temp(self.slots.items[receiver]);
-                    try self.copyInto(snapshot, receiver);
+                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                    const source = if (guard) |selection| selection.present else receiver;
+                    const snapshot = try self.temp(self.slots.items[source]);
+                    try self.copyInto(snapshot, source);
                     const separator = if (m.args.len != 0) try self.expr(m.args[0]) else if (m.named.len != 0) try self.expr(m.named[0].value) else try self.constStr("");
                     const dst = try self.temp(.str);
                     try self.emit(.{ .op = .list_join, .a = dst, .b = snapshot, .c = separator });
-                    return dst;
+                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (self.facts.builtins[e.id] == .str_replace) {
-                    const guard = if (optional_replace != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
                     const present = if (guard) |selection| selection.present else receiver;
                     var from: ?*const ast.Expr = if (m.args.len == 1) m.args[0] else null;
                     var with: ?*const ast.Expr = null;
@@ -4028,9 +4030,10 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (method_builtin == .str_parse_int or method_builtin == .str_parse_uint) {
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = if (method_builtin == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = receiver });
-                    return dst;
+                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                    const dst = try self.temp(if (guard != null) self.facts.table.view().present(self.typeOf(e)) else self.typeOf(e));
+                    try self.emit(.{ .op = if (method_builtin == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = if (guard) |selection| selection.present else receiver });
+                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (method_builtin == .path_parent or method_builtin == .path_normalize) {
                     const guarded = self.facts.guarded_inferred_methods.contains(e.id);
@@ -4110,7 +4113,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or self.facts.builtins[inner.id] == .json_get or
+                if (inner.kind == .paren or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or self.facts.builtins[inner.id] == .json_get or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const saved_retry = self.immediate_retry;

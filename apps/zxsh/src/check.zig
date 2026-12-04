@@ -800,7 +800,7 @@ pub const Facts = struct {
     constant_exports: std.AutoHashMapUnmanaged(*const ast.Stmt, ConstantExport) = .empty,
     record_indexes: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     record_gets: std.AutoHashMapUnmanaged(u32, RecordGet) = .empty,
-    optional_str_replaces: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
+    guarded_method_receivers: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
 };
 
 const ResultValueMatch = struct {
@@ -5545,6 +5545,7 @@ const Checker = struct {
                     try self.facts.bindings.put(self.arena, stmt, binding.ref);
                     return;
                 }
+                if (a.op == .add and self.facts.table.desc(binding.ty) == .map) return self.rejectMapAddition(stmt.span, binding.ty);
                 if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
                     return self.unsupported(stmt.span, "this compound assignment");
                 }
@@ -7116,6 +7117,7 @@ const Checker = struct {
             break :blk self.facts.types[value.id];
         } else try self.checkExprExpected(value, if (op == .set and contextual) target_ty else null);
         if (target_ty == .poison or value_ty == .poison) return;
+        if (op == .add and self.facts.table.desc(target_ty) == .map) return self.rejectMapAddition(assignment_span, target_ty);
         if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) {
             if (op != .set or target.kind != .field) return self.unsupported(stmt.span, "a var store involving an inferred type");
             const function = self.ctx.func orelse return self.unsupported(stmt.span, "a var store involving an inferred type");
@@ -7749,7 +7751,8 @@ const Checker = struct {
                 return .path;
             },
             .is_result => |x| {
-                const observed = try self.checkExpr(x.value);
+                try self.redundantParens(x.value, .{ .lhs = .eq });
+                const observed = try self.checkOperand(unparen(x.value));
                 const value = if (observed == .unit) (try self.liftImplicitUnitResult(x.value)) orelse observed else observed;
                 if (value == .poison) return .bool;
                 const binding = switch (x.payload) {
@@ -9661,7 +9664,7 @@ const Checker = struct {
         }
         const saved_receiver = self.optional_record_receiver;
         defer self.optional_record_receiver = saved_receiver;
-        if (!propagated and (guardedRecordReceiver(m) != null or guardedStringReceiver(m) != null)) self.optional_record_receiver = m.receiver.id;
+        if (!propagated and (guardedRecordReceiver(m) != null or guardedBuiltinReceiver(m) != null)) self.optional_record_receiver = m.receiver.id;
         if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
             std.mem.eql(u8, m.name, "get") and self.lookup("json") == null)
         {
@@ -9844,10 +9847,23 @@ const Checker = struct {
             try self.unsupported(arg.span, "argument spreads");
             return .poison;
         };
+        if (std.mem.eql(u8, m.name, "join") and !propagated) {
+            if (guardedBuiltinReceiver(m)) |source| {
+                const receiver = try self.checkOperand(m.receiver);
+                const view = self.facts.table.view();
+                if (view.isOptional(receiver) and self.isList(view.present(receiver))) {
+                    const result = try self.listJoinType(e, m, view.present(receiver));
+                    try self.facts.guarded_method_receivers.put(self.arena, e.id, source);
+                    return self.facts.table.optional(self.arena, result);
+                }
+                if (self.isList(receiver)) return self.listJoinType(e, m, receiver);
+                return self.unsupportedTypeExpr(e, "guarded join on this receiver");
+            }
+        }
         if (std.mem.eql(u8, m.name, "replace") and !propagated) {
             const receiver = try self.checkOperand(m.receiver);
             const view = self.facts.table.view();
-            const guarded = if (guardedStringReceiver(m)) |candidate| view.isOptional(receiver) and view.present(receiver) == .str and self.facts.types[candidate.id] == receiver else false;
+            const guarded = if (guardedBuiltinReceiver(m)) |candidate| view.isOptional(receiver) and view.present(receiver) == .str and self.facts.types[candidate.id] == receiver else false;
             if (receiver == .str or guarded) {
                 var from: ?*const ast.Expr = null;
                 var with: ?*const ast.Expr = null;
@@ -9890,7 +9906,7 @@ const Checker = struct {
                 if (binding_error or from == null or with == null) return .poison;
                 self.facts.builtins[e.id] = .str_replace;
                 if (guarded) {
-                    try self.facts.optional_str_replaces.put(self.arena, e.id, guardedStringReceiver(m).?);
+                    try self.facts.guarded_method_receivers.put(self.arena, e.id, guardedBuiltinReceiver(m).?);
                     return self.facts.table.optional(self.arena, .str);
                 }
                 return .str;
@@ -10198,11 +10214,21 @@ const Checker = struct {
             try self.unsupported(e.span, try self.diags.fmt("method `{s}` on an inferred type", .{m.name}));
             return .poison;
         }
-        if (receiver == .str and m.args.len == 0 and m.named.len == 0) {
+        if (m.args.len == 0 and m.named.len == 0) {
             const parse_builtin: ?Builtin = if (std.mem.eql(u8, m.name, "parse_int")) .str_parse_int else if (std.mem.eql(u8, m.name, "parse_uint")) .str_parse_uint else null;
             if (parse_builtin) |builtin| {
-                self.facts.builtins[e.id] = builtin;
-                return if (propagated) .int else self.facts.table.result(self.arena, .int);
+                if (guardedBuiltinReceiver(m)) |source| {
+                    const view = self.facts.table.view();
+                    if (!propagated and view.isOptional(receiver) and view.present(receiver) == .str and self.facts.types[source.id] == receiver) {
+                        self.facts.builtins[e.id] = builtin;
+                        try self.facts.guarded_method_receivers.put(self.arena, e.id, source);
+                        return self.facts.table.optional(self.arena, try self.facts.table.result(self.arena, .int));
+                    }
+                }
+                if (receiver == .str) {
+                    self.facts.builtins[e.id] = builtin;
+                    return if (propagated) .int else self.facts.table.result(self.arena, .int);
+                }
             }
         }
         if (receiver == .process_status and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "exit_code")) {
@@ -10570,6 +10596,11 @@ const Checker = struct {
         return receiver;
     }
 
+    fn rejectMapAddition(self: *Checker, span: Span, ty: Type) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("`+=` is not defined for {s}", .{try self.typeName(ty)});
+        return self.err("check.operator-type", message, span, "compound assignment requires Int or Float operands");
+    }
+
     fn listJoinType(self: *Checker, e: *const ast.Expr, m: anytype, receiver: Type) error{OutOfMemory}!Type {
         const item = self.itemOf(receiver);
         if (item != .str) {
@@ -10600,8 +10631,9 @@ const Checker = struct {
         return .str;
     }
 
-    fn guardedStringReceiver(method: anytype) ?*const ast.Expr {
-        if (!std.mem.eql(u8, method.name, "replace") or method.receiver.kind != .@"try") return null;
+    fn guardedBuiltinReceiver(method: anytype) ?*const ast.Expr {
+        if (method.receiver.kind != .@"try") return null;
+        if (!std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "join")) return null;
         if (method.name_span.start <= method.receiver.span.end or method.name_span.start - method.receiver.span.end != 1) return null;
         return method.receiver.kind.@"try";
     }
@@ -11618,6 +11650,12 @@ const Checker = struct {
             try self.unsupported(e.span, "Result propagation in a try block");
             return .poison;
         }
+        if (inner.kind == .paren and operand.kind == .binary and operand.kind.binary.op == .fallback) {
+            try self.redundantParens(inner, .unary);
+            const result = try self.checkOperand(operand);
+            self.facts.types[inner.id] = result;
+            return self.checkPropagationType(result, e.span);
+        }
         if (operand.kind == .retry_delays) return self.checkPropagationType(try self.checkExpr(inner), e.span);
         if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name) {
             return self.unsupportedTypeExpr(e, "this Result propagation in a retry attempt");
@@ -11642,7 +11680,7 @@ const Checker = struct {
                 const view = self.facts.table.view();
                 if (view.isOptional(ty)) {
                     const item = view.present(ty);
-                    if (item == .str or item == .erased_record or view.isRecord(item)) return ty;
+                    if (item == .str or item == .erased_record or view.isRecord(item) or self.isList(item)) return ty;
                 }
             }
             if (ty == .unit and self.facts.main_spreads.contains(inner.id)) return .unit;
@@ -12533,6 +12571,11 @@ const Checker = struct {
             !(b.op.isEquality() and view.supportsTypedErrorEquality(lhs) and view.supportsTypedErrorEquality(rhs)))
         {
             try self.unsupported(e.span, "an operator on a typed error or Result");
+            return .poison;
+        }
+        if (b.op == .add and view.desc(lhs) == .map) {
+            const shown = try self.typeName(lhs);
+            try self.err("check.operator-type", try self.diags.fmt("`+` is not defined for {s}", .{shown}), b.lhs.span, try self.diags.fmt("this operand is {s}", .{shown}));
             return .poison;
         }
         if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean() and !b.op.isMembership()) {
