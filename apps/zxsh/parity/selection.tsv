@@ -2413,3 +2413,7 @@ local/nominal-record-generic-reject	local:cases/nominal-record-generic-reject.xs
 local/nominal-record-generic-list	local:cases/nominal-record-generic-list.xsh	[]
 local/nominal-record-generic-head	local:cases/nominal-record-generic-head.xsh	[]
 local/nominal-record-width-direct-reject	local:cases/nominal-record-width-direct-reject.xsh	[]
+local/nominal-record-schema-map-reject	local:cases/nominal-record-schema-map-reject.xsh	[]
+local/nominal-record-schema-map	local:cases/nominal-record-schema-map.xsh	[]
+local/nominal-record-schema-map-key-reject	local:cases/nominal-record-schema-map-key-reject.xsh	[]
+local/nominal-record-schema-map-order	local:cases/nominal-record-schema-map-order.xsh	[]

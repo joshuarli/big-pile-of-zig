@@ -42,9 +42,12 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     const type_view: ir.types.View = .{ .descs = p.types, .typed_errors = typed_errors };
     const module_references = try gpa.alloc(bool, p.types.len);
     defer gpa.free(module_references);
+    const nominal_references = try gpa.alloc(bool, p.types.len);
+    defer gpa.free(nominal_references);
     for (p.types, 0..) |descriptor, i| {
         typed_errors[i] = type_view.descriptorContainsTypedError(descriptor);
         module_references[i] = descriptorContainsModuleReference(descriptor, module_references[0..i]);
+        nominal_references[i] = descriptorContainsNominal(descriptor, nominal_references[0..i]);
     }
     for (p.functions, 0..) |f, fi| {
         const index: u32 = @intCast(fi);
@@ -54,7 +57,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
         for (p.code[f.code.start..f.code.end()], 0..) |inst, ii| {
-            if (try checkInst(p, f, inst, typed_errors, module_references)) |reason| return fail(index, @intCast(ii), reason);
+            if (try checkInst(p, f, inst, typed_errors, module_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
         }
         if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
@@ -80,12 +83,40 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
 fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const bool) bool {
     return switch (descriptor) {
         .module_handle, .loaded_module, .module_callable => true,
+        .nominal_record => |nominal_type| earlier[@intFromEnum(nominal_type.base)],
         .list, .nonempty, .stream, .result, .optional => |child| earlier[@intFromEnum(child)],
         .typed_result => |result| earlier[@intFromEnum(result.item)],
         .map => |map| earlier[@intFromEnum(map.key)] or earlier[@intFromEnum(map.value)],
         .record => |fields| for (fields) |field| {
             if (earlier[@intFromEnum(field.ty)]) break true;
         } else false,
+        .enumeration => |enumeration| payloads: {
+            if (enumeration.payloads) |variants| for (variants) |fields| for (fields) |field| {
+                if (earlier[@intFromEnum(field)]) break :payloads true;
+            };
+            break :payloads false;
+        },
+        else => false,
+    };
+}
+
+fn descriptorContainsNominal(descriptor: ir.types.Desc, earlier: []const bool) bool {
+    return switch (descriptor) {
+        .nominal_record => true,
+        .list, .nonempty, .set, .stream, .result, .optional => |child| earlier[@intFromEnum(child)],
+        .typed_result => |result| earlier[@intFromEnum(result.item)] or earlier[@intFromEnum(result.failure)],
+        .map => |map| earlier[@intFromEnum(map.key)] or earlier[@intFromEnum(map.value)],
+        .record => |fields| for (fields) |field| {
+            if (earlier[@intFromEnum(field.ty)]) break true;
+        } else false,
+        .@"union" => |members| for (members) |member| {
+            if (earlier[@intFromEnum(member)]) break true;
+        } else false,
+        .callable => |signature| blk: {
+            if (earlier[@intFromEnum(signature.ret)]) break :blk true;
+            for (signature.params) |parameter| if (earlier[@intFromEnum(parameter.ty)]) break :blk true;
+            break :blk false;
+        },
         .enumeration => |enumeration| payloads: {
             if (enumeration.payloads) |variants| for (variants) |fields| for (fields) |field| {
                 if (earlier[@intFromEnum(field)]) break :payloads true;
@@ -597,7 +628,7 @@ fn checkRetryFailure(slots: Slots, source: ir.Type, destination: u32) ?[]const u
     };
 }
 
-fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const bool, module_references: []const bool) error{OutOfMemory}!?[]const u8 {
+fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const bool, module_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
     if (f.worker_slots != null and ir.escapesWorker(inst)) return "a worker propagates control out of its callback";
@@ -1518,7 +1549,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (!s.is(inst.a, .bool) or (!s.table().isUnion(from) and from != .any)) return "bad is_type";
             const member: ir.Type = @enumFromInt(inst.c);
             if (!s.table().valid(member) or s.table().desc(member) == .nonempty) return "bad is_type member";
-            if (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)]) return "bad is_type member";
+            if (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)] or nominal_references[@intFromEnum(member)]) return "bad is_type member";
             if (from != .any and std.mem.indexOfScalar(ir.Type, s.table().desc(from).@"union", member) == null) return "is_type tests for a type that is not a member";
         },
         .list_get, .list_get_try, .list_index => {
