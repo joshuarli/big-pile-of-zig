@@ -503,6 +503,16 @@ test "the verifier rejects an invalid string iteration index" {
     try expectRejected(arena, mutated.program(), "bad string iteration");
 }
 
+test "the verifier rejects an invalid map comprehension source" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let n = 1\nlet result = {x: x for x in [n]}\n");
+    var mutated = try Mutable.init(arena, program);
+    mutated.code[mutated.find(0, .map_collect)].b = mutated.code[mutated.find(0, .const_int)].a;
+    try expectRejected(arena, mutated.program(), "bad map comprehension");
+}
+
 test "string iteration refuses an index inside a Unicode scalar" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -1496,7 +1506,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "proc choose(value = if true { fail \"failed\" } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "pure f(a: Int) -> Int { a }\nlet values = 1\nprint ${f(...values)}\n",
         "let fields = {a: 1}.keys()\n",
-        "let mapping = {x: x for x in [\"a\"]}\n",
         "let s = {1, 2}\n",
         "let s = {(1 + 2), 3}\n",
         "let s = {1 +\n 2, 3}\n",
@@ -1801,7 +1810,7 @@ test "record type patterns on Any are named as unsupported" {
 test "a refused record in a block does not create a stray brace diagnostic" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test example {\n  let x = {key: key for key in [\"name\"]}\n  print 1\n}\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test example {\n  let x = {a: 1, key: key for key in [\"name\"]}\n  print 1\n}\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
@@ -2009,7 +2018,7 @@ test "a rejected literal, sigil or operator is named by its form" {
         .{ .source = "let a = [1]\nlet b = a[0](42)\n", .message = "calling an indexed value is not supported by zxsh yet" },
         .{ .source = "pure f() -> Int { 1 }\nlet a = [f]\n", .message = "a function used as a value is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a?[0..1]\n", .message = "slicing is not supported by zxsh yet" },
-        .{ .source = "let a = {key: value for value in [1]}\n", .message = "comprehensions is not supported by zxsh yet" },
+        .{ .source = "let a = {a: 1, key: key for key in [1]}\n", .message = "map comprehensions with earlier entries is not supported by zxsh yet" },
         .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
     };
     for (cases) |case| {
@@ -5705,15 +5714,6 @@ test "exported inferred proc parameters are named as unsupported" {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
             try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an exported inferred proc parameter") != null);
         },
-    }
-}
-
-test "computed-key comprehensions are refused" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value = {[1]: 2\n for item in [1]}\n", .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
     }
 }
 
