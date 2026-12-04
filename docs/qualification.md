@@ -98,13 +98,13 @@ missing execution attestation, and 1 on a failed gate including an unknown seed.
 
 ## Continuous integration
 
-`.github/workflows/qualification-macos.yml` is an active root workflow on pushes and
-pull requests to `main`. Its required-lane step fails on any check, lint,
-registry, unit or fuzz process error. It runs full `verify` separately so that
-environment-unavailable platform lanes are recorded rather than silently
-skipped, then checks the structured evidence against `HEAD` and uploads the
-results and logs as an artifact whose records carry the exact revision. CI evidence alone
-does not grant native-platform qualification or production approval.
+On pushes and pull requests to `main`, `.github/workflows/ci.yml` runs
+`make test-ci`: the eight native Linux `qualify` profiles on x86_64 and arm64
+runners. It checks each record's revision and compiler and uploads the records
+and logs. `lint.yml` runs `make lint`. The manually dispatched
+`qualification-macos.yml` runs `make test`, the HTTP fuzz corpus, the negative
+controls and full `verify`, then checks and uploads the evidence. CI evidence
+alone does not grant production approval.
 
 ## Per-case map
 
@@ -303,8 +303,7 @@ verdict.
 
 **Blockers.** Production approval of the native crypto backend (BPOZ-11) is
 the owner's explicit final step and is deliberately not closed by any gate.
-Native linux/x86_64 is deferred by the owner until a real x86_64 Linux host is
-available; no emulated run is claimed as a pass. Third-party audit and formal
+Native linux/x86_64 runs in CI; no emulated run is claimed as a pass. Third-party audit and formal
 `dudect` are not available on this host; the in-tree Welch screen is the
 recorded timing evidence.
 

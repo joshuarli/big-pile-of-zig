@@ -891,8 +891,8 @@ component they qualify.
 | Tool | Use |
 | --- | --- |
 | `pedronaugusto/shakedown` (`libs/shakedown`) | `FaultIo` and `everyFault` over real `std.Io`: injected errors, short I/O, cancellation, allocation failure, errors after the effect. First targets are archive publication, file replacement, pool cleanup and process collection. |
-| `yottayoshida/sideeye` (`tools/sideeye`) | Process-death exploration of real executables, including raw-syscall static binaries on Linux. Run against both implementations. Its judge does not check mode bits, so add metadata checkers. |
-| `jcollie/zig-expect` (`libs/expect`) | Bounded PTY and child automation for terminal conformance against both implementations. |
+| `yottayoshida/sideeye` (`tools/conformance/sideeye`) | Process-death exploration of real executables, including raw-syscall static binaries on Linux. Run against both implementations. Its judge does not check mode bits, so add metadata checkers. |
+| `jcollie/zig-expect` (`tools/conformance/expect`) | Bounded PTY and child automation for terminal conformance against both implementations. |
 | `tigerbeetle/tigerbeetle` (into `libs/testingx`) | Extract `src/testing/exhaustigen.zig`, `src/stdx/testing/snaptest.zig` and the frozen PRNG in `src/stdx/prng.zig`. |
 | `squeek502/zig-std-lib-fuzzing` | Port the DEFLATE-versus-puff and zstd-versus-reference differential harnesses. |
 | `sb2bg/marionette` | Deterministic `std.Io` simulation. Pilot against Shakedown on one network or storage component, then keep one. |

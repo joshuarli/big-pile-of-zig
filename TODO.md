@@ -195,8 +195,8 @@ Next: 164
 ### BPOZ-18 · P3 · Documentation covers four packages with placeholder source URLs
 
 - **Area:** Docs
-- **Where:** build.zig:123-141; docs/consumer-export.md
-- **Problem:** The docs step registers stdx, aho-corasick, bencode and http with https://example.invalid source URLs and the rev label integration. It does not document the 24 exported packages or point at their real source locations.
+- **Where:** build.zig:279-297; docs/consumer-export.md
+- **Problem:** The docs step registers stdx, aho-corasick, bencode and http with https://example.invalid source URLs and the rev label integration. It does not document the other exported packages (docs/consumer-export.md counts 48) or point at their real source locations.
 - **Recommendation:** Register the exported packages with stable repository URLs and rev labels, update the measured acquisition figures after the export correctness work, and keep docs/consumer-export.md aligned with the generated set.
 - **Fix with:** none
 - **Effort:** M

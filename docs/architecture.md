@@ -5,10 +5,11 @@
 - `build.zig`, `build.zig.zon` — the developer checkout's authoritative graph.
 - `build/` — canonical catalog (`catalog.zig`), edge data (`graph_data.zig`), graph reporter.
 - `libs/<name>/` — maintained library packages on the pinned Zig toolchain.
-- `tools/<name>/` — `ziglint`, `zigdoc`, `docgen`, built from this tree.
-- `vendor/zio`, `vendor/ucd` — pinned third-party sources (zio commit `5357759`, UCD 18.0.0).
+- `apps/zxsh/` — the Zig XSH port (see `docs/roadmap.md`).
+- `tools/<name>/` — `ziglint`, `zigdoc`, `docgen`, fuzz, conformance and qualification tools, built from this tree.
+- `vendor/` — pinned third-party sources: `zio` (commit `5357759`), `ucd` (UCD 18.0.0), `sqlite3`, `musl-regex`.
 - `support/` — optional packaging, CI, skills and operations material, retained but not applied.
-- `toolchain/` — three official Zig 0.17.1 archives plus signatures, key, SHA256 manifest.
+- `toolchain/` — three Zig 0.17.1 archives from `laputa-systems/zig-build` and their SHA256 manifest.
 - `zig` — the repository launcher; no PATH fallback and no downloads.
 - `tests/` — cross-module component, integration and end-to-end tests.
 - `scripts/` — static gate, export generation, consumer, lint-proof and offline proof scripts.
@@ -87,8 +88,8 @@ cost. The Rust oracle is imported at a pinned commit under
 
 | Capability | macOS arm64 | Linux x86_64 | Linux aarch64 |
 | --- | --- | --- | --- |
-| Bundled compiler execution | verified | Rosetta cannot run `zig build` (see below); native gate needs a real host | verified native in an OrbStack alpine container |
-| Native unit/component/e2e | verified | not run; needs a real x86_64 host | container gate run: unit/component/integration/e2e lanes executed |
+| Bundled compiler execution | verified | verified on the native CI runner; Rosetta cannot run `zig build` (see below) | verified native in an OrbStack alpine container |
+| Native unit/component/e2e | verified | CI runs the eight `qualify` profiles | container gate run: unit/component/integration/e2e lanes executed |
 | io_uring (`uring`) | skipped, Linux-only | declared Linux lane | 31 tests passed in the native aarch64 container |
 | fastmem C bench/export checks | skipped, Linux + llvm-objdump | host prerequisites declared | libc resolution case fails (tracked in BPOZ-22) |
 | TLS crypto | auto-detected host OpenSSL used in tests | OpenSSL/AWS-LC prerequisite | OpenSSL/AWS-LC prerequisite |
@@ -97,7 +98,7 @@ Under OrbStack Rosetta the vendored x86_64 compiler reports its version and
 `zig build-exe` compiles and its output runs, but every `zig build` invocation
 dies with `rosetta error: bss_size overflow` (SIGTRAP), even for an empty
 `build.zig`. Rosetta therefore cannot host the x86_64 gate; native x86_64
-coverage still needs a real host. The Linux container gates also exposed two
+coverage comes from CI. The Linux container gates also exposed two
 environment-bound failures recorded in the run evidence: the `testingx` PMU
 counter test panics where the container exposes no performance counters, and
 `offline-check` is macOS-only because it sandboxes through `sandbox-exec`.

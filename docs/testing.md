@@ -79,9 +79,9 @@ required case.
 runner, a fake not-run success and an unavailable required capability while
 accepting legitimate skips and real runner output.
 `BPOZ_QUALIFICATION_SEED=missing-runner VERIFY_EXECUTION=native ./zig build verify`
-seeds the missing-runner case into the aggregate and must fail. The root
-workflow `.github/workflows/qualification.yml` retains the structured results
-and logs for the exact integrated revision.
+seeds the missing-runner case into the aggregate and must fail.
+`.github/workflows/ci.yml` retains the Linux records and logs for the exact
+revision.
 
 `scripts/verify-linux-container.sh` reproduces the Linux gates on a macOS
 host with OrbStack Docker: linux/arm64 classified native and linux/amd64
@@ -95,8 +95,8 @@ a linked worktree's `.git` file is invalid inside the container), because
 `verify` records HEAD and runs the lanes from a worktree of the committed
 tree; the helper refuses anything else. On the linux/amd64 lane, Rosetta kills every
 `zig build` invocation with `rosetta error: bss_size overflow` (SIGTRAP), so
-the emulated record exists but no lane executes; a real x86_64 host is still
-required for x86_64 coverage.
+the emulated record exists but no lane executes. x86_64 coverage comes from
+the native CI runner.
 
 `lint-proof` checks duplicate imports and malformed source and then checks
 that lint passes after removing the fixtures. `offline-check` proves the
