@@ -2889,16 +2889,14 @@ test "known tag patterns infer the enum and check dynamic family identity" {
 test "dynamic enum tests refuse nested nominal payloads before lowering" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    const source =
-        \\nominal type Person = {name: Str}
-        \\enum E { A(Person), B }
-        \\pure decode(value: Any) -> Bool { if let A(_) = value { return true }; false }
-        \\
-    ;
-    switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+    const sources = [_][]const u8{
+        "nominal type Person = {name: Str}\nenum E { A(Person), B }\npure decode(value: Any) -> Bool { if let A(_) = value { return true }; false }\n",
+        "nominal type Person = {name: Str}\nenum E { A(List[Person]), B }\npure decode(value: Any) -> Bool { if let A(_) = value { return true }; false }\n",
+    };
+    for (sources) |source| switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
-    }
+    };
 }
 
 test "facet matches on proven scalar Any values fall through" {
