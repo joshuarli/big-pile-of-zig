@@ -6142,7 +6142,7 @@ const Checker = struct {
             var inferred_family: ?Type = null;
             for (match.arms) |arm| {
                 const pattern = arm.pattern orelse continue;
-                const family = (try self.localErrorPatternFamily(pattern)) orelse continue;
+                const family = (try self.errorPatternFamily(pattern)) orelse continue;
                 if (inferred_family) |prior| {
                     if (prior != family) mixed_error_families = true;
                 } else inferred_family = family;
@@ -6264,12 +6264,28 @@ const Checker = struct {
         return expected orelse joined;
     }
 
-    fn localErrorPatternFamily(self: *Checker, pattern: *const ast.Expr) error{OutOfMemory}!?Type {
-        const value = unparen(pattern);
-        if (value.kind != .field or value.kind.field.target.kind != .name) return null;
-        const index = self.module_types[self.module].get(value.kind.field.target.kind.name) orelse return null;
-        const ty = try self.resolveDecl(index, pattern.span);
+    fn errorFamilyReceiver(self: *Checker, receiver: *const ast.Expr) error{OutOfMemory}!?Type {
+        const value = unparen(receiver);
+        const index = switch (value.kind) {
+            .name => |name| self.module_types[self.module].get(name) orelse return null,
+            .field => |field| blk: {
+                if (field.target.kind != .name) return null;
+                const binding = self.lookup(field.target.kind.name) orelse return null;
+                if (binding.ref != .module or binding.contract != null) return null;
+                const declaration = self.module_types[binding.ref.module].get(field.name) orelse return null;
+                if (!self.type_decls.items[declaration].exported) return null;
+                break :blk declaration;
+            },
+            else => return null,
+        };
+        const ty = try self.resolveDecl(index, value.span);
         return if (self.facts.table.desc(ty) == .error_family) ty else null;
+    }
+
+    fn errorPatternFamily(self: *Checker, pattern: *const ast.Expr) error{OutOfMemory}!?Type {
+        const value = unparen(pattern);
+        if (value.kind != .field) return null;
+        return self.errorFamilyReceiver(value.kind.field.target);
     }
 
     fn errorFacetVariants(self: *Checker, family: types.ErrorFamily, name: []const u8) error{OutOfMemory}![]const u32 {
@@ -6288,7 +6304,7 @@ const Checker = struct {
         const pattern = unparen(original);
         const descriptor = self.facts.table.desc(subject.*);
         if (descriptor == .error_family) {
-            const family = (try self.localErrorPatternFamily(pattern)) orelse return self.unsupported(pattern.span, "this error match pattern");
+            const family = (try self.errorPatternFamily(pattern)) orelse return self.unsupported(pattern.span, "this error match pattern");
             if (family != subject.*) {
                 const message = "error variant pattern does not match value type";
                 return self.err("check.pattern-type", message, pattern.span, message);
@@ -10153,7 +10169,52 @@ const Checker = struct {
         try self.err("compact.indexed-build", "indexed IR could not encode full_ir_verification", .{ .start = 0, .end = 1 }, "indexed IR could not encode full_ir_verification");
     }
 
+    fn typedErrorConstructor(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, ty: Type) error{OutOfMemory}!Type {
+        const family = self.facts.table.desc(ty).error_family;
+        const variant_index = errorVariantIndex(family, m.name) orelse {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            try self.unsupported(e.span, "this error constructor");
+            return .poison;
+        };
+        const variant = family.variants[variant_index];
+        if (variant.implicit_message) {
+            if (propagated or m.named.len != 0 or m.args.len > 1) {
+                try self.unsupported(e.span, "this fieldless error constructor");
+                return .poison;
+            }
+            if (m.args.len == 1) try self.checkArgAs(m.args[0], .str);
+            self.facts.builtins[e.id] = .typed_error;
+            self.facts.error_variants[e.id] = @intCast(variant_index);
+            return ty;
+        }
+        if (propagated or (m.args.len != 0 and m.named.len != 0) or m.args.len + m.named.len != variant.fields.len) {
+            try self.unsupported(e.span, "this error constructor");
+            return .poison;
+        }
+        if (m.named.len == 0) {
+            for (m.args, variant.fields) |arg, field| try self.checkArgAs(arg, field.ty);
+        } else {
+            const plan = try self.arena.alloc(ArgSource, variant.fields.len);
+            for (variant.fields, plan) |field, *source| {
+                const argument = for (m.named, 0..) |arg, i| {
+                    if (std.mem.eql(u8, field.name, arg.name)) break i;
+                } else {
+                    try self.unsupported(e.span, "this error constructor");
+                    return .poison;
+                };
+                try self.checkArgAs(m.named[argument].value, field.ty);
+                source.* = .{ .named = @intCast(argument) };
+            }
+            try self.facts.call_plans.put(self.arena, e.id, plan);
+        }
+        self.facts.builtins[e.id] = .typed_error;
+        self.facts.error_variants[e.id] = @intCast(variant_index);
+        return ty;
+    }
+
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        if (m.receiver.kind == .field) if (try self.errorFamilyReceiver(m.receiver)) |ty| return self.typedErrorConstructor(e, m, propagated, ty);
         if (m.receiver.kind == .name) if (self.lookup(m.receiver.kind.name)) |binding| {
             if (binding.ref == .module and binding.contract == null) {
                 if (try self.exportedEnumConstructor(binding.ref.module, m.name, e.span)) |constructor| {
@@ -10273,47 +10334,7 @@ const Checker = struct {
                     }
                     const ty = try self.resolveDecl(declaration, m.receiver.span);
                     if (ty == .poison) return .poison;
-                    const family = self.facts.table.desc(ty).error_family;
-                    const variant_index = errorVariantIndex(family, m.name) orelse {
-                        for (m.args) |arg| _ = try self.checkExpr(arg);
-                        for (m.named) |arg| _ = try self.checkExpr(arg.value);
-                        try self.unsupported(e.span, "this error constructor");
-                        return .poison;
-                    };
-                    const variant = family.variants[variant_index];
-                    if (variant.implicit_message) {
-                        if (propagated or m.named.len != 0 or m.args.len > 1) {
-                            try self.unsupported(e.span, "this fieldless error constructor");
-                            return .poison;
-                        }
-                        if (m.args.len == 1) try self.checkArgAs(m.args[0], .str);
-                        self.facts.builtins[e.id] = .typed_error;
-                        self.facts.error_variants[e.id] = @intCast(variant_index);
-                        return ty;
-                    }
-                    if (propagated or (m.args.len != 0 and m.named.len != 0) or m.args.len + m.named.len != variant.fields.len) {
-                        try self.unsupported(e.span, "this error constructor");
-                        return .poison;
-                    }
-                    if (m.named.len == 0) {
-                        for (m.args, variant.fields) |arg, field| try self.checkArgAs(arg, field.ty);
-                    } else {
-                        const plan = try self.arena.alloc(ArgSource, variant.fields.len);
-                        for (variant.fields, plan) |field, *source| {
-                            const argument = for (m.named, 0..) |arg, i| {
-                                if (std.mem.eql(u8, field.name, arg.name)) break i;
-                            } else {
-                                try self.unsupported(e.span, "this error constructor");
-                                return .poison;
-                            };
-                            try self.checkArgAs(m.named[argument].value, field.ty);
-                            source.* = .{ .named = @intCast(argument) };
-                        }
-                        try self.facts.call_plans.put(self.arena, e.id, plan);
-                    }
-                    self.facts.builtins[e.id] = .typed_error;
-                    self.facts.error_variants[e.id] = @intCast(variant_index);
-                    return ty;
+                    return self.typedErrorConstructor(e, m, propagated, ty);
                 }
             }
             const binding = self.lookup(m.receiver.kind.name) orelse {
