@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 165
+Next: 167
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -174,6 +174,15 @@ Next: 165
 - **Fix with:** root-cause
 - **Effort:** S
 
+### BPOZ-165 · P2 · Filesystem failures under `?` stay fatal in procs that return Result
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/eval.zig path_mkdir and path_read_text/read_bytes/read_lines (propagate without a Result destination); apps/zxsh/src/lower.zig the fused `?` lowering for path builtins
+- **Problem:** `proc g(root: Path) [fs, error] -> Result[Unit] { fp"/dev/null/x".mkdir()?\n Ok() }` then `assert g(p".") is Err(_)` passes in Rust XSH 389b6ab57; zxsh exits 3 with `err: fs-mkdir: NotDir`. The same happens for `let text = fp"{root}/absent.txt".read_text()?` (`err: fs-read: FileNotFound`). mkdir propagates unconditionally and the fused read only wraps when its destination slot is a Result, so the enclosing proc's Result return never receives the failure.
+- **Recommendation:** Lower these builtins under `?` to produce a Result and route it through result_propagate, so the frame's returnsResult decides between Err and failure like other propagation sites; add both programs as paired cases.
+- **Fix with:** reference-parity
+- **Effort:** M
+
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
@@ -264,15 +273,6 @@ Next: 165
 - **Fix with:** none
 - **Effort:** S
 
-### BPOZ-162 · P3 · Proc values with an implicit Unit completion are refused where a Result callable is expected
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig liftClosedCallable; apps/zxsh/src/lower.zig field_closed_call; docs/snippets/spec/66-callable-types.xsh
-- **Problem:** A proc without a declared return type completes with Result[Unit] in Rust, so `debug_build` fits `type Builder = proc(root: Path) [fs, process, error] -> Result[Unit]`. zxsh refuses this shape as unsupported (commit ca8d23a6) because a call through the closed callable value would return bare Unit at runtime.
-- **Recommendation:** Lower calls through such values to wrap the Unit completion in Ok the way callback applications already do (check.zig has_checked_unit_completion), then accept the shape and add 66-callable-types.xsh variants as paired cases.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-163 · P3 · Confirm and file suspected Rust XSH defects found during Z2 lanes
 
 - **Area:** XSH campaign Z2
@@ -290,4 +290,13 @@ Next: 165
 - **Recommendation:** Pass the binding annotation into the value block tail the way list literals receive it, add the program as a paired parity case, and confirm the native ratchet holds.
 - **Fix with:** root-cause
 - **Effort:** S
+
+### BPOZ-166 · P3 · Err propagated through a closed callable loses its origin and call path
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/eval.zig propagatedFailure and result_propagate call frames for closed_call targets
+- **Problem:** With `proc inner() [error] -> Result[Unit] { error.fail("boom") }`, a `proc propagating(root: Path) [fs, error] -> Result[Unit] { inner()?; Ok() }` stored in a `Builder` record field and called through `run_step(...)?` at top level: Rust XSH 389b6ab57 reports `at` inner's body (2:3-3:1) with call path run_step, propagating, inner; zxsh reports `at` the `?` in propagating (5:3-5:11) with only `proc propagating` in the call path. Structural parity compares both, so any test that lets such a failure escape differs.
+- **Recommendation:** Keep the original failure origin and append each Result-returning frame as the Err crosses a closed_call boundary, matching the direct-call path; add the program as a paired case.
+- **Fix with:** reference-parity
+- **Effort:** M
 
