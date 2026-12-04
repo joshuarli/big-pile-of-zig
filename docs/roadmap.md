@@ -18,6 +18,8 @@ At the current target the committed macOS inventory and native passing IDs give 
 
 The core total comprises ten echo tests, two each from the true and false suites, and three btop-loop helper tests. The tooling match exercises the stage runner. `zxsht` implements portions of `test` and `check`. Feature-enabled interactive `xshi` remains open. The selected suite contains 2,142 local witnesses and 82 invocations of unchanged target files.
 
+On native macOS arm64, the app suite, repository check and lint, and the fresh and relocated Z0 gates passed. The release parity gate passed all 57 controls and 2,224 selected pairs. Across 1,565 sweep inputs it recorded 143 executed matches, 53 matching rejections, 189 native files run as scripts, 1,174 explicit refusals, six unmeasured inputs and zero divergences.
+
 The native Linux arm64 reference passed all 1,257 IDs whose bodies the candidate finished. The candidate matched 793 and encountered an unsupported nested program in 464. The Linux sweep observed a difference in the order of concurrent tar warnings in `07-backup.xsh`; comparing pinned Rust against itself reproduced it. The [platform verification record](../apps/zxsh/README.md#verification) gives commands and execution classes.
 
 The release includes inferred stream reassignment, typed set operations, nominal assertion recovery across procedure calls and empty-list membership with effectful operands. An assertion in deferred cleanup inside a recovery block still requires support for secondary errors. The traced module-call witness belongs to Z5 as described in [Closing sets](#closing-sets).
