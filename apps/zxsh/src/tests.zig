@@ -2354,11 +2354,121 @@ test "unanchored map defaults preserve shadow and arity refusals" {
     }
 }
 
+test "generic aliases of non-record types keep their applied types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\error Trouble = Missing(reason: Str)
+        \\type Outcome[T] = Result[T, Trouble]
+        \\type Items[T] = List[T]
+        \\nominal type Brand = {value: Int}
+        \\type Tagged[T] = Brand
+        \\pure inferred() -> Outcome[Int] { Err(.Missing("inferred")) }
+        \\let words: Items[Str] = ["x", "y"]
+        \\let tag: Tagged[Str] = Brand(value: 4)
+        \\let again: Tagged[Int] = tag
+        \\match inferred() { Err(Trouble.Missing {reason}) => print $reason; else => print "unexpected" }
+        \\print ${words.len() + again.value}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("inferred\n6\n", ran.stdout);
+}
+
+test "a generic alias cannot silently flatten nested optionals" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    try expectRefusedSource(arena_state.allocator(), "type Maybe[T] = T?\nlet a: Maybe[Int?] = 4\n");
+}
+
+test "UInt error payloads convert checked integers and reject negatives" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\error Failure = Rejected(message: Str, code: UInt)
+        \\proc make(payload, count: Int) -> Result[Unit, Failure] {
+        \\  let _ = payload
+        \\  Err(Failure.Rejected(code: count, message: "failed"))
+        \\}
+        \\match make(7, 3) { Err(Failure.Rejected {message, code}) => print $message $code; else => print "other" }
+        \\let negative = make("kept", -1)
+        \\print "unreachable"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("failed 3\n", ran.stdout);
+    try expectRefusedSource(arena_state.allocator(), "error F = Rejected(code: UInt)\nproc make() -> Result[Unit, F] { Err(F.Rejected(3)) }\nmatch make() { Err(F.Rejected {code: 3}) => print \"three\"; else => print \"other\" }\n");
+}
+
+test "constructor contexts add no diagnostics for an unknown schema argument" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const plain = try zxsh.prepare(state.allocator(), "unknown-argument.xsh", "type Box[T] = {value: T}\nlet a: Box[Nope] = 1\n", .run);
+    for ([_][]const u8{
+        "type Box[T] = {value: T}\nlet a: Box[Nope] = {value: 1}\n",
+        "type Box[T] = {value: T}\nlet a: Box[Nope] = Box(value: 1)\nlet b = a\n",
+    }) |source| {
+        const result = try zxsh.prepare(state.allocator(), "unknown-argument.xsh", source, .run);
+        try testing.expectEqual(plain.rejected.diagnostics.len, result.rejected.diagnostics.len);
+        for (result.rejected.diagnostics) |diagnostic| try testing.expectEqualStrings("check.unknown-type", diagnostic.code);
+    }
+}
+
+test "declared schema slots ground nested and receiver constructors" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\type Marker[T] = {name: Str}
+        \\type Inner[T] = {value: T?}
+        \\type Outer[T] = {inner: Inner[T], markers: List[Marker[T]], anchor: T}
+        \\pure marker() -> Marker[Int] { Marker(name: "return") }
+        \\pure boxed(value) -> Inner[Str] { Inner(value: value) }
+        \\let nested = Outer(inner: Inner(value: null), markers: [Marker(name: "list")], anchor: 7)
+        \\let declared: List[Marker[Int]] = []
+        \\let alias = declared
+        \\let pushed = alias.push(Marker(name: "receiver"))
+        \\print ${nested.inner.value ?? nested.anchor} ${nested.markers[0].name}
+        \\print ${marker().name} ${boxed("s").value ?? "none"} ${pushed[0].name}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("7 list\nreturn s receiver\n", ran.stdout);
+}
+
+test "a literal receiver cannot ground a phantom constructor argument" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    try expectFirstCode(arena_state.allocator(), "type Marker[T] = {name: Str}\nlet values = [{name: \"plain\"}]\nlet more = values.push(Marker(name: \"x\"))\n", "check.constructor-inference");
+}
+
+test "generic constructor constants and named spreads prepare concrete records" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\type Box[T] = {value: T?, items: List[T] = []}
+        \\type Table[K, V] = {entries: Map[K, V]}
+        \\const empty: Box[Int] = Box(value: null)
+        \\const spread = Box(...{value: "text"})
+        \\let table = Table(entries: {[2]: "two"})
+        \\let merged = Box(...{value: 4}, items: [5])
+        \\print ${empty.value ?? 1} ${spread.value ?? "none"} ${table.entries[2]} ${merged.items[0]}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("1 text two 5\n", ran.stdout);
+}
+
+test "generic constructor constants and spreads refuse unresolved inputs" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{
+        "type Box[T] = {value: T}\nconst one = 1\nconst boxed = Box(value: one)\n",
+        "type Box[T] = {value: T}\npure make(x) { Box(...{value: x}) }\nlet _ = make(1)\n",
+    }) |source| try expectRefusedSource(arena_state.allocator(), source);
+}
+
 test "generic constructors refuse unsupported contextual relationships" {
     const cases = [_][]const u8{
-        "type Inner[T] = {value: T?}\ntype Outer[T] = {inner: Inner[T], anchor: T}\nlet x = Outer(inner: Inner(value: null), anchor: 7)\n",
-        "type Marker[T] = {name: Str}\npure marker() -> Marker[Int] { Marker(name: \"return\") }\n",
-        "type Box[T] = {item: T?}\npure inferred(value) -> Box[Str] { Box(item: value) }\nlet _ = inferred(null)\n",
+        "type Marker[T] = {name: Str}\nvar markers: List[Marker[Int]] = []\nmarkers = [Marker(name: \"assigned\")]\n",
+        "type Marker[T] = {name: Str}\nlet first: Marker[Int] = Marker(name: \"a\")\nlet more = [first].push(Marker(name: \"b\"))\n",
+        "type Box[T] = {value: T?}\ntype Other[T] = {value: T?}\npure read(box: Other[Int]) -> Int { box.value ?? 1 }\nlet _ = read(Box(value: null))\n",
         "type Box[T] = {value: T, items: List[T]? = []}\npure boxed(value) { Box(value:) }\nlet _ = boxed(1)\n",
         "type Box[T] = {item: T?, anchor: T}\npure make(item, anchor) { Box(item: item, anchor: anchor) }\nlet _ = make(null, \"ok\")\n",
     };

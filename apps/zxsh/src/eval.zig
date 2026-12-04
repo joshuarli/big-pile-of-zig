@@ -1774,7 +1774,7 @@ const Machine = struct {
     fn typedErrorErrno(self: *const Machine, value: *const TypedError) ?i64 {
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         for (family.variants[value.variant].fields, 0..) |field, index| {
-            if (std.mem.eql(u8, field.name, "errno") and field.ty == .int) return value.fields[index].int;
+            if (std.mem.eql(u8, field.name, "errno") and (field.ty == .int or field.ty == .uint)) return value.fields[index].int;
         }
         return null;
     }

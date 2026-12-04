@@ -1941,6 +1941,23 @@ const Lowerer = struct {
         }
     }
 
+    fn errorPayload(self: *Lowerer, variant: types.ErrorVariant, args: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource) Error!u32 {
+        const values = try self.arena.dupe(u32, try self.arguments(args, named, plan));
+        for (values, variant.fields, 0..) |*value, field, position| {
+            if (field.ty != .uint or self.slots.items[value.*] != .int) continue;
+            const argument = if (plan) |sources| switch (sources[position]) {
+                .positional => |index| args[index],
+                .named => |index| named[index].value,
+                else => unreachable,
+            } else args[position];
+            const message = try self.string("value violates UInt constraint in UInt");
+            const converted = try self.temp(.uint);
+            try self.emit(.{ .op = .require_uint, .a = converted, .b = value.*, .c = message + 2, .span = try self.span(argument.span) });
+            value.* = converted;
+        }
+        return self.list(values);
+    }
+
     fn construct(self: *Lowerer, e: *const ast.Expr, positional: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
         const fields = self.facts.table.desc(self.typeOf(e)).record;
         const plan = try self.arena.dupe(check.ArgSource, self.facts.constructs.get(e.id).?);
@@ -3359,7 +3376,7 @@ const Lowerer = struct {
                     const name = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
                     try self.emit(.{ .op = .const_str, .a = message, .b = try self.string(name) });
                     break :blk try self.list(&.{message});
-                } else try self.list(try self.arguments(payload.args, payload.named, self.facts.call_plans.get(e.id)));
+                } else try self.errorPayload(variant, payload.args, payload.named, self.facts.call_plans.get(e.id));
                 const dst = try self.temp(family_type);
                 try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
                 return dst;
@@ -3933,7 +3950,7 @@ const Lowerer = struct {
                         const name = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
                         try self.emit(.{ .op = .const_str, .a = message, .b = try self.string(name) });
                         break :blk try self.list(&.{message});
-                    } else try self.list(try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id)));
+                    } else try self.errorPayload(variant, m.args, m.named, self.facts.call_plans.get(e.id));
                     const dst = try self.temp(family_type);
                     try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
                     return dst;
