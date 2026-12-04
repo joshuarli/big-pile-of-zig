@@ -2641,6 +2641,23 @@ test "partial Result variant match executes matching arms and fails on another v
     try testing.expect(std.mem.indexOf(u8, ran.stderr, "match-no-arm") != null);
 }
 
+test "Result variant patterns on non-family failures are refused safely" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\pure fetch() -> Result[Int, Str] { Err("oops") }
+        \\match fetch() {
+        \\  Ok(value) => print $value
+        \\  Err(.Usage) => print "usage"
+        \\}
+        \\
+    ;
+    switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+    }
+}
+
 test "prepared enum payload constants retain their values" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

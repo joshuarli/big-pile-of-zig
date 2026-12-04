@@ -6446,7 +6446,9 @@ const Checker = struct {
             }
             if (match.error_pattern) |pattern| {
                 if (descriptor != .typed_result) return self.unsupported(stmt.span, "this error match pattern");
-                const family = self.facts.table.desc(descriptor.typed_result.failure).error_family;
+                const failure_descriptor = self.facts.table.desc(descriptor.typed_result.failure);
+                if (failure_descriptor != .error_family) return self.unsupported(stmt.span, "this error match pattern");
+                const family = failure_descriptor.error_family;
                 if (pattern.family.len != 0 and ((family.module != null and family.module != self.module) or !std.mem.eql(u8, family.name, pattern.family))) return self.unsupported(stmt.span, "this error match pattern");
                 const variant_index = errorVariantIndex(family, pattern.variant) orelse return self.unsupported(stmt.span, "this error match pattern");
                 if (pattern.family.len != 0 and family.variants.len != 1) return self.unsupported(stmt.span, "this non-exhaustive error match pattern");
