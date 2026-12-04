@@ -143,6 +143,35 @@ test "inferred guarded fields retain optionality per application" {
     }
 }
 
+test "inferred guarded Result fields preserve failures and reject a second optional hop" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\type Row = {name: Str}
+        \\pure name(value) -> Result[Str, Str] { Ok(value?.name) }
+        \\let source: Result[Row, Str] = Ok({name: "demo"})
+        \\let failure: Result[Row, Str] = Err("kept")
+        \\let expected_success: Result[Str, Str] = Ok("demo")
+        \\let expected_failure: Result[Str, Str] = Err("kept")
+        \\assert name(source) == expected_success
+        \\assert name(failure) == expected_failure
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const invalid = try zxsh.prepare(arena, "bad-result-field.xsh",
+        \\type Row = {name: Str}
+        \\pure name(value) -> Result[Str, Str] { Ok(value?.name) }
+        \\let source: Result[Row?, Str] = Ok(null)
+        \\print "must not run"
+        \\let rejected = name(source)
+        \\
+    , .run);
+    try testing.expect(invalid == .rejected);
+    try testing.expectEqualStrings("check.null-safe-field", invalid.rejected.diagnostics[0].code);
+}
+
 const CancelFileIo = struct {
     stage: enum { open, read, create, stat, timestamps },
 

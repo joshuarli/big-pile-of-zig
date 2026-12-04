@@ -408,6 +408,7 @@ const ProjectionRequirement = struct {
         present_payload,
         guarded_optional,
         guarded_field: []const u8,
+        guarded_result_field: struct { name: []const u8, failure: Type },
         fallback_constructor: Type,
         result_part: enum { success, failure },
         map_lookup: Type,
@@ -9212,6 +9213,12 @@ const Checker = struct {
         if (target == .poison) return .poison;
         const view = self.facts.table.view();
         if (self.facts.table.isOpen(target)) {
+            const return_type = self.facts.table.desc(self.ctx.ret);
+            if (expression.kind == .field and self.facts.table.desc(target) == .variable and self.ctx.kind == .pure and return_type == .typed_result and
+                !self.facts.table.isOpen(return_type.typed_result.failure) and !self.ctx.in_recovery and !self.ctx.in_default and !self.ctx.in_defer)
+            {
+                return (try self.inferProjection(target, expression.span, .{ .guarded_result_field = .{ .name = expression.kind.field.name, .failure = return_type.typed_result.failure } })) orelse .poison;
+            }
             if (expression.kind == .field and self.facts.table.desc(target) == .variable and self.ctx.inferred_pure and !self.ctx.in_recovery and !self.ctx.in_default and !self.ctx.in_defer) {
                 return (try self.inferProjection(target, expression.span, .{ .guarded_field = expression.kind.field.name })) orelse .poison;
             }
@@ -16628,6 +16635,7 @@ const Checker = struct {
             switch (selection) {
                 .present_payload, .guarded_optional, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .map_key_list => return requirement.types.field_type,
                 .guarded_field => |field| if (std.mem.eql(u8, field, requirement.selection.guarded_field)) return requirement.types.field_type,
+                .guarded_result_field => |field| if (std.mem.eql(u8, field.name, requirement.selection.guarded_result_field.name) and field.failure == requirement.selection.guarded_result_field.failure) return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
                 .result_part => |part| if (requirement.selection.result_part == part) return requirement.types.field_type,
                 .map_lookup => |key| if (requirement.selection.map_lookup == key) return requirement.types.field_type,
@@ -16919,6 +16927,7 @@ const Checker = struct {
                         .present_payload => "a presence pattern with an unbound subject",
                         .guarded_optional => "a null guard with an unbound subject",
                         .guarded_field => "guarded field access with an unbound subject",
+                        .guarded_result_field => "guarded Result field access with an unbound subject",
                         .fallback_constructor => "a fallback with an unbound subject",
                         .result_part => "a Result match with an unbound subject",
                         .map_lookup => "a map lookup with an unbound receiver",
@@ -16993,6 +17002,7 @@ const Checker = struct {
                     }
                     break :blk .{ .application = call.span };
                 },
+                .guarded_result_field => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
                 .guarded_optional, .guarded_field, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
                 .callback => unreachable,
             };
@@ -17332,6 +17342,30 @@ const Checker = struct {
             };
             const result = try self.facts.table.optional(self.arena, view.desc(present).record[index].ty);
             try self.unifyTypes(expected, result, at);
+            return true;
+        }
+        if (requirement.selection == .guarded_result_field) {
+            const view = self.facts.table.view();
+            const descriptor = view.desc(receiver);
+            if (descriptor != .typed_result or descriptor.typed_result.failure != requirement.selection.guarded_result_field.failure) {
+                try self.unsupported(at, "guarded field access on this inferred Result receiver");
+                return false;
+            }
+            const item = descriptor.typed_result.item;
+            if (view.isOptional(item)) {
+                const message = "wrapper argument relationship failed: guarded field projection is invalid: ResultLeavesOptionalPayload";
+                try self.err("check.null-safe-field", message, at, message);
+                return false;
+            }
+            if (!view.isRecord(item)) {
+                try self.unsupported(at, "guarded field access on this inferred Result payload");
+                return false;
+            }
+            const index = view.field(item, requirement.selection.guarded_result_field.name) orelse {
+                try self.unsupported(at, "an inferred guarded field missing from its Result payload");
+                return false;
+            };
+            try self.unifyTypes(expected, view.desc(item).record[index].ty, at);
             return true;
         }
         if (requirement.selection == .fallback_constructor) {
