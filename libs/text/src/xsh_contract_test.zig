@@ -254,3 +254,16 @@ test "XSH invalid UTF-8 policies replay" {
     try testing.expectEqualStrings(case.stdout, out.items);
     std.debug.print("xsh-contract: case text/invalid-utf8-policy pass\n", .{});
 }
+
+fn wrapAllocationCase(allocator: std.mem.Allocator, text: []const u8) !void {
+    const lines = try xsh.wrap(allocator, text, 4, .{});
+    defer {
+        for (lines) |line| allocator.free(line);
+        allocator.free(lines);
+    }
+}
+
+test "wrap frees every line when an allocation fails" {
+    try testing.checkAllAllocationFailures(testing.allocator, wrapAllocationCase, .{"one two three"});
+    try testing.checkAllAllocationFailures(testing.allocator, wrapAllocationCase, .{"a\n\nb\n"});
+}
