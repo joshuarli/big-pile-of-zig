@@ -360,6 +360,7 @@ pub const FuncInfo = struct {
     locals: std.ArrayList(Type) = .empty,
     expressions: std.ArrayList(u32) = .empty,
     self_calls: std.ArrayList(u32) = .empty,
+    recursive_result_subjects: std.ArrayList(Span) = .empty,
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
     empty_return_item: ?Type = null,
     empty_return_map: ?Type = null,
@@ -4937,6 +4938,22 @@ const Checker = struct {
                 continue;
             }
             if (self.facts.table.desc(receiver) != .variable) {
+                // A recursive return fixed to a scalar cannot also be the Result
+                // scrutinized by its own body. Keep the subject's diagnostic site.
+                if (requirement.selection == .result_part and self.facts.table.desc(receiver) != .result and self.facts.table.desc(receiver) != .typed_result) {
+                    for (info.recursive_result_subjects.items) |subject| {
+                        if (subject.start != requirement.span.start or subject.end != requirement.span.end) continue;
+                        const item = try self.solver.substitute(field_types.field_type, &.{}, &.{});
+                        const label = try self.diags.fmt("expected Result[{s}, <type needs an annotation>], found {s}", .{ try self.typeName(item), try self.typeName(receiver) });
+                        try self.err("check.type-mismatch", "inferred types disagree", info.decl.body.span, label);
+                        const message = try self.diags.fmt("{s} declaration has no settled Stream return provenance", .{info.decl.name});
+                        try self.err("check.local-inference", message, subject, message);
+                        break;
+                    } else {
+                        _ = try self.resolveProjection(requirement, receiver, field_types.field_type, .{ .declaration = requirement.span });
+                    }
+                    continue;
+                }
                 _ = try self.resolveProjection(requirement, receiver, field_types.field_type, .{ .declaration = requirement.span });
             }
         }
@@ -5296,6 +5313,31 @@ const Checker = struct {
             const completion_branch = (self.ctx.inferred_pure or self.ctx.inferred_proc) and mixedValueIf(stmt) or
                 self.ctx.inferred_proc and hasUnitAlternative(stmt);
             if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or completion_branch)) {
+                // An unanchored Err tail has neither a success type nor a return
+                // annotation from which to infer one.
+                if (self.ctx.inferred_pure and self.ctx.inferred_type == null and stmt.kind == .expr) {
+                    const expression = unparen(stmt.kind.expr);
+                    if (expression.kind == .call) {
+                        const call = expression.kind.call;
+                        if (std.mem.eql(u8, call.callee, "Err") and call.args.len == 1 and call.named.len == 0) {
+                            const payload = try self.checkExpr(call.args[0]);
+                            if (payload != .poison) {
+                                var name = try self.typeName(payload);
+                                const argument = unparen(call.args[0]);
+                                if (self.facts.table.desc(payload) == .error_family and argument.kind == .method) {
+                                    name = try self.diags.fmt("{s}.{s}", .{ name, argument.kind.method.name });
+                                }
+                                const label = try self.diags.fmt("expected Unit, found Result[<unknown>, {s}]", .{name});
+                                try self.err("check.type-mismatch", "type mismatch", body.span, label);
+                                const function = self.facts.funcs[self.ctx.func.?].decl;
+                                const message = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{function.name});
+                                try self.err("check.infer-return", message, function.span, message);
+                            }
+                            self.ctx.inferred_poison = true;
+                            continue;
+                        }
+                    }
+                }
                 const position: ValuePosition = if (self.ctx.inferred_proc) .proc_completion else .expression;
                 if (stmt.kind == .expr) try self.expectInferredReturnCollection(stmt.kind.expr);
                 const ty = if (stmt.kind == .expr) try self.checkValueExpression(stmt.kind.expr, position) else try self.ifValue(stmt, position);
@@ -13098,6 +13140,12 @@ const Checker = struct {
         const branch = stmt.kind.if_let;
         const subject = try self.checkExpr(branch.value);
         if (subject == .poison) return .poison;
+        if (self.ctx.inferred_pure and self.facts.table.desc(subject) == .variable and (branch.pattern == .ok or branch.pattern == .err)) {
+            const source = unparen(branch.value);
+            if (source.kind == .call and self.facts.calls[source.id] == self.ctx.func.?) {
+                try self.facts.funcs[self.ctx.func.?].recursive_result_subjects.append(self.arena, branch.value.span);
+            }
+        }
         const item: Type = switch (branch.pattern) {
             .list => |pattern| blk: {
                 if (self.facts.table.desc(subject) != .list) return self.unsupportedTypeExpr(branch.value, "a list pattern on this subject");
