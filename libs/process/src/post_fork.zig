@@ -43,6 +43,7 @@ pub const Setup = struct {
     report_fd: fd_t,
     child_fds: [3]fd_t,
     close_fds: []const fd_t,
+    inherited_fd: ?fd_t = null,
     process_group: ?pid_t,
     join_process_group: bool,
     new_session: bool,
@@ -112,6 +113,10 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
     }
     for (setup.close_fds) |fd| {
         if (fd >= 3 and fd != report) _ = c.close(fd);
+    }
+
+    if (setup.inherited_fd) |fd| {
+        if (fd < 3 or fd == report or c.fcntl(fd, c.F.SETFD, @as(c_int, 0)) < 0) return failure(.descriptors);
     }
 
     if (setup.cwd) |directory| {

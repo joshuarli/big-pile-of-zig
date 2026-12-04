@@ -6067,7 +6067,7 @@ const Machine = struct {
             }
             try environment.put(field.name, text);
         }
-        const observation: ?[]const u8 = if (self.host.scripts) |host| observation: {
+        const observation: ?std.Io.File = if (self.host.scripts) |host| observation: {
             if (host.records == null) break :observation null;
             if (!std.mem.eql(u8, target, host.xsh_bin) or argv.items.len < 2) break :observation null;
             const original = environment.get(preparation_observation_env);
@@ -6075,19 +6075,22 @@ const Machine = struct {
             var nonce: [16]u8 = undefined;
             self.host.io.random(&nonce);
             const name = try std.fmt.allocPrint(self.arena, ".zxsh-preparation-{x}", .{std.mem.readInt(u128, &nonce, .little)});
-            const relative_path = try std.fs.path.join(self.arena, &.{ host.temp_root, name });
-            const file = std.Io.Dir.cwd().createFile(self.host.io, relative_path, .{ .exclusive = true }) catch return self.propagate("test-observation", "failed to create preparation observation", inst.span);
-            defer file.close(self.host.io);
-            const path = std.Io.Dir.cwd().realPathFileAlloc(self.host.io, relative_path, self.arena) catch return self.propagate("test-observation", "failed to resolve preparation observation", inst.span);
+            const path = try std.fs.path.join(self.arena, &.{ host.temp_root, name });
+            const file = std.Io.Dir.cwd().createFile(self.host.io, path, .{ .exclusive = true, .read = true }) catch return self.propagate("test-observation", "failed to create preparation observation", inst.span);
+            errdefer file.close(self.host.io);
+            std.Io.Dir.cwd().deleteFile(self.host.io, path) catch return self.propagate("test-observation", "failed to unlink preparation observation", inst.span);
+            const flags = std.c.fcntl(file.handle, std.c.F.GETFL);
+            const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
+            if (file.handle < 3 or flags < 0 or std.c.fcntl(file.handle, std.c.F.SETFL, flags | nonblocking) < 0) return self.propagate("test-observation", "failed to configure preparation observation", inst.span);
             file.writeStreamingAll(self.host.io, preparation_observation_prefix) catch return self.propagate("test-observation", "failed to write preparation observation", inst.span);
             if (original) |value| {
                 file.writeStreamingAll(self.host.io, "1") catch return self.propagate("test-observation", "failed to write preparation observation", inst.span);
                 file.writeStreamingAll(self.host.io, value) catch return self.propagate("test-observation", "failed to write preparation observation", inst.span);
             } else file.writeStreamingAll(self.host.io, "0") catch return self.propagate("test-observation", "failed to write preparation observation", inst.span);
-            try environment.put(preparation_observation_env, path);
-            break :observation path;
+            try environment.put(preparation_observation_env, try std.fmt.allocPrint(self.arena, "fd:{d}", .{file.handle}));
+            break :observation file;
         } else null;
-        defer if (observation) |path| std.Io.Dir.cwd().deleteFile(self.host.io, path) catch {};
+        defer if (observation) |file| file.close(self.host.io);
         const output = std.Io.Dir.cwd().createFile(self.host.io, values[5].path.bytes, .{}) catch {
             self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
             return;
@@ -6104,6 +6107,7 @@ const Machine = struct {
             .argv = argv.items,
             .cwd = values[2].path.bytes,
             .environ_map = &environment,
+            .inherited_file = observation,
             .stdin = .pipe,
             .stdout = .{ .file = output },
             .stderr = .{ .file = errors orelse output },
@@ -6140,9 +6144,10 @@ const Machine = struct {
             return;
         }
         const status: ProcessStatus = switch (result.term) { .exited => |code| .{ .exited = code }, .signal, .stopped => |signal| .{ .signal = signal } };
-        if (observation) |path| if (status == .exited and status.exited == 2) {
-            const marker = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, self.arena, .limited(32)) catch null;
-            if (marker != null and std.mem.eql(u8, marker.?, "unsupported\n")) {
+        if (observation) |file| if (status == .exited and status.exited == 2) {
+            var marker: [12]u8 = undefined;
+            const size = file.readPositionalAll(self.host.io, &marker, 0) catch return self.propagate("test-observation", "failed to read preparation observation", inst.span);
+            if (size == marker.len and std.mem.eql(u8, &marker, "unsupported\n")) {
                 const host = self.host.scripts.?;
                 try host.records.?.append(self.arena, .{
                     .source = try self.arena.dupe(u8, argv.items[1]),

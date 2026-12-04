@@ -16,7 +16,9 @@ Windows, fail at compile time rather than compiling a partial implementation.
 owner. `argv[0]` is searched on `PATH` unless it contains a `/`. The default `.supplied`
 argv-zero policy passes the supplied name to the child; `.resolved_executable`
 passes the absolute path of the candidate that starts successfully. Every stream
-can be inherited, ignored, a pipe or a borrowed `Io.File`. A child leads its
+can be inherited, ignored, a pipe or a borrowed `Io.File`. `inherited_file`
+borrows one open descriptor numbered at least 3 and passes it at the same number
+to the child without changing the parent's descriptor flags. A child leads its
 own process group by default; `.inherited`, `.join` and `.new_session` select
 other arrangements, and a terminal can be made controlling or foreground as
 part of the spawn. Supplementary groups, uid, gid, umask, inherited signal
