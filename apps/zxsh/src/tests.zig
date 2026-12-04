@@ -1014,6 +1014,12 @@ test "membership resolves at each application and validates unsigned keys first"
     try expectFirstCode(state.allocator(), "pure has(item, container) { item in container }\nlet v = has(\"k\", 7)\n", "check.membership-type");
 }
 
+test "a mismatched needle against a known container is refused" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectRefusedSource(state.allocator(), "pure known(items, names: List[Str]) {\n  for item in items { if item in names { return true } }\n  false\n}\nlet v = known([1], [\"a\"])\n");
+}
+
 test "the verifier requires a lexical recovery for a recoverable unsigned key" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

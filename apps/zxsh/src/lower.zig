@@ -5688,8 +5688,8 @@ const Lowerer = struct {
         if (desc != .map or desc.map.key != .uint) return needle;
         const converted = try self.temp(.uint);
         const returns_result = self.active_default_return == null and self.facts.table.desc(self.current_return) == .result;
-        const mode: u32 = if (self.recovery != null) 2 else if (returns_result) 1 else 0;
-        const where = if (mode == 0) try self.span(at) else try self.spanPair(at, at);
+        const mode: u32 = if (self.recovery != null) 2 else if (returns_result) 1 else 3;
+        const where = if (mode == 3) try self.span(at) else try self.spanPair(at, at);
         try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = needle, .c = mode, .span = where });
         return converted;
     }

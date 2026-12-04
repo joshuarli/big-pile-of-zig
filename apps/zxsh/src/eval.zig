@@ -1028,6 +1028,7 @@ const Failure = union(enum) {
     shape_capacity: struct { kind: enum { range, repeat }, span: u32 },
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
+    membership_key: u32,
     uint_list: struct { span: u32 },
     uint_record: struct { span: u32, message: u32 },
     exit_status: struct { code: []const u8, span: u32 },
@@ -2589,7 +2590,7 @@ const Machine = struct {
             .list_index => |failure| self.cleanupDiagnostic(worker, "index-out-of-range", "list index", failure.span),
             .index => |failure| self.cleanupDiagnostic(worker, "index-out-of-bounds", try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{failure.index}), failure.span),
             .uint_conversion => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.mode == 0) "expected UInt, found Int" else if (failure.mode == 1) "assignment violates UInt constraint in UInt" else if (failure.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[failure.mode - 2], failure.span),
-            .uint_schema => |span| self.cleanupDiagnostic(worker, "schema", "schema check failed: expected UInt, found Int", span),
+            .uint_schema, .membership_key => |span| self.cleanupDiagnostic(worker, "schema", "schema check failed: expected UInt, found Int", span),
             .uint_list => |failure| self.cleanupDiagnostic(worker, "type-error", "value violates UInt constraint in List[UInt]", failure.span),
             .uint_record => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
             .nul_path => |failure| self.cleanupDiagnostic(worker, "nul-path", "paths cannot contain NUL bytes", failure.span),
@@ -4431,6 +4432,7 @@ const Machine = struct {
                 },
                 .require_uint_schema => {
                     if (s[inst.b].int < 0) {
+                        if (inst.c == 3) return self.fail(.{ .membership_key = inst.span });
                         if (inst.c != 0) return self.propagateOrdinary(.schema, "schema check failed: expected UInt, found Int", inst.span);
                         return self.fail(.{ .uint_schema = inst.span });
                     }
@@ -7206,6 +7208,16 @@ const Machine = struct {
                 span = u.span;
             },
             .uint_schema => |at| {
+                const message = "schema check failed: expected UInt, found Int";
+                if (worker != null) {
+                    try self.reportRuntimeError(w, worker, "schema", message, at);
+                } else {
+                    try w.print("err: schema: {s}\n", .{message});
+                    call_path = true;
+                }
+                span = at;
+            },
+            .membership_key => |at| {
                 const message = "schema check failed: expected UInt, found Int";
                 if (worker != null or self.frames.items.len > 1) {
                     try self.reportRuntimeError(w, worker, "schema", message, at);
