@@ -2873,6 +2873,7 @@ test "facet matches on proven scalar Any values fall through" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const ran = try runCounted(state.allocator(),
+        \\error E = Missing : NotFound
         \\pure text() -> Any { "plain" }
         \\let value = text()
         \\let alias = value
@@ -2884,6 +2885,7 @@ test "facet matches on proven scalar Any values fall through" {
     const sources = [_][]const u8{
         "error E = A : NotFound\npure error_value() -> Any { E.A() }\nlet x = error_value()\nlet _ = match x { is NotFound => 1, else => 0 }\n",
         "error E = A : NotFound\npure error_result() -> Any { Err(E.A()) }\nlet x = error_result()\nlet _ = match x { is NotFound => 1, else => 0 }\n",
+        "let x: Any = \"plain\"\nlet _ = match x { is ImaginaryFacet => 1, else => 0 }\n",
     };
     for (sources) |source| switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,

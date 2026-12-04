@@ -6694,6 +6694,7 @@ const Checker = struct {
             }
             if (arm.facet) |facet_span| {
                 if (subject == .any and self.knownNonerrorScalar(match.subject)) {
+                    if (!self.isDeclaredErrorFacet(self.source.slice(facet_span))) return self.unsupportedTypeExpr(expression, "this dynamic error facet");
                     try self.facts.scalar_nonerror_facets.put(self.arena, arm, {});
                 } else {
                 if (enum_desc != .error_family) return self.unsupportedTypeExpr(expression, "this match facet");
@@ -6823,6 +6824,17 @@ const Checker = struct {
             },
             else => return false,
         }
+    }
+
+    fn isDeclaredErrorFacet(self: *Checker, name: []const u8) bool {
+        var declarations = self.module_types[self.module].iterator();
+        while (declarations.next()) |entry| {
+            const declaration = self.type_decls.items[entry.value_ptr.*].stmt.kind.type_decl.value;
+            for (declaration.error_variants) |variant| for (variant.facets) |facet| {
+                if (std.mem.eql(u8, facet, name)) return true;
+            };
+        }
+        return false;
     }
 
     fn errorFamilyReceiver(self: *Checker, receiver: *const ast.Expr) error{OutOfMemory}!?Type {
