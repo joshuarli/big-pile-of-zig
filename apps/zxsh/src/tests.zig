@@ -2404,6 +2404,21 @@ const Ran = struct {
     stats: zxsh.eval.Stats,
 };
 
+test "guarded wildcard match remains subject to exhaustiveness" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(), "let result = match 1 { _ if false => 2, else => 3 }\nprint ${result}\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("3\n", ran.stdout);
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let result = match 1 { _ if false => 2 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expect(result.diagnostics.len != 0);
+            try testing.expectEqualStrings("check.match-value-exhaustive", result.diagnostics[0].code);
+        },
+    }
+}
+
 test "pipeline value blocks keep local loops and materialized results" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
