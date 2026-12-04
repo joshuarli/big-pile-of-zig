@@ -855,6 +855,7 @@ pub const ResultMatch = struct {
     success: ?u32,
     failure: ?u32,
     fields: []const BindingField,
+    variant: ?u32 = null,
 };
 
 pub const ForRange = struct {
@@ -6019,6 +6020,7 @@ const Checker = struct {
         }
         var fields: std.ArrayList(BindingField) = .empty;
         var failure: ?u32 = null;
+        var matched_variant: ?u32 = null;
         {
             try self.pushScope();
             defer self.popScope();
@@ -6037,9 +6039,10 @@ const Checker = struct {
             if (match.error_pattern) |pattern| {
                 if (descriptor != .typed_result) return self.unsupported(stmt.span, "this error match pattern");
                 const family = self.facts.table.desc(descriptor.typed_result.failure).error_family;
-                if ((family.module != null and family.module != self.module) or !std.mem.eql(u8, family.name, pattern.family)) return self.unsupported(stmt.span, "this error match pattern");
+                if (pattern.family.len != 0 and ((family.module != null and family.module != self.module) or !std.mem.eql(u8, family.name, pattern.family))) return self.unsupported(stmt.span, "this error match pattern");
                 const variant_index = errorVariantIndex(family, pattern.variant) orelse return self.unsupported(stmt.span, "this error match pattern");
-                if (family.variants.len != 1) return self.unsupported(stmt.span, "this non-exhaustive error match pattern");
+                if (pattern.family.len != 0 and family.variants.len != 1) return self.unsupported(stmt.span, "this non-exhaustive error match pattern");
+                matched_variant = @intCast(variant_index);
                 const variant = family.variants[variant_index];
                 for (pattern.fields, 0..) |field, field_index| {
                     for (pattern.fields[0..field_index]) |previous| if (std.mem.eql(u8, previous.name, field.name)) {
@@ -6059,7 +6062,7 @@ const Checker = struct {
             }
             try self.checkStmt(match.failure);
         }
-        try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .failure = failure, .fields = try fields.toOwnedSlice(self.arena) });
+        try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .failure = failure, .fields = try fields.toOwnedSlice(self.arena), .variant = matched_variant });
     }
 
     fn checkResultMatchSubject(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!Type {
