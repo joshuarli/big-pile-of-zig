@@ -1,0 +1,26 @@
+Docs-refresh maintenance, 2026-12-04
+
+Audited HEAD: 8f8562c2 (origin/main); baseline link count from 4b5eee5a1a4d.
+Result commit: b5f740926df7bd49a218f55555111c3511a19874
+Checkout: clean worktree .work/wt/docs-refresh off origin/main.
+Helper and mdtool source: usr b4e661f67b3a.
+
+Commands (run from the repository root):
+python3.15 ~/.agents/skills/docs-refresh/scripts/docs-refresh-audit.py inventory --root .
+Outcome: exit 0.
+mdtool links --root . --json
+Outcome: exit 1 before and after; 203 errors, 5 warnings. All are in imported
+upstream or donor docs (libs/*, libs/*/donor, libs/*/deps, vendor/zio,
+support/skills, tools/zigdoc, tools/conformance/sideeye,
+tools/qualification/graviola); excluded as upstream, not ours to rewrite.
+First-party link errors: 0 before and after.
+mdtool check (first-party docs): only R001/R005 path notes naming files in
+the external XSH repo; no actionable findings remain in changed files.
+todo check: exit 0. make lint: exit 0.
+
+Fixed: native x86_64 CI claims, ci.yml/qualification-macos.yml roles,
+toolchain verification owner, lint scope, layout, roadmap paths, BPOZ-18
+location; deleted implemented RFC BPOZ-1.
+Blocker: blinded ablation evaluation blocked fleet-wide (no isolated solver
+harness, exposure records or blinded grading). Maintenance complete;
+evaluation not run.
