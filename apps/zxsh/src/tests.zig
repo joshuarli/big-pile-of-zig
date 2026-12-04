@@ -503,6 +503,30 @@ test "the verifier rejects an invalid string iteration index" {
     try expectRejected(arena, mutated.program(), "bad string iteration");
 }
 
+test "the verifier rejects invalid enum pattern tests" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "enum Choice { First, Second }\nlet n = 1\nmatch First { First => print \"first\"\n Second => print \"second\" }\nprint $n\n");
+    {
+        var mutated = try Mutable.init(arena, program);
+        const instruction = mutated.find(0, .enum_is);
+        mutated.code[instruction].c = 2;
+        try expectRejected(arena, mutated.program(), "bad enum test");
+    }
+    {
+        var mutated = try Mutable.init(arena, program);
+        const instruction = mutated.find(0, .enum_is);
+        mutated.code[instruction].b = mutated.code[mutated.find(0, .const_int)].a;
+        // The first enum constant may precede the integer literal.
+        for (mutated.code) |inst| if (inst.op == .const_int and mutated.slot_types[inst.a] == .int) {
+            mutated.code[instruction].b = inst.a;
+            break;
+        };
+        try expectRejected(arena, mutated.program(), "bad enum test");
+    }
+}
+
 test "the verifier rejects an invalid map comprehension source" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

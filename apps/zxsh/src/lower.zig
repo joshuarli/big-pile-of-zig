@@ -5058,13 +5058,13 @@ const Lowerer = struct {
             const branch: ?u32 = if (needs_test) test_patterns: {
                 const tests = try self.arena.alloc(u32, arm.alternatives.len + 1);
                 for (tests, 0..) |*test_at, pattern_index| {
-                    const pattern = if (variant) |ordinal| blk: {
-                        const value = try self.temp(self.typeOf(match.subject));
-                        try self.ints.append(self.arena, ordinal);
-                        try self.emit(.{ .op = .const_int, .a = value, .b = @intCast(self.ints.items.len - 1) });
-                        break :blk value;
-                    } else try self.expr(if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1]);
-                    const matches = try self.compare(.eq, subject, pattern, match.subject.span);
+                    const pattern = if (variant != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
+                    const ordinal = variant orelse if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null;
+                    const matches = if (ordinal) |tag| blk: {
+                        const result_slot = try self.temp(.bool);
+                        try self.emit(.{ .op = .enum_is, .a = result_slot, .b = subject, .c = tag });
+                        break :blk result_slot;
+                    } else try self.compare(.eq, subject, try self.expr(pattern.?), match.subject.span);
                     test_at.* = self.here();
                     try self.emit(.{ .op = .branch, .a = matches, .c = test_at.* + 1 });
                 }

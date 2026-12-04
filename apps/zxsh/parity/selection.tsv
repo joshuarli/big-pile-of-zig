@@ -2319,3 +2319,5 @@ local/inference-index-uint-propagate	local:cases/inference-index-uint-propagate.
 local/inference-index-callback-reject	local:cases/inference-index-callback-reject.xsh	[]
 local/enum-nullary-constant	local:cases/enum-nullary-constant.xsh	[]
 local/flat-map-recovery-propagation	local:cases/flat-map-recovery-propagation.xsh	[]
+local/enum-match-payload-pattern	local:cases/enum-match-payload-pattern.xsh	[]
+local/enum-match-guarded-payload	local:cases/enum-match-guarded-payload.xsh	[]

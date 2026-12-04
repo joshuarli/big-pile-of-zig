@@ -818,6 +818,7 @@ pub const Facts = struct {
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
     scalar_match_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
     scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
+    scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
     dynamic_projections: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
@@ -6383,8 +6384,8 @@ const Checker = struct {
             defer self.popScope();
             var guarded_patterns: [2]bool = @splat(false);
             const coverage = if (arm.guard == null) &bool_patterns else &guarded_patterns;
-            if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, pattern, coverage);
-            for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, pattern, coverage);
+            if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, pattern, coverage, covered, arm.guard == null);
+            for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, pattern, coverage, covered, arm.guard == null);
             var enum_variant: ?u32 = null;
             if (arm.binding) |binding| {
                 if (enum_desc == .enumeration) {
@@ -6446,7 +6447,31 @@ const Checker = struct {
         return expected orelse joined;
     }
 
-    fn checkScalarPattern(self: *Checker, subject: *Type, pattern: *const ast.Expr, bool_patterns: *[2]bool) error{OutOfMemory}!void {
+    fn checkScalarPattern(self: *Checker, subject: *Type, pattern: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
+        const descriptor = self.facts.table.desc(subject.*);
+        if (descriptor == .enumeration) {
+            const name: []const u8 = switch (pattern.kind) {
+                .name => |value| value,
+                .variant => |value| value,
+                .call => |call| call.callee,
+                else => return self.unsupported(pattern.span, "this enum match pattern"),
+            };
+            const ordinal = for (descriptor.enumeration.variants, 0..) |variant, index| {
+                if (std.mem.eql(u8, variant, name)) break index;
+            } else return self.unsupported(pattern.span, "this enum match pattern");
+            const payload_count = if (descriptor.enumeration.payloads) |payloads| payloads[ordinal].len else 0;
+            if (pattern.kind == .call) {
+                const call = pattern.kind.call;
+                if (call.named.len != 0 or call.args.len != payload_count) return self.unsupported(pattern.span, "this enum match pattern");
+                for (call.args) |arg| if (arg.kind != .name or !std.mem.eql(u8, arg.kind.name, "_")) return self.unsupported(arg.span, "this enum payload pattern");
+            } else if (payload_count != 0) return self.unsupported(pattern.span, "this enum payload pattern");
+            try self.facts.scalar_pattern_variants.put(self.arena, pattern, @intCast(ordinal));
+            if (unguarded) covered[ordinal] = true;
+            return;
+        }
+        if (pattern.kind == .name or pattern.kind == .variant or pattern.kind == .call or pattern.kind == .field or pattern.kind == .method) {
+            return self.unsupported(pattern.span, "this match pattern");
+        }
         const ty = try self.checkExpr(pattern);
         if (self.facts.table.desc(subject.*) == .variable) {
             if (ty != .null) {
