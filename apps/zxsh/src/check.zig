@@ -792,6 +792,7 @@ pub const Facts = struct {
     if_error_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, struct { variant: u32, fields: []const BindingField }) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
+    scalar_match_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
     dynamic_projections: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
@@ -3173,7 +3174,7 @@ const Checker = struct {
                 if (self.callsProc(arm.value)) break true;
             } else false,
             .scalar_match => |m| self.callsProc(m.subject) or for (m.arms) |arm| {
-                if (self.callsProc(arm.value)) break true;
+                if ((if (arm.guard) |guard| self.callsProc(guard) else false) or self.callsProc(arm.value)) break true;
             } else false,
             .paren, .@"try", .path_conversion, .text_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
@@ -6026,10 +6027,19 @@ const Checker = struct {
         var has_else = false;
         var bool_patterns: [2]bool = @splat(false);
         var joined: Type = .poison;
-        for (match.arms) |arm| {
-            if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, pattern, &bool_patterns);
-            for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, pattern, &bool_patterns);
-            if (arm.wildcard or arm.pattern == null) has_else = true;
+        for (match.arms) |*arm| {
+            try self.pushScope();
+            defer self.popScope();
+            var guarded_patterns: [2]bool = @splat(false);
+            const coverage = if (arm.guard == null) &bool_patterns else &guarded_patterns;
+            if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, pattern, coverage);
+            for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, pattern, coverage);
+            if (arm.guard == null and (arm.wildcard or arm.pattern == null)) has_else = true;
+            if (arm.binding) |binding| {
+                const ref = try self.declare(binding.name, subject, false, binding.span);
+                try self.facts.scalar_match_bindings.put(self.arena, arm, ref);
+            }
+            if (arm.guard) |guard| try self.checkArgAs(guard, .bool);
 
             const actual = try self.checkScalarMatchArm(arm.value, expected, success, statement);
             if (expected != null or statement or actual == .poison) continue;
