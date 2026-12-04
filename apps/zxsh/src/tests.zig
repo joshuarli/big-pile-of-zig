@@ -2360,6 +2360,20 @@ test "enum payload values preserve identity and aliases" {
     try testing.expectEqualStrings("ok\n", ran.stdout);
 }
 
+test "target typed enum payloads preserve their arguments" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\enum Event { Ready, Count(Int) }
+        \\pure consume(value: Event) -> Bool { value == Count(7) }
+        \\print consume(.Count(7))
+        \\print consume(.Count(8))
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("true\nfalse\n", ran.stdout);
+}
+
 test "prepared enum payload constants retain their values" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

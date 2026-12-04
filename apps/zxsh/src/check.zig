@@ -7935,6 +7935,15 @@ const Checker = struct {
                 const expected = self.variant_expected;
                 self.variant_expected = null;
                 const want = if (expected) |ty| self.facts.table.view().present(ty) else .poison;
+                if (self.facts.table.desc(want) == .enumeration) {
+                    const enumeration = self.facts.table.desc(want).enumeration;
+                    for (enumeration.variants, 0..) |variant, index| {
+                        if (!std.mem.eql(u8, variant, payload.name)) continue;
+                        const payloads = enumeration.payloads orelse return self.unsupportedTypeExpr(e, "this target-typed enum variant");
+                        return self.enumConstructorCall(e, payload.name, payload.args, payload.named, .{ .ty = want, .variant = @intCast(index), .fields = payloads[index] });
+                    }
+                    return self.unsupportedTypeExpr(e, "this target-typed enum variant");
+                }
                 if (self.facts.table.desc(want) != .error_family) {
                     const message = try self.diags.fmt("`.{s}(...)` has no expected error family type to select a variant from", .{payload.name});
                     try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = "give the target a typed Result error payload" });
