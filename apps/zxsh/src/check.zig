@@ -745,6 +745,7 @@ pub const Facts = struct {
     eager_result_uses: std.AutoHashMapUnmanaged(u32, void) = .empty,
     implicit_unit_results: std.AutoHashMapUnmanaged(u32, void) = .empty,
     uint_list_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    nonempty_list_proofs: std.AutoHashMapUnmanaged(u32, usize) = .empty,
     uint_record_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_default_records: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
@@ -4960,7 +4961,7 @@ const Checker = struct {
                     break :blk self.facts.types[stmt.kind.expr.id];
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
-                    const contextual = kind == .scalar_match or (kind == .if_expr and self.facts.table.view().isOptional(ret)) or
+                    const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and self.facts.table.view().isOptional(ret)) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
                     break :blk try self.checkExprExpected(stmt.kind.expr, if (ret == .pure_handle or contextual) ret else null);
                 };
@@ -5273,7 +5274,12 @@ const Checker = struct {
                     break :blk wanted == .pure_handle or self.facts.table.desc(self.facts.table.view().present(wanted)) == .callable;
                 } else false;
                 const result_context = unparen(l.value).kind == .method and std.mem.eql(u8, unparen(l.value).kind.method.name, "context");
-                const context_value = pure_context or context_call or result_context or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
+                const record_spread_context = if (l.ty != null and unparen(l.value).kind == .record_spread) blk: {
+                    const wanted = resolved_annotation orelse try self.resolveType(l.ty.?);
+                    resolved_annotation = wanted;
+                    break :blk self.facts.table.view().isRecord(wanted);
+                } else false;
+                const context_value = pure_context or context_call or result_context or record_spread_context or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value);
                 var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
                 if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
@@ -5481,7 +5487,7 @@ const Checker = struct {
                         self.list_expected = if (a.op == .add and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
                     }
                     const kind = unparen(a.value).kind;
-                    if (a.op == .set and (kind == .scalar_match or (kind == .if_expr and self.isList(ty)) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
+                    if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and self.isList(ty)) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
                 }
                 var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
                     const declared = target_type.?;
@@ -5749,7 +5755,7 @@ const Checker = struct {
                             };
                             break :blk try self.checkExprExpected(v, context);
                         }
-                        const contextual_branch = (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret))) or
+                        const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret))) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
                         break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or contextual_branch) self.ctx.ret else null);
                     };
@@ -7931,7 +7937,7 @@ const Checker = struct {
                 };
                 return self.recordType(fields, self.literalContext(e));
             },
-            .record_spread => |entries| return self.recordSpreadType(entries),
+            .record_spread => |entries| return self.recordSpreadType(entries, result_expected),
             .record_update => |entries| return self.recordUpdateType(e.span, entries),
             .map => |entries| {
                 const expected = self.list_expected;
@@ -9372,14 +9378,19 @@ const Checker = struct {
         return (try self.facts.table.record(self.arena, typed.items)).?;
     }
 
-    fn recordSpreadType(self: *Checker, entries: []const ast.RecordEntry) error{OutOfMemory}!Type {
+    fn recordSpreadType(self: *Checker, entries: []const ast.RecordEntry, expected: ?Type) error{OutOfMemory}!Type {
         const WrittenField = struct { ty: Type, span: Span, obscured_by: ?Span = null };
         var fields: std.StringArrayHashMapUnmanaged(WrittenField) = .empty;
         var saw_spread = false;
         var poisoned = false;
         for (entries) |entry| {
             const value = entry.expression();
-            const ty = try self.checkExpr(value);
+            const target: ?Type = if (expected) |want| target: {
+                if (entry != .field or !self.facts.table.view().isRecord(want)) break :target null;
+                const field = self.facts.table.view().field(want, entry.field.name) orelse break :target null;
+                break :target self.facts.table.desc(want).record[field].ty;
+            } else null;
+            const ty = if (target) |want| try self.checkArgType(value, want, .expression) else try self.checkExpr(value);
             if (ty == .poison) poisoned = true;
             switch (entry) {
                 .field => |field| {
@@ -9736,13 +9747,13 @@ const Checker = struct {
             return .poison;
         }
         if (expected) |t| if (self.isList(t)) {
-            if (self.facts.table.desc(t) == .nonempty) for (items) |item| {
-                if (item.kind == .spread) return self.unsupportedTypeExpr(e, "a NonEmpty literal with a splice");
-            };
             const want = self.itemOf(t);
+            const nonempty = self.facts.table.desc(t) == .nonempty;
+            if (nonempty) _ = try self.facts.table.list(self.arena, want);
+            var proof: ?usize = null;
             if (want == .uint and self.facts.table.desc(t) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty UInt literal");
             if (want == .uint) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(.int)).?);
-            for (items) |item| {
+            for (items, 0..) |item, index| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
                 if (item.kind == .variant or item.kind == .variant_payload) self.variant_expected = want;
                 const actual = if (self.facts.table.desc(want) == .callable and item.kind != .spread) blk: {
@@ -9751,11 +9762,23 @@ const Checker = struct {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
                 } else try self.listItemType(item, want, surrounding);
+                if (item.kind != .spread) {
+                    if (proof == null) proof = index;
+                } else {
+                    const operand = unparen(item.kind.spread);
+                    if (proof == null and !self.facts.generic_calls.contains(operand.id) and self.facts.table.desc(self.facts.types[operand.id]) == .nonempty) proof = index;
+                }
                 const found = try self.pathLiteralAs(item, actual, want);
                 if (self.facts.table.isOpen(want) or self.facts.table.isOpen(found)) {
                     try self.unifyTypes(want, found, item.span);
                 } else if (want != .uint or found != .int) try self.mismatch(item.span, want, found);
             }
+            if (nonempty and proof == null) {
+                const message = try self.diags.fmt("this list literal may be empty, so it is not a {s}", .{try self.typeName(t)});
+                try self.err("check.validated-literal", message, e.span, "write at least one element outside an `@` splice");
+                return .poison;
+            }
+            if (nonempty) try self.facts.nonempty_list_proofs.put(self.arena, e.id, proof.?);
             return t;
         };
         var inference: LiteralInference = .{};
@@ -14093,7 +14116,7 @@ const Checker = struct {
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
-        const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
+        const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and view.isRecord(want)) or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
             child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child);
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
