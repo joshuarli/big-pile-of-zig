@@ -3722,6 +3722,11 @@ const Lowerer = struct {
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
+                if (self.facts.empty_map_calls.contains(e.id)) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(&.{}) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .indexed_closed_call) {
                     const receiver = try self.expr(m.receiver);
                     const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);

@@ -353,6 +353,7 @@ pub const FuncInfo = struct {
     self_calls: std.ArrayList(u32) = .empty,
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
     empty_return_item: ?Type = null,
+    empty_return_map: ?Type = null,
     empty_list_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     guard_requirements: std.ArrayList(GuardRequirement) = .empty,
@@ -748,6 +749,7 @@ pub const Facts = struct {
     closed_calls: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
     callback_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_parameter_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    empty_map_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     map_pipelines: std.AutoHashMapUnmanaged(u32, MapPipeline) = .empty,
     reduce_items: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     fold_slots: std.AutoHashMapUnmanaged(u32, struct { accumulator: u32, item: u32 }) = .empty,
@@ -4924,6 +4926,13 @@ const Checker = struct {
         const scheme = self.solver.generalize(info.params, info.stream_item orelse info.ret, projections.items) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             error.UnanchoredVariable => {
+                if (info.empty_return_map) |map| {
+                    if (self.facts.table.isOpen(try self.solver.substitute(map, &.{}, &.{}))) {
+                        const message = "callable generalization failed: Build(UnresolvedType)";
+                        try self.err("check.local-inference", message, info.decl.body.span, message);
+                        return;
+                    }
+                }
                 if (info.empty_return_item) |item| {
                     if (self.facts.table.isOpen(try self.solver.substitute(item, &.{}, &.{}))) {
                         const message = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{info.decl.name});
@@ -5270,7 +5279,7 @@ const Checker = struct {
                 self.ctx.inferred_proc and hasUnitAlternative(stmt);
             if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or completion_branch)) {
                 const position: ValuePosition = if (self.ctx.inferred_proc) .proc_completion else .expression;
-                if (stmt.kind == .expr) try self.expectInferredReturnList(stmt.kind.expr);
+                if (stmt.kind == .expr) try self.expectInferredReturnCollection(stmt.kind.expr);
                 const ty = if (stmt.kind == .expr) try self.checkValueExpression(stmt.kind.expr, position) else try self.ifValue(stmt, position);
                 if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
                     try self.statementValue(stmt.kind.expr, ty);
@@ -6099,7 +6108,7 @@ const Checker = struct {
                     defer self.ctx.callback_tail = saved_tail;
                     if ((self.ctx.inferred_proc or self.ctx.inferred_pure) and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
                     self.expectCollectType(v, self.ctx.ret);
-                    try self.expectInferredReturnList(v);
+                    try self.expectInferredReturnCollection(v);
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
@@ -10438,10 +10447,12 @@ const Checker = struct {
             self.facts.builtins[e.id] = .json_get;
             return self.facts.table.result(self.arena, .any);
         }
-        if (!propagated and m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "map") and
-            std.mem.eql(u8, m.name, "empty") and m.args.len == 0 and m.named.len == 0 and
-            self.lookup("map") == null and !self.module_types[self.module].contains("map"))
-        {
+        if (!propagated and isEmptyMapCall(m) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
+            const contextual = if (self.empty_map_expected) |hint| (if (hint.id == e.id) hint.ty else expected) else expected;
+            if (contextual) |ty| if (self.facts.table.desc(ty) == .map) {
+                try self.facts.empty_map_calls.put(self.arena, e.id, {});
+                return ty;
+            };
             if (self.literalContext(e)) |scope| {
                 if (scope.argument != null) {
                     const key = try self.solver.fresh(e.span);
@@ -12739,9 +12750,16 @@ const Checker = struct {
         if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) self.empty_map_expected = .{ .id = tail.kind.expr.id, .ty = expected };
     }
 
-    fn expectInferredReturnList(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
-        if (!self.ctx.inferred_pure or expression.kind != .list or expression.kind.list.len != 0) return;
+    fn expectInferredReturnCollection(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
+        if (!self.ctx.inferred_pure) return;
         const info = &self.facts.funcs[self.ctx.func.?];
+        if (expression.kind == .method and isEmptyMapCall(expression.kind.method) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
+            const map = info.empty_return_map orelse try self.facts.table.map(self.arena, try self.solver.fresh(expression.span), try self.solver.fresh(expression.span));
+            info.empty_return_map = map;
+            self.empty_map_expected = .{ .id = expression.id, .ty = map };
+            return;
+        }
+        if (expression.kind != .list or expression.kind.list.len != 0) return;
         const item = info.empty_return_item orelse try self.solver.fresh(expression.span);
         info.empty_return_item = item;
         self.list_expected = try self.facts.table.list(self.arena, item);
@@ -18147,6 +18165,11 @@ fn setConstructor(expression: *const ast.Expr) ?SetConstructor {
     if (std.mem.eql(u8, method.name, "empty") and method.args.len == 0) return .empty;
     if (std.mem.eql(u8, method.name, "from") and method.args.len == 1) return .from;
     return null;
+}
+
+fn isEmptyMapCall(method: anytype) bool {
+    return method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "map") and
+        std.mem.eql(u8, method.name, "empty") and method.args.len == 0 and method.named.len == 0;
 }
 
 fn setFromEmptyList(e: *const ast.Expr) bool {
