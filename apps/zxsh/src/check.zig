@@ -407,6 +407,7 @@ const ProjectionRequirement = struct {
     types: infer.Solver.Projection,
     span: Span,
     error_anchor: ?Span = null,
+    guarded_only: bool = false,
     selection: union(enum) {
         field: struct { name: []const u8, access: ProjectionAccess },
         present_payload,
@@ -8342,9 +8343,17 @@ const Checker = struct {
 
     fn liftClosedCallable(self: *Checker, expression: *const ast.Expr, target: u32, ty: Type) error{OutOfMemory}!Type {
         const signature = self.facts.table.desc(ty).callable;
-        const info = self.facts.funcs[target];
+        var info = self.facts.funcs[target];
         var reason: ?[]const u8 = null;
-        if (info.scheme != null or info.decl.cli or (info.decl.kind != .pure and info.decl.kind != .proc)) return self.unsupportedTypeExpr(expression, "this callable value");
+        if (info.decl.cli or (info.decl.kind != .pure and info.decl.kind != .proc)) return self.unsupportedTypeExpr(expression, "this callable value");
+        if (info.scheme != null) {
+            if (info.callProjections().len != 0 or info.callOperators().len != 0 or info.guard_requirements.items.len != 0 or info.guarded_requirements.items.len != 0) return self.unsupportedTypeExpr(expression, "this inferred callable value");
+            for (info.params) |param| if (self.facts.table.isOpen(param) and self.facts.table.desc(param) != .variable) return self.unsupportedTypeExpr(expression, "this inferred callable value");
+            if (self.facts.table.isOpen(info.ret) and self.facts.table.desc(info.ret) != .variable) return self.unsupportedTypeExpr(expression, "this inferred callable value");
+            const specialization = try self.instantiateCallable(expression, target, info, info.ret);
+            info.params = specialization.params;
+            info.ret = specialization.ret;
+        }
         if (signature.pure != (info.decl.kind == .pure)) {
             reason = if (signature.pure) "expected a pure function, found a proc" else "expected a proc, found a pure function";
         } else if (info.params.len != signature.params.len) {
@@ -8355,13 +8364,26 @@ const Checker = struct {
                     reason = try self.diags.fmt("parameter {d} is named `{s}`, expected `{s}`", .{ index + 1, parameter.name, expected.name });
                     break;
                 }
-                if (actual != expected.ty) {
-                    reason = try self.diags.fmt("parameter `{s}` has type {s}, expected {s}", .{ expected.name, try self.typeName(actual), try self.typeName(expected.ty) });
+                if (self.facts.table.desc(self.solver.resolve(actual)) == .variable) try self.unifyTypes(actual, expected.ty, expression.span);
+                const resolved = try self.solver.substitute(actual, &.{}, &.{});
+                if (resolved != expected.ty) {
+                    reason = try self.diags.fmt("parameter `{s}` has type {s}, expected {s}", .{ expected.name, try self.typeName(resolved), try self.typeName(expected.ty) });
                     break;
                 }
                 if (parameter.rest) return self.unsupportedTypeExpr(expression, "a callable value with rest parameters");
             }
-            if (reason == null and info.ret != signature.ret) reason = try self.diags.fmt("it returns {s}, expected {s}", .{ try self.typeName(info.ret), try self.typeName(signature.ret) });
+            if (reason == null) {
+                if (info.scheme != null) {
+                    const before = self.diags.items.items.len;
+                    try self.unifyTypes(signature.ret, info.ret, expression.span);
+                    if (self.diags.items.items.len != before) {
+                        _ = self.facts.generic_calls.remove(expression.id);
+                        return .poison;
+                    }
+                } else if (self.facts.table.desc(self.solver.resolve(info.ret)) == .variable) try self.unifyTypes(info.ret, signature.ret, expression.span);
+                const resolved = try self.solver.substitute(info.ret, &.{}, &.{});
+                if (resolved != signature.ret) reason = try self.diags.fmt("it returns {s}, expected {s}", .{ try self.typeName(resolved), try self.typeName(signature.ret) });
+            }
             if (reason == null) if (signature.effects) |expected| {
                 var actual: u8 = 0;
                 if (info.decl.effects) |effects| {
@@ -8382,6 +8404,7 @@ const Checker = struct {
             };
         }
         if (reason) |why| {
+            _ = self.facts.generic_calls.remove(expression.id);
             const name = switch (unparen(expression).kind) { .name => |value| value, .field => |value| value.name, else => "callable" };
             const message = try self.diags.fmt("`{s}` does not fit `{s}`: {s}", .{ name, try self.closedSignatureName(signature), why });
             try self.err("check.callable-mismatch", message, expression.span, message);
@@ -17571,7 +17594,17 @@ const Checker = struct {
     fn resolveProjection(self: *Checker, requirement: ProjectionRequirement, receiver: Type, expected: Type, site: ProjectionSite) error{OutOfMemory}!bool {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
-        if (requirement.selection == .present_payload) return self.resolvePresentPayload(receiver, expected, at, site);
+        if (requirement.selection == .present_payload) {
+            if (requirement.guarded_only) {
+                const view = self.facts.table.view();
+                if (!view.isOptional(receiver) or view.present(receiver) == .any) {
+                    const message = "guarded field source is invalid";
+                    try self.err("check.null-safe-field", message, at, message);
+                    return false;
+                }
+            }
+            return self.resolvePresentPayload(receiver, expected, at, site);
+        }
         if (requirement.selection == .result_part) {
             const part = requirement.selection.result_part;
             const item = switch (self.facts.table.desc(receiver)) {
@@ -17893,6 +17926,11 @@ const Checker = struct {
         const actual: Type = if (error_field) |field| field else if (receiver == .erased_record and member.access == .read) .any else if (index) |field|
             view.desc(receiver).record[field].ty
         else {
+            if (requirement.guarded_only) {
+                const message = "guarded field projection is invalid";
+                try self.err("check.null-safe-field", message, at, message);
+                return false;
+            }
             if (site == .write_argument and member.access == .write) {
                 if (record and !member.access.write.nested) {
                     const message = try self.diags.fmt("unknown field `{s}` on known record type", .{member.name});
