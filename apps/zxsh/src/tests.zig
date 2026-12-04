@@ -2621,6 +2621,29 @@ const Ran = struct {
     stats: zxsh.eval.Stats,
 };
 
+test "scalar comprehension retains its collection contract" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\for character in "café" { print $character }
+        \\for octet in b"\0\xff" { print $octet }
+        \\let widths = [character.byte_len() for character in "éx"]
+        \\print widths.len()
+        \\
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("c\na\nf\né\n0\n255\n2\n", ran.stdout);
+    const explicit_collect = "let values = collect { yield 1 }\nprint ${values.len()}\n";
+    switch (try zxsh.prepare(state.allocator(), "collect.xsh", explicit_collect, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expect(result.diagnostics.len != 0);
+            try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code);
+        },
+    }
+}
+
 test "guarded wildcard match remains subject to exhaustiveness" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
