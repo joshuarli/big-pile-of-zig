@@ -50,6 +50,20 @@ pub fn main(init: std.process.Init) !u8 {
     const args = try arena.alloc([]const u8, operands.len);
     for (operands, args) |a, *slot| slot.* = a;
 
+    const observation: ?[]const u8 = if (init.environ_map.get(zxsh.eval.preparation_observation_env)) |path| observation: {
+        const saved_path = try arena.dupe(u8, path);
+        const saved = std.Io.Dir.cwd().readFileAlloc(io, saved_path, arena, .limited(65536 + zxsh.eval.preparation_observation_prefix.len)) catch break :observation null;
+        if (!std.mem.startsWith(u8, saved, zxsh.eval.preparation_observation_prefix)) break :observation null;
+        const original = saved[zxsh.eval.preparation_observation_prefix.len..];
+        if (original.len == 0 or (original[0] != '0' and original[0] != '1')) break :observation null;
+        if (original[0] == '0') {
+            if (original.len != 1) break :observation null;
+            _ = init.environ_map.swapRemove(zxsh.eval.preparation_observation_env);
+        } else {
+            try init.environ_map.put(zxsh.eval.preparation_observation_env, original[1..]);
+        }
+        break :observation saved_path;
+    } else null;
     return zxsh.runScript(.{
         .gpa = gpa,
         .arena = arena,
@@ -63,6 +77,7 @@ pub fn main(init: std.process.Init) !u8 {
         .stdout_file = .stdout(),
         .stdin_closed = stdin_closed,
         .checked_stdout = &script_out,
+        .preparation_observation = observation,
     });
 }
 

@@ -897,6 +897,18 @@ def captured_differences(reference: Path, roots: Path, finished: list[dict]) -> 
     return differences_by_id, elapsed
 
 
+def captured_preparation_refusals(roots: Path, finished: list[dict]) -> set[str]:
+    refused: set[str] = set()
+    for root in sorted(roots.iterdir()):
+        match = re.fullmatch(r'xsh-test-\d+-\d+-(\d+)-(.+)', root.name)
+        if not match or int(match.group(1)) >= len(finished):
+            raise ValueError(f'cannot map captured test root {root}')
+        records = json.loads((root / 'zxsh-invocations.json').read_text(encoding='utf-8'))
+        if any(record.get('preparation_refused', False) for record in records):
+            refused.add(finished[int(match.group(1))]['case_id'])
+    return refused
+
+
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
            milestone: str | None, drop: frozenset[str] = frozenset()) -> int:
     """Runs every native test file of the inventory through `zxsht test`
@@ -963,6 +975,9 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                     verdicts[case_id] = 'differ'
             for case_id in got.keys() - expected.keys():
                 verdicts[case_id] = 'extra'
+        for case_id in captured_preparation_refusals(base / 'work' / 'tmp', finished):
+            if case_id in verdicts:
+                verdicts[case_id] = 'unsupported'
         try:
             spurious, spent = captured_differences(reference, base / 'work' / 'tmp', finished)
         except (OSError, ValueError) as error:
@@ -1300,7 +1315,15 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         ok = detected == expected
         print(f'{"ok  " if ok else "FAIL"} control capture-{name}: {"spurious" if detected else "match"}')
         failures += not ok
-    return len(cases), failures
+    for passed in (True, False):
+        root = directory / ('preparation-passed' if passed else 'preparation-failed') / 'xsh-test-123-456-0-test'
+        root.mkdir(parents=True)
+        (root / 'zxsh-invocations.json').write_text(json.dumps([{'preparation_refused': True}]), encoding='utf-8')
+        found = captured_preparation_refusals(root.parent, [{'case_id': 'control::test', 'outcome': 'passed' if passed else 'failed'}])
+        ok = found == {'control::test'}
+        print(f'{"ok  " if ok else "FAIL"} control preparation-{ "passed" if passed else "failed"}: {found}')
+        failures += not ok
+    return len(cases) + 2, failures
 
 
 def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> int:
