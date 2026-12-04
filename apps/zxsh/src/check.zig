@@ -14506,6 +14506,8 @@ const Checker = struct {
         };
         if (fallible_iterable) {
             try self.unsupported(iterable.span, "iterating a fallible iterable value");
+        } else if (self.facts.table.desc(ty) == .map or self.facts.table.desc(ty) == .set) {
+            try self.unsupported(iterable.span, "iterating this value");
         } else if (stmt != null and stmt.?.kind.@"for".comprehension and ty != .poison and !self.facts.table.isOpen(ty)) {
             const message = "comprehension iterates over List, Stream, Set, Map, Str, or Bytes values";
             try self.err("check.listcomp-iterator", message, iterable.span, message);
