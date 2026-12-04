@@ -1684,8 +1684,10 @@ const Parser = struct {
 
     fn parseLoopTransfer(self: *Parser, kind: enum { @"break", @"continue" }) Error!*ast.Stmt {
         const start = self.tok.span;
+        const follows = self.operandFollowsOnLine();
         self.advance();
-        const transfer = try self.newStmt(start, if (kind == .@"break") .@"break" else .@"continue");
+        const value = if (kind == .@"break" and !self.isIdent("when") and follows) try self.parseExpr() else null;
+        const transfer = try self.newStmt(if (value) |v| start.join(v.span) else start, if (value) |v| .{ .break_value = v } else if (kind == .@"break") .@"break" else .@"continue");
         if (!self.isIdent("when")) {
             if (kind == .@"break") if (self.loop_break) |flag| {
                 flag.* = true;
@@ -3816,6 +3818,11 @@ const Parser = struct {
                     return self.newExpr(t.span, .{ .boolean = std.mem.eql(u8, word, "true") });
                 }
                 if (std.mem.eql(u8, word, "if")) return self.parseIfExpr();
+                if (std.mem.eql(u8, word, "loop")) {
+                    self.advance();
+                    const loop = try self.parseLoopBody();
+                    return self.newExpr(t.span.join(loop.body.span), .{ .value_loop = loop.body });
+                }
                 if (std.mem.eql(u8, word, "match")) return self.parseBoundedResultValue();
                 if (std.mem.eql(u8, word, "try")) {
                     var probe = self.lex;

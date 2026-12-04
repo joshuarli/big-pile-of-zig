@@ -303,6 +303,7 @@ pub const Expr = struct {
         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
         scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm },
         block: *Block,
+        value_loop: *Block,
         error_context: struct { label: *Expr, body: *Block },
         collect: *Block,
         collect_stream: *Expr,
@@ -601,6 +602,7 @@ pub const Stmt = struct {
         use: struct { segments: []const []const u8, alias: []const u8 },
         type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, parameters: []const []const u8 = &.{}, exported: bool = false },
         @"break",
+        break_value: *Expr,
         @"continue",
     };
 };

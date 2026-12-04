@@ -2453,6 +2453,46 @@ test "retry return transfers a value after cleanup" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "value loops preserve break values and cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\var visits = 0
+        \\let found = loop {
+        \\  visits += 1
+        \\  if visits < 3 { continue }
+        \\  defer { print "cleanup" }
+        \\  break visits
+        \\}
+        \\let other = loop {
+        \\  var inner = 0
+        \\  while inner < 2 { inner += 1; if inner == 1 { continue }; break }
+        \\  break inner + 8
+        \\}
+        \\let text = loop { let copy = f"value {found}"; break copy }
+        \\print ${found} ${other} ${text}
+        \\
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("cleanup\n3 10 value 3\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const program = try zxsh.prepare(state.allocator(), "value-loop.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    const invalid = "let result = loop { if true { break 1 }; break \"wrong\" }\n";
+    switch (try zxsh.prepare(state.allocator(), "t.xsh", invalid, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            var found = false;
+            for (result.diagnostics) |diagnostic| if (std.mem.eql(u8, diagnostic.code, "check.type-mismatch")) {
+                found = true;
+            };
+            try testing.expect(found);
+        },
+    }
+}
+
 test "pipeline value blocks keep local loops and materialized results" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
