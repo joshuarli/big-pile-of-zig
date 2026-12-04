@@ -1155,6 +1155,8 @@ const CleanupFailure = struct {
     identity: []const u8,
     recoverable: ?RecoverableError = null,
     observed_error: ?RecoverableError = null,
+    /// A deferred action's own Result failure, holding one reference that
+    /// `releaseCapturedPayload` drops.
     result: ?*ResultFailure = null,
     from_stream_close: bool = false,
 };

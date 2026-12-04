@@ -59,6 +59,7 @@ test "a failing deferred call in a Result proc becomes its Err at the call" {
     try testing.expect(std.mem.startsWith(u8, propagated.stderr, "err: Stop.Bad: not released\n"));
     try testing.expect(std.mem.indexOf(u8, propagated.stderr, "at t.xsh:7:9-7:19\n") != null);
     try testing.expect(std.mem.indexOf(u8, propagated.stderr, "1. proc d at t.xsh:10:9-10:13") != null);
+    try testing.expectEqual(@as(u64, 0), propagated.stats.live_bytes);
     const caught = try runCounted(arena, release ++
         \\proc d(x: Int) [error] -> Result[Int] {
         \\  defer release(x)
@@ -69,6 +70,7 @@ test "a failing deferred call in a Result proc becomes its Err at the call" {
     , &.{});
     try testing.expectEqual(@as(u8, 0), caught.status);
     try testing.expectEqualStrings("caught\n", caught.stdout);
+    try testing.expectEqual(@as(u64, 0), caught.stats.live_bytes);
 }
 
 test "a Result[Bool] condition propagates its failure from a proc" {
