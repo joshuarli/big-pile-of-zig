@@ -12940,6 +12940,7 @@ const Checker = struct {
                 if (guard) |comparison| {
                     const source = self.facts.types[comparison.subject.id];
                     const present = comparison.present_outcome == outcome;
+                    try self.facts.null_guard_tests.put(self.arena, cond.id, comparison);
                     for (info.expressions.items[expression_start..]) |id| try info.guarded_expressions.append(self.arena, .{ .expression = id, .source = source, .present = present });
                     for (operator_start..info.operator_requirements.items.len) |site| try info.guarded_requirements.append(self.arena, .{ .kind = .operator, .index = site, .source = source, .present = present });
                     for (projection_start..info.projection_requirements.items.len) |site| try info.guarded_requirements.append(self.arena, .{ .kind = .projection, .index = site, .source = source, .present = present });
@@ -16472,13 +16473,12 @@ const Checker = struct {
                 const guard = for (info.guarded_requirements.items) |entry| {
                     if (entry.kind == .projection and entry.index == index and entry.present and try self.applicationType(entry.source, scheme.variables, call.arguments) == .null) break entry.source;
                 } else unreachable;
-                if (!self.guardLocalType(info, requirement.types.field_type, guard)) {
-                    try self.unsupported(call.span, "an inferred guarded value escaping an absent branch");
-                    return .poison;
-                }
                 const value = try self.applicationType(requirement.types.field_type, scheme.variables, call.arguments);
-                if (self.facts.table.desc(value) == .variable) try self.unifyTypes(value, .bool, call.span);
-                continue;
+                if (!self.facts.table.isOpen(value)) continue;
+                if (self.guardLocalType(info, requirement.types.field_type, guard)) {
+                    if (self.facts.table.desc(value) == .variable) try self.unifyTypes(value, .bool, call.span);
+                    continue;
+                }
             }
             if (requirement.selection == .callback) {
                 switch (try self.forwardCallbackRequirement(call, requirement)) {
