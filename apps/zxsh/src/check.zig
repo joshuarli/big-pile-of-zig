@@ -9390,6 +9390,7 @@ const Checker = struct {
                 }
                 if (self.facts.table.assignable(then, otherwise)) return otherwise;
                 if (self.facts.table.assignable(otherwise, then)) return then;
+                if (self.ctx.inferred_pure and want == null) return self.joinReturnTypes(then, otherwise, i.otherwise.span);
                 if (i.otherwise.stmts.len != 0) {
                     const tail = i.otherwise.stmts[i.otherwise.stmts.len - 1];
                     try self.mismatch(tail.span, then, otherwise);
@@ -11710,6 +11711,16 @@ const Checker = struct {
                 return receiver;
             }
         }
+        if (!propagated and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "len")) {
+            if (guardedBuiltinReceiver(m)) |source| {
+                const view = self.facts.table.view();
+                if (view.isOptional(receiver) and view.isList(view.present(receiver))) {
+                    self.facts.builtins[e.id] = .list_len;
+                    try self.facts.guarded_method_receivers.put(self.arena, e.id, source);
+                    return self.facts.table.optional(self.arena, .int);
+                }
+            }
+        }
         if (self.facts.table.isOpen(receiver) and !(self.isList(receiver) and std.mem.eql(u8, m.name, "len") and m.args.len == 0 and m.named.len == 0 and !propagated)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -12210,7 +12221,7 @@ const Checker = struct {
 
     fn guardedBuiltinReceiver(method: anytype) ?*const ast.Expr {
         if (method.receiver.kind != .@"try") return null;
-        if (!std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "join")) return null;
+        if (!std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "join") and !std.mem.eql(u8, method.name, "len")) return null;
         if (method.name_span.start <= method.receiver.span.end or method.name_span.start - method.receiver.span.end != 1) return null;
         return method.receiver.kind.@"try";
     }
@@ -13817,6 +13828,7 @@ const Checker = struct {
         const view = self.facts.table.view();
         if (!view.isOptional(wanted)) return null;
         const payload = view.present(wanted);
+        if (view.isList(payload) or view.desc(payload) == .enumeration) return wanted;
         if (!payload.isScalar() or payload == .uint) return null;
         return if (self.inferredNullComparison(condition_expr) == null) null else wanted;
     }
@@ -13917,6 +13929,14 @@ const Checker = struct {
         const saved = self.ctx.result_branch;
         defer self.ctx.result_branch = saved;
         var want = expected;
+        const present = self.facts.table.view().present(prior);
+        if (want == null and block.stmts.len != 0 and (self.isList(present) or self.facts.table.desc(present) == .enumeration)) {
+            const tail = block.stmts[block.stmts.len - 1];
+            if (isValueIf(tail) or (tail.kind == .expr and switch (tail.kind.expr.kind) {
+                .variant, .variant_payload, .if_expr => true,
+                else => false,
+            })) want = prior;
+        }
         if (want == null and self.isList(prior) and block.stmts.len != 0) {
             const tail = block.stmts[block.stmts.len - 1];
             if (tail.kind == .expr and tail.kind.expr.kind == .list and tail.kind.expr.kind.list.len == 0) want = prior;
@@ -15807,7 +15827,7 @@ const Checker = struct {
                 return actual;
             }
         }
-        if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or unparen(arg).kind == .recovery or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
+        if (arg.kind == .list and self.isList(view.present(want))) self.list_expected = view.present(want) else if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or unparen(arg).kind == .recovery or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
         if (site == .parameter and arg.kind == .list and arg.kind.list.len == 0 and
             self.facts.table.desc(self.solver.resolve(want)) == .variable and
             self.ctx.func == null and self.statement_index < self.module_statements.len)
@@ -15817,7 +15837,7 @@ const Checker = struct {
                 self.list_expected = try self.facts.table.list(self.arena, try self.solver.fresh(arg.span));
             }
         }
-        if (arg.kind == .variant or arg.kind == .variant_payload) self.variant_expected = want;
+        if (arg.kind == .variant or arg.kind == .variant_payload) self.variant_expected = view.present(want);
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);

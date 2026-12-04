@@ -4434,7 +4434,9 @@ const Lowerer = struct {
                     .str_byte_len
                 else
                     .list_len;
-                try self.emit(.{ .op = length, .a = dst, .b = receiver });
+                const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                try self.emit(.{ .op = length, .a = dst, .b = if (guard) |selection| selection.present else receiver });
+                if (guard) |selection| return self.finishGuardedSelection(selection, dst);
                 if (method_builtin == .list_is_empty or method_builtin == .str_is_empty) {
                     const result = try self.temp(.bool);
                     const zero = try self.constInt(0);
