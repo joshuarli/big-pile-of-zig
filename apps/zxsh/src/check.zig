@@ -17305,7 +17305,7 @@ const Checker = struct {
             if (wanted_desc == .result) {
                 const argument_expr = unparen(call.args[0]);
                 const branch = if (self.ctx.result_branch) |site| if (site.expression == e.id) site.span else null else null;
-                if (branch != null or argument_expr.kind == .method or argument_expr.kind == .field or
+                if (branch != null or argument_expr.kind == .method or argument_expr.kind == .call or argument_expr.kind == .field or
                     argument_expr.kind == .string or argument_expr.kind == .int or argument_expr.kind == .name)
                 {
                     const failure = try self.checkExpr(call.args[0]);
