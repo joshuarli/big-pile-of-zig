@@ -2771,6 +2771,47 @@ test "Result variant patterns on non-family failures are refused safely" {
     }
 }
 
+test "pattern conditions bind fields at each error variant's position" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error F = A(name: Str, number: Int) | B(number: Int, name: Str)
+        \\proc show(failure: F) {
+        \\  if let (F.A {name} | F.B {name}) as original = failure { print $name ${original.name} }
+        \\}
+        \\show(F.A(name: "a", number: 1))
+        \\show(F.B(number: 2, name: "b"))
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("a a\nb b\n", ran.stdout);
+}
+
+test "pattern tests do not introduce bindings" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source = "enum E { A, B(Int) }\nlet e: E = B(3)\nassert e is B(x)\n";
+    switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("check.pattern-test-binding", result.diagnostics[0].code),
+    }
+}
+
+test "enum pattern loops re-evaluate the subject and bind the matched payload" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\enum E { A, B(Int) }
+        \\var current: E = B(3)
+        \\while let B(n) = current { print $n; current = A }
+        \\if let B(n) = current { print $n } else { print "done" }
+        \\assert current is A
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("3\ndone\n", ran.stdout);
+}
+
 test "prepared enum payload constants retain their values" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -302,7 +302,7 @@ pub const Expr = struct {
         if_let_expr: *Stmt,
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr },
         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
-        scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm },
+        scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm, pattern_condition: bool = false, pattern_test: bool = false },
         block: *Block,
         value_loop: *Block,
         error_context: struct { label: *Expr, body: *Block },
