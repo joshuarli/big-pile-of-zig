@@ -4337,6 +4337,16 @@ const Machine = struct {
                     if (index < 0 or index >= bytes.len) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
                     self.store(&s[inst.a], .{ .int = bytes[@intCast(index)] });
                 },
+                .str_scalar_at => {
+                    const input = s[inst.b].str;
+                    const index = s[inst.c].int;
+                    if (index < 0 or index >= input.bytes.len) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
+                    const offset: usize = @intCast(index);
+                    const scalar = unicode_text.xsh.scalarAt(input.bytes, offset);
+                    if (scalar.len == 1 and input.bytes[offset] >= 0x80) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
+                    const retained = share(s[inst.b]).str;
+                    self.store(&s[inst.a], .{ .str = .{ .bytes = input.bytes[offset .. offset + scalar.len], .obj = retained.obj } });
+                },
                 .str_byte_at => {
                     const bytes = textBytes(s[inst.b]);
                     const index = s[inst.c].int;

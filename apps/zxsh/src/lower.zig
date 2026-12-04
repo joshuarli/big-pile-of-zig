@@ -2604,7 +2604,7 @@ const Lowerer = struct {
                 }
                 const cursor = try self.constInt(0);
                 const limit = try self.temp(.int);
-                const source: union(enum) { list: u32, bytes: u32, range: u32 } = if (self.facts.for_ranges.get(s)) |range| bounds: {
+                const source: union(enum) { list: u32, bytes: u32, text: u32, range: u32 } = if (self.facts.for_ranges.get(s)) |range| bounds: {
                     if (range.start) |start| try self.copyInto(cursor, try self.expr(start));
                     try self.copyInto(limit, try self.expr(range.end));
                     try self.emit(.{ .op = .range_bounds, .b = cursor, .c = limit, .span = iterable_span });
@@ -2617,11 +2617,21 @@ const Lowerer = struct {
                     self.body.items[direction].c = self.here();
                     break :bounds .{ .range = stride };
                 } else iterable: {
-                    const list_slot = try self.temp(self.typeOf(f.iterable));
-                    try self.copyInto(list_slot, try self.expr(f.iterable));
-                    if (self.typeOf(f.iterable) == .bytes) {
+                    const source_type = self.typeOf(f.iterable);
+                    const value_type = switch (self.facts.table.desc(source_type)) {
+                        .result => |item_type| item_type,
+                        .typed_result => |result_type| result_type.item,
+                        else => source_type,
+                    };
+                    const input = try self.expr(f.iterable);
+                    const value = if (source_type != value_type)
+                        try self.propagateResult(input, value_type, try self.spanPair(f.iterable.span, f.iterable.span), f.iterable.span)
+                    else input;
+                    const list_slot = try self.temp(value_type);
+                    try self.copyInto(list_slot, value);
+                    if (value_type == .bytes or value_type == .str) {
                         try self.emit(.{ .op = .str_byte_len, .a = limit, .b = list_slot });
-                        break :iterable .{ .bytes = list_slot };
+                        break :iterable if (value_type == .bytes) .{ .bytes = list_slot } else .{ .text = list_slot };
                     }
                     try self.emit(.{ .op = .list_len, .a = limit, .b = list_slot });
                     break :iterable .{ .list = list_slot };
@@ -2639,14 +2649,21 @@ const Lowerer = struct {
                 switch (source) {
                     .list => |list_slot| try self.emit(.{ .op = .list_get, .a = item, .b = list_slot, .c = cursor, .span = iterable_span }),
                     .bytes => |bytes| try self.emit(.{ .op = .bytes_get, .a = item, .b = bytes, .c = cursor, .span = iterable_span }),
+                    .text => |text| try self.emit(.{ .op = .str_scalar_at, .a = item, .b = text, .c = cursor, .span = iterable_span }),
                     .range => try self.copyInto(item, cursor),
                 }
                 if (f.binding == .record) try self.bindRecord(f.binding.record, item);
+                const scalar_width = if (source == .text) width: {
+                    const result = try self.temp(.int);
+                    try self.emit(.{ .op = .str_byte_len, .a = result, .b = item });
+                    break :width result;
+                } else ir.none;
                 try self.loops.append(self.arena, .{ .continue_target = ir.none, .cleanup_depth = self.cleanup_depth });
                 try self.block(f.body);
                 const step = self.here();
                 switch (source) {
                     .list, .bytes => try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = iterable_span }),
+                    .text => try self.emit(.{ .op = .add, .a = cursor, .b = cursor, .c = scalar_width, .span = iterable_span }),
                     .range => |stride| try self.emit(.{ .op = .add, .a = cursor, .b = cursor, .c = stride, .span = iterable_span }),
                 }
                 try self.emit(.{ .op = .jump, .a = top });
