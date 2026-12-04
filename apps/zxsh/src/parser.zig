@@ -3671,6 +3671,15 @@ const Parser = struct {
         var probe = self.lex;
         if (probe.next().tag != .lparen) return null;
         const payload = probe.next();
+        if (((!ok and payload.tag == .string) or (ok and payload.tag == .int)) and probe.next().tag == .rparen) {
+            self.advance();
+            self.advance();
+            const literal = try self.parsePrimary();
+            const close = try self.expect(.rparen, "`)`");
+            return self.newExpr(value.span.join(close.span), .{ .is_result = .{
+                .value = value, .payload = if (ok) .{ .ok = null } else .{ .err = null }, .pattern = start.join(close.span), .literal = literal,
+            } });
+        }
         if (payload.tag != .ident) return null;
         if (!ok and std.mem.eql(u8, self.text(payload.span), "is")) {
             const pattern = try self.parseFacetResultPattern(value);

@@ -3443,7 +3443,7 @@ const Lowerer = struct {
                     const guard = try self.beginGuardedSelection(target, self.typeOf(e), x.target.span);
                     if (self.facts.table.desc(self.slots.items[guard.present]) == .map) {
                         const item = self.facts.table.desc(self.slots.items[guard.present]).map.value;
-                        const selected = try self.mapLookup(.map_index, guard.present, x.index, item, try self.span(e.span));
+                        const selected = try self.mapLookup(.map_index, guard.present, x.index, item, try self.span(e.span), false);
                         return self.finishGuardedSelection(guard, selected);
                     }
                     const item = self.facts.table.item(self.slots.items[guard.present]);
@@ -3455,7 +3455,8 @@ const Lowerer = struct {
                 if (self.facts.table.desc(self.slots.items[target]) == .map) {
                     const saved = try self.temp(self.slots.items[target]);
                     try self.copyInto(saved, target);
-                    return self.mapLookup(.map_index, saved, x.index, self.typeOf(e), try self.span(e.span));
+                    const inferred = self.facts.table.desc(self.facts.types[x.target.id]) == .variable;
+                    return self.mapLookup(.map_index, saved, x.index, self.typeOf(e), try self.span(e.span), inferred and self.facts.table.desc(self.current_return) == .result);
                 }
                 if (self.slots.items[target] == .erased_record) {
                     const saved = try self.temp(.erased_record);
@@ -3564,6 +3565,20 @@ const Lowerer = struct {
                     return failed;
                 }
                 try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                if (x.literal) |literal| {
+                    const matched = try self.temp(.bool);
+                    try self.emit(.{ .op = .const_bool, .a = matched, .b = 0 });
+                    const branch = self.here();
+                    try self.emit(.{ .op = .branch, .a = failed });
+                    const is_ok = x.payload == .ok;
+                    if (is_ok) self.body.items[branch].c = self.here() else self.body.items[branch].b = self.here();
+                    const payload = try self.temp(self.typeOf(literal));
+                    try self.emit(.{ .op = if (is_ok) .result_value else .result_error_value, .a = payload, .b = value, .span = if (is_ok) try self.spanPair(e.span, e.span) else try self.span(e.span) });
+                    const expected = try self.expr(literal);
+                    try self.emit(.{ .op = .eq, .a = matched, .b = payload, .c = expected });
+                    if (is_ok) self.body.items[branch].b = self.here() else self.body.items[branch].c = self.here();
+                    return matched;
+                }
                 if (x.payload == .err) return failed;
                 const ok = try self.temp(.bool);
                 try self.emit(.{ .op = .not, .a = ok, .b = failed });
@@ -3954,7 +3969,7 @@ const Lowerer = struct {
                 }
                 const lookup_builtin = self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id];
                 if (lookup_builtin == .map_get and self.facts.table.desc(self.slots.items[receiver]) != .list) {
-                    return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span));
+                    return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span), false);
                 }
                 if (lookup_builtin == .list_get or lookup_builtin == .map_get) {
                     const snapshot = try self.temp(self.slots.items[receiver]);
@@ -4084,8 +4099,12 @@ const Lowerer = struct {
                 };
                 if (string_op) |op| {
                     const dst = try self.temp(self.typeOf(e));
-                    const snapshot = try self.temp(self.slots.items[receiver]);
-                    try self.copyInto(snapshot, receiver);
+                    const receiver_ty = self.slots.items[receiver];
+                    const present = if (self.facts.guarded_inferred_methods.contains(e.id)) self.facts.table.view().present(receiver_ty) else receiver_ty;
+                    const snapshot = try self.temp(present);
+                    if (present != receiver_ty) {
+                        try self.emit(.{ .op = .unwrap, .a = snapshot, .b = receiver, .span = try self.span(m.receiver.span) });
+                    } else try self.copyInto(snapshot, receiver);
                     const arg = if (m.args.len != 0) try self.expr(m.args[0]) else if (m.named.len != 0) try self.expr(m.named[0].value) else ir.none;
                     try self.emit(.{ .op = op, .a = dst, .b = snapshot, .c = arg });
                     return dst;
@@ -4216,7 +4235,7 @@ const Lowerer = struct {
                 if (self.facts.cli_default_records.get(inner.id)) |record| return self.constantValue(record);
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
                     const receiver = try self.expr(inner.kind.method.receiver);
-                    const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), try self.spanPair(inner.span, e.span));
+                    const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), try self.spanPair(inner.span, e.span), false);
                     const item = self.typeOf(e);
                     if (item == .unit) {
                         try self.emit(.{ .op = .result_propagate, .a = result, .span = try self.spanPair(inner.span, e.span) });
@@ -4615,12 +4634,13 @@ const Lowerer = struct {
         }
     }
 
-    fn mapLookup(self: *Lowerer, op: ir.Op, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32) Error!u32 {
+    fn mapLookup(self: *Lowerer, op: ir.Op, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32, propagate_validation: bool) Error!u32 {
         var key = try self.expr(key_expr);
         const map = self.facts.table.desc(self.slots.items[receiver]).map;
         if (map.key == .uint and self.slots.items[key] == .int) {
             const converted = try self.temp(.uint);
-            try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .span = try self.span(key_expr.span) });
+            const validation_span = if (propagate_validation) try self.spanPair(key_expr.span, key_expr.span) else try self.span(key_expr.span);
+            try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .c = @intFromBool(propagate_validation), .span = validation_span });
             key = converted;
         }
         const result = try self.temp(result_type);

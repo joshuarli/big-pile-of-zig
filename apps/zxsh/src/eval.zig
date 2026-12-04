@@ -4158,7 +4158,10 @@ const Machine = struct {
                     s[inst.a] = s[inst.b];
                 },
                 .require_uint_schema => {
-                    if (s[inst.b].int < 0) return self.fail(.{ .uint_schema = inst.span });
+                    if (s[inst.b].int < 0) {
+                        if (inst.c == 1) return self.propagateOrdinary(.schema, "schema check failed: expected UInt, found Int", inst.span);
+                        return self.fail(.{ .uint_schema = inst.span });
+                    }
                     s[inst.a] = s[inst.b];
                 },
                 .require_uint_list => {
