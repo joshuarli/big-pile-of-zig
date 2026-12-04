@@ -1054,10 +1054,21 @@ test "membership resolves at each application and validates unsigned keys first"
     try expectFirstCode(state.allocator(), "pure has(item, container) { item in container }\nlet v = has(\"k\", 7)\n", "check.membership-type");
 }
 
-test "a mismatched needle against a known container is refused" {
+test "a mismatched needle against a known container names the argument that supplied it" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    try expectRefusedSource(state.allocator(), "pure known(items, names: List[Str]) {\n  for item in items { if item in names { return true } }\n  false\n}\nlet v = known([1], [\"a\"])\n");
+    const sources = [_]struct { text: []const u8, argument: []const u8 }{
+        .{ .text = "pure known(items, names: List[Str]) {\n  for item in items { if item in names { return true } }\n  false\n}\nlet v = known([1], [\"a\"])\n", .argument = "[1]" },
+        .{ .text = "pure known(item, names: List[Str]) { item in names }\nlet v = known(1, [\"a\"])\n", .argument = "1" },
+    };
+    for (sources) |source| switch (try zxsh.prepare(state.allocator(), "t.xsh", source.text, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
+            try testing.expectEqualStrings(source.argument, source.text[r.diagnostics[0].span.start..r.diagnostics[0].span.end]);
+        },
+    };
+    try expectRefusedSource(state.allocator(), "pure known(record, names: List[Str]) { record.k in names }\nlet v = known({k: 1}, [\"a\"])\n");
 }
 
 test "the verifier requires a lexical recovery for a recoverable unsigned key" {

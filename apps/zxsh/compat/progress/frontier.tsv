@@ -706,7 +706,7 @@ tests/xsh/full-inference-hidden-resources.xsh	6	test: ERR check.match-value-exha
 tests/xsh/full-inference-host-results.xsh	3	test: `cd` scopes	test: `env` scopes	test: `run`
 tests/xsh/full-inference-index-conversion.xsh	0
 tests/xsh/full-inference-lines-chain.xsh	0
-tests/xsh/full-inference-membership.xsh	1	test: a mismatched inferred needle for a known container
+tests/xsh/full-inference-membership.xsh	0
 tests/xsh/full-inference-metamorphic.xsh	0
 tests/xsh/full-inference-null-arguments.xsh	0
 tests/xsh/full-inference-operation-boundaries.xsh	0

@@ -20578,6 +20578,39 @@ const Checker = struct {
         return false;
     }
 
+    fn loopItemArgumentSpan(self: *Checker, info: *const FuncInfo, value: Type, parameters: []const Type, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) ?Span {
+        if (self.requirementArgumentSpan(value, parameters, expression, args, named)) |at| return at;
+        for (info.callProjections()) |part| {
+            if (part.selection != .loop_item or self.solver.resolve(part.types.field_type) != self.solver.resolve(value)) continue;
+            return self.requirementArgumentSpan(part.types.receiver, parameters, expression, args, named);
+        }
+        return null;
+    }
+
+    const NeedleSite = struct {
+        call: Span,
+        argument: Span,
+        needle: enum { parameter, loop_item },
+    };
+
+    fn checkGroundedMembershipArgument(self: *Checker, needle: Type, container: Type, site: NeedleSite) error{OutOfMemory}!bool {
+        const wanted = switch (self.facts.table.desc(container)) {
+            .list, .nonempty, .set => |item| item,
+            .map => |map| map.key,
+            else => return self.checkMembershipRequirement(needle, container, true, site.call),
+        };
+        if (needle == .poison or self.facts.table.view().setMembershipFits(needle, wanted)) return true;
+        const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(wanted), try self.typeName(needle) });
+        switch (site.needle) {
+            .parameter => try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = site.argument, .label = label }),
+            .loop_item => {
+                const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = site.call, .label = "type inference started here" }});
+                try self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = site.argument, .label = label, .secondary = secondary });
+            },
+        }
+        return false;
+    }
+
     fn checkBinaryRequirement(self: *Checker, requirement: BinaryRequirement, at: Span) error{OutOfMemory}!bool {
         const left = requirement.left;
         const right = requirement.right;
@@ -20690,13 +20723,8 @@ const Checker = struct {
                             }
                             break :projected null;
                         },
-                        .path_operand => |value| self.requirementArgumentSpan(value.value, scheme.params, expression, args, named) orelse projected: {
-                            for (info.callProjections()) |part| {
-                                if (part.selection != .loop_item or self.solver.resolve(part.types.field_type) != self.solver.resolve(value.value)) continue;
-                                break :projected self.requirementArgumentSpan(part.types.receiver, scheme.params, expression, args, named);
-                            }
-                            break :projected null;
-                        },
+                        .path_operand => |value| self.loopItemArgumentSpan(&info, value.value, scheme.params, expression, args, named),
+                        .binary => |binary| if (binary.kind == .grounded_membership) self.loopItemArgumentSpan(&info, binary.left, scheme.params, expression, args, named) else null,
                         .fallback => |fallback| self.requirementArgumentSpan(fallback.value, scheme.params, expression, args, named),
                         .table_rows => |rows| self.requirementArgumentSpan(rows.value, scheme.params, expression, args, named),
                         .sum => |sum| self.requirementArgumentSpan(sum.value, scheme.params, expression, args, named),
@@ -20705,6 +20733,11 @@ const Checker = struct {
                     const accepted = if (argument) |at| switch (requirement) {
                         .display => |display| try self.checkDisplayRequirement(display, .{ .argument = at }),
                         .path_operand => |value| try self.checkPathOperand(value.value, at),
+                        .binary => |binary| try self.checkGroundedMembershipArgument(binary.left, binary.right, .{
+                            .call = call.span,
+                            .argument = at,
+                            .needle = if (self.requirementArgumentSpan(template.binary.left, scheme.params, expression, args, named) != null) .parameter else .loop_item,
+                        }),
                         .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .argument = at }),
                         .table_rows => |rows| try self.checkTableRows(rows, .{ .application = .{ .call = call.span, .argument = at } }),
                         .sum => |sum| try self.checkSum(sum, .{ .application = .{ .call = call.span, .argument = at } }),
