@@ -373,6 +373,7 @@ pub const FuncInfo = struct {
     dynamic_push_items: std.ArrayList(Type) = .empty,
     dynamic_push_projections: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     empty_list_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
+    empty_set_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     guard_requirements: std.ArrayList(GuardRequirement) = .empty,
     guarded_requirements: std.ArrayList(GuardedRequirement) = .empty,
@@ -4692,7 +4693,10 @@ const Checker = struct {
         }
         if (self.ctx.inferred_guarded_result and self.ctx.inferred_failure != null) try self.unsupported(func.body.span, "mixing inferred guarded Result propagation with another failure source");
         info.inferred_failure = self.ctx.inferred_failure;
-        if (info.signature != .active) try self.checkEmptyListInitializers(info, &.{});
+        if (info.signature != .active) {
+            try self.checkEmptyListInitializers(info, &.{});
+            try self.checkEmptySetInitializers(info);
+        }
         if (info.signature == .active) {
             if (func.ret == null and func.kind != .stream) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
@@ -5023,6 +5027,7 @@ const Checker = struct {
             }
         }
         try self.checkEmptyListInitializers(info, projections.items);
+        try self.checkEmptySetInitializers(info);
         const scheme = self.solver.generalize(info.params, info.stream_item orelse info.ret, projections.items) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             error.UnanchoredVariable => {
@@ -5132,6 +5137,24 @@ const Checker = struct {
                 info.ret = .poison;
                 break;
             }
+        }
+    }
+
+    fn checkEmptySetInitializers(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
+        for (info.empty_set_initializers.items) |initializer| {
+            const item = try self.solver.substitute(initializer.item, &.{}, &.{});
+            if (item == .poison) continue;
+            if (self.facts.table.isOpen(item)) {
+                const anchored = for (info.params) |parameter| {
+                    if (self.solver.occurs(item, parameter)) break true;
+                } else false;
+                if (anchored) {
+                    try self.unsupported(initializer.span, "a mutable set with an inferred element domain");
+                } else {
+                    const message = "local type needs an annotation";
+                    try self.err("check.local-inference", message, initializer.span, "no unique concrete type is established for this initializer");
+                }
+            } else if (!item.isSetItem()) try self.rejectSetElement(item, initializer.span);
         }
     }
 
@@ -5816,6 +5839,13 @@ const Checker = struct {
                             try info.empty_list_initializers.append(self.arena, .{ .item = item, .span = l.value.span });
                             early = try self.listOf(item);
                         }
+                    }
+                }
+                if (l.ty == null and l.mutable and l.name != null and setConstructor(l.value) == .empty and self.lookup("set") == null) {
+                    if (self.ctx.func) |function| {
+                        const item = try self.solver.fresh(l.value.span);
+                        try self.facts.funcs[function].empty_set_initializers.append(self.arena, .{ .item = item, .span = l.value.span });
+                        early = try self.facts.table.set(self.arena, item);
                     }
                 }
                 const saved_constructor_annotation = self.constructor_annotation;
@@ -11748,6 +11778,9 @@ const Checker = struct {
                 }
             }
         }
+        if (self.facts.table.desc(receiver) == .set and self.facts.table.isOpen(receiver) and !propagated and isSetMethod(m.name)) {
+            return self.setMethodType(e, m, receiver);
+        }
         if (self.isList(receiver) and self.facts.table.isOpen(receiver) and m.args.len == 1 and m.named.len == 0 and !propagated) {
             const push = std.mem.eql(u8, m.name, "push");
             if (push or std.mem.eql(u8, m.name, "extend")) {
@@ -12194,6 +12227,7 @@ const Checker = struct {
     fn setMethodType(self: *Checker, expression: *const ast.Expr, method: anytype, receiver: Type) error{OutOfMemory}!Type {
         const updates = std.mem.eql(u8, method.name, "add") or std.mem.eql(u8, method.name, "remove");
         const item = self.facts.table.desc(receiver).set;
+        const unresolved = self.facts.table.desc(self.solver.resolve(item)) == .variable;
         var argument: ?*const ast.Expr = null;
         var invalid = false;
         for (method.args, 0..) |arg, i| {
@@ -12221,15 +12255,19 @@ const Checker = struct {
                 try self.checkConvertedArgument(arg.value, item, .expression);
             }
         }
+        if (unresolved) if (argument) |value| {
+            const actual = self.solver.resolve(self.facts.types[value.id]);
+            if (actual != .poison and !self.facts.table.isOpen(actual) and !actual.isSetItem()) try self.rejectSetElement(actual, value.span);
+        };
         if (updates and argument == null and !invalid) {
             try self.err("check.arity", "missing required parameter `item`", expression.span, "missing required parameter `item`");
             return .poison;
         }
         if (invalid) return .poison;
-        self.facts.builtins[expression.id] = if (std.mem.eql(u8, method.name, "add")) .set_add else if (std.mem.eql(u8, method.name, "remove")) .set_remove else if (std.mem.eql(u8, method.name, "to_list")) .set_to_list else if (std.mem.eql(u8, method.name, "is_empty")) .list_is_empty else .list_len;
-        if (updates) return receiver;
-        if (std.mem.eql(u8, method.name, "to_list")) return self.facts.table.list(self.arena, item);
-        return if (std.mem.eql(u8, method.name, "is_empty")) .bool else .int;
+        const builtin: Builtin = if (std.mem.eql(u8, method.name, "add")) .set_add else if (std.mem.eql(u8, method.name, "remove")) .set_remove else if (std.mem.eql(u8, method.name, "to_list")) .set_to_list else if (std.mem.eql(u8, method.name, "is_empty")) .list_is_empty else .list_len;
+        const result = if (updates) receiver else if (std.mem.eql(u8, method.name, "to_list")) try self.facts.table.list(self.arena, item) else if (std.mem.eql(u8, method.name, "is_empty")) Type.bool else Type.int;
+        if (self.facts.table.isOpen(result)) try self.facts.inferred_methods.put(self.arena, expression.id, builtin) else self.facts.builtins[expression.id] = builtin;
+        return result;
     }
 
     fn listPushType(self: *Checker, expression: *const ast.Expr, argument: *const ast.Expr, receiver: Type) error{OutOfMemory}!Type {
@@ -12701,7 +12739,7 @@ const Checker = struct {
                     });
                     return .poison;
                 };
-                self.facts.builtins[e.id] = .set_empty;
+                if (self.facts.table.isOpen(item)) try self.facts.inferred_methods.put(self.arena, e.id, .set_empty) else self.facts.builtins[e.id] = .set_empty;
                 return self.facts.table.set(self.arena, item);
             }
             const argument = unparen(m.args[0]);
