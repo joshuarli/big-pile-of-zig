@@ -113,6 +113,27 @@ test "negated Result conditions, built-in type methods and records with differin
     }
 }
 
+test "a method call on a parenthesized command argument is rejected like XSH" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_][]const u8{
+        "let xs = [\"a\", \"b\"]\nprint (xs |> drop(1)).join(\"\")\n",
+        "print (\"a\").len()\n",
+    }) |source| {
+        switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                try testing.expectEqualStrings("parse.command-call-expr", r.diagnostics[0].code);
+            },
+        }
+    }
+    const inside = try runCounted(arena, "let xs = [\"a\", \"b\"]\nprint (xs.join(\"-\"))\n", &.{});
+    try testing.expectEqual(@as(u8, 0), inside.status);
+    try testing.expectEqualStrings("a-b\n", inside.stdout);
+}
+
 test "as Int on a value that is not Str is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

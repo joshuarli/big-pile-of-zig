@@ -2096,6 +2096,20 @@ const Parser = struct {
         } });
     }
 
+    fn rejectCommandCall(self: *Parser, typed: *const ast.Expr) Error!void {
+        var e = typed;
+        while (e.kind == .method and !e.kind.method.conversion) {
+            const m = e.kind.method;
+            if (m.receiver.kind == .paren and m.receiver.span.start == typed.span.start) {
+                const message = try self.diags.fmt("command args cannot contain call expressions; try `$.{s}()` or bind to a let first", .{m.name});
+                const help = try self.diags.fmt("use `$` shorthand -> $.{s}{s}", .{ m.name, self.source.text[m.name_span.end..e.span.end] });
+                try self.diags.add(.{ .code = "parse.command-call-expr", .message = message, .span = .{ .start = m.receiver.span.end, .end = m.name_span.end }, .label = message, .help = help });
+                return error.Reported;
+            }
+            e = m.receiver;
+        }
+    }
+
     fn parseWord(self: *Parser, pos: *u32) Error!ast.Word {
         const t = self.source.text[0..self.lex.limit];
         const start = pos.*;
@@ -2105,6 +2119,7 @@ const Parser = struct {
 
         if (startsTypedArgument(t, start)) {
             const typed = try self.parseEmbedded(start, @intCast(t.len), true);
+            try self.rejectCommandCall(typed);
             pos.* = typed.span.end;
             const e = switch (typed.kind) {
                 .paren => |inner| inner,
