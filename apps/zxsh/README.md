@@ -984,6 +984,12 @@ A proc exported from the entry module requires parameter annotations.
   sandbox that cannot read this checkout, with fresh caches, then relocated,
   and runs a script that checks, verifies, runs a command and prints.
 
+### macOS arm64 verification
+
+At BPOZ `bda619cd` and XSH `389b6ab57`, the native arm64 release passed the application suite, repository check and lint, fresh and relocated Z0 gates, 57 comparison controls and 2,343 selected pairs. The separate checked-output suite matched the reference in all ten cases. The full sweep observed 151 executed matches, 58 shared rejections, 195 native files matched as scripts, 1,155 unsupported refusals, zero divergences and six unmeasured files.
+
+The native comparison matched 898 original IDs with zero differences, spurious outcomes or lost passes. The explicit Z2 gate exited 1 with 640 of 856 IDs and 96 of 130 whole files matching. The ten native echo tests are included in the full native comparison. Reproduce the separate milestone gate with `python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht --milestone Z2`.
+
 ### Linux arm64 verification
 
 At BPOZ `bda619cd` and XSH `389b6ab57`, the Linux arm64 selection matched all 2,343 cases. All 57 comparison controls and all ten checked-output comparisons passed. Both interpreters passed all ten unchanged echo tests. The application and process unit gates passed with a container init process. The unchanged random and method-effects fixtures passed all four tests.

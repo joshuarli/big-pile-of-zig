@@ -18,7 +18,7 @@ At the current target the committed macOS inventory and native passing IDs give 
 
 The core total comprises ten echo tests, two each from the true and false suites, and three btop-loop helper tests. The tooling match exercises the stage runner. `zxsht` implements portions of `test` and `check`. Feature-enabled interactive `xshi` remains open. The selected suite contains 2,258 local witnesses and 85 invocations of unchanged target files.
 
-At the earlier release `d87cdc80` on native macOS arm64, the app suite, repository check and lint, and the fresh and relocated Z0 gates passed. The release parity gate passed all 57 controls and 2,224 selected pairs. Across 1,565 sweep inputs it recorded 143 executed matches, 53 matching rejections, 189 native files run as scripts, 1,174 explicit refusals, six unmeasured inputs and zero divergences.
+On native macOS arm64 at `bda619cd`, the app suite, repository check and lint, and fresh and relocated Z0 gates passed. All 57 controls, 2,343 selected pairs and ten checked-output comparisons matched. The 1,565-file sweep recorded 151 executed matches, 58 matching rejections, 195 native files matched as scripts, 1,155 explicit refusals, six unmeasured inputs and zero divergences.
 
 At `bda619cd`, the native Linux arm64 reference passed all 1,325 IDs in files the candidate executed. The candidate matched 898 and encountered an unsupported nested program in 427. All 2,343 selected pairs, 57 comparison controls and ten checked-output probes matched. The Linux sweep observed a difference in the order of concurrent tar warnings in `07-backup.xsh`; comparing pinned Rust against itself reproduced it. The [platform verification record](../apps/zxsh/README.md#verification) gives commands and execution classes.
 
