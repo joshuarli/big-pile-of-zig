@@ -5967,6 +5967,7 @@ const Machine = struct {
             .unit => v == .unit,
             .any => true,
             .pure_handle => v == .pure_handle,
+            .proc_handle => false,
             .erased_record => v == .record,
             .poison => false,
             .sqlite_db => v == .database,
