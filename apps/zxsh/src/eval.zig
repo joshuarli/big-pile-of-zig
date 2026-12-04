@@ -2571,6 +2571,21 @@ const Machine = struct {
         return .{ .result_fail = failure };
     }
 
+    fn randomBytes(self: *Machine, count: i64, span: u32) Error!Slot {
+        if (count < 0) return self.failureValue("count cannot be negative", "random-bytes", span);
+        const length = std.math.cast(usize, count) orelse return self.randomAllocationFailure(span);
+        const bytes = self.heap.alloc(u8, length) catch return self.randomAllocationFailure(span);
+        self.host.io.random(bytes);
+        const owned = try self.ownStr(bytes);
+        return self.successValue(.{ .bytes = owned.str });
+    }
+
+    fn randomAllocationFailure(self: *Machine, span: u32) Error!Slot {
+        const failure = try self.failureValue("Cannot allocate memory (os error 12)", "random-bytes", span);
+        failure.result_fail.errno = @intFromEnum(std.posix.E.NOMEM);
+        return failure;
+    }
+
     fn successValue(self: *Machine, value: Slot) Error!Slot {
         errdefer self.release(value);
         const result = self.spare_success orelse try self.heap.create(ResultSuccess);
@@ -4526,6 +4541,7 @@ const Machine = struct {
                     const name = pathName(s[inst.b].path.bytes);
                     self.store(&s[inst.a], try self.ownStr(try self.heap.dupe(u8, name)));
                 },
+                .random_bytes => self.store(&s[inst.a], try self.randomBytes(s[inst.b].int, inst.span)),
                 .io_stdin_bytes => self.store(&s[inst.a], try self.stdinBytes(inst.span)),
                 .path_read_text, .path_read_bytes => {
                     const path = s[inst.b].path.bytes;
