@@ -1732,15 +1732,7 @@ const Parser = struct {
     fn parseFor(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
-        const binding: ast.ForBinding = switch (self.tok.tag) {
-            .ident => name: {
-                const span = self.tok.span;
-                self.advance();
-                break :name .{ .name = self.text(span) };
-            },
-            .lbrace => .{ .record = (try self.parseBindingFields(null)).fields },
-            else => return self.unsupported(self.tok.span, "this `for` binding"),
-        };
+        const binding = try self.parseForBinding();
         if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this `for` form");
         self.advance();
         const iterable = blk: {
@@ -1755,6 +1747,18 @@ const Parser = struct {
             .iterable = iterable,
             .body = body,
         } });
+    }
+
+    fn parseForBinding(self: *Parser) Error!ast.ForBinding {
+        return switch (self.tok.tag) {
+            .ident => name: {
+                const span = self.tok.span;
+                self.advance();
+                break :name .{ .name = self.text(span) };
+            },
+            .lbrace => .{ .record = (try self.parseBindingFields(null)).fields },
+            else => self.unsupported(self.tok.span, "this `for` binding"),
+        };
     }
 
     fn parseWith(self: *Parser) Error!*ast.Stmt {
@@ -3540,36 +3544,43 @@ const Parser = struct {
     }
 
     fn parseListComprehension(self: *Parser, open: Span, item: *ast.Expr) Error!*ast.Expr {
-        self.advance();
-        if (self.tok.tag != .ident or isKeyword(self.text(self.tok.span))) return self.unsupported(self.tok.span, "this comprehension binding");
-        const binding = self.text(self.tok.span);
-        self.advance();
-        if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this comprehension");
-        self.advance();
-        const iterable = try self.parseExpr();
-        self.skipNewlines();
-        const condition = if (self.isIdent("if")) blk: {
+        const Clause = union(enum) {
+            iteration: struct { binding: ast.ForBinding, iterable: *ast.Expr },
+            filter: *ast.Expr,
+        };
+        var clauses: std.ArrayList(Clause) = .empty;
+        while (self.isIdent("for") or self.isIdent("if")) {
+            const iteration = self.isIdent("for");
             self.advance();
-            break :blk try self.parseExpr();
-        } else null;
-        self.skipNewlines();
+            if (iteration) {
+                const binding = try self.parseForBinding();
+                if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this comprehension");
+                self.advance();
+                try clauses.append(self.arena, .{ .iteration = .{ .binding = binding, .iterable = try self.parseExpr() } });
+            } else {
+                try clauses.append(self.arena, .{ .filter = try self.parseExpr() });
+            }
+            self.skipNewlines();
+        }
         if (self.tok.tag != .rbracket) return self.unsupported(self.tok.span, "this comprehension");
         const close = self.tok.span;
         self.bracket_depth -= 1;
         self.advance();
         const yield_stmt = try self.newStmt(item.span, .{ .yield = .{ .value = item, .splice = false } });
-        const yielded = try self.arena.create(ast.Block);
-        yielded.* = .{ .span = item.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{yield_stmt}) };
-        const inner = if (condition) |cond| blk: {
-            const branch = try self.newStmt(open.join(close), .{ .@"if" = .{ .cond = cond, .then = yielded, .otherwise = null, .comprehension_filter = true } });
+        var inner = try self.arena.create(ast.Block);
+        inner.* = .{ .span = item.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{yield_stmt}) };
+        var index = clauses.items.len;
+        while (index > 0) {
+            index -= 1;
+            const stmt = switch (clauses.items[index]) {
+                .iteration => |loop| try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = loop.binding, .iterable = loop.iterable, .body = inner } }),
+                .filter => |cond| try self.newStmt(open.join(close), .{ .@"if" = .{ .cond = cond, .then = inner, .otherwise = null, .comprehension_filter = true } }),
+            };
             const body = try self.arena.create(ast.Block);
-            body.* = .{ .span = open.join(close), .stmts = try self.arena.dupe(*ast.Stmt, &.{branch}) };
-            break :blk body;
-        } else yielded;
-        const loop = try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = .{ .name = binding }, .iterable = iterable, .body = inner } });
-        const outer = try self.arena.create(ast.Block);
-        outer.* = .{ .span = open.join(close), .stmts = try self.arena.dupe(*ast.Stmt, &.{loop}) };
-        return self.newExpr(open.join(close), .{ .collect = outer });
+            body.* = .{ .span = open.join(close), .stmts = try self.arena.dupe(*ast.Stmt, &.{stmt}) };
+            inner = body;
+        }
+        return self.newExpr(open.join(close), .{ .collect = inner });
     }
 
     fn parseResultPatternTest(self: *Parser, value: *ast.Expr) Error!?*ast.Expr {

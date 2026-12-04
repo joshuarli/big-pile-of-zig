@@ -795,8 +795,9 @@ to the application's yielded type. A trailing `take(Int)` limits callback
 invocations and closes the producer after its last callback. A
 nonpositive limit skips startup. A List can use `take(Int)` before or
 after the callback stage. A List pipeline can end in `count()`.
-A filtered comprehension such as `[row.name for row in rows if row.active]`
-evaluates the filter before the projection for each item.
+A list comprehension can nest `for` clauses and filters. Each inner source
+is evaluated for each outer item, and a filter runs before the remaining
+clauses and projection. Loop bindings can destructure records.
 `where` keeps items whose callback returns true. A terminal `flat-map`
 appends each callback's List in order. Adjacent `map`, `where` and
 terminal `flat-map` callbacks run for each input before pulling the next.
