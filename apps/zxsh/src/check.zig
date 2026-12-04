@@ -765,6 +765,7 @@ pub const Facts = struct {
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     noncompleting_retries: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    retry_returns: std.AutoHashMapUnmanaged(u32, RetryReturn) = .empty,
     string_recoveries: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
     table_sources: std.AutoHashMapUnmanaged(u32, void) = .empty,
     table_stream_types: std.AutoHashMapUnmanaged(Type, struct { list: Type, next: Type }) = .empty,
@@ -1015,7 +1016,8 @@ const InferredReturnCandidate = struct {
     explicit_return: bool,
 };
 
-const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null };
+const RetryReturn = struct { record: ?Type, optional: ?Type };
+const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null };
 
 const Context = struct {
     kind: enum { entry, pure, proc },
@@ -5150,7 +5152,17 @@ const Checker = struct {
         if (self.ctx.retry_attempt != null) switch (stmt.kind) {
             .yield => return self.err("check.yield", "cannot yield from a retry block", stmt.span, "cannot yield from a retry block"),
             .assert => if (self.ctx.in_defer) return self.unsupported(stmt.span, "an assertion during retry cleanup"),
-            .@"fail", .@"return", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
+            .@"return" => {
+                const ty = self.solver.resolve(self.ctx.ret);
+                if (self.ctx.func == null or self.ctx.in_test or self.facts.table.isOpen(ty) or self.facts.table.view().isOpaqueReference(ty)) return self.unsupported(stmt.span, "this return in a retry attempt");
+                if (ty == .unit) {
+                    self.ctx.retry_attempt.?.returning = .{ .record = null, .optional = null };
+                } else {
+                    const record = (try self.facts.table.record(self.arena, &.{.{ .name = "value", .ty = ty }})).?;
+                    self.ctx.retry_attempt.?.returning = .{ .record = record, .optional = try self.facts.table.optional(self.arena, record) };
+                }
+            },
+            .@"fail", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
@@ -11846,6 +11858,7 @@ const Checker = struct {
         } else null;
         const item = try self.blockValue(body, .expression);
         if (item == .poison or self.diags.items.items.len != before) return .poison;
+        if (attempt.returning) |returning| try self.facts.retry_returns.put(self.arena, expr.id, returning);
         if (proofs) |entry| {
             // The pinned verifier cannot carry an outer narrowing through a
             // single attempt that overwrites that place.
