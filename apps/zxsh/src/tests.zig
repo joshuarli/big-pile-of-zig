@@ -6231,3 +6231,37 @@ test "the verifier rejects set updates with a mismatched item" {
     forged_list.slot_types[output] = nonempty;
     try expectRejected(arena, forged_list.program(), "an operation cannot establish a NonEmpty value");
 }
+
+test "Any cannot forge a callable list signature" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "callable.xsh",
+        \\type Callback = pure(value: Int) -> Int
+        \\let input: Any = [1]
+        \\let callbacks = input.require(List[Callback])?
+        \\print ${callbacks[0](1)}
+    , .run);
+    try testing.expect(result == .rejected);
+    for (result.rejected.diagnostics) |diagnostic| {
+        if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported") and std.mem.indexOf(u8, diagnostic.message, "schema containing callable values") != null) return;
+    }
+    return error.TestUnexpectedResult;
+}
+
+test "verifier rejects a forged callable list schema" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\type Callback = pure(value: Int) -> Int
+        \\pure add(value: Int) -> Int { value + 1 }
+        \\let callbacks: List[Callback] = [add]
+        \\let input: Any = [1]
+        \\let checked = input.require(List[Int])?
+        \\print ${callbacks[0](checked[0])}
+    );
+    var changed = try Mutable.init(arena, program);
+    const list = changed.code[changed.find(0, .list_new)].a;
+    changed.code[changed.find(0, .any_require)].a = list;
+    try expectRejected(arena, changed.program(), "bad Any requirement");
+}

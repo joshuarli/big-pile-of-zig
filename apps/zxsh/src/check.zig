@@ -168,6 +168,7 @@ pub const Builtin = enum {
     str_lower,
     any_require,
     pure_call,
+    indexed_closed_call,
     bytes_from_text,
     bytes_from_ints,
     bytes_utf8,
@@ -2778,6 +2779,11 @@ const Checker = struct {
             }
         }
         const view = self.facts.table.view();
+        const present = view.present(expected);
+        if (found == .pure_handle and view.desc(present) == .callable) {
+            const message = try self.diags.fmt("a dynamic `Pure` has no checked signature and cannot be used as `{s}`; name a function or a value of that type", .{try self.closedSignatureName(view.desc(present).callable)});
+            return self.err("check.callable-mismatch", message, span, message);
+        }
         if (expected == .any and view.containsTypedError(found)) {
             return self.unsupported(span, "erasing a typed error or Result");
         }
@@ -9465,7 +9471,9 @@ const Checker = struct {
             for (items) |item| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
                 if (item.kind == .variant or item.kind == .variant_payload) self.variant_expected = want;
-                const actual = if (item.kind == .record and self.facts.table.view().isRecord(want)) blk: {
+                const actual = if (self.facts.table.desc(want) == .callable and item.kind != .spread) blk: {
+                    break :blk try self.checkExprExpected(item, want);
+                } else if (item.kind == .record and self.facts.table.view().isRecord(want)) blk: {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
                 } else try self.listItemType(item, want, surrounding);
@@ -9551,6 +9559,39 @@ const Checker = struct {
     }
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        if (m.indexed_call) {
+            const receiver = try self.checkExpr(m.receiver);
+            const descriptor = self.facts.table.desc(receiver);
+            if (descriptor != .callable) {
+                for (m.args) |arg| _ = try self.checkExpr(arg);
+                for (m.named) |arg| _ = try self.checkExpr(arg.value);
+                try self.unsupported(m.name_span, "calling an indexed value");
+                return .poison;
+            }
+            const signature = descriptor.callable;
+            const params = try self.arena.alloc(ast.Param, signature.params.len);
+            const wanted = try self.arena.alloc(Type, signature.params.len);
+            for (signature.params, params, wanted) |param, *syntax, *ty| {
+                syntax.* = .{ .name = param.name, .span = e.span, .ty = null };
+                ty.* = param.ty;
+            }
+            _ = try self.bindNamedArguments(e, params, wanted, .runtime, m.args, m.named);
+            if (!signature.pure) {
+                if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful proc is not allowed in pure functions", e.span, "effectful proc is not allowed in pure functions");
+                if (signature.effects == null and self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].declared != null) {
+                    try self.err("check.effect-violation", "indexed callable has an unknown or unrestricted effect contract", e.span, "indexed callable has an unknown or unrestricted effect contract");
+                } else for (std.meta.tags(ast.Effect)) |effect| {
+                    if (signature.effects == null or (signature.effects.? & (@as(u8, 1) << @intFromEnum(effect))) != 0) {
+                        const message = try self.diags.fmt("indexed callable requires the `{s}` effect", .{@tagName(effect)});
+                        try self.recordEffect(.{ .effect = effect, .span = e.span, .message = message });
+                    }
+                }
+                self.invalidateMutableFacts(.globals);
+            }
+            self.facts.builtins[e.id] = .indexed_closed_call;
+            return signature.ret;
+        }
+
         const result_receiver = if (m.receiver.kind == .name) blk: {
             const binding = self.lookup(m.receiver.kind.name) orelse break :blk false;
             const desc = self.facts.table.desc(binding.ty);
@@ -10177,6 +10218,7 @@ const Checker = struct {
         if (receiver != .unit and receiver != .poison and self.facts.table.assignable(receiver, .any) and std.mem.eql(u8, m.name, "require") and m.named.len == 0) {
             const wanted = if (m.args.len == 1) (try self.schemaArgument(m.args[0])) orelse return self.unsupportedTypeExpr(m.args[0], "this schema argument") else if (m.args.len == 0 and propagated and expected != null) expected.? else return self.unsupportedTypeExpr(e, "this method");
             if (wanted == .poison) return .poison;
+            if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
             if (wanted != .null and !self.facts.table.view().isRecord(wanted) and self.facts.table.desc(wanted) != .list and !wanted.isScalar()) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;

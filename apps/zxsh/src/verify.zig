@@ -991,7 +991,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .any_require => blk: {
             const dst = s.typeOf(inst.a) orelse return "bad Any requirement";
             const desc = s.table().desc(dst);
-            if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record)) or dst == .unit or desc == .function_ref or desc == .callable or (desc == .optional and s.table().desc(desc.optional) == .callable) or module_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
+            if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record)) or dst == .unit or s.table().isOpaqueReference(dst) or module_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
             break :blk;
         },
         .text_convert => {
@@ -1402,7 +1402,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (!s.is(inst.a, .bool) or (!s.table().isUnion(from) and from != .any)) return "bad is_type";
             const member: ir.Type = @enumFromInt(inst.c);
             if (!s.table().valid(member) or s.table().desc(member) == .nonempty) return "bad is_type member";
-            if (s.table().desc(member) == .function_ref or s.table().desc(s.table().present(member)) == .callable or module_references[@intFromEnum(member)]) return "bad is_type member";
+            if (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)]) return "bad is_type member";
             if (from != .any and std.mem.indexOfScalar(ir.Type, s.table().desc(from).@"union", member) == null) return "is_type tests for a type that is not a member";
         },
         .list_get, .list_get_try, .list_index => {
