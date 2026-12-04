@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 157
+Next: 160
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -165,6 +165,15 @@ Next: 157
 - **Fix with:** root-cause
 - **Effort:** M
 
+### BPOZ-157 · P2 · Checker reads a corrupt union tag for an exported unresolved generic value
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig checkArgTypeAt (reached from checkCall -> checkCallParameter); apps/zxsh/parity/cases/export-unresolved-value.xsh; tests/xsh/typing-imported-pure.xsh::test_exported_value_with_an_unresolved_type_is_rejected_in_its_module
+- **Problem:** At -Doptimize=ReleaseSafe, `export pure keep(value) { value }` followed by `export let value = keep([])` panics with `switch on corrupt value` inside checkArgTypeAt instead of reporting check.local-inference. origin/main 54786e16 panics at check.zig unparen (e.kind); campaign/dec3-filesystem-observation 29f27379 panics at types.zig item (desc(t)). Debug and ReleaseFast both print Rust's diagnostic, so the checker depends on undefined memory and its result is luck. ReleaseSafe zxsh-parity loses the native test above and differs on local/export-unresolved-value-method. Wrong results in ReleaseFast are unproven.
+- **Recommendation:** Find the uninitialized or dangling value read on this path (for example a stale Type or *ast.Expr from a module export or splice table), initialize or own it, and add the case to the ReleaseSafe app suite so the safety check guards it.
+- **Fix with:** root-cause
+- **Effort:** M
+
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
@@ -235,5 +244,23 @@ Next: 157
 - **Problem:** Rust XSH rejects a generic call whose type materialization exceeds a work bound, separate from MAX_TYPE_DEPTH: 119 literal `let vN = [vN-1]` layers followed by one `let v119 = wrap(v118)` through `pure wrap(x) { [x] }` exits 2 with `err[compact.indexed-build]: indexed IR could not encode full_ir_verification: generic call type materialization exceeds its work bound`; the 120-layer literal chain alone exits 0. zxsh exits 0 for both.
 - **Recommendation:** Read Rust's work-bound formula at verify_schemes.rs:258 and refuse by name (zxsh.unsupported) any instantiation that exceeds it, unit-tested at the boundary. Reproduce with the generator in this ticket's problem against the target xsh. Start when a closing-set file's frontier row needs it, or with the Z2 gate review's findings. Upstream: laputa-systems/xsh#18 (the bound fires on `len()` over a 59-deep list at xsh 84c0f6dc, 67 at the pinned target, with an internal-stage diagnostic at 1:1) and laputa-systems/xsh#19 (the depth-257 inferred chain reports stream provenance in stream-free code). zxsh matches the pinned target until the pin moves.
 - **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-158 · P3 · par-map with several failing items reports a different item than Rust usually does
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig (par-map recovery inside try); apps/zxsh/src/eval.zig (par-map worker stop); XSH docs/SPEC.md par-map failure selection
+- **Problem:** On `[1, 2, 3] |> par-map(jobs: 2)` inside `try` where items 2 and 3 fail, Rust reported item 2 in 198 of 200 runs and zxsh reported item 3 in 43 of 50 runs (independent review of 29f27379). XSH's SPEC allows either because an item stopped before it fails never reports, so this is not a spec violation, but any paired case with two failing items will be flaky. Current parity cases cover one failing item.
+- **Recommendation:** Decide whether parity should match Rust's usual lowest-index outcome; if so, make zxsh select deterministically within the SPEC without starting new items after the stop, and add a multi-failure paired case run repeatedly.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-159 · P3 · Verifier admits result_ok of a Stream inside try without a cleanup-base check
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/verify.zig result_ok Stream rule (requires only a proc); apps/zxsh/src/eval.zig promoteStreamCleanup and try cleanup_base
+- **Problem:** Unproven. promoteStreamCleanup moves a stream's cleanup to the frame base, shifting entries under a try block's saved absolute cleanup_base. Hand-written IR with result_ok(stream) inside a try could make recovery run an outer cleanup early. The checker only emits Ok(stream) in return or tail position, so source programs cannot reach it, but the verifier is meant to reject malformed IR on its own.
+- **Recommendation:** Write a hand-IR verifier test with result_ok(stream) inside a try; if it verifies and misorders cleanup, restrict the rule to return or tail position.
+- **Fix with:** none
 - **Effort:** S
 
