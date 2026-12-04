@@ -1560,7 +1560,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.c >= fields.len or !s.flows(args[1], fields[inst.c].ty)) return "bad field_set";
         },
         .list_concat => {
-            if (!s.list(inst.a) or !s.list(inst.b) or !s.list(inst.c) or s.item(inst.a) != s.item(inst.b) or s.item(inst.a) != s.item(inst.c)) return "bad list_concat";
+            if (!s.list(inst.a) or !s.list(inst.b) or !s.list(inst.c) or
+                !s.table().assignable(s.item(inst.b), s.item(inst.a)) or !s.table().assignable(s.item(inst.c), s.item(inst.a))) return "bad list_concat";
             if (s.table().desc(s.typeOf(inst.a).?) == .nonempty and s.table().desc(s.typeOf(inst.b).?) != .nonempty and s.table().desc(s.typeOf(inst.c).?) != .nonempty) return "bad list_concat";
         },
         .list_extend => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().assignable(s.item(inst.b), s.item(inst.a))) return "bad list_extend",

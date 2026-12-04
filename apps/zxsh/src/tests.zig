@@ -6421,3 +6421,21 @@ test "the verifier rejects invalid bytes unpack operands" {
         try expectRejected(arena, m.program(), "read before it is written");
     }
 }
+
+test "the verifier preserves item and NonEmpty proofs for list concatenation" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let source: NonEmpty[Path] = [p\"/x\"]\nlet wrong: NonEmpty[Int] = [1]\nlet output: NonEmpty[Union[Str, Path]] = [@source]\n");
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
+    var m = try Mutable.init(arena, p);
+    const f = m.functions[0];
+    const view: ir.types.View = .{ .descs = p.types };
+    const wrong = for (m.code[f.code.start..f.code.end()]) |inst| {
+        if (inst.op != .list_new) continue;
+        const desc = view.desc(p.slot_types[f.slots.start + inst.a]);
+        if (desc == .nonempty and desc.nonempty == .int) break inst.a;
+    } else return error.TestUnexpectedResult;
+    m.code[m.find(0, .list_concat)].c = wrong;
+    try expectRejected(arena, m.program(), "bad list_concat");
+}

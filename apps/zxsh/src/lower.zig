@@ -3595,15 +3595,24 @@ const Lowerer = struct {
                     break;
                 };
                 if (has_spread) {
-                    const dst = try self.temp(source_type);
+                    const nonempty = self.facts.table.desc(source_type) == .nonempty;
+                    const build_type = if (nonempty) self.shapeListType(self.facts.table.item(source_type)) else source_type;
+                    var dst = try self.temp(build_type);
                     try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(&.{}) });
-                    for (items) |item| {
+                    const proof = if (nonempty) self.facts.nonempty_list_proofs.get(e.id).? else null;
+                    for (items, 0..) |item, index| {
                         const piece = if (item.kind == .spread) try self.expr(item.kind.spread) else blk: {
                             const value = try self.convertRecordUint(try self.expr(item), self.facts.table.item(source_type), e.span);
-                            const single = try self.temp(source_type);
+                            const single = try self.temp(if (proof != null and proof.? == index) source_type else build_type);
                             try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{value}) });
                             break :blk single;
                         };
+                        if (proof != null and proof.? == index) {
+                            const combined = try self.temp(source_type);
+                            try self.emit(.{ .op = .list_concat, .a = combined, .b = dst, .c = piece });
+                            dst = combined;
+                            continue;
+                        }
                         try self.emit(.{ .op = .list_extend, .a = dst, .b = piece });
                     }
                     if (source_type == self.typeOf(e)) return dst;
