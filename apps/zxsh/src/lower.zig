@@ -2693,6 +2693,12 @@ const Lowerer = struct {
                     const value = if (source_type != value_type)
                         try self.propagateResult(input, value_type, try self.spanPair(f.iterable.span, f.iterable.span), f.iterable.span)
                     else input;
+                    if (self.facts.for_map_entries.get(s)) |entry_list_type| {
+                        const entries = try self.temp(entry_list_type);
+                        try self.emit(.{ .op = .map_entries, .a = entries, .b = value });
+                        try self.emit(.{ .op = .list_len, .a = limit, .b = entries });
+                        break :iterable .{ .list = entries };
+                    }
                     const list_slot = try self.temp(value_type);
                     try self.copyInto(list_slot, value);
                     if (value_type == .bytes or value_type == .str) {

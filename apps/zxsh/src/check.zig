@@ -802,6 +802,7 @@ pub const Facts = struct {
     test_timeouts: std.AutoHashMapUnmanaged(u32, [2]?*const ast.Expr) = .empty,
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
     test_assertion_args: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
+    for_map_entries: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
@@ -14388,7 +14389,9 @@ const Checker = struct {
                 .typed_result => |result| result.item,
                 else => ty,
             };
-            if (scalar == .bytes or scalar == .str) {
+            const descriptor = self.facts.table.desc(scalar);
+            const map = descriptor == .map and !self.facts.table.isOpen(scalar);
+            if (map or scalar == .bytes or scalar == .str) {
                 if (scalar != ty) {
                     if (self.ctx.in_recovery) {
                         switch (self.facts.table.desc(ty)) {
@@ -14397,6 +14400,14 @@ const Checker = struct {
                             else => unreachable,
                         }
                     } else try self.requirePropagation(iterable.span);
+                }
+                if (map) {
+                    const entry = (try self.facts.table.record(self.arena, &.{
+                        .{ .name = "key", .ty = descriptor.map.key },
+                        .{ .name = "value", .ty = descriptor.map.value },
+                    })).?;
+                    try self.facts.for_map_entries.put(self.arena, stmt.?, try self.facts.table.list(self.arena, entry));
+                    return entry;
                 }
                 return if (scalar == .bytes) .int else .str;
             }

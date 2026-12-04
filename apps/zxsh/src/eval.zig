@@ -835,6 +835,18 @@ fn mapKeyLess(_: void, lhs: Slot, rhs: Slot) bool {
     return orderValues(lhs, rhs) == .lt;
 }
 
+fn sortedMapIndices(heap: std.mem.Allocator, entries: []const Slot) error{OutOfMemory}![]usize {
+    const indices = try heap.alloc(usize, entries.len / 2);
+    for (indices, 0..) |*index, i| index.* = i;
+    const Sort = struct {
+        fn less(items: []const Slot, a: usize, b: usize) bool {
+            return mapKeyLess({}, items[a * 2], items[b * 2]);
+        }
+    };
+    std.mem.sort(usize, indices, entries, Sort.less);
+    return indices;
+}
+
 fn sortKeyLess(descending: bool, lhs: Slot, rhs: Slot) bool {
     const ordering = sortKeyOrder(lhs, rhs);
     return if (descending) ordering == .gt else ordering == .lt;
@@ -5761,6 +5773,20 @@ const Machine = struct {
                     for (fields) |field| try self.appendString(keys, field.name);
                     std.mem.sort(Slot, keys.items.items, {}, mapKeyLess);
                     self.store(&s[inst.a], .{ .list = keys });
+                },
+                .map_entries => {
+                    const entries = s[inst.b].map.items.items;
+                    const indices = try sortedMapIndices(self.heap, entries);
+                    defer self.heap.free(indices);
+                    const list = try self.newList(&.{}, indices.len);
+                    errdefer self.release(.{ .list = list });
+                    const view: ir.types.View = .{ .descs = self.p.types };
+                    const fields = view.desc(view.item(self.p.slot_types[f.slots.start + inst.a])).record;
+                    for (indices) |i| {
+                        const record = try self.newRecord(fields, entries[i * 2 ..][0..2]);
+                        list.items.appendAssumeCapacity(.{ .record = record });
+                    }
+                    self.store(&s[inst.a], .{ .list = list });
                 },
                 .map_keys => {
                     const entries = s[inst.b].map.items.items;

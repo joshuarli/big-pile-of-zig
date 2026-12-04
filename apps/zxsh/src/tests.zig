@@ -7230,3 +7230,18 @@ test "record guard and stream bindings release owned values on allocation failur
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+test "map iteration releases partially built entry snapshots" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const source =
+        \\var items: Map[List[Str]] = {z: ["last"], a: ["first"]}
+        \\for {key, value} in items {
+        \\  items["z"] = []
+        \\  assert !value.is_empty()
+        \\}
+    ;
+    const program = try zxsh.prepare(arena.allocator(), "map-entries.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
