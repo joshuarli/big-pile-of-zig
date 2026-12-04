@@ -3691,6 +3691,24 @@ const Parser = struct {
         const variant = probe.next();
         if (variant.tag != .ident) return null;
         const close = probe.next();
+        if (close.tag == .lbrace) {
+            self.lex = probe;
+            self.tok = close;
+            var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+            const fields = try self.parseBindingFields(&literals);
+            if (fields.fields.len != 0) return self.unsupported(fields.close, "bindings in an error field test");
+            const end = (try self.expect(.rparen, "`)`")).span;
+            return self.newExpr(value.span.join(end), .{ .result_match = .{
+                .value = value,
+                .module = null,
+                .family = self.text(payload.span),
+                .variant = self.text(variant.span),
+                .fields = &.{},
+                .literals = try literals.toOwnedSlice(self.arena),
+                .failure = try self.newExpr(start, .{ .boolean = true }),
+                .otherwise = try self.newExpr(start, .{ .boolean = false }),
+            } });
+        }
         if (close.tag != .rparen) return null;
         self.lex = probe;
         self.advance();

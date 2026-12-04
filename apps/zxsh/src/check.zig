@@ -6481,7 +6481,11 @@ const Checker = struct {
             };
             const position = for (variant.fields, 0..) |field, j| {
                 if (std.mem.eql(u8, field.name, literal.name)) break j;
-            } else return self.unsupportedTypeExpr(expression, "this error field pattern");
+            } else {
+                const message = "unknown error payload field";
+                try self.err("check.pattern-field", message, literal.span, message);
+                return .poison;
+            };
             literal_indexes[i] = @intCast(position);
             const expected = variant.fields[position].ty;
             const actual = try self.checkExprExpected(literal.value, expected);
