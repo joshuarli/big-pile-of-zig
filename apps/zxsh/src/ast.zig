@@ -304,6 +304,7 @@ pub const Expr = struct {
         block: *Block,
         error_context: struct { label: *Expr, body: *Block },
         collect: *Block,
+        map_collect: *Expr,
         collect_stream: *Expr,
         take_stream: struct { source: *Expr, limit: *Expr, stage: Span },
         aggregate_pipeline: struct { source: *Expr, stage: Span, operator: AggregateStage },
