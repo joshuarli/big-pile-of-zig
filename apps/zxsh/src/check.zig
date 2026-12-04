@@ -1246,6 +1246,8 @@ const Checker = struct {
     unit_name_initializer: ?u32 = null,
     expression_depth: u32 = 0,
     return_expression: ?struct { id: u32, expected: Type } = null,
+    integer_accumulator_operand: ?u32 = null,
+    fallback_fixed_payloads: std.ArrayList(Span) = .empty,
     empty_map_expected: ?struct { id: u32, ty: Type } = null,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
@@ -5267,6 +5269,16 @@ const Checker = struct {
         }
     }
 
+    fn localAlreadyRead(self: *const Checker, ref: Ref) bool {
+        const function = self.ctx.func orelse return true;
+        if (ref != .local) return true;
+        for (self.facts.funcs[function].expressions.items) |id| switch (self.facts.refs[id]) {
+            .local => |slot| if (slot == ref.local) return true,
+            else => {},
+        };
+        return false;
+    }
+
     fn unifyTypes(self: *Checker, expected: Type, found: Type, span: Span) error{OutOfMemory}!void {
         const result = try self.solver.unify(expected, found, span);
         if (result == .conflict) try self.reportInferenceConflict(result.conflict, span);
@@ -5274,6 +5286,9 @@ const Checker = struct {
 
     fn reportInferenceConflict(self: *Checker, conflict: infer.Conflict, span: Span) error{OutOfMemory}!void {
         try self.inference_conflicts.append(self.arena, span);
+        for (self.fallback_fixed_payloads.items) |fixed| {
+            if (std.meta.eql(fixed, conflict.established)) return self.unsupported(span, "a later store disagreeing with a `??` default on an inferred local");
+        }
         const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(conflict.expected), try self.typeName(conflict.found) });
         const secondary = try self.arena.dupe(diag.Secondary, &.{
             .{ .span = conflict.origin, .label = "type inference started here" },
@@ -6233,6 +6248,9 @@ const Checker = struct {
                     const kind = unparen(a.value).kind;
                     if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and self.isList(ty)) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
                 }
+                const saved_accumulator_operand = self.integer_accumulator_operand;
+                defer self.integer_accumulator_operand = saved_accumulator_operand;
+                if (a.op != .set and target_type == .int) self.integer_accumulator_operand = unparen(a.value).id;
                 var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
                     const declared = target_type.?;
                     const resolved = try self.solver.substitute(declared, &.{}, &.{});
@@ -6260,7 +6278,10 @@ const Checker = struct {
                     if (value_ty != .null) {
                         const value = self.facts.table.view().present(value_ty);
                         if (value == .unit or self.facts.table.isOpen(value)) return self.unsupported(a.value.span, "this inferred nullable assignment");
-                        if (self.solver.resolve(payload) == .rel_path and value == .path) return self.unsupported(a.value.span, "widening an inferred relative path");
+                        if (self.solver.resolve(payload) == .rel_path and value == .path) {
+                            if (self.localAlreadyRead(binding.ref)) return self.unsupported(a.value.span, "widening an inferred relative path after it was read");
+                            self.solver.widen(payload, .path);
+                        }
                         if (!(self.solver.resolve(payload) == .path and value == .rel_path)) {
                             const reported = self.diags.items.items.len;
                             try self.unifyTypes(payload, value, a.value.span);
@@ -14706,6 +14727,18 @@ const Checker = struct {
                 }
             }
         }
+        if (b.op == .mul and self.integer_accumulator_operand == e.id) {
+            if (self.facts.table.desc(lhs) == .variable and rhs == .int) {
+                try self.unifyTypes(rhs, lhs, b.lhs.span);
+                lhs = .int;
+                self.facts.types[b.lhs.id] = .int;
+            } else if (self.facts.table.desc(rhs) == .variable and lhs == .int) {
+                try self.unifyTypes(lhs, rhs, b.rhs.span);
+                rhs = .int;
+                self.facts.types[b.rhs.id] = .int;
+            }
+        }
+        if (b.op == .fallback and try self.solveNullableFallback(b.lhs, rhs, b.rhs.span)) lhs = try self.solver.substitute(lhs, &.{}, &.{});
         if (b.op == .fallback) {
             const result = self.facts.table.desc(lhs);
             if (rhs == .bytes and result == .result and self.facts.table.isOpen(result.result) and
@@ -15042,6 +15075,21 @@ const Checker = struct {
                 return want;
             },
         }
+    }
+
+    fn solveNullableFallback(self: *Checker, value: *const ast.Expr, default: Type, span: Span) error{OutOfMemory}!bool {
+        const source = unparen(value);
+        if (source.kind != .name) return false;
+        const binding = self.lookup(source.kind.name) orelse return false;
+        const payload = binding.inferred_nullable_payload orelse return false;
+        if (self.facts.table.desc(self.solver.resolve(payload)) != .variable) return false;
+        switch (default) {
+            .int, .str, .bool, .float, .duration, .bytes => {},
+            else => return false,
+        }
+        try self.fallback_fixed_payloads.append(self.arena, span);
+        try self.unifyTypes(payload, default, span);
+        return true;
     }
 
     fn solveMembershipElement(self: *Checker, needle: *const ast.Expr, found: Type, container: Type) error{OutOfMemory}!Type {

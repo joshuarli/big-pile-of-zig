@@ -2733,6 +2733,52 @@ test "membership in an empty local collection fixes its element type" {
     try expectRefusedSource(arena, "proc f() -> Int { var v = []; if null in v { return 1 }; v += [\"a\"]; v.len() }\n");
 }
 
+test "later requirements fix the type of an unresolved local" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure widened(flag: Bool, plain: Path, relative: RelPath) -> Str {
+        \\  var selected = null
+        \\  if flag { selected = relative } else { selected = plain }
+        \\  selected?.display() ?? ""
+        \\}
+        \\pure ascending(samples: List[Int]) -> Bool {
+        \\  var previous = null
+        \\  for sample in samples {
+        \\    if previous != null and sample <= (previous ?? sample) { return false }
+        \\    previous = sample
+        \\  }
+        \\  true
+        \\}
+        \\pure first_or(samples: List[Int]) -> Int {
+        \\  var previous = null
+        \\  for sample in samples {
+        \\    if previous != null { return previous ?? -1 }
+        \\    previous = sample
+        \\  }
+        \\  -1
+        \\}
+        \\pure scaled() -> Int {
+        \\  var digits = []
+        \\  var carry = 3
+        \\  digits += [2]
+        \\  for i in range(digits.len()) { carry += digits[i] * 256 }
+        \\  carry
+        \\}
+        \\print ${widened(true, p"plain", "relative")} ${widened(false, p"plain", "relative")}
+        \\print ${ascending([1, 2])} ${ascending([2, 2])} ${first_or([7, 8])} ${scaled()}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("relative plain\ntrue false 7 515\n", ran.stdout);
+    for ([_][]const u8{
+        "pure f(u: UInt) { var s = null; let x = s ?? 4; s = u; x }\n",
+        "pure f(plain: Path, relative: RelPath) { var s = null; s = relative; let a: RelPath? = s; s = plain; a }\n",
+        "pure f() { var s = null; let x = s ?? p\"a\"; x }\n",
+    }) |source| try expectRefusedSource(arena, source);
+}
+
 test "a rejected literal, sigil or operator is named by its form" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

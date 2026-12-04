@@ -53,6 +53,19 @@ pub const Solver = struct {
         return false;
     }
 
+    pub fn widen(self: *Solver, variable: Type, to: Type) void {
+        var current = variable;
+        while (self.table.desc(current) == .variable) {
+            const id = self.table.desc(current).variable;
+            const next = self.variables.items[id].binding orelse return;
+            if (self.table.desc(next) != .variable) {
+                self.variables.items[id].binding = to;
+                return;
+            }
+            current = next;
+        }
+    }
+
     pub fn occurs(self: *const Solver, variable: Type, t: Type) bool {
         return self.occursAt(variable, t, 0);
     }
