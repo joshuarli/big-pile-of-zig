@@ -16030,8 +16030,9 @@ const Checker = struct {
         }
         if (b.op == .mul and self.integer_accumulator_operand == e.id and
             ((self.facts.table.desc(lhs) == .variable and rhs == .int) or (self.facts.table.desc(rhs) == .variable and lhs == .int)) and
-            try self.noteEarlyFix())
+            self.ctx.func != null)
         {
+            try self.noteEarlyFix(self.ctx.func.?);
             if (self.facts.table.desc(lhs) == .variable and rhs == .int) {
                 try self.unifyTypes(rhs, lhs, b.lhs.span);
                 lhs = .int;
@@ -16389,10 +16390,8 @@ const Checker = struct {
         }
     }
 
-    fn noteEarlyFix(self: *Checker) error{OutOfMemory}!bool {
-        const function = self.ctx.func orelse return false;
+    fn noteEarlyFix(self: *Checker, function: u32) error{OutOfMemory}!void {
         try self.early_fixed_bodies.append(self.arena, self.facts.funcs[function].decl.body.span);
-        return true;
     }
 
     fn refuseMismatchesAfterEarlyFixes(self: *Checker) void {
@@ -16419,7 +16418,8 @@ const Checker = struct {
             .int, .str, .bool, .float, .duration, .bytes => {},
             else => return false,
         }
-        if (!try self.noteEarlyFix()) return false;
+        const function = self.ctx.func orelse return false;
+        try self.noteEarlyFix(function);
         try self.unifyTypes(payload, default, span);
         return true;
     }
