@@ -12853,8 +12853,15 @@ const Checker = struct {
         }
         if (self.isList(ty)) return self.itemOf(ty);
         if (stmt != null and !stmt.?.kind.@"for".pipeline) {
-            if (ty == .bytes) return .int;
-            if (ty == .str) return .str;
+            const scalar = switch (self.facts.table.desc(ty)) {
+                .result => |item| item,
+                .typed_result => |result| result.item,
+                else => ty,
+            };
+            if (scalar == .bytes or scalar == .str) {
+                if (scalar != ty) try self.requirePropagation(iterable.span);
+                return if (scalar == .bytes) .int else .str;
+            }
         }
         if (stmt) |loop| {
             if (!loop.kind.@"for".pipeline and self.facts.table.desc(ty) == .variable) {

@@ -2602,11 +2602,21 @@ const Lowerer = struct {
                     self.body.items[direction].c = self.here();
                     break :bounds .{ .range = stride };
                 } else iterable: {
-                    const list_slot = try self.temp(self.typeOf(f.iterable));
-                    try self.copyInto(list_slot, try self.expr(f.iterable));
-                    if (self.typeOf(f.iterable) == .bytes or self.typeOf(f.iterable) == .str) {
+                    const source_type = self.typeOf(f.iterable);
+                    const value_type = switch (self.facts.table.desc(source_type)) {
+                        .result => |item_type| item_type,
+                        .typed_result => |result_type| result_type.item,
+                        else => source_type,
+                    };
+                    const input = try self.expr(f.iterable);
+                    const value = if (source_type != value_type)
+                        try self.propagateResult(input, value_type, try self.spanPair(f.iterable.span, f.iterable.span), f.iterable.span)
+                    else input;
+                    const list_slot = try self.temp(value_type);
+                    try self.copyInto(list_slot, value);
+                    if (value_type == .bytes or value_type == .str) {
                         try self.emit(.{ .op = .str_byte_len, .a = limit, .b = list_slot });
-                        break :iterable if (self.typeOf(f.iterable) == .bytes) .{ .bytes = list_slot } else .{ .text = list_slot };
+                        break :iterable if (value_type == .bytes) .{ .bytes = list_slot } else .{ .text = list_slot };
                     }
                     try self.emit(.{ .op = .list_len, .a = limit, .b = list_slot });
                     break :iterable .{ .list = list_slot };

@@ -2216,3 +2216,7 @@ local/lines-chain-ambiguous-unrelated	local:cases/lines-chain-ambiguous-unrelate
 local/nested-list-comprehensions	local:cases/nested-list-comprehensions.xsh	[]
 local/scalar-iteration	local:cases/scalar-iteration.xsh	[]
 local/scalar-iteration-cleanup	local:cases/scalar-iteration-cleanup.xsh	[]
+local/scalar-result-iteration	local:cases/scalar-result-iteration.xsh	[]
+local/scalar-result-iteration-failure	local:cases/scalar-result-iteration-failure.xsh	[]
+local/scalar-result-iteration-effect	local:cases/scalar-result-iteration-effect.xsh	[]
+local/scalar-result-iteration-pure	local:cases/scalar-result-iteration-pure.xsh	[]
