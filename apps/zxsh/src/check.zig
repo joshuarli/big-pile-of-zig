@@ -5889,11 +5889,13 @@ const Checker = struct {
             },
             .@"if" => |i| {
                 try self.condition(i.cond, if (i.comprehension_filter) "check.listcomp-condition" else "check.if-condition");
+                const diagnostics_start = self.diags.items.items.len;
                 const before = try self.saveProofState();
                 const guard = self.inferredNullComparison(i.cond);
                 const function = self.ctx.func;
                 const site_count = if (function) |index| self.facts.funcs[index].sites.items.len else 0;
                 try self.checkBlockAssuming(i.then, i.cond, true, .if_branch);
+                if (self.ctx.in_pipeline and self.hasLoopControlDiagnostic(diagnostics_start)) return;
                 try self.guardEffects(guard, function, site_count, true);
                 const then_leaves = diverges(i.then);
                 if (then_leaves) self.restoreProofState(before);
@@ -6601,6 +6603,13 @@ const Checker = struct {
         defer self.scoped_null_guard = saved;
         if (site == .if_branch) self.activateNullGuard(cond, outcome);
         try self.checkBlock(block);
+    }
+
+    fn hasLoopControlDiagnostic(self: *const Checker, start: usize) bool {
+        for (self.diags.items.items[start..]) |diagnostic| {
+            if (std.mem.eql(u8, diagnostic.code, "check.loop-control")) return true;
+        }
+        return false;
     }
 
     fn condition(self: *Checker, cond: *const ast.Expr, code: []const u8) error{OutOfMemory}!void {
@@ -8702,6 +8711,7 @@ const Checker = struct {
                 const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
+                const diagnostics_start = self.diags.items.items.len;
                 const want = if (result_expected) |ty|
                     if (ty.isScalar() or self.isList(ty) or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
@@ -8718,6 +8728,7 @@ const Checker = struct {
                     const alternative = try self.checkResultAlternative(i.otherwise, i.cond, .expression, want, matched, e.span);
                     break :blk .{ matched, alternative };
                 };
+                if (self.ctx.in_pipeline and self.hasLoopControlDiagnostic(diagnostics_start)) return .poison;
                 try self.recordGuardValue(i.cond, then, otherwise);
                 if (want) |ty| return ty;
                 if (then == .poison and otherwise == .poison) return self.unsupportedTypeExpr(e, "a value conditional with no completing branch");
