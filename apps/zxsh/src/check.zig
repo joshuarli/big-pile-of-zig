@@ -4983,7 +4983,7 @@ const Checker = struct {
                     else => false,
                 };
                 const position: ValuePosition = if (desc == .result or contextual_completion) .proc_completion else .expression;
-                const contextual = contextual_completion or ret.isScalar() or self.isList(ret) or desc == .map or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret));
+                const contextual = contextual_completion or desc == .typed_result or ret.isScalar() or self.isList(ret) or desc == .map or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret));
                 const ty = try self.ifValueExpected(stmt, position, if (contextual) ret else null);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
