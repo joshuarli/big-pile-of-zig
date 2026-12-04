@@ -807,7 +807,7 @@ tests/xsh/lint2-records.xsh	4	`cd` scopes	`run`	statement modifiers	this regex p
 tests/xsh/lint2-recovery.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-statements.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-values.xsh	2	`cd` scopes	`run`
-tests/xsh/list-assignment.xsh	1	compound map assignment
+tests/xsh/list-assignment.xsh	2	a Unit value used as data	compound map assignment
 tests/xsh/list-inference-proof.xsh	0
 tests/xsh/list-pattern.xsh	4	ERR parse.expected-token	`match`	this list pattern binding	this list pattern element
 tests/xsh/list-splice-proof.xsh	0

@@ -3244,7 +3244,9 @@ const Parser = struct {
                     lhs = try self.newExpr(span, .{ .if_let_expr = branch });
                     continue;
                 }
+                const pattern_start = self.tok.span;
                 if (try self.parseResultPatternTest(lhs)) |test_expr| {
+                    try self.rejectPatternAlternation(pattern_start);
                     lhs = test_expr;
                     continue;
                 }
@@ -3253,6 +3255,7 @@ const Parser = struct {
                     break :blk probe.next().tag == .lparen;
                 }) {
                     const pattern = try self.parsePostfix();
+                    try self.rejectPatternAlternation(pattern_start);
                     const arms = try self.arena.alloc(ast.ScalarMatchArm, 2);
                     arms[0] = .{ .pattern = pattern, .value = try self.newExpr(pattern.span, .{ .boolean = true }) };
                     arms[1] = .{ .pattern = null, .wildcard = true, .value = try self.newExpr(pattern.span, .{ .boolean = false }) };
@@ -3835,6 +3838,18 @@ const Parser = struct {
         return self.newExpr(open.join(close), .{ .collect = inner });
     }
 
+    /// A `|` after a pattern test is not a set operator; alternatives are
+    /// grouped as `(P | Q)`. Reports from the first alternative to the last.
+    fn rejectPatternAlternation(self: *Parser, start: Span) Error!void {
+        if (self.tok.tag != .pipe) return;
+        var end = start;
+        while (self.tok.tag == .pipe) {
+            self.advance();
+            end = (try self.parsePostfix()).span;
+        }
+        return self.fail("parse.pattern-test-alternation", "group alternatives in a pattern test", start.join(end), "write `(P | Q)`");
+    }
+
     fn parseListPattern(self: *Parser, conditional: ?Span) Error!ast.ListPattern {
         const open = (try self.expect(.lbracket, "`[`")).span;
         var elements: std.ArrayList(ast.ListPattern.Element) = .empty;
@@ -3852,7 +3867,13 @@ const Parser = struct {
                     }
                     self.advance();
                 }
-                if (self.tok.tag == .comma) self.advance();
+                if (self.tok.tag == .comma) {
+                    self.advance();
+                    if (self.tok.tag != .rbracket) {
+                        const message = "list rest must occur once, at the end";
+                        return self.fail("parse.list-pattern-rest", message, self.tok.span, message);
+                    }
+                }
                 break;
             }
             const element: ast.ListPattern.Element = if (self.tok.tag == .string or self.tok.tag == .int or self.isIdent("true") or self.isIdent("false"))
