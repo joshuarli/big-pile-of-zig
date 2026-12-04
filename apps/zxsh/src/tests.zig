@@ -2329,6 +2329,31 @@ test "a literal receiver cannot ground a phantom constructor argument" {
     try expectFirstCode(arena_state.allocator(), "type Marker[T] = {name: Str}\nlet values = [{name: \"plain\"}]\nlet more = values.push(Marker(name: \"x\"))\n", "check.constructor-inference");
 }
 
+test "generic constructor constants and named spreads prepare concrete records" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\type Box[T] = {value: T?, items: List[T] = []}
+        \\type Table[K, V] = {entries: Map[K, V]}
+        \\const empty: Box[Int] = Box(value: null)
+        \\const spread = Box(...{value: "text"})
+        \\let table = Table(entries: {[2]: "two"})
+        \\let merged = Box(...{value: 4}, items: [5])
+        \\print ${empty.value ?? 1} ${spread.value ?? "none"} ${table.entries[2]} ${merged.items[0]}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("1 text two 5\n", ran.stdout);
+}
+
+test "generic constructor constants and spreads refuse unresolved inputs" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{
+        "type Box[T] = {value: T}\nconst one = 1\nconst boxed = Box(value: one)\n",
+        "type Box[T] = {value: T}\npure make(x) { Box(...{value: x}) }\nlet _ = make(1)\n",
+    }) |source| try expectRefusedSource(arena_state.allocator(), source);
+}
+
 test "generic constructors refuse unsupported contextual relationships" {
     const cases = [_][]const u8{
         "type Marker[T] = {name: Str}\nvar markers: List[Marker[Int]] = []\nmarkers = [Marker(name: \"assigned\")]\n",
