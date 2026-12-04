@@ -85,7 +85,10 @@ pub fn main(init: std.process.Init) !u8 {
         .stdin_closed = stdin_closed,
         .checked_stdout = &script_out,
         .preparation_observation = observation,
-    });
+    }) catch |failure| switch (failure) {
+        error.Canceled => 1,
+        else => return failure,
+    };
 }
 
 fn descriptorClosed(fd: std.posix.fd_t) !bool {

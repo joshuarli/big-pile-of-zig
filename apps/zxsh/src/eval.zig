@@ -1104,7 +1104,8 @@ const WorkerFault = struct {
                 var copier: Machine = .{ .arena = arena, .heap = arena, .host = undefined, .p = undefined };
                 const annotations = if (result.annotations) |metadata| copier.transferAnnotations(metadata, 0) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
-                    error.WriteFailed => unreachable,
+                    // Transferring an annotation copies values without I/O.
+                    error.WriteFailed, error.Canceled => unreachable,
                     error.Failed => break :blk .{ .dynamic_unsupported = .{ .message = "sharing a resource in an error from a parallel worker is not supported by zxsh yet", .span = if (result.origin) |origin| origin - 1 else 0 } },
                 } else null;
                 const kept = try arena.create(ResultFailure);
@@ -1183,7 +1184,8 @@ const Unwind = struct {
     failure: ?CleanupFailure = null,
 };
 
-pub const Error = error{ OutOfMemory, WriteFailed };
+/// File-read and timestamp-copy cancellation is returned to the host.
+pub const Error = error{ OutOfMemory, WriteFailed, Canceled };
 
 /// Runs the program and returns the script's exit status.
 pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
@@ -3798,6 +3800,7 @@ const Machine = struct {
     }
 
     fn pathTouchFailure(self: *Machine, err: anyerror, span: u32) Error!Slot {
+        if (err == error.Canceled) return error.Canceled;
         const detail = try fileErrorDetail(self.arena, err);
         const failure = try self.failureValue(detail.message, "fs-touch", span);
         failure.result_fail.errno = detail.errno;
@@ -3806,6 +3809,7 @@ const Machine = struct {
 
     fn openFileLinesResult(self: *Machine, path: []const u8, binary: bool, span: u32) Error!Slot {
         const file = std.Io.Dir.cwd().openFile(self.host.io, path, .{}) catch |err| {
+            if (err == error.Canceled) return error.Canceled;
             const host_path = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(self.arena, &.{ self.cwd, path });
             const detail = try fileErrorDetail(self.arena, err);
             const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ host_path, detail.message });
@@ -3829,6 +3833,7 @@ const Machine = struct {
 
     fn openFileLines(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!Slot {
         const file = std.Io.Dir.cwd().openFile(self.host.io, path, .{}) catch |err| {
+            if (err == error.Canceled) return error.Canceled;
             const host_path = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(self.arena, &.{ self.cwd, path });
             const detail = try fileErrorDetail(self.arena, err);
             const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ host_path, detail.message });
@@ -3865,6 +3870,7 @@ const Machine = struct {
             error.WriteFailed => return error.OutOfMemory,
             error.ReadFailed => {
                 self.closeFileLines(cursor);
+                if (file.err.? == error.Canceled) return error.Canceled;
                 const detail = try fileErrorDetail(self.arena, file.err.?);
                 const message = detail.message;
                 return self.fail(.{ .adapter_error = .{ .kind = "fs-read", .message = message, .span = span } });
@@ -4850,6 +4856,7 @@ const Machine = struct {
                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
                     const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, self.heap, .unlimited) catch |err| {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
+                        if (err == error.Canceled) return error.Canceled;
                         if (!wraps) return self.propagate("fs-read", @errorName(err), inst.span);
                         var buffer = std.heap.ArenaAllocator.init(self.heap);
                         defer buffer.deinit();
