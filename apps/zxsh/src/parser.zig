@@ -3432,7 +3432,10 @@ const Parser = struct {
                 const value = try self.parseExpr();
                 try entries.append(self.arena, .{ .key = key, .value = value, .span = entry_start.join(value.span) });
                 self.skipNewlines();
-                if (self.isIdent("for")) return self.unsupported(self.tok.span, "comprehensions");
+                if (self.isIdent("for")) {
+                    if (entries.items.len != 1) return self.unsupported(self.tok.span, "map comprehensions with earlier entries");
+                    return self.parseMapComprehension(open, key, value);
+                }
                 if (self.tok.tag != .comma) break;
                 self.advance();
                 self.skipNewlines();
@@ -3465,7 +3468,13 @@ const Parser = struct {
                 }
             }
             self.skipNewlines();
-            if (self.isIdent("for")) return self.unsupported(self.tok.span, "comprehensions");
+            if (self.isIdent("for")) {
+                if (spread_entries != null or dotted or fields.items.len != 1) return self.unsupported(self.tok.span, "map comprehensions with earlier entries");
+                const field = fields.items[0];
+                if (self.text(field.name_span)[0] == '"') return self.unsupported(field.name_span, "quoted map comprehension keys");
+                const key = try self.newExpr(field.name_span, .{ .name = field.name });
+                return self.parseMapComprehension(open, key, field.value);
+            }
             if (self.tok.tag == .comma) {
                 self.advance();
                 self.skipNewlines();
@@ -3565,6 +3574,20 @@ const Parser = struct {
     }
 
     fn parseListComprehension(self: *Parser, open: Span, item: *ast.Expr) Error!*ast.Expr {
+        return self.parseComprehension(open, item, .rbracket);
+    }
+
+    fn parseMapComprehension(self: *Parser, open: Span, key: *ast.Expr, value: *ast.Expr) Error!*ast.Expr {
+        const fields = try self.arena.dupe(ast.RecordField, &.{
+            .{ .name = "key", .name_span = key.span, .value = key, .span = key.span },
+            .{ .name = "value", .name_span = value.span, .value = value, .span = value.span },
+        });
+        const item = try self.newExpr(key.span.join(value.span), .{ .record = fields });
+        const rows = try self.parseComprehension(open, item, .rbrace);
+        return self.newExpr(rows.span, .{ .map_collect = rows });
+    }
+
+    fn parseComprehension(self: *Parser, open: Span, item: *ast.Expr, close_tag: Tag) Error!*ast.Expr {
         const Clause = union(enum) {
             iteration: struct { binding: ast.ForBinding, iterable: *ast.Expr },
             filter: *ast.Expr,
@@ -3583,7 +3606,7 @@ const Parser = struct {
             }
             self.skipNewlines();
         }
-        if (self.tok.tag != .rbracket) return self.unsupported(self.tok.span, "this comprehension");
+        if (self.tok.tag != close_tag) return self.unsupported(self.tok.span, "this comprehension");
         const close = self.tok.span;
         self.bracket_depth -= 1;
         self.advance();

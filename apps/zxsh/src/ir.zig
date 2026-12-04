@@ -93,6 +93,7 @@ pub const Op = enum(u8) {
     process_run,
     process_exit_code,
     map_new,
+    map_collect,
     map_get,
     map_len,
     map_keys,

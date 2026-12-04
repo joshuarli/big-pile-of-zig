@@ -4404,6 +4404,12 @@ const Lowerer = struct {
                 return rows;
             },
             .if_let_expr => |branch| return self.ifValue(branch),
+            .map_collect => |rows| {
+                const values = try self.expr(rows);
+                const result = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .map_collect, .a = result, .b = values });
+                return result;
+            },
             .collect => |body| {
                 const slot = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .list_new, .a = slot, .b = try self.list(&.{}) });

@@ -3223,6 +3223,7 @@ const Checker = struct {
             } else false,
             .if_expr => |branch| self.callsProc(branch.cond) or self.recoveryBlockCallsProc(branch.then) or self.recoveryBlockCallsProc(branch.otherwise),
             .collect => |body| self.recoveryBlockCallsProc(body),
+            .map_collect => |rows| self.callsProc(rows),
             // Other block forms retain the conservative answer.
             .if_let_expr, .block, .error_context, .recovery, .retry_delays => true,
             .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
@@ -6853,7 +6854,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
                 if (try self.enumConstructor(call.callee, e.span)) |constructor| {
@@ -7803,6 +7804,23 @@ const Checker = struct {
             .call => |call| return self.callType(e, call, result_expected),
             .list => |items| return self.listType(e, items),
             .collect => |body| return self.collectType(e, body),
+            .map_collect => |rows| {
+                const rows_type = try self.checkExpr(rows);
+                if (rows_type == .poison) return .poison;
+                const view = self.facts.table.view();
+                if (!view.isList(rows_type)) return .poison;
+                const item = view.item(rows_type);
+                const fields = view.desc(item).record;
+                const key = fields[view.field(item, "key").?].ty;
+                const value = fields[view.field(item, "value").?].ty;
+                if (!mapKeyType(key)) {
+                    const message = "Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration";
+                    try self.err("check.map-key-type", message, e.span, message);
+                    return .poison;
+                }
+                if (value == .unit or value == .null) return self.unsupportedTypeExpr(e, "this type");
+                return self.facts.table.map(self.arena, key, value);
+            },
             .retry_delays => |retry| return self.checkRetryDelays(e, retry.delays, retry.body, result_expected),
             .recovery => |body| {
                 if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "try blocks inside retry attempts");

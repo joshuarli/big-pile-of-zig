@@ -5566,6 +5566,25 @@ const Machine = struct {
                     }
                     self.store(&s[inst.a], .{ .map = map });
                 },
+                .map_collect => {
+                    const rows = s[inst.b].list.items.items;
+                    const map = try self.newList(&.{}, 0);
+                    errdefer self.release(.{ .map = map });
+                    for (rows) |row| {
+                        const key = row.record.values[0];
+                        const value = row.record.values[1];
+                        var position: usize = 0;
+                        while (position < map.items.items.len) : (position += 2) {
+                            if (valuesEqual(map.items.items[position], key)) break;
+                        }
+                        if (position == map.items.items.len) {
+                            try map.items.ensureUnusedCapacity(self.heap, 2);
+                            map.items.appendAssumeCapacity(share(key));
+                            map.items.appendAssumeCapacity(share(value));
+                        } else self.store(&map.items.items[position + 1], share(value));
+                    }
+                    self.store(&s[inst.a], .{ .map = map });
+                },
                 .map_reduce => {
                     const key = s[inst.b];
                     const item = s[inst.c];
