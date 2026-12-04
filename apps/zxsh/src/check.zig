@@ -416,6 +416,7 @@ const ProjectionRequirement = struct {
         guarded_result_field: struct { name: []const u8, failure: Type },
         fallback_constructor: Type,
         fallback_value: Type,
+        binary_arithmetic: struct { operation: enum { divide, subtract }, right: Type },
         result_part: enum { success, failure },
         map_lookup: Type,
         map_key_list,
@@ -5033,6 +5034,7 @@ const Checker = struct {
                 continue;
             }
             if (self.facts.table.desc(receiver) != .variable) {
+                if (requirement.selection == .binary_arithmetic and self.facts.table.isOpen(requirement.selection.binary_arithmetic.right)) continue;
                 // A recursive return fixed to a scalar cannot also be the Result
                 // scrutinized by its own body. Keep the subject's diagnostic site.
                 if (requirement.selection == .result_part and self.facts.table.desc(receiver) != .result and self.facts.table.desc(receiver) != .typed_result) {
@@ -14542,6 +14544,15 @@ const Checker = struct {
                             return lhs;
                         }
                     }
+                    if (left_variable and ((b.op == .div and right_variable) or
+                        (b.op == .sub and (right_variable or self.facts.table.desc(rhs) == .set))) and
+                        !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs))
+                    {
+                        if (try self.inferProjection(lhs, e.span, .{ .binary_arithmetic = .{
+                            .operation = if (b.op == .div) .divide else .subtract,
+                            .right = rhs,
+                        } })) |result| return result;
+                    }
                 }
             }
             const integer_add = b.op == .add and (lhs == .int or rhs == .int);
@@ -17293,6 +17304,7 @@ const Checker = struct {
                 .guarded_result_field => |field| if (std.mem.eql(u8, field.name, requirement.selection.guarded_result_field.name) and field.failure == requirement.selection.guarded_result_field.failure) return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
                 .fallback_value => |item| if (requirement.selection.fallback_value == item) return requirement.types.field_type,
+                .binary_arithmetic => |arithmetic| if (std.meta.eql(arithmetic, requirement.selection.binary_arithmetic)) return requirement.types.field_type,
                 .result_part => |part| if (requirement.selection.result_part == part) return requirement.types.field_type,
                 .map_lookup => |key| if (requirement.selection.map_lookup == key) return requirement.types.field_type,
                 .copied_storage => {},
@@ -17506,6 +17518,11 @@ const Checker = struct {
                 requirement.selection.fallback_value = try self.applicationType(requirement.selection.fallback_value, scheme.variables, call.arguments);
                 open_replacement = self.facts.table.isOpen(requirement.selection.fallback_value);
             }
+            if (requirement.selection == .binary_arithmetic) {
+                const arithmetic = &requirement.selection.binary_arithmetic;
+                arithmetic.right = try self.applicationType(arithmetic.right, scheme.variables, call.arguments);
+                open_replacement = self.facts.table.isOpen(arithmetic.right);
+            }
             if (requirement.selection == .copied_storage) {
                 const copied = &requirement.selection.copied_storage;
                 if (copied.when_present) |guard| {
@@ -17589,6 +17606,7 @@ const Checker = struct {
                         .guarded_result_field => "guarded Result field access with an unbound subject",
                         .fallback_constructor => "a fallback with an unbound subject",
                         .fallback_value => "a fallback with an unbound operand",
+                        .binary_arithmetic => "arithmetic with an unbound operand",
                         .result_part => "a Result match with an unbound subject",
                         .map_lookup => "a map lookup with an unbound receiver",
                         .map_key_list => "map keys with an unbound receiver",
@@ -17663,7 +17681,7 @@ const Checker = struct {
                     break :blk .{ .application = call.span };
                 },
                 .guarded_field, .guarded_result_field => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
-                .guarded_optional, .fallback_value, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
+                .guarded_optional, .fallback_value, .binary_arithmetic, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -18072,6 +18090,23 @@ const Checker = struct {
                 return false;
             }
             try self.unifyTypes(expected, payload, at);
+            return true;
+        }
+        if (requirement.selection == .binary_arithmetic) {
+            const arithmetic = requirement.selection.binary_arithmetic;
+            const right = try self.solver.substitute(arithmetic.right, &.{}, &.{});
+            const result: ?Type = switch (arithmetic.operation) {
+                .divide => if ((receiver == .int or receiver == .uint) and (right == .int or right == .uint)) .int else if (receiver == .float and right == .float) .float else if (receiver == .duration and right == .int) .duration else if (receiver == .duration and right == .duration) .int else null,
+                .subtract => if ((receiver == .int or receiver == .uint) and (right == .int or right == .uint)) .int else if (receiver == .float and right == .float) .float else if (receiver == .duration and right == .duration) .duration else if (receiver == right and self.facts.table.desc(receiver) == .set) receiver else null,
+            };
+            const ty = result orelse {
+                const message = try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{
+                    if (arithmetic.operation == .divide) "Divide" else "Subtract", try self.typeName(receiver), try self.typeName(right),
+                });
+                try self.err("check.operator-type", message, at, message);
+                return false;
+            };
+            try self.unifyTypes(expected, ty, at);
             return true;
         }
         if (requirement.selection == .copied_storage) {

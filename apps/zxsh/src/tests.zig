@@ -7,6 +7,39 @@ const process = @import("process");
 
 const testing = std.testing;
 
+test "inferred division and subtraction retain their operand domains" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure divide(a, b) { a / b }
+        \\pure subtract(a, b) { a - b }
+        \\pure relay(a, b) { divide(a, b) }
+        \\pure remove(values) { values - set.from([1, 2]) }
+        \\let source = set.from([1, 2, 3, 4])
+        \\let remaining = subtract(source, set.from([3, 4]))
+        \\assert remaining == set.from([1, 2])
+        \\assert source == set.from([1, 2, 3, 4])
+        \\assert remove(source) == set.from([3, 4])
+        \\assert divide(4s, 2s) == 2
+        \\assert divide(4s, 2) == 2s
+        \\assert relay(8, 2) == 4
+        \\assert divide(9.0, 3.0) == 3.0
+        \\assert subtract(4s, 2s) == 2s
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    for ([_][]const u8{
+        "pure divide(a, b) { a / b }\nprint \"must not run\"\nlet bad = divide(1, true)\n",
+        "pure subtract(a, b) { a - b }\nprint \"must not run\"\nlet bad = subtract([1], [2])\n",
+    }) |source| {
+        const invalid = try zxsh.prepare(arena, "bad-arithmetic.xsh", source, .run);
+        try testing.expect(invalid == .rejected);
+        try testing.expectEqualStrings("check.operator-type", invalid.rejected.diagnostics[0].code);
+    }
+}
+
 test "annotated Unit bindings preserve globals and verifier checks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
