@@ -993,13 +993,12 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if ((source != .path and source != .rel_path) or !s.is(inst.a, source)) return "bad path operation";
         },
         .path_name, .path_basename => if (!s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path name",
-        .path_read_text, .path_read_bytes => {
+        .path_read_text, .path_read_bytes, .path_exists, .path_is_dir => {
             const output = s.typeOf(inst.a) orelse return "bad path read";
             const descriptor = s.table().desc(output);
-            const expected: ir.Type = if (inst.op == .path_read_text) .str else .bytes;
+            const expected: ir.Type = switch (inst.op) { .path_read_text => .str, .path_read_bytes => .bytes, else => .bool };
             if (pure or !s.is(inst.b, .path) or (output != expected and (descriptor != .result or descriptor.result != expected))) return "bad path read";
         },
-        .path_exists, .path_is_dir => if (pure or !s.is(inst.a, .bool) or !s.is(inst.b, .path)) return "bad path predicate",
         .path_write => if (pure or inst.a > 1 or (inst.a == 1 and inst.d != ir.none) or !s.is(inst.b, .path) or !(s.is(inst.c, .str) or s.is(inst.c, .bytes)) or (inst.d != ir.none and !s.is(inst.d, .int))) return "bad path write",
         .path_mkdir => if (pure or !s.is(inst.b, .path)) return "bad path mkdir",
         .const_bool => if (!s.is(inst.a, .bool) or inst.b > 1) return "bad const_bool",

@@ -3552,6 +3552,7 @@ const Machine = struct {
             error.AccessDenied => .{ .message = "Permission denied", .errno = .ACCES },
             error.NotDir => .{ .message = "Not a directory", .errno = .NOTDIR },
             error.IsDir => .{ .message = "Is a directory", .errno = .ISDIR },
+            error.SymLinkLoop => .{ .message = "Too many levels of symbolic links", .errno = .LOOP },
             error.NameTooLong => .{ .message = "File name too long", .errno = .NAMETOOLONG },
             else => return .{ .message = @errorName(err), .errno = null },
         };
@@ -4512,25 +4513,28 @@ const Machine = struct {
                     const value: Slot = if (inst.op == .path_read_text) text else .{ .bytes = text.str };
                     self.store(&s[inst.a], if (wraps) try self.successValue(value) else value);
                 },
-                .path_exists => {
-                    const exists = if (std.Io.Dir.cwd().statFile(self.host.io, s[inst.b].path.bytes, .{})) |_| true else |err| switch (err) {
-                        error.FileNotFound, error.NotDir => false,
-                        else => return self.propagate("fs-exists", @errorName(err), inst.span),
-                    };
-                    s[inst.a] = .{ .boolean = exists };
-                },
-                .path_is_dir => {
+                .path_exists, .path_is_dir => {
                     const path = s[inst.b].path.bytes;
-                    const stat = std.Io.Dir.cwd().statFile(self.host.io, path, .{}) catch |err| {
-                        const reason = switch (err) {
-                            error.FileNotFound => "No such file or directory (os error 2)",
-                            error.NotDir => "Not a directory (os error 20)",
-                            error.AccessDenied => "Permission denied (os error 13)",
-                            else => @errorName(err),
+                    const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
+                    const predicate = blk: {
+                        const stat = std.Io.Dir.cwd().statFile(self.host.io, path, .{ .follow_symlinks = false }) catch |err| {
+                            if (inst.op == .path_exists and err == error.FileNotFound) break :blk false;
+                            const kind = if (inst.op == .path_exists) "fs-exists" else "fs-metadata";
+                            var scratch = std.heap.ArenaAllocator.init(self.heap);
+                            defer scratch.deinit();
+                            const allocator = scratch.allocator();
+                            const detail = try fileErrorDetail(allocator, err);
+                            if (!wraps) try self.propagatePath(kind, detail.message, path, inst.span);
+                            const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(allocator, &.{ self.cwd, path });
+                            const failure = try self.failureValue(try std.fmt.allocPrint(allocator, "{s}: {s}", .{ shown, detail.message }), kind, inst.span);
+                            failure.result_fail.errno = detail.errno;
+                            self.store(&s[inst.a], failure);
+                            continue;
                         };
-                        try self.propagatePath("fs-metadata", reason, path, inst.span);
+                        break :blk inst.op == .path_exists or stat.kind == .directory;
                     };
-                    s[inst.a] = .{ .boolean = stat.kind == .directory };
+                    const value: Slot = .{ .boolean = predicate };
+                    self.store(&s[inst.a], if (wraps) try self.successValue(value) else value);
                 },
                 .path_write => {
                     const path = s[inst.b].path.bytes;

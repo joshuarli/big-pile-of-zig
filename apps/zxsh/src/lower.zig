@@ -3601,10 +3601,10 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
                     return dst;
                 }
-                if (self.facts.builtins[e.id] == .path_read_text or self.facts.builtins[e.id] == .path_read_bytes) {
+                if (pathQueryOp(self.facts.builtins[e.id])) |operation| {
                     const receiver = try self.expr(m.receiver);
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = pathQueryOp(self.facts.builtins[e.id]).?, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
+                    try self.emit(.{ .op = operation, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .error_fail) {
