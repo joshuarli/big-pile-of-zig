@@ -1150,7 +1150,7 @@ const Parser = struct {
                     self.advance();
                 }
             }
-            if (wildcard and patterns.items.len == 0 and !saw_else) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
+            if (wildcard and patterns.items.len == 0 and !saw_else and !self.isIdent("if")) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
             const guard = if (self.isIdent("if")) blk: {
                 self.advance();
                 break :blk try self.parseExpr();
