@@ -2614,6 +2614,50 @@ test "inferred pure non-Result bodies reject propagation" {
     try testing.expectEqualStrings("check.try-context", result.rejected.diagnostics[0].code);
 }
 
+test "inferred pure Err tails need a return annotation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{
+        "error Failure = Bad(message: Str)\npure failed() { Err(Failure.Bad(\"bad\")) }\n",
+        "pure failed() { Err(\"bad\") }\n",
+    }) |source| {
+        const result = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqual(@as(usize, 2), result.rejected.diagnostics.len);
+        try testing.expectEqualStrings("check.type-mismatch", result.rejected.diagnostics[0].code);
+        try testing.expectEqualStrings("check.infer-return", result.rejected.diagnostics[1].code);
+    }
+    const ran = try runCounted(state.allocator(),
+        \\error Failure = Bad(message: Str)
+        \\pure selected(flag: Bool) { if flag { Ok(1) } else { Err(Failure.Bad("bad")) } }
+        \\pure reversed(flag: Bool) { if flag { Err(Failure.Bad("bad")) } else { Ok(1) } }
+        \\assert selected(true)? == 1
+        \\assert selected(false) is Err(_)
+        \\assert reversed(false)? == 1
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "inferred pure recursive Result subjects respect pattern bindings" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const invalid = "pure selected(outcome: Result[Int]) { if let Ok(selected) = selected(outcome) { selected } else { 0 } }\n";
+    const result = try zxsh.prepare(state.allocator(), "t.xsh", invalid, .run);
+    try testing.expect(result == .rejected);
+    try testing.expectEqual(@as(usize, 2), result.rejected.diagnostics.len);
+    try testing.expectEqualStrings("check.type-mismatch", result.rejected.diagnostics[0].code);
+    try testing.expectEqualStrings("check.local-inference", result.rejected.diagnostics[1].code);
+    const recursive = "pure recur(outcome: Result[Int]) { if let Ok(value) = recur(outcome) { Ok(value) } else { Ok(0) } }\n";
+    try testing.expect((try zxsh.prepare(state.allocator(), "t.xsh", recursive, .run)) == .program);
+    const ran = try runCounted(state.allocator(),
+        \\pure selected(outcome: Result[Int]) { if let Ok(selected) = outcome { selected + 1 } else { 0 } }
+        \\assert selected(Ok(3)) == 4
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 const Ran = struct {
     status: u8,
     stdout: []const u8,
