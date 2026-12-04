@@ -4233,6 +4233,10 @@ test "deadline during Result cleanup cannot be caught as data" {
 }
 
 fn runScriptTestsRecording(arena: std.mem.Allocator, text: []const u8, root: []const u8, limit: std.Io.Duration, records: ?*std.ArrayList(zxsh.eval.InvocationRecord)) ![]zxsh.eval.TestOutcome {
+    return runScriptTestsWithCandidate(arena, text, root, limit, records, "/bin/sh");
+}
+
+fn runScriptTestsWithCandidate(arena: std.mem.Allocator, text: []const u8, root: []const u8, limit: std.Io.Duration, records: ?*std.ArrayList(zxsh.eval.InvocationRecord), candidate: []const u8) ![]zxsh.eval.TestOutcome {
     const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p,
         .rejected => return error.TestUnexpectedResult,
@@ -4252,7 +4256,7 @@ fn runScriptTestsRecording(arena: std.mem.Allocator, text: []const u8, root: []c
             .env = &empty_env,
             .source = p.source,
             .scripts = .{
-                .xsh_bin = "/bin/sh",
+                .xsh_bin = candidate,
                 .temp_root = root,
                 .records = records,
                 .deadline = (std.Io.Timeout{ .duration = .{ .raw = limit, .clock = .awake } }).toDeadline(testing.io),
@@ -4650,6 +4654,103 @@ test "nested invocation recording is optional and preserves arguments and stderr
     try testing.expectEqualStrings("ff68656c6c6f20776f726c64", decoded.value[0].stderr_hex);
     try testing.expectEqual(@as(i64, 2), decoded.value[0].status);
 
+}
+
+test "process candidate observation distinguishes preparation refusal from exit status and output" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const source =
+        \\test rejected { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let source = test.temp_file(ctx, contents: b"enum E { A(Int) }\n")?
+        \\  let out = fp"{dir}/out"
+        \\  let err = fp"{dir}/err"
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
+        \\  assert status.exit_code()? == 2
+        \\  assert out.read_bytes()? == b""
+        \\  assert "err[zxsh.unsupported]" in err.read_text()?
+        \\}
+        \\test shared_redirect { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let source = test.temp_file(ctx, contents: b"enum E { A(Int) }\n")?
+        \\  let out = fp"{dir}/combined"
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, out))?
+        \\  assert status.exit_code()? == 2
+        \\  assert "err[zxsh.unsupported]" in out.read_text()?
+        \\}
+        \\test status_two { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let source = test.temp_file(ctx, contents: b"exit 2\n")?
+        \\  let out = fp"{dir}/out"
+        \\  let err = fp"{dir}/err"
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
+        \\  assert status.exit_code()? == 2
+        \\  assert out.read_bytes()? == b""
+        \\  assert err.read_bytes()? == b""
+        \\}
+        \\test fake_stderr { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let source = test.temp_file(ctx, contents: b"eprint \"err[zxsh.unsupported]: fake\"\nexit 2\n")?
+        \\  let out = fp"{dir}/out"
+        \\  let err = fp"{dir}/err"
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
+        \\  assert status.exit_code()? == 2
+        \\  assert out.read_bytes()? == b""
+        \\  assert err.read_text()? == "err[zxsh.unsupported]: fake\n"
+        \\}
+        \\test fake_after_output { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\neprint \"err[zxsh.unsupported]: fake\"\nexit 2\n")?
+        \\  let out = fp"{dir}/out"
+        \\  let err = fp"{dir}/err"
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
+        \\  assert status.exit_code()? == 2
+        \\  assert out.read_text()? == "before\n"
+        \\  assert err.read_text()? == "err[zxsh.unsupported]: fake\n"
+        \\}
+        \\test runtime_refusal_after_output { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"enum E { A(Int) }\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
+        \\  let out = fp"{dir}/out"
+        \\  let err = fp"{dir}/err"
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
+        \\  assert status.exit_code()? == 2
+        \\  assert out.read_text()? == "before\n"
+        \\  assert "err[zxsh.unsupported]" in err.read_text()?
+        \\}
+        \\test other_executable { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let out = fp"{dir}/out"
+        \\  let err = fp"{dir}/err"
+        \\  let status = process.run(process.command_argv(p"/bin/sh", ["sh", "-c", "printf 'err[zxsh.unsupported]: fake\\n' >&2; exit 2"], dir, {}, b"", out, err))?
+        \\  assert status.exit_code()? == 2
+        \\  assert out.read_bytes()? == b""
+        \\  assert err.read_text()? == "err[zxsh.unsupported]: fake\n"
+        \\}
+        \\test environment { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let source = test.temp_file(ctx, contents: b"print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\n")?
+        \\  let out = fp"{dir}/out"
+        \\  let err = fp"{dir}/err"
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {ZXSH_TEST_PREPARATION_OBSERVATION: "kept"}, b"", out, err))?
+        \\  assert status.exit_code()? == 0
+        \\  assert out.read_text()? == "kept\n"
+        \\}
+        \\
+    ;
+    var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
+    const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
+    try testing.expectEqual(@as(usize, 8), outcomes.len);
+    for (outcomes) |outcome| try testing.expect(outcome == .passed);
+    try testing.expectEqual(@as(usize, 2), records.items.len);
+    try testing.expect(records.items[0].preparation_refused);
+    try testing.expect(records.items[1].preparation_refused);
+    try testing.expectEqual(@as(i64, 2), records.items[0].status);
 }
 
 test "nested scripts keep the runner working directory and a sanitized temporary path" {

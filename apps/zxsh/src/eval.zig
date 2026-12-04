@@ -87,6 +87,9 @@ pub const Host = struct {
     scripts: ?ScriptHost = null,
 };
 
+pub const preparation_observation_env = "ZXSH_TEST_PREPARATION_OBSERVATION";
+pub const preparation_observation_prefix = "zxsh-test-preparation-v1\n";
+
 pub const InvocationRecord = struct {
     source: []const u8,
     argv: []const []const u8,
@@ -95,6 +98,7 @@ pub const InvocationRecord = struct {
     stderr_hex: []const u8,
     expected_status: ?i64,
     expected_stderr: []const []const u8,
+    preparation_refused: bool = false,
 };
 
 pub fn writeInvocationRecords(arena: std.mem.Allocator, io: std.Io, root: []const u8, records: []const InvocationRecord) !void {
@@ -5871,6 +5875,27 @@ const Machine = struct {
             }
             try environment.put(field.name, text);
         }
+        const observation: ?[]const u8 = if (self.host.scripts) |host| observation: {
+            if (host.records == null) break :observation null;
+            if (!std.mem.eql(u8, target, host.xsh_bin) or argv.items.len < 2) break :observation null;
+            const original = environment.get(preparation_observation_env);
+            if (original != null and original.?.len > 65535) break :observation null;
+            var nonce: [16]u8 = undefined;
+            self.host.io.random(&nonce);
+            const name = try std.fmt.allocPrint(self.arena, ".zxsh-preparation-{x}", .{std.mem.readInt(u128, &nonce, .little)});
+            const relative_path = try std.fs.path.join(self.arena, &.{ host.temp_root, name });
+            const file = std.Io.Dir.cwd().createFile(self.host.io, relative_path, .{ .exclusive = true }) catch return self.propagate("test-observation", "failed to create preparation observation", inst.span);
+            defer file.close(self.host.io);
+            const path = std.Io.Dir.cwd().realPathFileAlloc(self.host.io, relative_path, self.arena) catch return self.propagate("test-observation", "failed to resolve preparation observation", inst.span);
+            file.writeStreamingAll(self.host.io, preparation_observation_prefix) catch return self.propagate("test-observation", "failed to write preparation observation", inst.span);
+            if (original) |value| {
+                file.writeStreamingAll(self.host.io, "1") catch return self.propagate("test-observation", "failed to write preparation observation", inst.span);
+                file.writeStreamingAll(self.host.io, value) catch return self.propagate("test-observation", "failed to write preparation observation", inst.span);
+            } else file.writeStreamingAll(self.host.io, "0") catch return self.propagate("test-observation", "failed to write preparation observation", inst.span);
+            try environment.put(preparation_observation_env, path);
+            break :observation path;
+        } else null;
+        defer if (observation) |path| std.Io.Dir.cwd().deleteFile(self.host.io, path) catch {};
         const output = std.Io.Dir.cwd().createFile(self.host.io, values[5].path.bytes, .{}) catch {
             self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
             return;
@@ -5923,6 +5948,18 @@ const Machine = struct {
             return;
         }
         const status: ProcessStatus = switch (result.term) { .exited => |code| .{ .exited = code }, .signal, .stopped => |signal| .{ .signal = signal } };
+        if (observation) |path| if (status == .exited and status.exited == 2) {
+            const marker = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, self.arena, .limited(32)) catch null;
+            if (marker != null and std.mem.eql(u8, marker.?, "unsupported\n")) {
+                const host = self.host.scripts.?;
+                try host.records.?.append(self.arena, .{
+                    .source = try self.arena.dupe(u8, argv.items[1]),
+                    .argv = &.{},
+                    .termination = "exit", .status = 2, .stderr_hex = "", .expected_status = null,
+                    .expected_stderr = &.{}, .preparation_refused = true,
+                });
+            }
+        };
         self.store(&s[inst.a], try self.successValue(.{ .process_status = status }));
     }
 
