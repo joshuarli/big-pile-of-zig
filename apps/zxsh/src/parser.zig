@@ -454,6 +454,10 @@ const Parser = struct {
         if (self.tok.tag == .lbracket or (self.tok.tag == .lbrace and std.mem.eql(u8, word, "const"))) return self.unsupported(self.tok.span, "destructuring");
         if (self.tok.tag == .lbrace) {
             const fields = (try self.parseBindingFields(null)).fields;
+            const ty = if (self.tok.tag == .colon) blk: {
+                self.advance();
+                break :blk try self.parseType();
+            } else null;
             _ = try self.expect(.eq, "`=` in binding");
             const value = try self.parseExpr();
             return self.newStmt(start.join(value.span), .{ .let = .{
@@ -462,7 +466,7 @@ const Parser = struct {
                 .name = null,
                 .name_span = start,
                 .fields = fields,
-                .ty = null,
+                .ty = ty,
                 .value = value,
             } });
         }
@@ -1611,6 +1615,7 @@ const Parser = struct {
         const let_span = self.tok.span;
         self.advance();
         var name_span: Span = undefined;
+        var binding_fields: ?[]const ast.BindingField = null;
         const pattern: ast.IfPattern = if (self.tok.tag == .lbracket) blk: {
             if (kind == .guard) return self.unsupported(self.tok.span, "this guard list pattern");
             name_span = self.tok.span;
@@ -1675,13 +1680,17 @@ const Parser = struct {
                 break :alias at;
             } else null;
             break :blk .{ .text = .{ .span = span, .alias = alias } };
+        } else if (kind == .guard and self.tok.tag == .lbrace) blk: {
+            name_span = self.tok.span;
+            binding_fields = (try self.parseBindingFields(null)).fields;
+            break :blk .{ .present = let_span };
         } else if (self.tok.tag == .ident and !isKeyword(self.text(self.tok.span))) blk: {
             name_span = self.tok.span;
             self.advance();
             if (self.tok.tag != .eq) return self.unsupported(name_span, "this `if let` pattern");
             break :blk .{ .present = let_span };
         } else return self.unsupported(self.tok.span, "this `if let` pattern");
-        const name = if (pattern == .list or pattern == .error_variant or std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
+        const name = if (binding_fields != null or pattern == .list or pattern == .error_variant or std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
         _ = try self.expect(.eq, "`=`");
         const value = value: {
             const previous = self.field_before_block;
@@ -1729,7 +1738,7 @@ const Parser = struct {
         if (kind == .guard and otherwise == null) return self.unsupported(self.tok.span, "this `guard` form");
         return self.newStmt(start.join(end), .{ .if_let = .{
             .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then,
-            .otherwise = otherwise, .continuation = kind == .guard, .failure_binding = failure_binding,
+            .otherwise = otherwise, .continuation = kind == .guard, .failure_binding = failure_binding, .fields = binding_fields,
         } });
     }
 

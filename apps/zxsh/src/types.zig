@@ -665,7 +665,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isStreamItem(self: Self, ty: Type) bool {
-        if (ty.isScalar()) return true;
+        if (ty.isScalar() or ty == .erased_record) return true;
         return switch (self.desc(ty)) {
             .list, .record, .result, .typed_result => true,
             else => false,

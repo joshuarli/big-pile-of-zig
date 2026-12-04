@@ -588,6 +588,7 @@ pub const Stmt = struct {
             pattern: IfPattern,
             name: ?[]const u8,
             name_span: Span,
+            fields: ?[]const BindingField = null,
             value: *Expr,
             then: *Block,
             otherwise: ?*Block,

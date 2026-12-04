@@ -822,6 +822,7 @@ pub const Facts = struct {
     guard_failure_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     fallback_bindings: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
+    binding_record_types: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
     funcs: []FuncInfo,
     globals: std.ArrayList(Type) = .empty,
@@ -2977,6 +2978,10 @@ const Checker = struct {
             const message = try self.diags.fmt("unchecked Any cannot establish {s}; validate with `.require(Type)` or use a checked type pattern", .{name});
             try self.diags.add(.{ .code = "check.dynamic-boundary", .message = message, .span = span, .label = message, .help = try self.diags.fmt("validate the dynamic value as {s} -> .require()?", .{name}) });
             return;
+        }
+        if (view.isRecord(expected) and view.isRecord(found) and containsAny(self.facts.table, found, 0)) {
+            const message = "unchecked Record cannot establish Record; validate with `.require(Type)` or use a checked type pattern";
+            return self.err("check.dynamic-boundary", message, span, message);
         }
         if (view.isRecord(expected) and view.isRecord(found) and !sameFieldNames(view, expected, found)) {
             // XSH reports these field by field as schema errors.
@@ -5748,8 +5753,8 @@ const Checker = struct {
                 const record_expected = if (early) |expected| self.facts.table.view().present(expected) else Type.poison;
                 var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
                     self.list_expected = null;
-                    try self.checkArgAs(l.value, if (self.facts.table.view().isRecord(record_expected)) record_expected else early.?);
-                    break :blk self.facts.types[l.value.id];
+                    const found = try self.checkArgType(l.value, if (self.facts.table.view().isRecord(record_expected)) record_expected else early.?, .expression);
+                    break :blk if (l.fields != null) found else self.facts.types[l.value.id];
                 } else try self.checkExprExpected(l.value, if (constructor or context_value) early else null);
                 if (l.ty == null and l.value.kind == .call) {
                     if (self.facts.generic_calls.get(l.value.id)) |call| {
@@ -5772,12 +5777,7 @@ const Checker = struct {
                 else
                     false;
                 if (ty == .poison and early == .erased_record) return;
-                if (l.fields) |fields| {
-                    if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
-                    try self.checkBindingFields(fields, ty, stmt.span);
-                    try self.declareBindingFields(fields, l.mutable, self.missingCollectionContract(l.value));
-                    return;
-                }
+                const binding_source_type = ty;
                 if (l.ty) |annotation| {
                     const declared = early orelse resolved_annotation orelse try self.resolveType(annotation);
                     if (unproduced_pipeline_list and declared != .poison and declared != .any and !self.isList(declared)) {
@@ -5825,6 +5825,14 @@ const Checker = struct {
                     } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared) and !self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) try self.mismatch(l.value.span, declared, ty);
                     ty = declared;
                     self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
+                }
+                if (l.fields) |fields| {
+                    if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
+                    const binding_type = if (self.diags.items.items.len != diagnostics_start) binding_source_type else ty;
+                    try self.checkBindingFields(fields, binding_type, stmt.span);
+                    try self.facts.binding_record_types.put(self.arena, stmt, binding_type);
+                    try self.declareBindingFields(fields, l.mutable, self.missingCollectionContract(l.value));
+                    return;
                 }
                 if (l.exported and self.facts.table.isOpen(ty)) {
                     try self.requireClosedExport(stmt, l.value, ty);
@@ -6831,11 +6839,16 @@ const Checker = struct {
     }
 
     fn checkBindingFields(self: *Checker, fields: []const ast.BindingField, ty: Type, span: Span) error{OutOfMemory}!void {
+        return self.checkBindingFieldsAt(fields, ty, span, span);
+    }
+
+    fn checkBindingFieldsAt(self: *Checker, fields: []const ast.BindingField, ty: Type, span: Span, binding_span: Span) error{OutOfMemory}!void {
         if (ty == .poison) return self.poisonBindingFields(fields);
         std.debug.assert(!self.facts.table.isOpen(ty));
         const view = self.facts.table.view();
         if (!view.isRecord(ty)) {
-            try self.err("check.destructure-type", "record destructuring requires a record value", span, "record destructuring requires a record value");
+            const message = if (ty == .any) "record destructuring of Any requires an explicit schema check" else "record destructuring requires a record value";
+            try self.err("check.destructure-type", message, if (ty == .any) binding_span else span, message);
             return self.poisonBindingFields(fields);
         }
         for (fields, 0..) |*field, i| {
@@ -6849,7 +6862,7 @@ const Checker = struct {
             };
             const field_ty = view.desc(ty).record[index].ty;
             try self.facts.binding_fields.put(self.arena, field, .{ .index = index, .ty = field_ty });
-            if (field.target == .record) try self.checkBindingFields(field.target.record, field_ty, field.span);
+            if (field.target == .record) try self.checkBindingFieldsAt(field.target.record, field_ty, field.span, binding_span);
         }
     }
 
@@ -13235,6 +13248,11 @@ const Checker = struct {
             }
             if (branch.pattern == .present) try self.narrowPresentPattern(branch.value, subject, item);
             if (branch.name) |name| try self.facts.bindings.put(self.arena, stmt, try self.declare(name, item, false, branch.name_span));
+            if (branch.fields) |fields| {
+                if (self.facts.table.isOpen(item)) return self.unsupportedTypeExpr(branch.value, "destructuring an inferred type");
+                try self.checkBindingFields(fields, item, stmt.span);
+                try self.declareBindingFields(fields, false, false);
+            }
             if (branch.pattern == .text) if (branch.pattern.text.alias) |span| {
                 try self.facts.pattern_aliases.put(self.arena, stmt, try self.declare(self.source.slice(span), .str, false, span));
             };
