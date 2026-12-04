@@ -2532,6 +2532,23 @@ test "value branches preserve control transfer and cleanup" {
     }
 }
 
+test "callback loop control reports only the originating diagnostic" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const sources = [_][]const u8{
+        "for n in [1] { [n] |> each { |item| let x = if true { if item == 1 { continue } else { item } } else { 0 }; let _ = x } }\n",
+        "for n in [1] { [n] |> each { |item| let x = if true { if item == 1 { break } else { item } } else { 0 }; let _ = x } }\n",
+    };
+    for (sources) |source| switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("check.loop-control", result.diagnostics[0].code);
+        },
+    };
+}
+
+
 /// Prepares and runs `text` with `env` as its whole environment, counting
 /// what the run allocates. The test allocator also fails the test on a leak.
 fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]const u8) !Ran {
