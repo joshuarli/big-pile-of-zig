@@ -420,6 +420,8 @@ pub const ScalarMatchArm = struct {
     wildcard: bool = false,
     binding: ?ErrorBinding = null,
     facet: ?Span = null,
+    error_fields: ?[]const BindingField = null,
+    error_literals: []const ErrorFieldLiteral = &.{},
     guard: ?*Expr = null,
     value: *Expr,
 };

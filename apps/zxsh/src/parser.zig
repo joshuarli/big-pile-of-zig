@@ -1128,6 +1128,8 @@ const Parser = struct {
             var wildcard = false;
             var binding: ?ast.ErrorBinding = null;
             var facet: ?Span = null;
+            var error_fields: ?[]const ast.BindingField = null;
+            var error_literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
             const current_else = self.isIdent("else");
             if (self.isIdent("else")) {
                 self.advance();
@@ -1157,12 +1159,20 @@ const Parser = struct {
                             if (self.tok.tag != .int and self.tok.tag != .number_other) return self.unsupported(sign, "this match pattern");
                             const literal = try self.parsePrimary();
                             break :negative try self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
-                        } else if (self.startsScalarMatchArm() and !self.isIdent("else")) try self.parsePostfix() else return self.unsupported(self.tok.span, "this match pattern");
+                        } else if (self.startsScalarMatchArm() and !self.isIdent("else")) pattern: {
+                            const saved = self.field_before_block;
+                            self.field_before_block = true;
+                            defer self.field_before_block = saved;
+                            break :pattern try self.parsePostfix();
+                        } else return self.unsupported(self.tok.span, "this match pattern");
                         try patterns.append(self.arena, pattern);
                     }
                     if (self.tok.tag != .pipe) break;
                     self.advance();
                 }
+            }
+            if (self.tok.tag == .lbrace and patterns.items.len == 1 and patterns.items[0].kind == .field) {
+                error_fields = (try self.parseBindingFields(&error_literals)).fields;
             }
             if (wildcard and patterns.items.len == 0 and !saw_else and !self.isIdent("if")) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
             const guard = if (self.isIdent("if")) blk: {
@@ -1175,7 +1185,7 @@ const Parser = struct {
             } else null;
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
-            try arms.append(self.arena, .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .facet = facet, .guard = guard, .value = try self.parseMatchArm(context) });
+            try arms.append(self.arena, .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .facet = facet, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
             self.skipTerminators();
         }
