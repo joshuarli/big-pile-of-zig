@@ -371,6 +371,7 @@ pub const FuncInfo = struct {
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     guard_requirements: std.ArrayList(GuardRequirement) = .empty,
     guarded_requirements: std.ArrayList(GuardedRequirement) = .empty,
+    guarded_expressions: std.ArrayList(struct { expression: u32, source: Type, present: bool }) = .empty,
     guard_evidence_complete: bool = true,
     component_requirements: ?ComponentRequirements = null,
     rejected_callback_permission: bool = false,
@@ -1574,7 +1575,8 @@ const Checker = struct {
         if (try self.refuseDepth(call.span)) return null;
         const forwarded = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
         const requirements = info.callOperators();
-        if (!forwarded) for (requirements) |template| {
+        if (!forwarded) for (requirements, 0..) |template, index| {
+            if (try self.inactiveNullRequirement(info, .operator, index, parameters, actual)) continue;
             const requirement = try self.callOperatorRequirement(requirements, template, parameters, actual);
             if (requirement.status(self.facts.table) == .open) {
                 try self.unsupported(call.span, "an operation left open by a generic call");
@@ -8837,7 +8839,16 @@ const Checker = struct {
                 try self.redundantParens(f.target, .postfix);
                 const target = try self.solver.substitute(try self.checkOperand(f.target), &.{}, &.{});
                 if (self.facts.table.isOpen(target) and !self.facts.table.view().isRecord(target)) {
-                    if (try self.inferredPresence(f.target)) return self.unsupportedTypeExpr(e, "a field access under an inferred null guard");
+                    if (try self.inferredPresence(f.target)) {
+                        const scope = self.scoped_null_guard orelse return self.unsupportedTypeExpr(e, "a field access under an inferred null guard");
+                        if (self.solver.resolve(scope.source) != self.solver.resolve(target)) return self.unsupportedTypeExpr(e, "a field access under an inferred null guard");
+                        try self.facts.null_guard_tests.put(self.arena, scope.condition, scope.comparison);
+                        if (try self.inferProjection(target, e.span, .present_payload)) |payload| {
+                            self.facts.types[f.target.id] = payload;
+                            if (try self.inferField(payload, f.name, e.span, .{ .read = null })) |ty| return ty;
+                        }
+                        return self.unsupportedTypeExpr(e, "a field access under an inferred null guard");
+                    }
                     if (self.facts.table.desc(target) == .variable) {
                         const invalidated_root = blk: {
                             const proof = (try self.projectionProof(e)) orelse break :blk null;
@@ -13101,6 +13112,7 @@ const Checker = struct {
         const operator_start = if (function) |index| self.facts.funcs[index].operator_requirements.items.len else 0;
         const projection_start = if (function) |index| self.facts.funcs[index].projection_requirements.items.len else 0;
         const guard_start = if (function) |index| self.facts.funcs[index].guard_requirements.items.len else 0;
+        const expression_start = if (function) |index| self.facts.funcs[index].expressions.items.len else 0;
         const result = scope: {
             try self.pushScope();
             defer self.popScope();
@@ -13128,6 +13140,7 @@ const Checker = struct {
                 if (guard) |comparison| {
                     const source = self.facts.types[comparison.subject.id];
                     const present = comparison.present_outcome == outcome;
+                    for (info.expressions.items[expression_start..]) |id| try info.guarded_expressions.append(self.arena, .{ .expression = id, .source = source, .present = present });
                     for (operator_start..info.operator_requirements.items.len) |site| try info.guarded_requirements.append(self.arena, .{ .kind = .operator, .index = site, .source = source, .present = present });
                     for (projection_start..info.projection_requirements.items.len) |site| try info.guarded_requirements.append(self.arena, .{ .kind = .projection, .index = site, .source = source, .present = present });
                     for (guard_start..info.guard_requirements.items.len) |site| try info.guarded_requirements.append(self.arena, .{ .kind = .guard, .index = site, .source = source, .present = present });
@@ -16672,6 +16685,29 @@ const Checker = struct {
         return false;
     }
 
+    fn inactiveNullRequirement(self: *Checker, info: FuncInfo, kind: @FieldType(GuardedRequirement, "kind"), index: usize, variables: []const Type, arguments: []const Type) error{OutOfMemory}!bool {
+        if (info.component_requirements != null) return false;
+        for (info.guarded_requirements.items) |guard| {
+            if (guard.kind != kind or guard.index != index or !guard.present) continue;
+            if (try self.applicationType(guard.source, variables, arguments) == .null) return true;
+        }
+        return false;
+    }
+
+    fn guardLocalType(self: *Checker, info: FuncInfo, ty: Type, source: Type) bool {
+        const root = self.solver.resolve(ty);
+        if (self.facts.table.desc(root) != .variable or self.solver.occurs(root, info.ret)) return false;
+        for (info.params) |param| if (self.solver.occurs(root, param)) return false;
+        for (info.expressions.items) |id| {
+            if (!self.solver.occurs(root, self.facts.types[id])) continue;
+            const guarded = for (info.guarded_expressions.items) |entry| {
+                if (entry.expression == id and entry.present and self.solver.resolve(entry.source) == self.solver.resolve(source)) break true;
+            } else false;
+            if (!guarded) return false;
+        }
+        return true;
+    }
+
     fn applyCallProjections(self: *Checker, call: GenericCall, expression: u32, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const info = self.facts.funcs[call.callee];
         const projections = info.callProjections();
@@ -16681,8 +16717,20 @@ const Checker = struct {
         var callbacks: CallbackInstantiations = .empty;
         var effect_targets: std.ArrayList(u32) = .empty;
         var rejected_permission = false;
-        for (projections) |template| {
+        for (projections, 0..) |template, index| {
             var requirement = template;
+            if ((requirement.selection == .present_payload or requirement.selection == .field) and try self.inactiveNullRequirement(info, .projection, index, scheme.variables, call.arguments)) {
+                const guard = for (info.guarded_requirements.items) |entry| {
+                    if (entry.kind == .projection and entry.index == index and entry.present and try self.applicationType(entry.source, scheme.variables, call.arguments) == .null) break entry.source;
+                } else unreachable;
+                if (!self.guardLocalType(info, requirement.types.field_type, guard)) {
+                    try self.unsupported(call.span, "an inferred guarded value escaping an absent branch");
+                    return .poison;
+                }
+                const value = try self.applicationType(requirement.types.field_type, scheme.variables, call.arguments);
+                if (self.facts.table.desc(value) == .variable) try self.unifyTypes(value, .bool, call.span);
+                continue;
+            }
             if (requirement.selection == .callback) {
                 switch (try self.forwardCallbackRequirement(call, requirement)) {
                     .direct => if (!try self.resolveCallbackRequirement(call, requirement, &callbacks, &effect_targets)) return .poison,
@@ -17963,7 +18011,8 @@ const Checker = struct {
         const scheme = info.scheme.?;
         const arguments = try self.arena.alloc(Type, call.arguments.len);
         for (call.arguments, arguments) |replacement, *argument| argument.* = try self.solver.substitute(replacement, &.{}, &.{});
-        for (requirements) |template| {
+        for (requirements, 0..) |template, index| {
+            if (try self.inactiveNullRequirement(info, .operator, index, scheme.variables, arguments)) continue;
             var requirement = try self.callOperatorRequirement(requirements, template, scheme.variables, arguments);
             switch (requirement.status(self.facts.table)) {
                 .open => if (call.owner) |owner| {
