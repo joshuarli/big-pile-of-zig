@@ -475,9 +475,18 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
-    fn isOpaqueReference(self: Self, ty: Type) bool {
-        const descriptor = self.desc(ty);
-        return descriptor == .module_handle or descriptor == .loaded_module or descriptor == .function_ref or descriptor == .callable or descriptor == .failure or (descriptor == .optional and self.desc(descriptor.optional) == .callable);
+    pub fn isOpaqueReference(self: Self, ty: Type) bool {
+        var current = ty;
+        var depth: usize = 0;
+        while (depth < self.descs.len) : (depth += 1) {
+            switch (self.desc(current)) {
+                .callable => return true,
+                .module_handle, .loaded_module, .function_ref, .failure => return depth == 0,
+                .optional, .list, .nonempty, .result => |inner| current = inner,
+                else => return false,
+            }
+        }
+        return true;
     }
 
     /// Why the descriptors are not a table interning could have built, or
@@ -538,7 +547,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .failure => {},
-                .list, .nonempty => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a list of an invalid item type",
+                .list, .nonempty => |t| if (!earlier(t, i) or t == .unit or (self.isOpaqueReference(t) and self.desc(t) != .callable)) return "a list of an invalid item type",
                 .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",

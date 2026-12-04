@@ -305,7 +305,9 @@ and 8,192 items) and nothing is live at the end.
   A constructor can infer type arguments from its supplied fields or a
   declared destination type. Unanchored parameters require an explicit
   specialization. Nested template applications are limited to 64 levels.
-  Validated and callable types are not implemented.
+  Validated types are not implemented. Concrete callable contracts support
+  named values and homogeneous lists; an indexed callable uses the checked
+  signature and evaluates its receiver before its arguments.
 - Calls: a private pure function with an inferred signature can be called
   before its declaration when its body uses values already in scope.
   Named arguments, puns and parameter defaults use supported
@@ -871,7 +873,7 @@ collections.
 Peer calls that infer a nullable parameter from a null argument, mutually
 recursive functions with deferred field or operator requirements, forward
 references to unchecked globals, indexing inferred maps, and storing
-callable values remain unsupported. A concrete call must bind
+generic callable values remain unsupported. A concrete call must bind
 every inferred type. Instantiation rejects nested optionals, `Null?`,
 and a `Unit` value used as data in a list, optional or parameter.
 A proc exported from the entry module requires parameter annotations.

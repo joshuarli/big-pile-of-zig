@@ -3124,7 +3124,19 @@ const Parser = struct {
                         } });
                         continue;
                     }
-                    if (e.kind == .index) return self.unsupported(self.tok.span, "calling an indexed value");
+                    if (e.kind == .index) {
+                        const start = self.tok.span;
+                        const args = try self.parseArgs(e.span);
+                        e = try self.newExpr(e.span.join(args.close), .{ .method = .{
+                            .receiver = e,
+                            .name = "",
+                            .name_span = start,
+                            .args = args.positional,
+                            .named = args.named,
+                            .indexed_call = true,
+                        } });
+                        continue;
+                    }
                     return e;
                 },
                 .dot => {
