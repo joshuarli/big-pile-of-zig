@@ -8085,6 +8085,9 @@ const Checker = struct {
                     break :blk .{ matched, alternative };
                 };
                 if (want) |ty| return ty;
+                if (then == .poison and otherwise == .poison) return self.unsupportedTypeExpr(e, "a value conditional with no completing branch");
+                if (then == .poison) return otherwise;
+                if (otherwise == .poison) return then;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
                 if (then == .null and otherwise.isScalar()) return self.facts.table.optional(self.arena, otherwise);
                 if (otherwise == .null and then.isScalar()) return self.facts.table.optional(self.arena, then);
@@ -11576,6 +11579,10 @@ const Checker = struct {
                     self.scoped_copied_store = .{ .function = current.function, .block = block, .subject = current.source, .comparison = current };
                 }
             }
+            if (diverges(block)) {
+                try self.checkBlock(block);
+                break :scope .poison;
+            }
             break :scope try self.blockValueExpected(block, position, expected);
         };
         try self.guardEffects(guard, function, start, outcome);
@@ -11922,6 +11929,10 @@ const Checker = struct {
             };
             break :blk .{ matched, alternative };
         };
+        if (then == .poison and otherwise == .poison) {
+            try self.unsupported(stmt.span, "a value conditional with no completing branch");
+            return .poison;
+        }
         if (position == .proc_completion and (then == .unit or otherwise == .unit) and then != otherwise) {
             const value = if (then == .unit) otherwise else then;
             if (value != .poison and !self.facts.table.isOpen(value) and hasUnitAlternative(stmt)) {
