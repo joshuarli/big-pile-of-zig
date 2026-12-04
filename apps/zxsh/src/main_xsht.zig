@@ -3,6 +3,11 @@
 //! in a fresh evaluator after the file's top level. Discovery through
 //! `xsht-config.ini` is not implemented: files are named explicitly.
 //!
+//! A file that fails to parse, check or satisfy the test-file top-level rules
+//! is one failed case whose id is the file path, as in XSH; its diagnostics are
+//! printed under `failures:`. A file zxsh refuses as unsupported, or cannot
+//! read, is rejected instead.
+//!
 //! Exit status: 0 when every test passed or was skipped, 1 when one failed,
 //! 2 when a file was rejected or the command line is wrong.
 
@@ -61,11 +66,14 @@ pub fn testOption(arg: []const u8) TestOption {
     return if (std.mem.startsWith(u8, arg, "-")) .unknown else .file;
 }
 
+const InvalidFile = struct { id: []const u8, message: []const u8 };
+
 const Totals = struct {
     passed: u32 = 0,
     failed: u32 = 0,
     skipped: u32 = 0,
     rejected_files: u32 = 0,
+    invalid_files: std.ArrayList(InvalidFile) = .empty,
 };
 
 pub fn main(init: std.process.Init) !u8 {
@@ -190,6 +198,14 @@ pub fn main(init: std.process.Init) !u8 {
             else => return e,
         };
         if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(io, null);
+    }
+    if (totals.invalid_files.items.len != 0) {
+        try out.interface.writeAll("\nfailures:\n\n");
+        for (totals.invalid_files.items) |file| {
+            try out.interface.print("---- {s} ----\n{s}", .{ file.id, file.message });
+            if (!std.mem.endsWith(u8, file.message, "\n")) try out.interface.writeByte('\n');
+            try out.interface.writeByte('\n');
+        }
     }
     const verdict = if (totals.failed == 0 and totals.rejected_files == 0) "ok" else "FAILED";
     try out.interface.print("test result: {s}. {d} passed; {d} failed; {d} skipped\n", .{ verdict, totals.passed, totals.failed, totals.skipped });
@@ -352,7 +368,8 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
         try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "invalid-utf8" });
         return;
     }
-    const prepared = zxsh.prepareScript(run.arena, run.io, run.env, path, text, .tests) catch |e| switch (e) {
+    const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(run.arena, "./{s}", .{path}) else path;
+    const prepared = zxsh.prepareScript(run.arena, run.io, run.env, display, text, .tests) catch |e| switch (e) {
         error.VerificationFailed => {
             try run.err.print("zxsht: internal error: {s} failed verification\n", .{path});
             totals.rejected_files += 1;
@@ -363,12 +380,21 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
     };
     switch (prepared) {
         .rejected => |r| {
-            try zxsh.diag.renderAll(run.err, r.source, r.diagnostics);
-            totals.rejected_files += 1;
             const unsupported = for (r.diagnostics) |d| {
                 if (std.mem.eql(u8, d.code, "zxsh.unsupported")) break true;
             } else false;
-            try event(run.events, .{ .event = "file_rejected", .file = path, .reason = if (unsupported) "unsupported" else "rejected" });
+            if (unsupported) {
+                try zxsh.diag.renderAll(run.err, r.source, r.diagnostics);
+                totals.rejected_files += 1;
+                try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "unsupported" });
+                return;
+            }
+            var message: std.Io.Writer.Allocating = .init(run.arena);
+            try zxsh.diag.renderAll(&message.writer, r.source, r.diagnostics);
+            totals.failed += 1;
+            try totals.invalid_files.append(run.arena, .{ .id = path, .message = message.written() });
+            try run.out.print("{s} ... FAILED\n", .{path});
+            try event(run.events, .{ .event = "case_finished", .case_id = path, .outcome = "failed", .detail = message.written() });
         },
         .program => |p| for (p.ir.functions, 0..) |f, index| {
             if (f.kind != .@"test") continue;

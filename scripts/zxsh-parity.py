@@ -951,7 +951,9 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         if events.exists():
             for line in events.read_text(encoding='utf-8').splitlines():
                 item = json.loads(line)
-                if item['event'] == 'case_finished':
+                if item['event'] == 'case_finished' and item['case_id'] == path:
+                    rejection = 'rejected'
+                elif item['event'] == 'case_finished':
                     finished.append(item)
                     got[item['case_id']] = item['outcome']
                     # A test that failed because zxsh refused a script it ran

@@ -166,6 +166,68 @@ test "zxsht refuses existing event paths before starting a test" {
     try testing.expectEqualStrings("events.existing", target[0..actual]);
 }
 
+test "zxsht reports a file that does not check as one failed case" {
+    const cases = [_]struct { source: []const u8, diagnostics: []const u8 }{
+        .{
+            .source = "test mismatch { |ctx|\n  let x: Int = \"a\"\n}\n",
+            .diagnostics = "err[check.type-mismatch]: type mismatch\n" ++
+                "  <FILE>:2:16\n" ++
+                "    let x: Int = \"a\"\n" ++
+                "                 ^^^ expected Int, found Str\n",
+        },
+        .{
+            .source = "var n = 0\ntest fine { |ctx|\n  assert true\n}\n",
+            .diagnostics = "err[check.test-top-level]: test files cannot run top-level commands, mutation, or control flow\n" ++
+                "  <FILE>:1:1\n" ++
+                "  var n = 0\n" ++
+                "  ^^^^^^^^^ not allowed at test file top level\n",
+        },
+        .{
+            .source = "test broken { |ctx|\n  let = 1\n}\n",
+            .diagnostics = "err[parse.expected-ident]: expected binding name\n" ++
+                "  <FILE>:2:7\n" ++
+                "    let = 1\n" ++
+                "        ^ expected binding name\n",
+        },
+    };
+    for (cases) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const arena = state.allocator();
+        const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+        const file = try std.fmt.allocPrint(arena, "{s}/fixture.xsh", .{dir});
+        const diagnostics = try std.mem.replaceOwned(u8, arena, case.diagnostics, "<FILE>", file);
+        const output = try runFixture(arena, tmp.dir, case.source, .{ .watchdog = .fromSeconds(3) });
+        try testing.expectEqualStrings("", output.stderr);
+        try testing.expectEqualStrings(try std.fmt.allocPrint(
+            arena,
+            "fixture.xsh ... FAILED\n\nfailures:\n\n---- fixture.xsh ----\n{s}\ntest result: FAILED. 0 passed; 1 failed; 0 skipped\n",
+            .{diagnostics},
+        ), output.stdout);
+        try expectOutcomes(arena, tmp.dir, &.{
+            .{ .case_id = "fixture.xsh", .outcome = "failed", .detail = diagnostics },
+        });
+    }
+}
+
+test "zxsht still rejects a file zxsh refuses as unsupported" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const output = try runFixture(arena, tmp.dir, "test refused { |ctx|\n  let p = Path.parse_bytes(b\"/tmp\")\n}\n", .{
+        .watchdog = .fromSeconds(3),
+        .status = 2,
+    });
+    try testing.expectEqualStrings("test result: FAILED. 0 passed; 0 failed; 0 skipped\n", output.stdout);
+    try testing.expect(std.mem.indexOf(u8, output.stderr, "err[zxsh.unsupported]") != null);
+    const data = try tmp.dir.readFileAlloc(testing.io, "events.jsonl", arena, .limited(4096));
+    try testing.expectEqualStrings("{\"event\":\"file_rejected\",\"file\":\"fixture.xsh\",\"reason\":\"unsupported\"}\n", data);
+}
+
 const FixtureRun = struct {
     watchdog: std.Io.Duration,
     sink: []const u8 = "events.jsonl",
