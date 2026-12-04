@@ -6797,14 +6797,30 @@ test "an inferred field projection requires a record receiver" {
 }
 
 
+test "an unanchored inferred fallback specializes per call" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure f(value, default) { value ?? default }
+        \\let missing: Int? = null
+        \\let present: Str? = "x"
+        \\assert f(missing, 3) == 3
+        \\assert f(present, "y") == "x"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+
 test "operators on inferred types are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
         .{ .source = "pure f(left, right) { left * right }\n", .refusal = "`*` on an inferred type" },
-        .{ .source = "pure f(left, right) { left - right }\n", .refusal = "`-` on an inferred type" },
-        .{ .source = "pure f(value, default) { value ?? default }\n", .refusal = "`??` on an inferred type" },
+        .{ .source = "pure f(left, right) { left % right }\n", .refusal = "`%` on an inferred type" },
         .{ .source = "pure f(value) { 1 in value }\n", .refusal = "`in` on an inferred type" },
+        .{ .source = "pure f(value) { 1 not in value }\n", .refusal = "`not in` on an inferred type" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
