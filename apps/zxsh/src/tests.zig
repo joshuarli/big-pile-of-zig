@@ -7,6 +7,38 @@ const process = @import("process");
 
 const testing = std.testing;
 
+test "inferred fallback preserves outer optional and Result distinctions" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure fallback(value, backup) { value ?? backup }
+        \\pure relay(value, backup) { fallback(value, backup) }
+        \\let failed: Result[Int, Str] = Err("kept")
+        \\let present: Result[Int, Str]? = failed
+        \\let missing: Result[Int, Str]? = null
+        \\let good: Result[Int, Str] = Ok(7)
+        \\let nullable: Result[Int?, Str] = Ok(null)
+        \\assert relay(present, Ok(0)) == failed
+        \\assert relay(failed, 0) == 0
+        \\assert relay(good, 0) == 7
+        \\assert relay(missing, good) == good
+        \\assert relay(nullable, 3) == null
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const invalid = try zxsh.prepare(arena, "bad-fallback.xsh",
+        \\pure fallback(value, backup) { value ?? backup }
+        \\let failure: Result[Int, Str] = Err("bad")
+        \\print "must not run"
+        \\let rejected = fallback(failure, "bad")
+        \\
+    , .run);
+    try testing.expect(invalid == .rejected);
+    try testing.expectEqualStrings("zxsh.unsupported", invalid.rejected.diagnostics[0].code);
+}
+
 test "inferred addition checks each application before execution" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
