@@ -971,6 +971,7 @@ const Frame = struct {
     call_span: u32,
     observes_result: bool = false,
     boxes_unit: bool = false,
+    completes_as_result: bool = false,
     resource_base: usize,
     cleanup_base: usize,
     stream: ?*StreamCursor = null,
@@ -3891,6 +3892,11 @@ const Machine = struct {
         try self.unwinds.append(self.heap, .{ .owner = self.frames.items.len - 1, .base = base, .mode = mode });
     }
 
+    fn returnsResult(self: *const Machine, frame: Frame) bool {
+        const ret = self.p.types[@intFromEnum(self.p.functions[frame.func].ret)];
+        return ret == .result or ret == .typed_result or frame.completes_as_result;
+    }
+
     fn returnResult(self: *Machine, frame: Frame, result: Slot) void {
         if (frame.stream) |stream| {
             stream.finished = true;
@@ -3908,7 +3914,8 @@ const Machine = struct {
         self.popFrame();
         if (self.frames.items.len != 0 and frame.ret_slot != ir.none) {
             const caller = self.frames.items[self.frames.items.len - 1];
-            self.store(&self.slotsOf(caller)[frame.ret_slot], result);
+            const completed: Slot = if (frame.completes_as_result and (result == .none or result == .unit)) .{ .result_ok = null } else result;
+            self.store(&self.slotsOf(caller)[frame.ret_slot], completed);
         } else if (self.capture_return) {
             self.returned = result;
         } else {
@@ -4215,7 +4222,7 @@ const Machine = struct {
                             const frame = self.frames.items[owner];
                             const function = self.p.functions[frame.func];
                             const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
-                            if (!expired and !inside_action and function.worker_slots == null and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
+                            if (!expired and !inside_action and function.worker_slots == null and function.kind == .proc and (frame.completes_as_result or self.p.types[@intFromEnum(function.ret)] == .result)) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         }
@@ -4647,7 +4654,7 @@ const Machine = struct {
                         if (inst.d != ir.none) {
                             const result = try self.failureValue(message, "invalid-utf8", inst.span);
                             defer self.release(result);
-                            const returns_result = inst.d == 2 and (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result);
+                            const returns_result = inst.d == 2 and self.returnsResult(frame.*);
                             const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                             const failure = try self.propagatedFailure(result.result_fail, inst.span, call);
                             if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
@@ -4993,8 +5000,7 @@ const Machine = struct {
                         const message = try std.fmt.allocPrint(self.arena, "byte data is not valid UTF-8 at byte {d}", .{invalidUtf8Offset(bytes)});
                         const result = try self.failureValue(message, "invalid-utf8", inst.span);
                         defer self.release(result);
-                        const returns_result = inst.d == ir.none and
-                            (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result);
+                        const returns_result = inst.d == ir.none and self.returnsResult(frame.*);
                         const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(result.result_fail, inst.span, call);
                         if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
@@ -5011,8 +5017,7 @@ const Machine = struct {
                     if (std.mem.indexOfScalar(u8, bytes, 0) != null) {
                         const result = try self.failureValue("paths cannot contain NUL bytes", "nul-path", inst.span);
                         defer self.release(result);
-                        const returns_result = inst.d == ir.none and
-                            (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result);
+                        const returns_result = inst.d == ir.none and self.returnsResult(frame.*);
                         const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(result.result_fail, inst.span, call);
                         if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
@@ -5563,7 +5568,7 @@ const Machine = struct {
                     }
                     const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
                     const failure = try self.propagatedFailure(&observed, inst.span, call);
-                    if (self.p.types[@intFromEnum(f.ret)] == .result) return self.returnPropagatedResult(failure, frame.cleanup_base);
+                    if (self.p.types[@intFromEnum(f.ret)] == .result or frame.completes_as_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
                     return self.fail(.{ .result_failure = failure });
                 },
                 .result_propagate, .result_unwrap, .result_value => {
@@ -5572,7 +5577,7 @@ const Machine = struct {
                         const prior = result.result_fail;
                         const worker_transfer = f.worker_slots != null and inst.d == ir.none;
                         const returns_result = worker_transfer or (inst.d == ir.none and
-                            (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result));
+                            self.returnsResult(frame.*));
                         const call: ?ResultCall = if (returns_result and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
                         if (inst.d == ir.retry_propagation and inst.op != .result_value) {
@@ -5663,7 +5668,9 @@ const Machine = struct {
                     try self.checkCallTarget(target, inst.span);
                     const caller = frame.*;
                     try self.newFrame(target, inst.a, inst.span);
-                    self.frames.items[self.frames.items.len - 1].observes_result = inst.d == ir.call_observe_result;
+                    const callee = &self.frames.items[self.frames.items.len - 1];
+                    callee.observes_result = inst.d == ir.call_observe_result;
+                    callee.completes_as_result = self.p.functions[target].ret == .unit and inst.a != ir.none;
                     const from = self.slotsOf(caller);
                     const to = self.slotsOf(self.frames.items[self.frames.items.len - 1]);
                     for (args[1..], 0..) |arg, i| to[i] = share(from[arg]);

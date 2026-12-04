@@ -9688,11 +9688,12 @@ const Checker = struct {
                     }
                 } else if (self.facts.table.desc(self.solver.resolve(info.ret)) == .variable) try self.unifyTypes(info.ret, signature.ret, expression.span);
                 const resolved = try self.solver.substitute(info.ret, &.{}, &.{});
-                if (resolved == .unit and info.decl.kind == .proc and info.decl.ret == null and switch (self.facts.table.desc(signature.ret)) { .result, .typed_result => true, else => false }) {
-                    _ = self.facts.generic_calls.remove(expression.id);
-                    return self.unsupportedTypeExpr(expression, "a proc value whose implicit Unit completion is a Result");
-                }
-                if (resolved != signature.ret) reason = try self.diags.fmt("it returns {s}, expected {s}", .{ try self.typeName(resolved), try self.typeName(signature.ret) });
+                const expects_result = switch (self.facts.table.desc(signature.ret)) { .result, .typed_result => true, else => false };
+                const completion = if (resolved == .unit and info.decl.kind == .proc and info.decl.ret == null and expects_result)
+                    try self.facts.table.result(self.arena, .unit)
+                else
+                    resolved;
+                if (completion != signature.ret) reason = try self.diags.fmt("it returns {s}, expected {s}", .{ try self.typeName(completion), try self.typeName(signature.ret) });
             }
             if (reason == null) if (signature.effects) |expected| {
                 var actual: u8 = 0;
