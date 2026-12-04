@@ -110,7 +110,7 @@ core/tests/test-chrt.xsh	1	this defer expression
 core/tests/test-cksum.xsh	3	`system.uname`	`unix.cpu_features`	this `if let` subject
 core/tests/test-clear.xsh	1	test: FAIL without a diagnostic
 core/tests/test-cmp.xsh	7	ERR check.local-inference	`bytes.write_at`	`bytes.zero`	`fs.copy_tree`	`unix.id`	a var store involving an inferred type	this method
-core/tests/test-comm.xsh	3	test: FAIL without a diagnostic	test: `cli.applet`	test: this method
+core/tests/test-comm.xsh	3	test: FAIL without a diagnostic	test: cli GNU mode	test: this method
 core/tests/test-compress.xsh	4	`run`	`run` forms	`try`	interpolation width specs
 core/tests/test-coreutils.xsh	2	these command argv items	this method
 core/tests/test-cp.xsh	3	`cd`	`run`	`run` forms
@@ -300,7 +300,7 @@ core/tests/test-pinky.xsh	2	interpolation width specs	this defer expression
 core/tests/test-pivot_root.xsh	1	`test.linux_fake`
 core/tests/test-poweroff.xsh	1	`test.linux_fake`
 core/tests/test-pr.xsh	1	`run`
-core/tests/test-printenv.xsh	3	test: FAIL without a diagnostic	test: `cli.applet`	test: `env.entries`
+core/tests/test-printenv.xsh	3	test: FAIL without a diagnostic	test: `env.entries`	test: cli GNU mode
 core/tests/test-printf.xsh	1	`run`
 core/tests/test-prlimit.xsh	2	`spawn`	this defer expression
 core/tests/test-procps.xsh	8	`run`	`run` forms	`spawn`	`wait`	interpolation width specs	the `as` operator	the `|>` operator	this defer expression
@@ -908,15 +908,15 @@ tests/xsh/statement-propagation.xsh	1	`run`
 tests/xsh/statement-route-oracles.xsh	1	test: this dynamic named pattern
 tests/xsh/statement-value-contracts.xsh	8	test: ERR check.redundant-parens	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `run`	test: a value branch paired with an early return	test: propagating this typed error	test: this statement in a try block
 tests/xsh/stdlib/archive.xsh	5	`cd`	`match`	`run`	interpolation width specs	this `is` pattern
-tests/xsh/stdlib/args.xsh	12	ERR check.local-inference	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	this cli.parse descriptor	this match subject
+tests/xsh/stdlib/args.xsh	5	`?` on this expression	`cli.tokens`	`cli.usage`	`fs.tempdir`	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`
 tests/xsh/stdlib/auth.xsh	1	interpolation width specs
 tests/xsh/stdlib/bytes.xsh	18	`bytes.copy_file` with named arguments	`bytes.copy`	`bytes.human`	`bytes.pack_be`	`bytes.pack_le`	`bytes.read_at`	`bytes.repeat_prefix_count`	`bytes.squeeze`	`bytes.unpack_float`	`bytes.unpack_le`	`bytes.write_at` with named arguments	`bytes.zero_at`	`bytes.zero`	`hash.md5`	`hash.sha1`	`hash.sha256`	`hash.sha512`	this method
 tests/xsh/stdlib/bytes_files.xsh	1	`cd`
 tests/xsh/stdlib/bytes_views.xsh	2	ERR check.type-mismatch	`process.command_argv` with named arguments
-tests/xsh/stdlib/cli.xsh	11	ERR check.local-inference	`??` on an inferred type	`cli.applet`	`cli.commands`	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`json.encode`	guarded join on this receiver	this method
-tests/xsh/stdlib/cli_commands_constants.xsh	6	test: `cli.applet`	test: `cli.commands`	test: `cli.parse_full`	test: an empty list without a declared type	test: named argument spreads	test: this constant form
-tests/xsh/stdlib/cli_constants.xsh	5	ERR check.local-inference	`==` on an inferred type	`cli.applet`	`cli.parse_full`	this cli.parse descriptor
+tests/xsh/stdlib/cli.xsh	9	ERR check.local-inference	ERR check.type-mismatch	`??` on an inferred type	`cli.tokens`	`cli.usage`	`json.encode`	cli path existence constraints	guarded join on this receiver	this method
+tests/xsh/stdlib/cli_commands_constants.xsh	0
+tests/xsh/stdlib/cli_constants.xsh	0
 tests/xsh/stdlib/cli_gnu.xsh	1	`run`
 tests/xsh/stdlib/codec-file-context.xsh	2	this `if let` pattern	this defer expression
 tests/xsh/stdlib/codec-sequences.xsh	7	ERR check.type-mismatch	`codec.decode_all_bytes`	`codec.decode_all`	`codec.encode_all_bytes`	`codec.encode_all`	`codec.read_all`	a record of a different shape here
