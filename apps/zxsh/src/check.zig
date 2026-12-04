@@ -193,6 +193,7 @@ pub const Builtin = enum {
     set_from,
     set_empty,
     map_get,
+    map_set,
     map_len,
     map_keys,
     map_values,
@@ -5721,7 +5722,7 @@ const Checker = struct {
                     break :blk self.facts.table.view().isRecord(wanted);
                 } else false;
                 const context_value = pure_context or context_call or result_context or record_spread_context or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
-                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value);
+                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value);
                 var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
                 if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
                     early = self.ctx.sorted_initializer.?.list;
@@ -7838,7 +7839,7 @@ const Checker = struct {
         } else if (declared != null and l.value.kind == .record and (self.facts.table.view().isRecord(declared.?) or self.facts.table.desc(declared.?) == .map)) blk: {
             try self.checkArgAs(l.value, declared.?);
             break :blk self.facts.types[l.value.id];
-        } else try self.checkExprExpected(l.value, if (setExpression(l.value) or freshListPush(l.value)) declared else null);
+        } else try self.checkExprExpected(l.value, if (setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value)) declared else null);
         if (declared) |want| if (!(want == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
     }
 
@@ -10681,6 +10682,24 @@ const Checker = struct {
     }
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        if (!propagated and freshMapSet(e) and self.lookup("map") == null and !self.module_types[self.module].contains("map") and
+            (expected == null or self.facts.table.desc(expected.?) != .map)) {
+            try self.redundantParens(m.receiver, .postfix);
+            const key = try self.checkExpr(m.args[0]);
+            const value = try self.checkExpr(m.args[1]);
+            if (key == .poison or value == .poison) return .poison;
+            if (self.facts.table.isOpen(key) or self.facts.table.isOpen(value) or value == .unit or value == .null)
+                return self.unsupportedTypeExpr(e, "an unresolved map entry");
+            if (!mapKeyType(key)) {
+                const message = try self.diags.fmt("unsupported Map key type {s}", .{try self.typeName(key)});
+                try self.err("check.map-key", message, e.span, message);
+                return .poison;
+            }
+            const map = try self.facts.table.map(self.arena, key, value);
+            _ = try self.checkOperandExpected(m.receiver, map);
+            self.facts.builtins[e.id] = .map_set;
+            return map;
+        }
         if (!propagated and freshListPush(e)) {
             try self.redundantParens(m.receiver, .postfix);
             const list = if (expected != null and self.facts.table.desc(expected.?) == .list and !self.facts.table.isOpen(expected.?)) blk: {
@@ -11289,7 +11308,14 @@ const Checker = struct {
             return .poison;
         }
         try self.redundantParens(m.receiver, .postfix);
-        var receiver = try self.checkOperand(m.receiver);
+        var receiver = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
+        if (!propagated and m.args.len == 2 and std.mem.eql(u8, m.name, "set") and self.facts.table.desc(receiver) == .map and !self.facts.table.isOpen(receiver)) {
+            const map = self.facts.table.desc(receiver).map;
+            try self.checkConvertedArgument(m.args[0], map.key, .expression);
+            try self.checkConvertedArgument(m.args[1], map.value, .expression);
+            self.facts.builtins[e.id] = .map_set;
+            return receiver;
+        }
         if (receiver == .path and m.args.len != 0 and (std.mem.eql(u8, m.name, "lines") or std.mem.eql(u8, m.name, "bytes_lines") or std.mem.eql(u8, m.name, "read_lines"))) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
@@ -15437,7 +15463,7 @@ const Checker = struct {
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
         const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and view.isRecord(want)) or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
-            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child) or freshListPush(child);
+            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child) or freshListPush(child) or freshMapSet(child);
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);
@@ -18787,6 +18813,15 @@ fn setFromEmptyList(e: *const ast.Expr) bool {
     if (setConstructor(value) != .from) return false;
     const input = unparen(value.kind.method.args[0]);
     return input.kind == .list and input.kind.list.len == 0;
+}
+
+fn freshMapSet(e: *const ast.Expr) bool {
+    const expr = unparen(e);
+    if (expr.kind != .method) return false;
+    const method = expr.kind.method;
+    const input = unparen(method.receiver);
+    return input.kind == .method and isEmptyMapCall(input.kind.method) and
+        std.mem.eql(u8, method.name, "set") and method.args.len == 2 and method.named.len == 0;
 }
 
 fn freshListPush(e: *const ast.Expr) bool {
