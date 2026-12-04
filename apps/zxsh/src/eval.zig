@@ -5971,6 +5971,14 @@ const Machine = struct {
                 }
                 return null;
             },
+            .result, .typed_result => {
+                if (value == .result_ok) {
+                    const success = if (value.result_ok) |payload| payload.value else Slot.unit;
+                    const item = switch (view.desc(wanted)) { .result => |ty| ty, .typed_result => |result| result.item, else => unreachable };
+                    if (try self.valueSchemaFailure(success, item, path, depth + 1) == null) return null;
+                } else if (self.holds(value, wanted)) return null;
+                return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+            },
             .optional => |inner| if (value == .none) return null else return self.valueSchemaFailure(value, inner, path, depth + 1),
             else => if (self.holds(value, wanted)) return null else return .{ .path = try path.format(self.arena), .ty = wanted, .value = value },
         }
