@@ -7240,3 +7240,22 @@ test "inferred guarded Result fields retain nested completion and failures" {
         .rejected => |result| try testing.expect(result.diagnostics.len != 0),
     };
 }
+
+test "record value branches widen optional fields without changing aliases" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\type Options = {output: Str?, tries: Int}
+        \\pure apply(options: Options, key: Str, value: Str) -> Options {
+        \\  match key { "o" => {...options, output: value}, else => options }
+        \\}
+        \\let original: Options = {output: null, tries: 1}
+        \\var changed = apply(original, "o", "x")
+        \\assert changed.output == "x"
+        \\changed.output = null
+        \\assert original.output == null
+    ;
+    const program = try zxsh.prepare(state.allocator(), "record-match.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
