@@ -208,10 +208,18 @@ pub const Builtin = enum {
     path_name,
     path_basename,
     process_script_path,
+    env_path_value,
+    env_path_prepend,
+    env_path_append,
+    env_path_pop,
     env_get,
     env_get_or,
     path_read_text,
     path_read_bytes,
+    path_read_lines,
+    path_touch_from,
+    path_stream_lines,
+    path_stream_bytes,
     path_exists,
     path_is_dir,
     path_write,
@@ -791,6 +799,7 @@ pub const Facts = struct {
     delegated_streams: std.AutoHashMapUnmanaged(u32, DelegatedStream) = .empty,
     stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
+    expression_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     bound_stream_collections: std.AutoHashMapUnmanaged(u32, BoundStream) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     guard_failure_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
@@ -8543,8 +8552,8 @@ const Checker = struct {
                         return self.moduleMember(e, binding.ref.module, f.name);
                     };
                     if (std.mem.eql(u8, f.target.kind.name, "env") and std.mem.eql(u8, f.name, "PATH") and self.lookup("env") == null) {
-                        try self.unsupported(e.span, "`env.PATH`");
-                        return .poison;
+                        self.facts.builtins[e.id] = .env_path_value;
+                        return .env_path_list;
                     }
                 }
                 try self.redundantParens(f.target, .postfix);
@@ -10700,7 +10709,9 @@ const Checker = struct {
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
-                    if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
+            if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
+            if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
+            if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
                 const message = "named arguments require a statically checked callable signature";
                 try self.err("check.named-arg", message, m.named[0].span, message);
                 return .poison;
@@ -10855,6 +10866,11 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .postfix);
         var receiver = try self.checkOperand(m.receiver);
+        if (receiver == .path and m.args.len != 0 and (std.mem.eql(u8, m.name, "lines") or std.mem.eql(u8, m.name, "bytes_lines") or std.mem.eql(u8, m.name, "read_lines"))) {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+            return .poison;
+        }
         if (self.unknown_expressions.contains(unparen(m.receiver).id)) {
             for (m.args) |argument| _ = try self.checkExpr(argument);
             for (m.named) |argument| _ = try self.checkExpr(argument.value);
@@ -11054,6 +11070,7 @@ const Checker = struct {
             }
             return self.unsupportedTypeExpr(e, "a dynamic Proc call");
         }
+        if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
         if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
             for (m.args) |argument| {
                 if (argument.kind == .spread) return self.unsupportedTypeExpr(argument, "a splice in a dynamic Pure call");
@@ -11157,22 +11174,27 @@ const Checker = struct {
             try self.requireEffect(.fs, e.span, "method `lines` requires the `fs` effect");
             return self.facts.table.stream(self.arena, .str);
         }
-        if (receiver == .path and self.ctx.kind == .pure and !propagated and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "lines")) {
-            try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-            return self.facts.table.result(self.arena, try self.facts.table.stream(self.arena, .str));
+        if (receiver == .path and m.args.len == 0 and m.named.len == 0 and (std.mem.eql(u8, m.name, "lines") or std.mem.eql(u8, m.name, "bytes_lines"))) {
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+            const binary = std.mem.eql(u8, m.name, "bytes_lines");
+            const message = if (binary) "method `bytes_lines` requires the `fs` effect" else "method `lines` requires the `fs` effect";
+            try self.requireEffect(.fs, e.span, message);
+            self.facts.builtins[e.id] = if (binary) .path_stream_bytes else .path_stream_lines;
+            return self.facts.table.result(self.arena, try self.facts.table.stream(self.arena, if (binary) .bytes else .str));
         }
         if (receiver == .path and m.args.len == 0 and
-            (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "read_bytes") or std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")))
+            (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "read_bytes") or std.mem.eql(u8, m.name, "read_lines") or std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")))
         {
             if (self.ctx.kind == .pure) {
                 try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             }
-            try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+            try self.requireEffect(.fs, e.span, if (std.mem.eql(u8, m.name, "read_lines")) "method `read_lines` requires the `fs` effect" else "path operation requires the `fs` effect");
             const read_text = std.mem.eql(u8, m.name, "read_text");
             const read_bytes = std.mem.eql(u8, m.name, "read_bytes");
-            if (read_text or read_bytes) {
-                self.facts.builtins[e.id] = if (read_text) .path_read_text else .path_read_bytes;
-                const output: Type = if (read_text) .str else .bytes;
+            const read_lines = std.mem.eql(u8, m.name, "read_lines");
+            if (read_text or read_bytes or read_lines) {
+                self.facts.builtins[e.id] = if (read_text) .path_read_text else if (read_bytes) .path_read_bytes else .path_read_lines;
+                const output: Type = if (read_text) .str else if (read_bytes) .bytes else try self.facts.table.list(self.arena, .str);
                 if (!propagated) return self.facts.table.result(self.arena, output);
                 return output;
             }
@@ -11183,6 +11205,7 @@ const Checker = struct {
             }
             return .bool;
         }
+        if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
         if (receiver == .path and m.args.len == 1 and m.named.len == 0 and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
             const data = try self.checkExpr(m.args[0]);
             if (data != .str and data != .bytes and data != .poison) try self.mismatch(m.args[0].span, .str, data);
@@ -11240,6 +11263,47 @@ const Checker = struct {
         return .poison;
     }
 
+    fn pathTouchMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        if (m.args.len + m.named.len == 0) {
+            try self.err("check.arity", "missing required parameter `reference`", e.span, "missing required parameter `reference`");
+            return .poison;
+        }
+        if (m.args.len > 1) {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            try self.err("check.arity", "too many positional arguments", m.args[1].span, "too many positional arguments");
+            return .poison;
+        }
+        if (m.args.len + m.named.len != 1 or (m.named.len != 0 and !std.mem.eql(u8, m.named[0].name, "reference"))) return self.unsupportedTypeExpr(e, "these Path.touch_from arguments");
+        const argument = if (m.args.len != 0) m.args[0] else m.named[0].value;
+        const actual = try self.checkExpr(argument);
+        if (actual != .path and actual != .str and actual != .bytes and actual != .poison) try self.err("check.type-mismatch", "expected Path", argument.span, "expected Path");
+        if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+        try self.requireEffect(.fs, e.span, "method `touch_from` requires the `fs` effect");
+        self.facts.builtins[e.id] = .path_touch_from;
+        return self.facts.table.result(self.arena, .unit);
+    }
+
+    fn envPathMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+            const pop = std.mem.eql(u8, m.name, "pop");
+            const count = m.args.len + m.named.len;
+            if (count != @as(usize, if (pop) 0 else 1)) {
+                const at = if (m.args.len > 1 or (pop and m.args.len != 0)) m.args[if (pop) 0 else 1].span else e.span;
+                const message = if (count == 0) "incorrect function arity" else "too many positional arguments";
+                try self.err("check.arity", message, at, message);
+                return .poison;
+            }
+            if (!pop) {
+                if (m.named.len != 0 and !std.mem.eql(u8, m.named[0].name, "path")) return self.unsupportedTypeExpr(e, "this env.PATH named argument");
+                const argument = if (m.args.len != 0) m.args[0] else m.named[0].value;
+                const arg = try self.checkExpr(argument);
+                if (arg != .path and arg != .str and arg != .bytes and arg != .poison) try self.err("check.type-mismatch", "expected Path", argument.span, "expected Path");
+            }
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+            const message = try self.diags.fmt("method `{s}` requires the `env` effect", .{m.name});
+            try self.requireEffect(.env, e.span, message);
+            self.facts.builtins[e.id] = if (pop) .env_path_pop else if (std.mem.eql(u8, m.name, "prepend")) .env_path_prepend else .env_path_append;
+            return self.facts.table.result(self.arena, if (pop) .path else .unit);
+        }
     fn findMethodReceiver(self: *const Checker, receiver: Type) bool {
         const desc = self.facts.table.desc(receiver);
         return receiver == .str or receiver == .bytes or desc == .variable or desc == .optional;
@@ -13910,6 +13974,11 @@ const Checker = struct {
                 try self.requireResultPropagation(iterable.span, "`?` requires the `error` effect", null);
                 return self.facts.table.desc(desc.result).stream;
             }
+        }
+        if (stmt != null and !stmt.?.kind.@"for".pipeline and self.facts.table.desc(ty) == .stream) {
+            const item = self.facts.table.desc(ty).stream;
+            try self.facts.expression_stream_loops.put(self.arena, stmt.?, try self.facts.table.optional(self.arena, item));
+            return item;
         }
         if (self.isList(ty)) return self.itemOf(ty);
         if (stmt != null and !stmt.?.kind.@"for".pipeline) {
