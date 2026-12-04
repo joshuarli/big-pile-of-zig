@@ -733,6 +733,7 @@ const GenericCallEntry = struct {
 pub const PolyCall = struct { selector: Ref, alternative: GenericCall };
 
 const ScalarPatternBinding = struct { ref: Ref, field: u32 };
+const ScalarErrorFields = struct { variant: u32, bindings: []const BindingField, literals: []const u32 };
 
 pub const Facts = struct {
     types: []Type,
@@ -853,6 +854,7 @@ pub const Facts = struct {
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_error_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const u32) = .empty,
+    scalar_error_fields: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ScalarErrorFields) = .empty,
     scalar_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const ScalarPatternBinding) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
@@ -6652,10 +6654,27 @@ const Checker = struct {
             }
             const ordinal = errorVariantIndex(descriptor.error_family, pattern.kind.field.name) orelse return self.unsupported(pattern.span, "this error match pattern");
             try self.facts.scalar_error_variants.put(self.arena, pattern, @intCast(ordinal));
-            if (unguarded) covered[ordinal] = true;
+            if (arm.error_fields) |fields| {
+                const variant = descriptor.error_family.variants[ordinal];
+                var bindings: std.ArrayList(BindingField) = .empty;
+                if (!try self.bindVariantFields(pattern, variant, fields, &bindings)) return;
+                const literals = try self.arena.alloc(u32, arm.error_literals.len);
+                for (arm.error_literals, literals, 0..) |literal, *field_index, literal_index| {
+                    const index = for (variant.fields, 0..) |field, position| {
+                        if (std.mem.eql(u8, field.name, literal.name)) break position;
+                    } else return self.unsupported(literal.span, "this error field pattern");
+                    for (fields) |field| if (std.mem.eql(u8, field.name, literal.name)) return self.unsupported(literal.span, "duplicate error field patterns");
+                    for (arm.error_literals[0..literal_index]) |prior| if (std.mem.eql(u8, prior.name, literal.name)) return self.unsupported(literal.span, "duplicate error field patterns");
+                    field_index.* = @intCast(index);
+                    try self.mismatch(literal.value.span, variant.fields[index].ty, try self.checkExpr(literal.value));
+                }
+                try self.facts.scalar_error_fields.put(self.arena, arm, .{ .variant = @intCast(ordinal), .bindings = try bindings.toOwnedSlice(self.arena), .literals = literals });
+            }
+            if (unguarded and arm.error_literals.len == 0) covered[ordinal] = true;
             return;
         }
         if (descriptor == .enumeration) {
+            if (arm.error_fields != null) return self.unsupported(pattern.span, "this enum match pattern");
             const qualified: ?struct { target: *ast.Expr, name: []const u8 } = switch (pattern.kind) {
                 .field => |field| .{ .target = field.target, .name = field.name },
                 .method => |method| .{ .target = method.receiver, .name = method.name },

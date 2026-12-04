@@ -5263,6 +5263,28 @@ const Lowerer = struct {
                     const pattern = if (variant != null or facets != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
                     const error_variant = if (facets) |items| items[pattern_index] else if (pattern) |value| self.facts.scalar_error_variants.get(value) else null;
                     const ordinal = variant orelse (if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null) orelse error_variant;
+                    if (self.facts.scalar_error_fields.get(arm)) |fields| if (fields.literals.len != 0) {
+                        const failures = try self.arena.alloc(u32, fields.literals.len + 1);
+                        var count: usize = 0;
+                        const tag_matches = try self.temp(.bool);
+                        try self.emit(.{ .op = .is_error_variant, .a = tag_matches, .b = subject, .c = fields.variant });
+                        failures[count] = self.here();
+                        count += 1;
+                        try self.emit(.{ .op = .branch, .a = tag_matches, .b = self.here() + 1 });
+                        const family = self.facts.table.desc(self.typeOf(match.subject)).error_family;
+                        for (arm.error_literals, fields.literals) |literal, field_index| {
+                            const field = try self.temp(family.variants[fields.variant].fields[field_index].ty);
+                            try self.emit(.{ .op = .error_field, .a = field, .b = subject, .c = field_index, .d = fields.variant });
+                            const equal = try self.compare(.eq, field, try self.expr(literal.value), literal.span);
+                            failures[count] = self.here();
+                            count += 1;
+                            try self.emit(.{ .op = .branch, .a = equal, .b = self.here() + 1 });
+                        }
+                        test_at.* = self.here();
+                        try self.emit(.{ .op = .jump });
+                        for (failures[0..count]) |failed| self.body.items[failed].c = self.here();
+                        continue;
+                    };
                     if (ordinal != null and pattern != null and (pattern.?.kind == .call or pattern.?.kind == .method)) {
                         const args = if (pattern.?.kind == .call) pattern.?.kind.call.args else pattern.?.kind.method.args;
                         const failures = try self.arena.alloc(u32, args.len + 1);
@@ -5303,6 +5325,13 @@ const Lowerer = struct {
                 break :test_patterns skip;
             } else null;
             if (self.facts.scalar_match_bindings.get(arm)) |ref| try self.write(ref, subject);
+            if (self.facts.scalar_error_fields.get(arm)) |fields| {
+                for (fields.bindings) |binding| if (binding.ref) |ref| {
+                    const field = try self.temp(binding.ty);
+                    try self.emit(.{ .op = .error_field, .a = field, .b = subject, .c = binding.index, .d = fields.variant });
+                    try self.write(ref, field);
+                };
+            }
             if (self.facts.scalar_pattern_bindings.get(arm)) |bindings| {
                 const ordinal = self.facts.scalar_pattern_variants.get(arm.pattern.?).?;
                 const enumeration = self.facts.table.desc(self.typeOf(match.subject)).enumeration;
