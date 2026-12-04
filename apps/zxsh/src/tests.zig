@@ -781,6 +781,46 @@ test "verified module exports retain callable signatures" {
     try testing.expect((try verify.verify(arena, program)) == .failed);
 }
 
+test "a dynamic module exports a function alias under the alias name" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\##! A module.
+        \\pure render(value: Str, prefix: Str = "label:") -> Str { prefix + value }
+        \\let base = 3
+        \\## A public alias.
+        \\export let format = render
+        \\
+    ;
+    const loaded = try zxsh.loader.alone(arena, "module.xsh", text);
+    var program = switch (try zxsh.prepareLoaded(arena, loaded, .module)) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(@as(usize, 1), program.exports.len);
+    const exported = program.exports[0];
+    try testing.expectEqualStrings("format", exported.name);
+    try testing.expect(exported.kind == .callable);
+    try testing.expectEqualStrings("prefix", exported.parameter_names[1]);
+    try testing.expect(exported.parameter_defaults[1]);
+    const corrupt = try arena.dupe(ir.ModuleExport, program.exports);
+    corrupt[0].function = @intCast(program.functions.len);
+    program.exports = corrupt;
+    try testing.expect((try verify.verify(arena, program)) == .failed);
+    const copied = try zxsh.loader.alone(arena, "module.xsh",
+        \\##! A module.
+        \\let base = 3
+        \\## A public copy.
+        \\export let copy = base
+        \\
+    );
+    switch (try zxsh.prepareLoaded(arena, copied, .module)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+    }
+}
+
 test "verified module callable cannot invoke a different method" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -3299,6 +3339,297 @@ test "closed callable target is read before its argument effects" {
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("11\n21\n", ran.stdout);
+}
+
+test "returned and stored function values keep their declaration at each call" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const generic = try runCounted(arena,
+        \\let marker = "capture:"
+        \\pure attach(value) { {marker: marker, value: value} }
+        \\let operation = attach
+        \\pure factory() { operation }
+        \\let make = factory()
+        \\let integer = make(42)
+        \\let text = make("demo")
+        \\print f"{integer.marker}{integer.value} {text.value}"
+        \\pure identity(value) { value }
+        \\proc choose(flag) {
+        \\  if flag { return identity }
+        \\  return identity
+        \\}
+        \\let chosen = choose(true)?
+        \\let number: Int = chosen(7)
+        \\let word: Str = chosen("seven")
+        \\print $number $word
+        \\pure increment(value: Int) -> Int { value + 1 }
+        \\proc ground() { return increment }
+        \\let next = ground()?
+        \\print ${next(value: 41)}
+        \\let operations = {copy: identity}
+        \\print ${operations.copy(3)} ${operations.copy("three")}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), generic.status);
+    try testing.expectEqualStrings("capture:42 demo\n7 seven\n42\n3 three\n", generic.stdout);
+    try testing.expectEqual(@as(u64, 0), generic.stats.live_bytes);
+    try expectFirstCode(arena,
+        \\var shared = {items: [0]}
+        \\proc remember(value) {
+        \\  shared.items = shared.items.push(value)
+        \\  value
+        \\}
+        \\proc factory() { return remember }
+        \\let captured = factory()?
+        \\let text = captured("demo")
+        \\
+    , "check.type-mismatch");
+    try expectFirstCode(arena,
+        \\pure inc(value: Int) -> Int { value + 1 }
+        \\let r = {copy: inc}
+        \\print ${r.copy(2)}
+        \\
+    , "check.unknown-method");
+    switch (try zxsh.prepare(arena, "t.xsh",
+        \\proc read_value(value = env.get_or("NAME", "fallback")?) [env, error] -> Result[Str] { Ok(value) }
+        \\proc retain(callback) { callback }
+        \\proc denied() [error] -> Result[Str] {
+        \\  let callback = retain(read_value)?
+        \\  callback()
+        \\}
+        \\
+    , .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("check.effect-violation", r.diagnostics[0].code);
+            try testing.expectEqualStrings("effect `env` required by `callback` is not in caller's declared effects", r.diagnostics[0].message);
+            try testing.expectEqualStrings("call chain: denied -> callback", r.diagnostics[0].note.?);
+        },
+    }
+}
+
+test "closed callables travel through declared returns and Result successes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\type Renderer = pure(value: Int) -> Int
+        \\type Remember = proc(value: Int) -> Result[Int]
+        \\var shared = {items: [0]}
+        \\pure defaulted(value: Int = 1) -> Int { value * 2 }
+        \\pure triple(value: Int) -> Int { value * 3 }
+        \\pure renderer() -> Renderer { defaulted }
+        \\proc remember(value: Int) -> Result[Int] {
+        \\  shared.items = shared.items.push(value)
+        \\  Ok(value)
+        \\}
+        \\proc keeper() -> Result[Remember] { Ok(remember) }
+        \\proc factory(flag: Bool) -> Result[Renderer] {
+        \\  if flag { return defaulted }
+        \\  fail "no renderer"
+        \\}
+        \\let selected = renderer()
+        \\print ${selected(value: 3)}
+        \\let found = factory(true)?
+        \\let fallback = factory(false) ?? triple
+        \\print $found(4) $fallback(4)
+        \\let stored = keeper()?
+        \\let kept = stored(42)?
+        \\print $kept ${shared.items.len()}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("6\n8 12\n42 2\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    switch (try zxsh.prepare(arena, "t.xsh",
+        \\type Renderer = pure(value: Int) -> Int
+        \\type Timed = proc(items: List[Int]) [time] -> Int
+        \\pure wrong(item: Int) -> Int { 1 }
+        \\proc reader(items: List[Int]) [env] -> Int { 1 }
+        \\pure renderer() -> Renderer { wrong }
+        \\proc timed() -> Result[Timed] { Ok(reader) }
+        \\
+    , .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
+            try testing.expectEqualStrings("`wrong` does not fit `pure(value: Int) [] -> Int`: parameter 1 is named `item`, expected `value`", r.diagnostics[0].message);
+            try testing.expectEqualStrings("`reader` does not fit `proc(items: List[Int]) [time] -> Int`: it requires the `env` effect, which `[time]` does not allow", r.diagnostics[1].message);
+        },
+    }
+    const prefix =
+        \\type Renderer = pure(value: Int) -> Int
+        \\pure double(value: Int) -> Int { value * 2 }
+        \\
+    ;
+    for ([_][]const u8{
+        "let held: Renderer = double\nlet erased: Any = held\n",
+        "proc factory() -> Result[Renderer] { Ok(double) }\nlet erased: Any = factory()\n",
+        "proc factory() -> Result[Renderer?] { Ok(double) }\n",
+    }) |tail| try expectRefusedSource(arena, try std.mem.concat(arena, u8, &.{ prefix, tail }));
+}
+
+test "record fields hold closed callables and erased Pure handles" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\type Scale = pure(value: Int) -> Int
+        \\type Reader = proc(name: Str) [io] -> Str
+        \\type Holder = {op: Scale, read: Reader, handle: Pure, label: Str}
+        \\pure first(value: Int) -> Int { value + 1 }
+        \\pure second(value: Int) -> Int { value + 2 }
+        \\pure answer() -> Int { 42 }
+        \\proc fetch(name: Str) [io] -> Str { print f"got {name}"; name }
+        \\proc argument() [io] -> Str { print "argument"; "A" }
+        \\var holder: Holder = {op: first, read: fetch, handle: answer, label: "start"}
+        \\pure scaled(value: Int) -> Int { holder.op(value) }
+        \\proc replace() [] -> Unit {
+        \\  holder.op = second
+        \\  holder.handle = first
+        \\}
+        \\print ${scaled(40)} ${holder.read(argument())}
+        \\replace()
+        \\print ${scaled(40)} ${holder.read(name: "B")} ${holder.handle.call(1).require(Int)?}
+        \\let maybe: Pure? = answer
+        \\if let present = maybe { print ${present.call().require(Int)?} }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("argument\ngot A\n41 A\ngot B\n42 B 2\n42\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const prefix =
+        \\type Reader = proc(name: Str) [io] -> Str
+        \\type Unchecked = proc(name: Str) -> Str
+        \\type State = {read: Reader, raw: Unchecked}
+        \\proc fetch(name: Str) [io] -> Str { name }
+        \\proc plain(name: Str) -> Str { name }
+        \\let state: State = {read: fetch, raw: plain}
+        \\pure answer() -> Int { 42 }
+        \\let handle: Pure = answer
+        \\
+    ;
+    const cases = [_]struct { tail: []const u8, code: []const u8, message: []const u8 }{
+        .{ .tail = "proc quiet() [] -> Str { state.read(\"x\") }\n", .code = "check.effect-violation", .message = "effect `io` required by `read` is not in caller's declared effects" },
+        .{ .tail = "proc unknown() [] -> Str { state.raw(\"x\") }\n", .code = "check.effect-violation", .message = "callable `raw` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration" },
+        .{ .tail = "let direct = handle()\n", .code = "check.unresolved-call", .message = "unresolved pure function call `handle`" },
+    };
+    for (cases) |case| switch (try zxsh.prepare(arena, "t.xsh", try std.mem.concat(arena, u8, &.{ prefix, case.tail }), .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings(case.code, r.diagnostics[0].code);
+            try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
+        },
+    };
+    try expectRefusedSource(arena,
+        \\type Scale = pure(value: Int) -> Int
+        \\type Holder = {op: Scale?, label: Str}
+        \\
+    );
+}
+
+test "a value if selects between callables of one contract" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure increment(value: Int) -> Int { value + 1 }
+        \\pure decrement(value: Int) -> Int { value - 1 }
+        \\pure identity(value) { value }
+        \\pure other(value) { value }
+        \\let flag = false
+        \\let closed = if flag {
+        \\  let candidate = increment
+        \\  candidate
+        \\} else {
+        \\  let candidate = decrement
+        \\  candidate
+        \\}
+        \\let up = increment
+        \\let down = decrement
+        \\let aliased = if true { up } else { down }
+        \\let first = identity
+        \\let spare = other
+        \\let generic = if flag { first } else { spare }
+        \\print ${closed(value: 3)} ${aliased(3)} ${generic(42)} ${generic("x")}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2 4 42 x\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectRefusedSource(arena,
+        \\pure increment(value: Int) -> Int { value + 1 }
+        \\pure other(item: Int) -> Int { item - 1 }
+        \\let up = increment
+        \\let down = other
+        \\let selected = if true { up } else { down }
+        \\
+    );
+}
+
+test "nested generic selections keep every branch target" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure one(value) { [value] }
+        \\pure two(value) { [value, value] }
+        \\pure three(value) { [value, value, value] }
+        \\let a = one
+        \\let b = two
+        \\let c = three
+        \\let yes = true
+        \\let no = false
+        \\let inner = if no { a } else { b }
+        \\let outer = if yes { inner } else { c }
+        \\let other = if no { inner } else { c }
+        \\let first = if yes { a } else { inner }
+        \\let copied = outer
+        \\print ${inner(1).len()} ${outer(1).len()} ${other("x").len()} ${first(1).len()} ${copied("y").len()}
+        \\proc pick(flag) {
+        \\  let local = if flag { inner } else { c }
+        \\  local(5).len()
+        \\}
+        \\print ${pick(true)?} ${pick(false)?}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2 2 3 1 2\n2 3\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "an error fallback block on an inferred value is refused, not rejected" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectRefusedSource(state.allocator(),
+        \\pure handled(value, backup) { value ?? { |error| backup } }
+        \\let failure: Result[Int, Str] = Err("failure")
+        \\assert handled(failure, 9) == 9
+        \\
+    );
+}
+
+test "a function value is refused where its declaration would be lost" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const prefix =
+        \\pure inc(value: Int) -> Int { value + 1 }
+        \\pure dec(value: Int) -> Int { value - 1 }
+        \\pure up() { inc }
+        \\pure down() { dec }
+        \\let a = up()
+        \\let b = down()
+        \\
+    ;
+    for ([_][]const u8{
+        "let listed = [a]\n",
+        "let keyed = {[\"k\"]: a}\n",
+        "let both = [a, b]\n",
+        "let same = a == b\n",
+        "pure wrap(value) { [value] }\nlet wrapped = wrap(a)\n",
+    }) |tail| try expectRefusedSource(arena, try std.mem.concat(arena, u8, &.{ prefix, tail }));
 }
 
 test "enum payload values preserve identity and aliases" {

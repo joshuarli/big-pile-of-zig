@@ -3,6 +3,7 @@
 //! a compound type's components always have smaller indexes than it does.
 
 const std = @import("std");
+const Effect = @import("ast.zig").Effect;
 
 pub const Type = enum(u32) {
     unit,
@@ -175,6 +176,8 @@ pub const RuntimeDesc = union(enum) {
 
 /// The descriptor of each predefined type, by index.
 const predefined: [Type.builtin_count]Desc = @splat(.scalar);
+/// The index of the first compound type in every table.
+pub const first_compound: usize = predefined.len;
 
 /// Every allocation a table makes, descriptors and the field and member
 /// slices inside them, comes from the arena passed to its methods; the
@@ -540,7 +543,14 @@ fn ViewFor(comptime Descriptor: type) type {
     pub fn malformed(self: Self) ?[]const u8 {
         if (self.descs.len < predefined.len) return "the type table lacks the predefined types";
         for (self.descs[0..predefined.len]) |d| if (d != .scalar) return "a predefined type is not scalar";
-        for (self.descs[predefined.len..], predefined.len..) |d, i| {
+        return self.malformedFrom(predefined.len);
+    }
+
+    /// The first problem `malformed` reports among the compound types from
+    /// index `start` on; assert `start` is past the predefined types.
+    pub fn malformedFrom(self: Self, start: usize) ?[]const u8 {
+        std.debug.assert(start >= predefined.len);
+        for (self.descs[start..], start..) |d, i| {
             const earlier = struct {
                 fn check(t: Type, at: usize) bool {
                     return @intFromEnum(t) < at and t != .poison;
@@ -579,7 +589,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         for (e.variants[0..vi]) |prior| if (std.mem.eql(u8, variant, prior)) return "a repeated enum variant";
                     }
                 },
-                .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .function_ref or self.descs[@intFromEnum(t)] == .failure or self.descs[@intFromEnum(t)] == .callable or (self.descs[@intFromEnum(t)] == .optional and self.desc(self.descs[@intFromEnum(t)].optional) == .callable)) return "a result of an invalid type",
+                .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .failure or (self.descs[@intFromEnum(t)] == .optional and self.desc(self.descs[@intFromEnum(t)].optional) == .callable)) return "a result of an invalid type",
                 .typed_result => |r| {
                     if (!earlier(r.item, i) or !earlier(r.failure, i) or
                         (r.failure != .str and self.descs[@intFromEnum(r.failure)] != .error_family and
@@ -615,7 +625,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .record => |fields| for (fields, 0..) |f, fi| {
-                    if (!earlier(f.ty, i) or f.ty == .unit or self.isOpaqueReference(f.ty)) return "a record field of an invalid type";
+                    if (!earlier(f.ty, i) or f.ty == .unit or (self.isOpaqueReference(f.ty) and self.desc(f.ty) != .function_ref and self.desc(f.ty) != .callable)) return "a record field of an invalid type";
                     if (fi != 0 and std.mem.order(u8, fields[fi - 1].name, f.name) != .lt) return "record fields are not sorted and unique";
                 },
                 .@"union" => |members| {
@@ -1015,7 +1025,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn formatWithFamilyNames(self: Self, w: *std.Io.Writer, t: Type, names: ?struct { current: u32, modules: []const []const u8 }) std.Io.Writer.Error!void {
-        const Part = union(enum) { ty: Type, text: []const u8, byte: u8 };
+        const Part = union(enum) { ty: Type, text: []const u8, byte: u8, effects: u8 };
         var nodes: usize = 1;
         for ([_][]const Descriptor{ self.descs, self.open_descs }) |descs| {
             for (descs) |desc_item| {
@@ -1023,6 +1033,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 const children = switch (asDesc(desc_item)) {
                     .record => |fields| fields.len,
                     .@"union" => |members| members.len,
+                    .callable => |signature| signature.params.len + 1,
                     else => 0,
                 };
                 nodes = std.math.add(usize, nodes, children) catch return error.WriteFailed;
@@ -1039,6 +1050,10 @@ fn ViewFor(comptime Descriptor: type) type {
             switch (part) {
                 .text => |text| try w.writeAll(text),
                 .byte => |byte| try w.writeByte(byte),
+                .effects => |effects| {
+                    try w.writeByte(' ');
+                    try writeEffects(w, effects);
+                },
                 .ty => |ty| {
                     const scalar: ?[]const u8 = switch (ty) {
                         .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
@@ -1061,7 +1076,24 @@ fn ViewFor(comptime Descriptor: type) type {
                         .failure => try w.writeAll("Error"),
                         .variable => try w.writeAll("<type needs an annotation>"),
                         .module_handle, .loaded_module => try w.writeAll("Module"),
-                        .function_ref, .module_callable, .callable => try w.writeAll("callable"),
+                        .function_ref, .module_callable => try w.writeAll("callable"),
+                        .callable => |signature| {
+                            try w.writeAll(if (signature.pure) "pure(" else "proc(");
+                            pending.append(allocator, .{ .ty = signature.ret }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .text = " -> " }) catch return error.WriteFailed;
+                            if (signature.pure) {
+                                pending.append(allocator, .{ .effects = 0 }) catch return error.WriteFailed;
+                            } else if (signature.effects) |effects| pending.append(allocator, .{ .effects = effects }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .byte = ')' }) catch return error.WriteFailed;
+                            var i = signature.params.len;
+                            while (i > 0) {
+                                i -= 1;
+                                pending.append(allocator, .{ .ty = signature.params[i].ty }) catch return error.WriteFailed;
+                                pending.append(allocator, .{ .text = ": " }) catch return error.WriteFailed;
+                                pending.append(allocator, .{ .text = signature.params[i].name }) catch return error.WriteFailed;
+                                if (i != 0) pending.append(allocator, .{ .text = ", " }) catch return error.WriteFailed;
+                            }
+                        },
                         .enumeration => |e| try w.writeAll(e.name),
                         .error_family => |e| {
                             if (names) |context| if (e.module) |module| if (module != context.current) {
@@ -1138,6 +1170,19 @@ fn ViewFor(comptime Descriptor: type) type {
         return out.written();
     }
     };
+}
+
+/// XSH's spelling of a callable effect set, such as `[env, time]`.
+pub fn writeEffects(w: *std.Io.Writer, effects: u8) std.Io.Writer.Error!void {
+    try w.writeByte('[');
+    var first = true;
+    for (std.meta.tags(Effect)) |effect| {
+        if ((effects & (@as(u8, 1) << @intFromEnum(effect))) == 0) continue;
+        if (!first) try w.writeAll(", ");
+        first = false;
+        try w.writeAll(@tagName(effect));
+    }
+    try w.writeByte(']');
 }
 
 pub const View = ViewFor(Desc);
