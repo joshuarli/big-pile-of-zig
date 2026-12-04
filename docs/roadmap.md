@@ -2,7 +2,7 @@
 
 ## Status
 
-Active 2026-12-04 in Z2 language and ownership. To continue, say “resume the roadmap”. Start with `todo list --json`, then `git fetch origin`.
+Winding down 2026-12-04 in Z2 language and ownership: running lanes finish and integrate, and nothing new starts.
 Main (`9d3744b5`) holds the combined language candidate, its review repairs, shape-stage methods, call keys, `as Int`/`as UInt`, `Result[Bool]` conditions, deferred-call failures as the proc's own Err, and compound map assignment. On native macOS arm64 at ReleaseFast the last lane passed the app suite (399 tests), check, lint, 60 controls, 2,502/2,502 selected pairs and the native ratchet with 0 differ. XSH stays at `389b6ab57` and the foundation oracle at `88c37ad65`.
 The explicit Z2 gate is open at 768/856 original IDs and 111/130 complete files. The native ratchet holds 1,055 IDs with none lost. Merges no longer wait on full serial requalification; each lane lands after its own app suite, check, lint and parity pass. A ReleaseSafe build panics on an exported unresolved generic value (BPOZ-157). Linux arm64 and Z0 receipts for the current main are pending; earlier Linux receipts are in the [platform receipts](../apps/zxsh/README.md#verification).
 Next Z2 slices, closest to done first: the `match` expression (it refuses the last two `handled-error-tracebacks.xsh` tests), then the files with one remaining frontier gap. `core/lib/sys_source.xsh` and `system_report.xsh` still report hard check errors and block the imported-pure files.
