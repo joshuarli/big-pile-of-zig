@@ -7190,3 +7190,24 @@ test "inferred record copies retain shape and reject invalid stores" {
         .rejected => |diagnostics| try testing.expect(diagnostics.diagnostics.len != 0),
     };
 }
+
+test "inferred null guarded projections close only branch-local types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\pure selected(value) -> Bool { if value != null { value.x == "hi" } else { false } }
+        \\type Input = {x: Str?}
+        \\let value: Input? = {x: "hi"}
+        \\assert selected(value)
+        \\assert !selected(null)
+    ;
+    const program = try zxsh.prepare(arena, "guard.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    const escaping = "pure selected(value) { if value != null { value.x } else { \"fallback\" } }\nprint \"before\"\nlet _ = selected(null)\n";
+    switch (try zxsh.prepare(arena, "escaping.xsh", escaping, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+    }
+}
