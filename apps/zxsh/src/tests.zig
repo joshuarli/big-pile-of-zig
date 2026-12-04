@@ -7569,3 +7569,68 @@ test "inferred indexed values assigned to optional locals release allocations" {
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+test "bytes and path membership preserve type checks and verifier contracts" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\let flag = true
+        \\assert b"bc" in b"abcd".slice(1, length: 2)
+        \\assert b"" in b""
+        \\assert b"x" not in b"abc"
+        \\assert p"foo" in p"foobar"
+        \\assert "bar" in p"foobar"
+        \\assert "z" not in p"foobar"
+    ;
+    const program = try prepared(arena, source);
+    const status, _ = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 0), status);
+    const invalid = [_]struct { source: []const u8, code: []const u8 }{
+        .{ .source = "let x = 1 in b\"abc\"\n", .code = "check.type-mismatch" },
+        .{ .source = "let x = b\"a\" in p\"abc\"\n", .code = "check.membership-type" },
+    };
+    for (invalid) |case| {
+        switch (try zxsh.prepare(arena, "invalid.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| try testing.expectEqualStrings(case.code, result.diagnostics[0].code),
+        }
+    }
+    var modified = try Mutable.init(arena, program);
+    const contains = modified.find(0, .contains);
+    modified.code[contains].b = modified.code[modified.find(0, .const_bool)].a;
+    try expectRejected(arena, modified.program(), "contains of a non-Bytes in Bytes");
+}
+
+test "unsupported return types do not produce cascading missing return diagnostics" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    switch (try zxsh.prepare(arena, "invalid.xsh", "proc fail() -> Result[Unit, ProcessError] { assert false }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+        },
+    }
+}
+
+test "assertion diagnostics bound record field rendering" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const field = try arena.alloc(u8, 10000);
+    @memset(field, 'a');
+    const text = try std.fmt.allocPrint(arena, "let actual = {{{s}: null}}\nassert \"missing\" in actual\n", .{field});
+    const p = try prepared(arena, text);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
+        .executable = "zxsh", .args = &.{}, .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", text),
+    }, p);
+    try testing.expectEqual(@as(u8, 3), status);
+    try testing.expect(err.written().len < 4096);
+    try testing.expect(std.mem.indexOf(u8, err.written(), "aaaaaaaaaa") != null);
+}
