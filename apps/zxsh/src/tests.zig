@@ -5744,6 +5744,45 @@ test "the verifier rejects an untyped error propagating into a typed Result" {
     try expectRejected(arena, m.program(), "untyped error cannot propagate to a typed return");
 }
 
+test "a type view stays valid while later types are interned" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var table = try types.Table.init(arena);
+    const family = try table.errorFamily(arena, .{ .module = 0, .name = "Trouble", .variants = &.{.{ .name = "Bad", .fields = &.{.{ .name = "code", .ty = .int }} }} });
+    const closed = try table.list(arena, family);
+    const open = try table.variable(arena, 0);
+    const view = table.view();
+    var nested: types.Type = .int;
+    for (1..200) |id| {
+        _ = try arena.create(u64);
+        _ = try table.list(arena, try table.variable(arena, @intCast(id)));
+        nested = try table.list(arena, nested);
+    }
+    try testing.expectEqual(family, view.item(closed));
+    try testing.expect(view.containsTypedError(closed));
+    try testing.expectEqual(@as(u32, 0), view.desc(open).variable);
+    try testing.expect(!view.containsTypedError(open));
+}
+
+test "an exported value built from an unresolved generic call is rejected in its module" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\##! State with an unresolved result.
+        \\## Return the input unchanged.
+        \\export pure keep(value) { value }
+        \\## The exported result.
+        \\export let value = keep([])
+        \\print $value.len()
+        \\
+    ;
+    const result = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+    try testing.expect(result == .rejected);
+    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+    try testing.expectEqualStrings("check.local-inference", result.rejected.diagnostics[0].code);
+}
+
 test "typed error detection stays linear on shared type graphs" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
