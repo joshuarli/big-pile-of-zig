@@ -8370,3 +8370,54 @@ test "generic integer indexing specializes lists and maps with checked keys" {
     modified.code[operation].c = 1;
     try expectRejected(arena, modified.program(), "bad map lookup");
 }
+
+test "inferred pure nominal failures join plain completions" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error Failure = Bad
+        \\type Row = {value: Int}
+        \\pure integer(failed: Bool) { return Err(Failure.Bad()) when failed; 7 }
+        \\pure text(failed: Bool) { return "kept" unless failed; Err(Failure.Bad()) }
+        \\pure row(failed: Bool) { return Err(Failure.Bad()) when failed; {value: 7} }
+        \\let a: Result[Int, Failure] = integer(false)
+        \\let b: Result[Str, Failure] = text(false)
+        \\let c: Result[Row, Failure] = row(false)
+        \\assert a == Ok(7)
+        \\assert b == Ok("kept")
+        \\assert c == Ok({value: 7})
+        \\assert integer(true) is Err(_)
+        \\assert text(true) is Err(_)
+        \\assert row(true) is Err(_)
+        \\error Detail = Bad(message: Str)
+        \\pure detailed(failed: Bool) { return Err(Detail.Bad(message: "detail")) when failed; 42 }
+        \\if let Err(value) = detailed(true) { assert value.message == "detail" } else { assert false }
+    ;
+    const program = try zxsh.prepare(state.allocator(), "completion.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    const invalid = [_][]const u8{
+        "error Failure = Bad\npure failure() { return Err(Failure.Bad()) }\nprint \"before\"\nlet _ = failure()\n",
+        "error First = Bad\nerror Second = Bad\npure mixed(flag: Bool) { return Err(First.Bad()) when flag; Err(Second.Bad()) }\nprint \"before\"\nlet _ = mixed(true)\n",
+        "pure mixed(flag: Bool) { if flag { Ok(1) } else { 1 } }\nprint \"before\"\nlet _ = mixed(true)\n",
+    };
+    for (invalid) |text_source| switch (try zxsh.prepare(state.allocator(), "invalid.xsh", text_source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+    };
+    const generic = "error Failure = Bad\npure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; value }\nprint \"before\"\n";
+    switch (try zxsh.prepare(state.allocator(), "generic.xsh", generic, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code),
+    }
+    const generic_list = "error Failure = Bad\npure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; [value] }\nprint \"before\"\nlet _ = choose(false, 7)\n";
+    switch (try zxsh.prepare(state.allocator(), "generic-list.xsh", generic_list, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code),
+    }
+    const generic_field = "error Failure = Bad\npure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; value.x }\nprint \"before\"\nlet _ = choose(false, {x: 7})\n";
+    switch (try zxsh.prepare(state.allocator(), "generic-field.xsh", generic_field, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code),
+    }
+}

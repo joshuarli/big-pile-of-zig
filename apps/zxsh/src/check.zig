@@ -1120,6 +1120,7 @@ const Context = struct {
     inferred_failure: ?InferredFailure = null,
     inferred_nominal_failure: ?Type = null,
     inferred_returns: std.ArrayList(InferredReturnCandidate) = .empty,
+    inferred_pure_error_items: std.ArrayList(Type) = .empty,
     inferred_pure_propagations: std.ArrayList(Span) = .empty,
     callback_failure: ?Type = null,
     inferred_guarded_result: bool = false,
@@ -1191,6 +1192,7 @@ const Checker = struct {
     inference_conflicts: std.ArrayList(Span) = .empty,
     origins: ?*OriginChecks = null,
     depth_refused: bool = false,
+    inferred_pure_compact_limit: ?Span = null,
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     const_default_module: ?u32 = null,
@@ -1439,6 +1441,10 @@ const Checker = struct {
         try self.checkEffects();
         try self.validateEmptyCallArguments();
         if (!self.diags.has()) try self.checkPureHandleContracts();
+        if (!self.diags.has()) if (self.inferred_pure_compact_limit) |span| {
+            const message = "this function cannot be compiled yet: generic body is outside the supported parameter projection path";
+            try self.err("compact.indexed-build", message, span, message);
+        };
         if (!self.diags.has()) try self.closeInstances();
     }
 
@@ -4658,6 +4664,26 @@ const Checker = struct {
         try self.checkBody(func.body, info.ret);
         if (self.ctx.inferred_pure) {
             try self.validateInferredPureReturns(func);
+            for (self.ctx.inferred_pure_error_items.items) |item| {
+                const root = self.solver.resolve(item);
+                var variables: std.ArrayList(Type) = .empty;
+                try self.solver.collect(root, &variables);
+                const from_parameter = found: {
+                    for (variables.items) |variable| {
+                        for (info.params) |parameter| if (self.solver.occurs(variable, parameter)) break :found true;
+                        for (info.projection_requirements.items) |requirement| {
+                            if (self.solver.occurs(variable, requirement.types.field_type)) break :found true;
+                        }
+                    }
+                    break :found false;
+                };
+                if (from_parameter) {
+                    if (self.inferred_pure_compact_limit == null or func.body.span.start < self.inferred_pure_compact_limit.?.start) {
+                        self.inferred_pure_compact_limit = func.body.span;
+                    }
+                    break;
+                }
+            }
             const inferred = self.solver.resolve(self.ctx.inferred_type orelse .unit);
             if (inferred != .poison and self.facts.table.desc(inferred) != .result) {
                 const message = "propagation requires a Result return determined by the body; declare a return annotation";
@@ -5316,6 +5342,19 @@ const Checker = struct {
     fn joinCompletions(self: *Checker, first: Type, second: Type, span: Span) error{OutOfMemory}!Type {
         const a = self.facts.table.desc(first);
         const b = self.facts.table.desc(second);
+        if (self.ctx.inferred_pure and ((a == .result or a == .typed_result) != (b == .result or b == .typed_result))) {
+            const wrapper = if (a == .result or a == .typed_result) a else b;
+            const plain = if (a == .result or a == .typed_result) second else first;
+            const item = if (wrapper == .result) wrapper.result else wrapper.typed_result.item;
+            const owned = for (self.ctx.inferred_pure_error_items.items) |error_item| {
+                if (self.solver.resolve(error_item) == self.solver.resolve(item)) break true;
+            } else false;
+            if (owned) {
+                const joined = try self.joinReturnTypes(item, plain, span);
+                if (joined == .poison) return .poison;
+                return if (wrapper == .result) self.facts.table.result(self.arena, joined) else self.facts.table.typedResult(self.arena, joined, wrapper.typed_result.failure);
+            }
+        }
         if (self.ctx.inferred_pure and (a == .result or a == .typed_result) and (b == .result or b == .typed_result)) {
             const first_item = if (a == .result) a.result else a.typed_result.item;
             const second_item = if (b == .result) b.result else b.typed_result.item;
@@ -13613,7 +13652,9 @@ const Checker = struct {
     }
 
     fn checkValueExpression(self: *Checker, expression: *const ast.Expr, position: ValuePosition) error{OutOfMemory}!Type {
-        if (position != .proc_completion) return self.checkExpr(expression);
+        const value = unparen(expression);
+        const inferred_error_tail = self.ctx.inferred_pure and self.ctx.inferred_type != null and value.kind == .call and std.mem.eql(u8, value.kind.call.callee, "Err");
+        if (position != .proc_completion and !inferred_error_tail) return self.checkExpr(expression);
         const saved_tail = self.ctx.callback_tail;
         self.ctx.callback_tail = unparen(expression).id;
         defer self.ctx.callback_tail = saved_tail;
@@ -15300,20 +15341,22 @@ const Checker = struct {
                 const payload = try self.checkExpr(call.args[0]);
                 if (payload == .poison) return .poison;
                 const existing_failure = self.facts.table.desc(payload) == .failure;
-                if (self.ctx.inferred_pure and !existing_failure and payload != .str) {
+                const nominal_failure = self.facts.table.desc(payload) == .error_family;
+                if (self.ctx.inferred_pure and !existing_failure and !nominal_failure and payload != .str) {
                     try self.mismatch(call.args[0].span, try self.facts.table.errorValue(self.arena), payload);
                     return .poison;
                 }
-                if (!existing_failure and !payload.isDisplayable()) return self.unsupportedTypeExpr(e, "this authored proc error payload");
+                if (!existing_failure and !nominal_failure and !payload.isDisplayable()) return self.unsupportedTypeExpr(e, "this authored proc error payload");
                 const success = try self.solver.fresh(e.span);
                 if (!self.ctx.inferred_pure and self.ctx.authored_error == null) {
                     self.ctx.authored_error = .{ .success = success, .payload = payload, .span = e.span };
                 }
                 if (!self.ctx.inferred_pure) try self.noteInferredFailure(.ordinary, e.span);
                 if (self.ctx.inferred_pure) {
+                    try self.ctx.inferred_pure_error_items.append(self.arena, success);
                     try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
-                    return if (payload == .str)
-                        self.facts.table.typedResult(self.arena, success, .str)
+                    return if (payload == .str or nominal_failure)
+                        self.facts.table.typedResult(self.arena, success, payload)
                     else
                         self.facts.table.result(self.arena, success);
                 }
