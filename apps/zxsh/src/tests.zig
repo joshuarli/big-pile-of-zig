@@ -7,6 +7,89 @@ const process = @import("process");
 
 const testing = std.testing;
 
+const CancelFileIo = struct {
+    stage: enum { open, read, create, stat, timestamps },
+
+    fn open(userdata: ?*anyopaque, _: std.Io.Dir, _: []const u8, _: std.Io.Dir.OpenFileOptions) std.Io.File.OpenError!std.Io.File {
+        const self: *CancelFileIo = @ptrCast(@alignCast(userdata.?));
+        if (self.stage == .open) return error.Canceled;
+        return .{ .handle = 0, .flags = .{ .nonblocking = false } };
+    }
+
+    fn create(userdata: ?*anyopaque, _: std.Io.Dir, _: []const u8, _: std.Io.Dir.CreateFileOptions) std.Io.File.OpenError!std.Io.File {
+        const self: *CancelFileIo = @ptrCast(@alignCast(userdata.?));
+        if (self.stage == .create) return error.Canceled;
+        return .{ .handle = 0, .flags = .{ .nonblocking = false } };
+    }
+
+    fn stat(userdata: ?*anyopaque, _: std.Io.Dir, _: []const u8, _: std.Io.Dir.StatFileOptions) std.Io.Dir.StatFileError!std.Io.File.Stat {
+        const self: *CancelFileIo = @ptrCast(@alignCast(userdata.?));
+        if (self.stage == .stat) return error.Canceled;
+        return std.mem.zeroes(std.Io.File.Stat);
+    }
+
+    fn timestamps(_: ?*anyopaque, _: std.Io.Dir, _: []const u8, _: std.Io.Dir.SetTimestampsOptions) std.Io.Dir.SetTimestampsError!void {
+        return error.Canceled;
+    }
+
+    fn read(_: ?*anyopaque, _: std.Io.Operation) std.Io.Cancelable!std.Io.Operation.Result {
+        return error.Canceled;
+    }
+
+    fn readPositional(_: ?*anyopaque, _: std.Io.File, _: []const []u8, _: u64) std.Io.File.ReadPositionalError!usize {
+        return error.Canceled;
+    }
+
+    fn close(_: ?*anyopaque, _: []const std.Io.File) void {}
+};
+
+test "filesystem adapters preserve host cancellation" {
+    var vtable = std.Io.failing.vtable.*;
+    vtable.dirOpenFile = CancelFileIo.open;
+    vtable.dirCreateFile = CancelFileIo.create;
+    vtable.dirStatFile = CancelFileIo.stat;
+    vtable.dirSetTimestamps = CancelFileIo.timestamps;
+    vtable.fileClose = CancelFileIo.close;
+    vtable.fileReadPositional = CancelFileIo.readPositional;
+    vtable.operate = CancelFileIo.read;
+    const cases = [_]struct { source: []const u8, stage: @FieldType(CancelFileIo, "stage") }{
+        .{ .stage = .open, .source = "let r = p\"missing\".lines()\nassert r is Err(_)\n" },
+        .{ .stage = .open, .source = "let r = p\"missing\".bytes_lines()\nassert r is Err(_)\n" },
+        .{ .stage = .open, .source = "let r = p\"missing\".read_lines()\nassert r is Err(_)\n" },
+        .{ .stage = .read, .source = "for line in p\"missing\".lines()? { print $line }\n" },
+        .{ .stage = .read, .source = "let r = p\"missing\".read_lines()\nassert r is Err(_)\n" },
+        .{ .stage = .create, .source = "let r = p\"target\".touch_from(p\"reference\")\nassert r is Err(_)\n" },
+        .{ .stage = .stat, .source = "let r = p\"target\".touch_from(p\"reference\")\nassert r is Err(_)\n" },
+        .{ .stage = .timestamps, .source = "let r = p\"target\".touch_from(p\"reference\")\nassert r is Err(_)\n" },
+    };
+    for (cases) |case| {
+        var fake: CancelFileIo = .{ .stage = case.stage };
+        const io: std.Io = .{ .userdata = &fake, .vtable = &vtable };
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const arena = state.allocator();
+        const program = try zxsh.prepare(arena, "cancel.xsh", case.source, .run);
+        try testing.expect(program == .program);
+        var out: std.Io.Writer.Allocating = .init(arena);
+        var err: std.Io.Writer.Allocating = .init(arena);
+        var stats: zxsh.eval.Stats = .{};
+        try testing.expectError(error.Canceled, zxsh.eval.run(arena, .{
+            .gpa = testing.allocator,
+            .io = io,
+            .out = &out.writer,
+            .err = &err.writer,
+            .executable = "zxsh",
+            .args = &.{},
+            .env = &empty_env,
+            .source = program.program.source,
+            .stats = &stats,
+        }, program.program.ir));
+        try testing.expectEqualStrings("", out.written());
+        try testing.expectEqualStrings("", err.written());
+        try testing.expectEqual(@as(u64, 0), stats.live_bytes);
+    }
+}
+
 test {
     _ = @import("test_cli_timeout.zig");
 }
