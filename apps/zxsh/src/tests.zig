@@ -6897,3 +6897,14 @@ test "file line streams release allocations on failure" {
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+test "unresolved fresh Result holes are rejected before lowering" {
+    for ([_][]const u8{
+        "pure keep(value) { value }\nlet item = keep(Err(\"x\"))\nprint \"not reached\"\n",
+        "let item = Err(\"x\")\nprint \"not reached\"\n",
+    }) |source| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        try testing.expect((try zxsh.prepare(arena_state.allocator(), "result.xsh", source, .run)) == .rejected);
+    }
+}

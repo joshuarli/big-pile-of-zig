@@ -1203,6 +1203,7 @@ const Checker = struct {
     implicit_path_condition: ?u32 = null,
     copied_constructor_contexts: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     deferred_copied_oks: std.AutoHashMapUnmanaged(u32, struct { result: Type, item: ?Type = null }) = .empty,
+    equality_result_holes: std.AutoHashMapUnmanaged(Type, void) = .empty,
     narrowing_marks: std.ArrayList(usize) = .empty,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
@@ -1642,7 +1643,7 @@ const Checker = struct {
                 try self.facts.entry_poly_targets.put(self.arena, entry.key_ptr.*, target);
             }
         }
-        if (closes_entry_literals and !self.diags.has()) {
+        if ((closes_entry_literals or self.equality_result_holes.count() != 0) and !self.diags.has()) {
             // A later use can ground a literal stored by an earlier call.
             for ([_][]Type{ self.facts.types, self.facts.globals.items, self.facts.entry_locals.items }) |slots| {
                 for (slots) |*slot| slot.* = try self.solver.substitute(slot.*, &.{}, &.{});
@@ -13350,6 +13351,14 @@ const Checker = struct {
             break :rhs if (right_first) |ty| ty else try self.checkOperandExpected(b.rhs, right_expected);
         };
         if (before_fallback) |state| self.restoreProofState(state);
+        if (equality) {
+            lhs = try self.solver.substitute(lhs, &.{}, &.{});
+            rhs = try self.solver.substitute(rhs, &.{}, &.{});
+            try self.resolveEqualityResultHole(lhs, rhs, e.span);
+            try self.resolveEqualityResultHole(rhs, lhs, e.span);
+            lhs = try self.solver.substitute(lhs, &.{}, &.{});
+            rhs = try self.solver.substitute(rhs, &.{}, &.{});
+        }
         if (fallback_effects) |state| {
             const info = &self.facts.funcs[self.ctx.func.?];
             info.effects = state.effects;
@@ -14173,6 +14182,21 @@ const Checker = struct {
         }
         const wanted = result_expected orelse self.ctx.ret;
         const wanted_desc = self.facts.table.desc(wanted);
+        const fresh_text_failure = freshTextErr(e) or if (std.mem.eql(u8, call.callee, "Err") and call.args.len == 1 and call.named.len == 0) text: {
+            const argument = unparen(call.args[0]);
+            if (!std.mem.eql(u8, call.callee, "Err") or argument.kind != .name) break :text false;
+            const binding = self.lookup(argument.kind.name) orelse break :text false;
+            break :text self.narrowed(binding) == .str;
+        } else false;
+        if (fresh_text_failure and result_expected != null and wanted_desc == .variable) {
+            const payload = try self.checkExpr(call.args[0]);
+            if (payload == .str) {
+                const item = try self.solver.fresh(e.span);
+                try self.equality_result_holes.put(self.arena, item, {});
+                try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
+                return self.facts.table.typedResult(self.arena, item, payload);
+            }
+        }
         if (std.mem.eql(u8, call.callee, "Err") and call.args.len == 1 and call.named.len == 1 and std.mem.eql(u8, call.named[0].name, "cause")) {
             if (wanted_desc != .result and wanted_desc != .typed_result) return self.unsupportedTypeExpr(e, "`Err` with cause without a result type");
             const failure = try self.checkExpr(call.args[0]);
@@ -15208,6 +15232,15 @@ const Checker = struct {
             info.params[source] = result;
             info.params[replacement] = result;
         }
+    }
+
+    fn resolveEqualityResultHole(self: *Checker, source: Type, target: Type, at: Span) error{OutOfMemory}!void {
+        const a = self.facts.table.desc(source);
+        const b = self.facts.table.desc(target);
+        if (a != .typed_result or b != .typed_result or a.typed_result.failure != b.typed_result.failure) return;
+        const item = self.solver.resolve(a.typed_result.item);
+        if (!self.equality_result_holes.contains(item) or self.facts.table.isOpen(b.typed_result.item)) return;
+        try self.unifyTypes(item, b.typed_result.item, at);
     }
 
     fn isTextFailureResult(self: *const Checker, value: Type) bool {
