@@ -2308,3 +2308,4 @@ xsh/docs/snippets/spec/rejected/23-match-else-arm	xsh:docs/snippets/spec/rejecte
 local/enum-match-imported	local:cases/enum-match-imported/main.xsh	[]
 local/enum-match-private	local:cases/enum-match-private/main.xsh	[]
 local/enum-match-private-payload	local:cases/enum-match-private/payload.xsh	[]
+local/enum-match-wrong-family	local:cases/enum-match-wrong-family/main.xsh	[]

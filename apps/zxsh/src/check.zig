@@ -6215,22 +6215,29 @@ const Checker = struct {
     fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, pattern: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
         const descriptor = self.facts.table.desc(subject.*);
         if (descriptor == .enumeration) {
+            const qualified: ?struct { target: *ast.Expr, name: []const u8 } = switch (pattern.kind) {
+                .field => |field| .{ .target = field.target, .name = field.name },
+                .method => |method| .{ .target = method.receiver, .name = method.name },
+                else => null,
+            };
+            if (qualified) |selection| {
+                if (selection.target.kind != .name) return self.unsupported(pattern.span, "this qualified enum match pattern");
+                const binding = self.lookup(selection.target.kind.name) orelse return self.unsupported(pattern.span, "this qualified enum match pattern");
+                if (binding.ref != .module) return self.unsupported(pattern.span, "this qualified enum match pattern");
+                if (binding.ref.module != descriptor.enumeration.module) {
+                    if (try self.exportedEnumConstructor(binding.ref.module, selection.name, pattern.span) != null) {
+                        const message = "constructor does not match subject type";
+                        return self.err("check.pattern-type", message, pattern.span, message);
+                    }
+                    return self.unsupported(pattern.span, "this qualified enum match pattern");
+                }
+            }
             const name: []const u8 = switch (pattern.kind) {
                 .name => |value| value,
                 .variant => |value| value,
                 .call => |call| call.callee,
-                .field => |field| blk: {
-                    if (field.target.kind != .name) return self.unsupported(pattern.span, "this qualified enum match pattern");
-                    const binding = self.lookup(field.target.kind.name) orelse return self.unsupported(pattern.span, "this qualified enum match pattern");
-                    if (binding.ref != .module or binding.ref.module != descriptor.enumeration.module) return self.unsupported(pattern.span, "this qualified enum match pattern");
-                    break :blk field.name;
-                },
-                .method => |method| blk: {
-                    if (method.receiver.kind != .name) return self.unsupported(pattern.span, "this qualified enum match pattern");
-                    const binding = self.lookup(method.receiver.kind.name) orelse return self.unsupported(pattern.span, "this qualified enum match pattern");
-                    if (binding.ref != .module or binding.ref.module != descriptor.enumeration.module) return self.unsupported(pattern.span, "this qualified enum match pattern");
-                    break :blk method.name;
-                },
+                .field => |field| field.name,
+                .method => |method| method.name,
                 else => return self.unsupported(pattern.span, "this enum match pattern"),
             };
             const ordinal = for (descriptor.enumeration.variants, 0..) |variant, index| {
