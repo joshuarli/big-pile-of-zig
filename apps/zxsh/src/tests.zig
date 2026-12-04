@@ -2401,6 +2401,7 @@ test "inferred pure non-Result bodies reject propagation" {
 const Ran = struct {
     status: u8,
     stdout: []const u8,
+    stderr: []const u8,
     stats: zxsh.eval.Stats,
 };
 
@@ -2524,7 +2525,7 @@ fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]cons
         .source = p.source,
         .stats = &stats,
     }, p.ir);
-    return .{ .status = status, .stdout = out.written(), .stats = stats };
+    return .{ .status = status, .stdout = out.written(), .stderr = err.written(), .stats = stats };
 }
 
 /// tests/fixtures/runtime/list-append-scaling.xsh at the compatibility target.
@@ -3027,6 +3028,27 @@ test "allocation failures release propagated worker results" {
     const p = try zxsh.prepare(state.allocator(), "worker-propagation.xsh", source, .run);
     try testing.expect(p == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "entry propagates worker failures without a Result return" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error WorkerError = failed(message: Str)
+        \\pure outcome() -> Result[Int] { Err(WorkerError.failed(message: "worker failed")) }
+        \\let values = [1, 2] |> par-map(jobs: 2) { |number| outcome()? } |> collect
+        \\print "unreachable"
+        \\
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "WorkerError.failed: worker failed") != null);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try testing.expectEqual(ran.stats.allocations, ran.stats.frees);
+    const program = try zxsh.prepare(state.allocator(), "worker-propagation.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 3 });
 }
 
 test "the verifier rejects worker returns with a mismatched enclosing type" {
