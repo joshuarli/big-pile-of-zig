@@ -2219,3 +2219,4 @@ local/indexed-closed-callable-mismatch	local:cases/indexed-closed-callables/mism
 local/indexed-closed-callable-effect	local:cases/indexed-closed-callables/effect.xsh	[]
 local/indexed-closed-callable-out-of-range	local:cases/indexed-closed-callables/out-of-range.xsh	[]
 local/guarded-slice-bounds	local:cases/guarded-slice-bounds.xsh	[]
+local/nested-list-comprehensions	local:cases/nested-list-comprehensions.xsh	[]
