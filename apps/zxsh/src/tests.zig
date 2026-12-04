@@ -6545,3 +6545,41 @@ test "the verifier preserves item and NonEmpty proofs for list concatenation" {
     m.code[m.find(0, .list_concat)].c = wrong;
     try expectRejected(arena, m.program(), "bad list_concat");
 }
+
+test "environment path mutations release allocations on failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\env.PATH.prepend("/first")?
+        \\env.PATH.append("/last")?
+        \\assert env.PATH.pop()? == p"/last"
+    ;
+    const program = try zxsh.prepare(state.allocator(), "paths.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "the verifier rejects malformed environment path mutations" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let _ = env.PATH.append(p\"/path\")\n");
+    var changed = try Mutable.init(arena, program);
+    const instruction = changed.find(0, .env_path_change);
+    changed.code[instruction].c = changed.code[instruction].b;
+    try expectRejected(arena, changed.program(), "bad environment path argument");
+}
+
+test "file line streams release allocations on failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var temporary = testing.tmpDir(.{});
+    defer temporary.cleanup();
+    try temporary.dir.writeFile(testing.io, .{ .sub_path = "lines", .data = "first\nsecond\n" });
+    const path = try temporary.dir.realPathFileAlloc(testing.io, "lines", arena);
+    const source = try std.fmt.allocPrint(arena, "for value in p\"{s}\".lines()? {{ assert value == \"first\" or value == \"second\" }}\n", .{path});
+    const program = try zxsh.prepare(arena, "streams.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}

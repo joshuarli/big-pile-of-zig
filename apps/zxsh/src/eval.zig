@@ -65,6 +65,24 @@ pub const ModulePreparation = union(enum) {
 };
 pub const ModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ModulePreparation;
 
+const Environment = struct {
+    base: *const std.process.Environ.Map,
+    current: ?std.process.Environ.Map = null,
+
+    fn get(self: *const Environment) *const std.process.Environ.Map {
+        return if (self.current) |*map| map else self.base;
+    }
+
+    fn mutable(self: *Environment, gpa: std.mem.Allocator) error{OutOfMemory}!*std.process.Environ.Map {
+        if (self.current == null) self.current = try self.base.clone(gpa);
+        return &self.current.?;
+    }
+
+    fn deinit(self: *Environment) void {
+        if (self.current) |*map| map.deinit();
+    }
+};
+
 pub const Host = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -75,6 +93,7 @@ pub const Host = struct {
     script_path: ?[]const u8 = null,
     args: []const []const u8,
     env: *const std.process.Environ.Map,
+    environment: ?*Environment = null,
     source: Source,
     stdout_file: ?std.Io.File = null,
     stdin_closed: bool = false,
@@ -674,6 +693,7 @@ const StreamCursor = struct {
 };
 
 const FileLines = struct {
+    binary: bool = false,
     reader: std.Io.File.Reader,
     buffer: [4096]u8,
 };
@@ -1126,10 +1146,14 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
         },
     };
     var counting: Counting = .{ .child = host.gpa };
-    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p, .cli_values = cli_values, .cli_selected = selected };
     defer if (host.stats) |stats| {
         stats.* = counting.stats;
     };
+    var environment: Environment = .{ .base = host.env };
+    defer environment.deinit();
+    var execution_host = host;
+    execution_host.environment = &environment;
+    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = execution_host, .p = p, .cli_values = cli_values, .cli_selected = selected };
     defer m.deinit();
     const status = m.execute() catch |err| switch (err) {
         error.Failed => {
@@ -1157,7 +1181,11 @@ pub const TestOutcome = union(enum) {
 /// top level, then the test. Output goes to the host's writers.
 pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32, name: []const u8) Error!TestOutcome {
     var counting: Counting = .{ .child = host.gpa };
-    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p };
+    var environment: Environment = .{ .base = host.env };
+    defer environment.deinit();
+    var execution_host = host;
+    execution_host.environment = &environment;
+    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = execution_host, .p = p };
     defer m.deinit();
     m.executeTest(test_fn, name) catch |err| switch (err) {
         error.Failed => {
@@ -1357,6 +1385,10 @@ const Machine = struct {
     spare_success: ?*ResultSuccess = null,
 
     /// Releases every value still held, by any frame or global.
+    fn activeEnv(self: *Machine) *const std.process.Environ.Map {
+        return if (self.host.environment) |state| state.get() else self.host.env;
+    }
+
     fn deinit(self: *Machine) void {
         while (self.frames.items.len != 0) self.popFrame();
         for (self.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
@@ -2926,7 +2958,7 @@ const Machine = struct {
         const arena = child.arena_state.allocator();
         child.path = try arena.dupe(u8, absolute);
         const source_text = try arena.dupe(u8, text);
-        const loaded = loader.load(arena, self.host.io, cwd, child.path, source_text, self.host.env.get("XSH_MODULE_PATH")) catch |err| switch (err) {
+        const loaded = loader.load(arena, self.host.io, cwd, child.path, source_text, self.activeEnv().get("XSH_MODULE_PATH")) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
         };
@@ -3630,6 +3662,71 @@ const Machine = struct {
         unreachable;
     }
 
+    fn envPathSnapshot(self: *Machine) Error!Slot {
+        const list = try self.newList(&.{}, 0);
+        errdefer self.release(.{ .list = list });
+        var entries = std.mem.splitScalar(u8, self.activeEnv().get("PATH") orelse "", ':');
+        while (entries.next()) |entry| {
+            const value = try self.ownPath(try self.heap.dupe(u8, entry));
+            errdefer self.release(value);
+            try list.items.append(self.heap, value);
+        }
+        return .{ .list = list };
+    }
+
+    fn changeEnvPath(self: *Machine, inst: ir.Inst, slots: []Slot) (Error || error{Failed})!Slot {
+        const state = self.host.environment orelse return error.OutOfMemory;
+        const current = state.get().get("PATH") orelse "";
+        var next: []u8 = undefined;
+        var popped: ?Slot = null;
+        errdefer if (popped) |value| self.release(value);
+        if (inst.d == 2) {
+            const split = std.mem.lastIndexOfScalar(u8, current, ':');
+            const item = if (split) |at| current[at + 1 ..] else current;
+            popped = try self.ownPath(try self.heap.dupe(u8, item));
+            next = try self.heap.dupe(u8, if (split) |at| current[0..at] else "");
+        } else {
+            const arg = switch (slots[inst.c]) { .path => |value| value.bytes, .str, .bytes => |value| value.bytes, else => unreachable };
+            if (std.mem.indexOfScalar(u8, arg, ':') != null or std.mem.indexOfScalar(u8, arg, 0) != null) return self.fail(.{ .adapter_error = .{ .kind = "invalid-path", .message = "PATH entry contains invalid bytes", .span = inst.span + 1 } });
+            next = if (inst.d == 0) try std.mem.concat(self.heap, u8, &.{ arg, ":", current }) else try std.mem.concat(self.heap, u8, &.{ current, ":", arg });
+        }
+        defer self.heap.free(next);
+        try (try state.mutable(self.heap)).put("PATH", next);
+        const value = popped orelse Slot.unit;
+        popped = null;
+        return self.successValue(value);
+    }
+
+    fn pathTouchFailure(self: *Machine, err: anyerror, span: u32) Error!Slot {
+        const detail = try fileErrorDetail(self.arena, err);
+        const failure = try self.failureValue(detail.message, "fs-touch", span);
+        failure.result_fail.errno = detail.errno;
+        return failure;
+    }
+
+    fn openFileLinesResult(self: *Machine, path: []const u8, binary: bool, span: u32) Error!Slot {
+        const file = std.Io.Dir.cwd().openFile(self.host.io, path, .{}) catch |err| {
+            const host_path = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(self.arena, &.{ self.cwd, path });
+            const detail = try fileErrorDetail(self.arena, err);
+            const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ host_path, detail.message });
+            const failure = try self.failureValue(message, "fs-read", span);
+            failure.result_fail.errno = detail.errno;
+            return failure;
+        };
+        const value: Slot = block: {
+            errdefer file.close(self.host.io);
+            const cursor = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(cursor);
+            const lines = try self.heap.create(FileLines);
+            errdefer self.heap.destroy(lines);
+            lines.binary = binary;
+            lines.reader = std.Io.File.Reader.initStreaming(file, self.host.io, &lines.buffer);
+            cursor.* = .{ .refs = 1, .origin = span, .source = .{ .file_lines = lines } };
+            break :block .{ .stream = cursor };
+        };
+        return self.successValue(value);
+    }
+
     fn openFileLines(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!Slot {
         const file = std.Io.Dir.cwd().openFile(self.host.io, path, .{}) catch |err| {
             const host_path = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(self.arena, &.{ self.cwd, path });
@@ -3642,6 +3739,7 @@ const Machine = struct {
         errdefer self.heap.destroy(cursor);
         const lines = try self.heap.create(FileLines);
         errdefer self.heap.destroy(lines);
+        lines.binary = false;
         lines.reader = std.Io.File.Reader.initStreaming(file, self.host.io, &lines.buffer);
         cursor.* = .{ .refs = 2, .origin = span, .source = .{ .file_lines = lines } };
         try self.cleanups.append(self.heap, .{ .stream = cursor });
@@ -3679,12 +3777,13 @@ const Machine = struct {
             self.closeFileLines(cursor);
             if (line.written().len == 0) return .none;
         }
-        if (!std.unicode.utf8ValidateSlice(line.written())) {
+        if (!cursor.source.file_lines.binary and !std.unicode.utf8ValidateSlice(line.written())) {
             self.closeFileLines(cursor);
             return self.fail(.{ .adapter_error = .{ .kind = "invalid-utf8", .message = "stream did not contain valid UTF-8", .span = span } });
         }
         if (cursor.remaining) |*remaining| remaining.* -= 1;
-        return self.ownStr(try line.toOwnedSlice());
+        const value = try self.ownStr(try line.toOwnedSlice());
+        return if (cursor.source.file_lines.binary) .{ .bytes = value.str } else value;
     }
 
     fn machineDepthFailure(self: *Machine, span: u32) error{Failed} {
@@ -4545,7 +4644,7 @@ const Machine = struct {
                 },
                 .random_bytes => self.store(&s[inst.a], try self.randomBytes(s[inst.b].int, inst.span)),
                 .io_stdin_bytes => self.store(&s[inst.a], try self.stdinBytes(inst.span)),
-                .path_read_text, .path_read_bytes => {
+                .path_read_text, .path_read_bytes, .path_read_lines => {
                     const path = s[inst.b].path.bytes;
                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
                     const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, self.heap, .unlimited) catch |err| {
@@ -4562,7 +4661,7 @@ const Machine = struct {
                         self.store(&s[inst.a], failure);
                         continue;
                     };
-                    if (inst.op == .path_read_text and !std.unicode.utf8ValidateSlice(data)) {
+                    if (inst.op != .path_read_bytes and !std.unicode.utf8ValidateSlice(data)) {
                         defer self.heap.free(data);
                         if (!wraps) return self.propagate("fs-read", "file is not valid UTF-8", inst.span);
                         var message_buffer: [96]u8 = undefined;
@@ -4571,9 +4670,45 @@ const Machine = struct {
                         self.store(&s[inst.a], try self.failureValue(message, "fs-read", inst.span));
                         continue;
                     }
-                    const text = try self.ownStr(data);
-                    const value: Slot = if (inst.op == .path_read_text) text else .{ .bytes = text.str };
+                    const value: Slot = if (inst.op == .path_read_lines) lines: {
+                        defer self.heap.free(data);
+                        const list = try self.newList(&.{}, 0);
+                        errdefer self.release(.{ .list = list });
+                        var start: usize = 0;
+                        while (start < data.len) {
+                            const end = std.mem.indexOfScalarPos(u8, data, start, '\n') orelse data.len;
+                            const line_end = if (end < data.len and end > start and data[end - 1] == '\r') end - 1 else end;
+                            const line = try self.ownStr(try self.heap.dupe(u8, data[start..line_end]));
+                            errdefer self.release(line);
+                            try list.items.append(self.heap, line);
+                            start = if (end < data.len) end + 1 else end;
+                        }
+                        break :lines .{ .list = list };
+                    } else text: {
+                        const owned = try self.ownStr(data);
+                        break :text if (inst.op == .path_read_text) owned else .{ .bytes = owned.str };
+                    };
                     self.store(&s[inst.a], if (wraps) try self.successValue(value) else value);
+                },
+                .path_stream => self.store(&s[inst.a], try self.openFileLinesResult(s[inst.b].path.bytes, inst.c != 0, inst.span)),
+                .path_touch_from => {
+                    const dir = std.Io.Dir.cwd();
+                    const destination = s[inst.b].path.bytes;
+                    const reference = switch (s[inst.c]) { .path => |value| value.bytes, .str, .bytes => |value| value.bytes, else => unreachable };
+                    const file = dir.createFile(self.host.io, destination, .{ .truncate = false }) catch |err| {
+                        self.store(&s[inst.a], try self.pathTouchFailure(err, inst.span));
+                        continue;
+                    };
+                    file.close(self.host.io);
+                    const stat = dir.statFile(self.host.io, reference, .{}) catch |err| {
+                        self.store(&s[inst.a], try self.pathTouchFailure(err, inst.span));
+                        continue;
+                    };
+                    dir.setTimestamps(self.host.io, destination, .{ .access_timestamp = .init(stat.atime), .modify_timestamp = .{ .new = stat.mtime } }) catch |err| {
+                        self.store(&s[inst.a], try self.pathTouchFailure(err, inst.span));
+                        continue;
+                    };
+                    self.store(&s[inst.a], try self.successValue(.unit));
                 },
                 .path_exists, .path_is_dir => {
                     const path = s[inst.b].path.bytes;
@@ -4811,12 +4946,14 @@ const Machine = struct {
                     if (value == .result_fail) value.result_fail.origin = null;
                     self.store(&s[inst.a], value);
                 },
+                .env_path_value => self.store(&s[inst.a], try self.envPathSnapshot()),
+                .env_path_change => self.store(&s[inst.a], try self.changeEnvPath(inst, s)),
                 .env_get => {
                     const name = s[inst.b].str.bytes;
                     const fallback: ?[]const u8 = if (inst.c == ir.none) null else s[inst.c].str.bytes;
                     const result = if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
                         try self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", inst.span)
-                    else if (self.host.env.get(name)) |value| blk: {
+                    else if (self.activeEnv().get(name)) |value| blk: {
                         if (!std.unicode.utf8ValidateSlice(value)) break :blk try self.failureValue("environment value is not valid UTF-8", "invalid-utf8", inst.span);
                         break :blk try self.successValue(try self.ownStr(try self.heap.dupe(u8, value)));
                     } else if (fallback) |value|
@@ -5869,7 +6006,7 @@ const Machine = struct {
         if (name.len == 0 or std.mem.indexOfAny(u8, name, "\x00=") != null) {
             return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
         }
-        const value = self.host.env.get(name) orelse return fallback;
+        const value = self.activeEnv().get(name) orelse return fallback;
         if (!std.unicode.utf8ValidateSlice(value)) return self.propagate("invalid-utf8", "environment value is not valid UTF-8", span);
         return parseDecimal(trimWhitespace(value)) orelse self.propagate("env-int", "environment value is not an integer", span);
     }
@@ -5967,6 +6104,7 @@ const Machine = struct {
             .unit => v == .unit,
             .any => true,
             .pure_handle => v == .pure_handle,
+            .env_path_list => v == .list,
             .erased_record => v == .record,
             .poison => false,
             .sqlite_db => v == .database,
@@ -6130,7 +6268,7 @@ const Machine = struct {
         defer argv.deinit(self.heap);
         try argv.append(self.heap, target);
         for (words[1..]) |word| try argv.append(self.heap, switch (word) { .path => |v| v.bytes, .str => |v| v.bytes, else => unreachable });
-        var environment = try self.host.env.clone(self.heap);
+        var environment = try self.activeEnv().clone(self.heap);
         defer environment.deinit();
         const overlay = values[3].record;
         for (overlay.names, overlay.values) |field, value| {
@@ -6263,7 +6401,7 @@ const Machine = struct {
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
         const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
-        var environment: ?std.process.Environ.Map = if (inst.op == .test_script_io and ops[7] != ir.none) try self.host.env.clone(self.heap) else null;
+        var environment: ?std.process.Environ.Map = if (inst.op == .test_script_io and ops[7] != ir.none) try self.activeEnv().clone(self.heap) else null;
         defer if (environment) |*env| env.deinit();
         if (inst.op == .test_script_io and ops[7] != ir.none) {
             const record = s[ops[7]].record;
@@ -6307,7 +6445,7 @@ const Machine = struct {
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv.items,
-            .environ_map = if (environment) |*env| env else null,
+            .environ_map = if (environment) |*env| env else self.activeEnv(),
             .stdin = if (inst.op == .test_script_io and ops[8] != ir.none) .pipe else .ignore,
             .stdout = .pipe,
             .stderr = .pipe,
@@ -6482,7 +6620,7 @@ const Machine = struct {
             }
         }
         const terminal = if (self.host.stdout_file) |file| table.stdoutColumns(file) else null;
-        const width = table.columnsLimit(terminal, self.host.env.get("COLUMNS"));
+        const width = table.columnsLimit(terminal, self.activeEnv().get("COLUMNS"));
         try table.render(arena, self.host.out, columns, cells, records.len, width);
     }
 
@@ -6509,6 +6647,7 @@ const Machine = struct {
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv,
+            .environ_map = self.activeEnv(),
             .argv0 = .resolved_executable,
             .stdin = .inherit,
             .stdout = .inherit,
