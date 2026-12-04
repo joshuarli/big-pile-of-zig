@@ -3846,6 +3846,7 @@ const Lowerer = struct {
             .spread, .named_spread => unreachable,
             .method => |m| {
                 if (self.facts.empty_map_calls.contains(e.id)) {
+                    if (self.typeOf(e) == .unit) return ir.none;
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(&.{}) });
                     return dst;

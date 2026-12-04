@@ -1865,6 +1865,7 @@ const Checker = struct {
                 continue;
             }
             if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and stmt.kind.expr.kind != .scalar_match and implicit_main == null) {
+                if (try self.discardEmptyMap(stmt.kind.expr)) continue;
                 const ty = try self.checkExpr(stmt.kind.expr);
                 if (ty == .int or ty == .uint) {
                     self.facts.exit_value = true;
@@ -5562,6 +5563,13 @@ const Checker = struct {
         };
     }
 
+    fn discardEmptyMap(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!bool {
+        if (expression.kind != .method or !isEmptyMapCall(expression.kind.method) or self.lookup("map") != null or self.module_types[self.module].contains("map")) return false;
+        try self.facts.empty_map_calls.put(self.arena, expression.id, {});
+        self.facts.types[expression.id] = .unit;
+        return true;
+    }
+
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
         const builtin = self.facts.builtins[unparen(e).id];
         if (ty != .poison and (builtin == .test_eq or builtin == .test_ne)) {
@@ -5689,6 +5697,7 @@ const Checker = struct {
                     self.facts.types[e.id] = .unit;
                     return;
                 }
+                if (try self.discardEmptyMap(e)) return;
                 const saved_statement = self.ctx.statement_expr;
                 self.ctx.statement_expr = unparen(e).id;
                 const ty = try self.checkExpr(e);
@@ -5717,6 +5726,7 @@ const Checker = struct {
                 }
                 if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
                 if (l.constant) return self.checkConstant(stmt);
+                if (l.name == null and l.fields == null and l.ty == null and try self.discardEmptyMap(l.value)) return;
                 if (try self.bindCallableAlias(stmt)) return;
                 if (try self.bindPolyCallable(stmt)) return;
                 const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc else false;
