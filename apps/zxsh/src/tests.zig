@@ -38,6 +38,34 @@ test "inferred addition checks each application before execution" {
     try testing.expectEqualStrings("zxsh.unsupported", unsigned.rejected.diagnostics[0].code);
 }
 
+test "inferred local stores preserve the collection item contract" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure largest(items) { var best = items[0]; for item in items { if item > best { best = item } }; best }
+        \\pure last_negated(items) { var kept = items[0]; for item in items { kept = -item }; kept }
+        \\assert largest([1, 5, 2]) == 5
+        \\assert largest(["a", "c", "b"]) == "c"
+        \\assert last_negated([1, 2]) == -2
+        \\assert last_negated([1.5, 2.5]) == -2.5
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    for ([_][]const u8{
+        "pure last(items) { var kept = items[0]; for item in items { kept = -item }; kept }\nprint \"must not run\"\nlet result = last([true])\n",
+        "pure largest(items) { var best = items[0]; for item in items { if item > best { best = item } }; best }\nprint \"must not run\"\nlet result = largest([true])\n",
+    }) |source| {
+        const result = try zxsh.prepare(arena, "bad-store.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqualStrings("check.operator-type", result.rejected.diagnostics[0].code);
+    }
+    const separate = try zxsh.prepare(arena, "separate.xsh", "pure bad(items, values) { var kept = items[0]; for item in values { kept = item }; kept }\nlet result = bad([1], [\"x\"])\n", .run);
+    try testing.expect(separate == .rejected);
+    try testing.expectEqualStrings("zxsh.unsupported", separate.rejected.diagnostics[0].code);
+}
+
 const CancelFileIo = struct {
     stage: enum { open, read, create, stat, timestamps },
 
