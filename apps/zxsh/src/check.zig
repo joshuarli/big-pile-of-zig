@@ -381,7 +381,7 @@ pub const FuncInfo = struct {
     dynamic_push_items: std.ArrayList(Type) = .empty,
     dynamic_push_projections: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     nullable_path_displays: std.ArrayList(struct { payload: Type, span: Span }) = .empty,
-    empty_collection_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
+    empty_collection_initializers: std.ArrayList(EmptyInitializer) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     guard_requirements: std.ArrayList(GuardRequirement) = .empty,
     guarded_requirements: std.ArrayList(GuardedRequirement) = .empty,
@@ -1206,6 +1206,7 @@ const Context = struct {
     func: ?u32,
     ret: Type,
     inferred_ret: bool = false,
+    bare_unit_return_seen: bool = false,
     inferred_pure: bool = false,
     inferred_proc: bool = false,
     inferred_type: ?Type = null,
@@ -1257,6 +1258,8 @@ const EmptyLiteral = struct {
     expression: *const ast.Expr,
     argument: ?*const ast.Expr,
 };
+
+const EmptyInitializer = struct { item: Type, span: Span, annotation_site: ?Span = null };
 
 const LiteralInference = struct {
     argument: ?*const ast.Expr = null,
@@ -1351,7 +1354,7 @@ const Checker = struct {
     return_expression: ?struct { id: u32, expected: Type } = null,
     integer_accumulator_operand: ?u32 = null,
     early_fixed_bodies: std.ArrayList(Span) = .empty,
-    empty_map_expected: ?struct { id: u32, ty: Type } = null,
+    empty_map_types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -1377,6 +1380,7 @@ const Checker = struct {
     copied_constructor_contexts: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     deferred_copied_oks: std.AutoHashMapUnmanaged(u32, struct { result: Type, item: ?Type = null }) = .empty,
     equality_result_holes: std.AutoHashMapUnmanaged(Type, void) = .empty,
+    entry_empty_fold_seeds: std.ArrayList(EmptyInitializer) = .empty,
     narrowing_marks: std.ArrayList(usize) = .empty,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
@@ -1556,6 +1560,11 @@ const Checker = struct {
         }
         try self.checkEffects();
         try self.validateEmptyCallArguments();
+        for (self.entry_empty_fold_seeds.items) |seed| {
+            var remaining: std.ArrayList(Type) = .empty;
+            try self.solver.collect(seed.item, &remaining);
+            if (remaining.items.len != 0) try self.materialTypeAnnotation(seed.annotation_site orelse seed.span, remaining.items[0]);
+        }
         if (!self.diags.has()) try self.checkPureHandleContracts();
         if (!self.diags.has()) if (self.inferred_pure_compact_limit) |span| {
             const message = "this function cannot be compiled yet: generic body is outside the supported parameter projection path";
@@ -1828,7 +1837,7 @@ const Checker = struct {
                 try self.facts.entry_poly_targets.put(self.arena, entry.key_ptr.*, targets);
             }
         }
-        if ((closes_entry_literals or self.equality_result_holes.count() != 0) and !self.diags.has()) {
+        if ((closes_entry_literals or self.equality_result_holes.count() != 0 or self.entry_empty_fold_seeds.items.len != 0) and !self.diags.has()) {
             // A later use can ground a literal stored by an earlier call.
             for ([_][]Type{ self.facts.types, self.facts.globals.items, self.facts.entry_locals.items }) |slots| {
                 for (slots) |*slot| slot.* = try self.solver.substitute(slot.*, &.{}, &.{});
@@ -1946,7 +1955,7 @@ const Checker = struct {
                 info.stream_item = if (info.decl.ret) |r| try self.resolveStreamItem(r) else null;
                 info.ret = .unit;
             } else {
-                info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if (containsFail(info.decl.body)) try self.facts.table.result(self.arena, .unit) else .unit;
+                info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if (containsFail(info.decl.body) or (info.decl.kind == .proc and info.signature != .pending and returnsErrorValueIn(info.decl.body))) try self.facts.table.result(self.arena, .unit) else .unit;
             }
             info.stream_signature = self.signature_stream_span;
             self.resolving_stream_signature = false;
@@ -5680,15 +5689,8 @@ const Checker = struct {
             for (remaining.items) |variable| {
                 if (std.mem.indexOfScalar(Type, anchored.items, variable) != null or
                     std.mem.indexOfScalar(Type, deferred.items, variable) != null) continue;
-                if (info.decl.kind == .@"test" and self.facts.table.desc(initializer.item) != .set) {
-                    const origin = self.solver.variables.items[self.facts.table.desc(variable).variable].origin;
-                    try self.diags.add(.{
-                        .code = "check.local-inference",
-                        .message = "material type needs an annotation",
-                        .span = initializer.span,
-                        .label = "no unique concrete type is established for this value",
-                        .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = origin, .label = "type inference started here" }}),
-                    });
+                if ((info.decl.kind == .@"test" and self.facts.table.desc(initializer.item) != .set) or initializer.annotation_site != null) {
+                    try self.materialTypeAnnotation(initializer.annotation_site orelse initializer.span, variable);
                 } else try self.diags.add(.{
                     .code = "check.local-inference",
                     .message = "local type needs an annotation",
@@ -5699,6 +5701,17 @@ const Checker = struct {
                 break;
             }
         }
+    }
+
+    fn materialTypeAnnotation(self: *Checker, span: Span, variable: Type) error{OutOfMemory}!void {
+        const origin = self.solver.variables.items[self.facts.table.desc(variable).variable].origin;
+        try self.diags.add(.{
+            .code = "check.local-inference",
+            .message = "material type needs an annotation",
+            .span = span,
+            .label = "no unique concrete type is established for this value",
+            .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = origin, .label = "type inference started here" }}),
+        });
     }
 
     fn localAlreadyRead(self: *const Checker, ref: Ref) bool {
@@ -5778,6 +5791,30 @@ const Checker = struct {
         });
         self.ctx.inferred_conflict = true;
         return .poison;
+    }
+
+    fn rejectValueAfterBareReturn(self: *Checker, found: Type, span: Span) error{OutOfMemory}!void {
+        const function = self.ctx.func.?;
+        const produced = switch (self.facts.table.desc(found)) {
+            .result => |item| item,
+            else => found,
+        };
+        if (produced == .unit) return;
+        const body = self.facts.funcs[function].decl.body.span;
+        const opening: Span = .{ .start = body.start, .end = body.start + 1 };
+        if (self.callsItself(function)) {
+            const label = try self.diags.fmt("expected Unit, found {s}", .{try self.typeName(produced)});
+            const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = opening, .label = "type inference started here" }});
+            return self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = span, .label = label, .secondary = secondary });
+        }
+        _ = try self.rejectProcCompletion(produced, .unit, span);
+    }
+
+    fn callsItself(self: *const Checker, function: u32) bool {
+        for (self.facts.funcs[function].expressions.items) |id| {
+            if (self.facts.calls[id] == function) return true;
+        }
+        return false;
     }
 
     fn joinReturn(self: *Checker, ty: Type, span: Span, explicit_return: bool) error{OutOfMemory}!void {
@@ -6470,18 +6507,11 @@ const Checker = struct {
                         empty_set = true;
                     };
                 }
-                if (l.ty == null and l.name != null and l.value.kind == .method and isEmptyMapCall(l.value.kind.method) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
-                    if (self.ctx.func) |function| {
-                        const info = &self.facts.funcs[function];
-                        if (!self.facts.table.isOpen(info.ret) and info.decl.ret != null) {
-                            const key = try self.solver.fresh(l.value.span);
-                            const value = try self.solver.fresh(l.value.span);
-                            const map = try self.facts.table.map(self.arena, key, value);
-                            try info.empty_collection_initializers.append(self.arena, .{ .item = map, .span = l.value.span });
-                            self.empty_map_expected = .{ .id = l.value.id, .ty = map };
-                        }
-                    }
-                }
+                if (l.ty == null and l.name != null) switch (l.value.kind) {
+                    .method => try self.inferEmptyMapInitializer(l.value, null),
+                    .record => |fields| for (fields) |field| try self.inferEmptyMapInitializer(field.value, l.value.span),
+                    else => {},
+                };
                 if (l.ty) |annotation| try self.provideSchemaContext(l.value, try self.annotationContext(annotation, self.module));
                 if (l.ty == null and early == null) early = try self.selectedCallable(l.value);
                 self.list_expected = if (context_value and !empty_set) null else early;
@@ -7035,7 +7065,10 @@ const Checker = struct {
                     }
                     if (self.ctx.in_test and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) return;
                     if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(ty, stmt.span, true);
-                    if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
+                    if (self.ctx.inferred_ret and ty != .unit and ty != .poison) {
+                        if (self.ctx.bare_unit_return_seen) return self.rejectValueAfterBareReturn(ty, stmt.span);
+                        return self.unsupported(stmt.span, "an inferred return type");
+                    }
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
                     const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and !self.isResultType(ty)) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const actual = try self.pathLiteralAs(v, ty, candidate);
@@ -7050,6 +7083,7 @@ const Checker = struct {
                         if (self.facts.funcs[function].decl.kind == .stream) return;
                     }
                     if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(.unit, stmt.span, true);
+                    if (self.ctx.inferred_ret) self.ctx.bare_unit_return_seen = true;
                     const expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     try self.mismatch(stmt.span, expected, .unit);
                 }
@@ -10106,7 +10140,7 @@ const Checker = struct {
             .method => |m| return self.methodType(e, m, false, result_expected),
             .@"try" => |inner| return self.tryType(e, inner, result_expected),
             .record => |fields| {
-                if (self.empty_map_expected) |expected| if (e.id == expected.id) return expected.ty;
+                if (self.empty_map_types.get(e.id)) |hint| return hint;
                 if (fields.len == 0) if (self.list_expected) |expected| {
                     if (self.facts.table.desc(expected) == .map) {
                         self.list_expected = null;
@@ -10634,8 +10668,6 @@ const Checker = struct {
                 return self.checkIfLet(branch, .value, result_expected);
             },
             .if_expr => |i| {
-                const saved_empty_map = self.empty_map_expected;
-                defer self.empty_map_expected = saved_empty_map;
                 const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
@@ -10643,7 +10675,7 @@ const Checker = struct {
                 const want = if (result_expected) |ty|
                     if (ty.isScalar() or self.isList(ty) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
-                if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
+                if (expected) |ty| try self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
                 const then, const otherwise = if (then_expected == null and isEmptyListBlock(i.then) and !isEmptyListBlock(i.otherwise)) blk: {
                     const alternative = try self.blockValueAssuming(i.otherwise, i.cond, false, .expression, null);
@@ -10651,8 +10683,7 @@ const Checker = struct {
                     break :blk .{ matched, alternative };
                 } else blk: {
                     const matched = try self.blockValueAssuming(i.then, i.cond, true, .expression, then_expected);
-                    self.empty_map_expected = saved_empty_map;
-                    self.expectEmptyMapTail(i.otherwise, expected orelse matched);
+                    try self.expectEmptyMapTail(i.otherwise, expected orelse matched);
                     const alternative = try self.checkResultAlternative(i.otherwise, i.cond, .expression, want, matched, e.span);
                     break :blk .{ matched, alternative };
                 };
@@ -11043,6 +11074,14 @@ const Checker = struct {
             if (leading) |take| try self.checkArgAs(take.limit, .int);
             break :blk self.itemOf(input);
         };
+        if (fold.initial.kind == .method and isEmptyMapCall(fold.initial.kind.method) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
+            const map = try self.facts.table.map(self.arena, try self.solver.fresh(fold.initial.span), try self.solver.fresh(fold.initial.span));
+            const seed: EmptyInitializer = .{ .item = map, .span = fold.initial.span, .annotation_site = expression.span };
+            if (self.ctx.func) |function| {
+                try self.facts.funcs[function].empty_collection_initializers.append(self.arena, seed);
+            } else try self.entry_empty_fold_seeds.append(self.arena, seed);
+            try self.empty_map_types.put(self.arena, fold.initial.id, map);
+        }
         const initial = try self.checkExpr(fold.initial);
         if (initial == .poison) return .poison;
         if (initial == .unit) return self.unsupportedTypeExpr(expression, "a Unit fold accumulator");
@@ -12478,7 +12517,7 @@ const Checker = struct {
             return self.facts.table.result(self.arena, .any);
         }
         if (!propagated and isEmptyMapCall(m) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
-            const contextual = if (self.empty_map_expected) |hint| (if (hint.id == e.id) hint.ty else expected) else expected;
+            const contextual = self.empty_map_types.get(e.id) orelse expected;
             if (contextual) |ty| if (self.facts.table.desc(ty) == .map) {
                 try self.facts.empty_map_calls.put(self.arena, e.id, {});
                 return ty;
@@ -13161,6 +13200,25 @@ const Checker = struct {
             }
         }
         if (!propagated and self.facts.table.isOpen(receiver) and self.facts.table.desc(receiver) == .set and isSetMethod(m.name)) return self.setMethodType(e, m, receiver);
+        if (!propagated and self.facts.table.isOpen(receiver) and self.facts.table.desc(receiver) == .map and m.named.len == 0) {
+            const map = self.facts.table.desc(receiver).map;
+            if (m.args.len == 1 and std.mem.eql(u8, m.name, "get")) {
+                const key = try self.checkExpr(m.args[0]);
+                if (key == .poison) return .poison;
+                try self.unifyTypes(map.key, key, m.args[0].span);
+                try self.facts.inferred_methods.put(self.arena, e.id, .map_get);
+                return self.facts.table.result(self.arena, map.value);
+            }
+            if (m.args.len == 2 and std.mem.eql(u8, m.name, "set")) {
+                const key = try self.checkExpr(m.args[0]);
+                const value = try self.checkExpr(m.args[1]);
+                if (key == .poison or value == .poison) return .poison;
+                try self.unifyTypes(map.key, key, m.args[0].span);
+                try self.unifyTypes(map.value, value, m.args[1].span);
+                try self.facts.inferred_methods.put(self.arena, e.id, .map_set);
+                return receiver;
+            }
+        }
         if (self.facts.table.isOpen(receiver) and !((self.isList(receiver) or self.facts.table.desc(receiver) == .map) and std.mem.eql(u8, m.name, "len") and m.args.len == 0 and m.named.len == 0 and !propagated)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -15296,10 +15354,20 @@ const Checker = struct {
         return tail.kind == .expr and tail.kind.expr.kind == .list and tail.kind.expr.kind.list.len == 0;
     }
 
-    fn expectEmptyMapTail(self: *Checker, block: *const ast.Block, expected: Type) void {
+    fn inferEmptyMapInitializer(self: *Checker, expression: *const ast.Expr, annotation_site: ?Span) error{OutOfMemory}!void {
+        if (expression.kind != .method or !isEmptyMapCall(expression.kind.method) or self.lookup("map") != null or self.module_types[self.module].contains("map")) return;
+        const function = self.ctx.func orelse return;
+        const info = &self.facts.funcs[function];
+        if (self.facts.table.isOpen(info.ret) or info.decl.ret == null) return;
+        const map = try self.facts.table.map(self.arena, try self.solver.fresh(expression.span), try self.solver.fresh(expression.span));
+        try info.empty_collection_initializers.append(self.arena, .{ .item = map, .span = expression.span, .annotation_site = annotation_site });
+        try self.empty_map_types.put(self.arena, expression.id, map);
+    }
+
+    fn expectEmptyMapTail(self: *Checker, block: *const ast.Block, expected: Type) error{OutOfMemory}!void {
         if (self.facts.table.desc(expected) != .map or block.stmts.len == 0) return;
         const tail = block.stmts[block.stmts.len - 1];
-        if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) self.empty_map_expected = .{ .id = tail.kind.expr.id, .ty = expected };
+        if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) try self.empty_map_types.put(self.arena, tail.kind.expr.id, expected);
     }
 
     fn expectInferredReturnCollection(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
@@ -15308,7 +15376,7 @@ const Checker = struct {
         if (expression.kind == .method and isEmptyMapCall(expression.kind.method) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
             const map = info.empty_return_map orelse try self.facts.table.map(self.arena, try self.solver.fresh(expression.span), try self.solver.fresh(expression.span));
             info.empty_return_map = map;
-            self.empty_map_expected = .{ .id = expression.id, .ty = map };
+            try self.empty_map_types.put(self.arena, expression.id, map);
             return;
         }
         if (expression.kind != .list or expression.kind.list.len != 0) return;
@@ -16046,7 +16114,7 @@ const Checker = struct {
         if (b.op == .fallback and try self.solveNullableFallback(b.lhs, rhs, b.rhs.span)) lhs = try self.solver.substitute(lhs, &.{}, &.{});
         if (b.op == .fallback) {
             const result = self.facts.table.desc(lhs);
-            if (rhs == .bytes and result == .result and self.facts.table.isOpen(result.result) and
+            if (rhs.isScalar() and result == .result and self.facts.table.isOpen(result.result) and
                 self.facts.inferred_methods.get(unparen(b.lhs).id) == .map_get)
             {
                 try self.unifyTypes(result.result, rhs, b.rhs.span);
@@ -21450,35 +21518,48 @@ fn endsInValue(block: *const ast.Block) bool {
 }
 
 fn containsFail(block: *const ast.Block) bool {
-    for (block.stmts) |stmt| {
-        switch (stmt.kind) {
-            .@"fail" => return true,
-            .@"if" => |branch| {
-                if (containsFail(branch.then)) return true;
-                if (branch.otherwise) |otherwise| switch (otherwise) {
-                    .block => |body| if (containsFail(body)) return true,
-                    .@"if" => |nested| if (containsFailStatement(nested)) return true,
-                };
-            },
-            .if_let => |branch| if (containsFail(branch.then) or if (branch.otherwise) |body| containsFail(body) else false) return true,
-            .@"while" => |loop| if (containsFail(loop.body)) return true,
-            .@"for" => |loop| if (containsFail(loop.body)) return true,
-            .@"with" => |scope| if (containsFail(scope.body)) return true,
-            .env_scope => return true,
-            .guard => |guard| if (containsFail(guard.otherwise)) return true,
-            else => {},
-        }
-    }
+    return containsStatement(block, failsOrScopesEnv);
+}
+
+fn returnsErrorValueIn(block: *const ast.Block) bool {
+    return containsStatement(block, returnsErrorValue);
+}
+
+fn failsOrScopesEnv(stmt: *const ast.Stmt) bool {
+    return stmt.kind == .@"fail" or stmt.kind == .env_scope;
+}
+
+fn returnsErrorValue(stmt: *const ast.Stmt) bool {
+    if (stmt.kind != .@"return") return false;
+    const value = stmt.kind.@"return" orelse return false;
+    const call = switch (unparen(value).kind) {
+        .call => |call| call,
+        else => return false,
+    };
+    if (!std.mem.eql(u8, call.callee, "Err") or call.args.len != 1 or call.named.len != 0) return false;
+    return switch (unparen(call.args[0]).kind) {
+        .string, .fstring => false,
+        else => true,
+    };
+}
+
+fn containsStatement(block: *const ast.Block, comptime matches: fn (*const ast.Stmt) bool) bool {
+    for (block.stmts) |stmt| if (statementContains(stmt, matches)) return true;
     return false;
 }
 
-fn containsFailStatement(stmt: *const ast.Stmt) bool {
+fn statementContains(stmt: *const ast.Stmt, comptime matches: fn (*const ast.Stmt) bool) bool {
+    if (matches(stmt)) return true;
     return switch (stmt.kind) {
-        .@"if" => |branch| containsFail(branch.then) or if (branch.otherwise) |otherwise| switch (otherwise) {
-            .block => |body| containsFail(body),
-            .@"if" => |nested| containsFailStatement(nested),
+        .@"if" => |branch| containsStatement(branch.then, matches) or if (branch.otherwise) |otherwise| switch (otherwise) {
+            .block => |body| containsStatement(body, matches),
+            .@"if" => |nested| statementContains(nested, matches),
         } else false,
-        .if_let => |branch| containsFail(branch.then) or if (branch.otherwise) |body| containsFail(body) else false,
+        .if_let => |branch| containsStatement(branch.then, matches) or if (branch.otherwise) |body| containsStatement(body, matches) else false,
+        .@"while" => |loop| containsStatement(loop.body, matches),
+        .@"for" => |loop| containsStatement(loop.body, matches),
+        .@"with" => |scope| containsStatement(scope.body, matches),
+        .guard => |guard| containsStatement(guard.otherwise, matches),
         else => false,
     };
 }
