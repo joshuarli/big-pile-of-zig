@@ -414,6 +414,7 @@ const ProjectionRequirement = struct {
         guarded_field: []const u8,
         guarded_result_field: struct { name: []const u8, failure: Type },
         fallback_constructor: Type,
+        fallback_value: Type,
         result_part: enum { success, failure },
         map_lookup: Type,
         map_key_list,
@@ -14288,6 +14289,9 @@ const Checker = struct {
                         return result;
                     }
                 }
+                if (self.facts.table.desc(rhs) == .variable and unparen(b.rhs).kind != .block) {
+                    if (try self.inferProjection(lhs, e.span, .{ .fallback_value = rhs })) |result| return result;
+                }
             }
             if (b.op == .fallback and self.facts.table.desc(lhs) == .variable and (rhs == .int or rhs == .str)) {
                 if (self.ctx.func) |function| {
@@ -16260,6 +16264,25 @@ const Checker = struct {
         }
     }
 
+    fn primeFallbackResultArgument(self: *Checker, info: FuncInfo, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const scheme = info.scheme orelse return;
+        for (info.callProjections()) |requirement| {
+            if (requirement.selection != .fallback_value) continue;
+            const source_index = self.copiedParameterPosition(scheme.params, requirement.types.receiver) orelse continue;
+            const backup_index = self.copiedParameterPosition(scheme.params, requirement.selection.fallback_value) orelse continue;
+            const source = unparen(copiedResultArgument(info, args, named, source_index) orelse continue);
+            const backup = copiedResultArgument(info, args, named, backup_index) orelse continue;
+            if (source.kind != .name or !self.freshCopiedSuccess(backup)) continue;
+            const binding = self.lookup(source.kind.name) orelse continue;
+            const view = self.facts.table.view();
+            const receiver = self.solver.resolve(binding.ty);
+            const payload = view.fallbackPayload(receiver) orelse continue;
+            if (view.desc(receiver) != .optional or view.desc(payload) != .typed_result or self.facts.table.isOpen(payload)) continue;
+            try self.unifyTypes(info.params[backup_index], payload, backup.span);
+            info.params[backup_index] = payload;
+        }
+    }
+
     fn resolveEqualityResultHole(self: *Checker, source: Type, target: Type, at: Span) error{OutOfMemory}!void {
         var left = source;
         var right = target;
@@ -16648,6 +16671,7 @@ const Checker = struct {
             if (info.scheme != null and contract == null) try self.contextualizeForwardedError(info, args, named, expected);
         }
         try self.primeCopiedResultArguments(e, info, args, named);
+        try self.primeFallbackResultArgument(info, args, named);
         var inferred_literals: LiteralInference = .{};
         const literals = if (info.scheme != null) &inferred_literals else null;
         const call_diagnostics_start = self.diags.items.items.len;
@@ -17078,6 +17102,7 @@ const Checker = struct {
                 .guarded_field => |field| if (std.mem.eql(u8, field, requirement.selection.guarded_field)) return requirement.types.field_type,
                 .guarded_result_field => |field| if (std.mem.eql(u8, field.name, requirement.selection.guarded_result_field.name) and field.failure == requirement.selection.guarded_result_field.failure) return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
+                .fallback_value => |item| if (requirement.selection.fallback_value == item) return requirement.types.field_type,
                 .result_part => |part| if (requirement.selection.result_part == part) return requirement.types.field_type,
                 .map_lookup => |key| if (requirement.selection.map_lookup == key) return requirement.types.field_type,
                 .copied_storage => {},
@@ -17287,6 +17312,10 @@ const Checker = struct {
                 requirement.selection.map_lookup = try self.solver.substitute(requirement.selection.map_lookup, scheme.variables, call.arguments);
             }
             var open_replacement = false;
+            if (requirement.selection == .fallback_value) {
+                requirement.selection.fallback_value = try self.applicationType(requirement.selection.fallback_value, scheme.variables, call.arguments);
+                open_replacement = self.facts.table.isOpen(requirement.selection.fallback_value);
+            }
             if (requirement.selection == .copied_storage) {
                 const copied = &requirement.selection.copied_storage;
                 if (copied.when_present) |guard| {
@@ -17369,6 +17398,7 @@ const Checker = struct {
                         .guarded_field => "guarded field access with an unbound subject",
                         .guarded_result_field => "guarded Result field access with an unbound subject",
                         .fallback_constructor => "a fallback with an unbound subject",
+                        .fallback_value => "a fallback with an unbound operand",
                         .result_part => "a Result match with an unbound subject",
                         .map_lookup => "a map lookup with an unbound receiver",
                         .map_key_list => "map keys with an unbound receiver",
@@ -17443,7 +17473,7 @@ const Checker = struct {
                     break :blk .{ .application = call.span };
                 },
                 .guarded_field, .guarded_result_field => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
-                .guarded_optional, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
+                .guarded_optional, .fallback_value, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -17839,6 +17869,20 @@ const Checker = struct {
             const message = "generic call instantiation failed: wrapper relationship has no complete call evidence";
             try self.err("check.local-inference", message, at, message);
             return false;
+        }
+        if (requirement.selection == .fallback_value) {
+            const view = self.facts.table.view();
+            const payload = view.fallbackPayload(receiver) orelse {
+                try self.unsupported(at, "an inferred fallback on this receiver");
+                return false;
+            };
+            const fallback = requirement.selection.fallback_value;
+            if (!view.assignable(fallback, payload)) {
+                try self.unsupported(at, "an inferred fallback with this backup type");
+                return false;
+            }
+            try self.unifyTypes(expected, payload, at);
+            return true;
         }
         if (requirement.selection == .copied_storage) {
             const copied = requirement.selection.copied_storage;
