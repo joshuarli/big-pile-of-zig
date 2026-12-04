@@ -647,6 +647,29 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const args = operands(p, inst.c) orelse return "bad string replacement operands";
             if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or args.len != 2 or !s.is(args[0], .str) or !s.is(args[1], .str)) return "bad string replacement";
         },
+        .float_atan2 => if (!s.is(inst.a, .float) or !s.is(inst.b, .float) or !s.is(inst.c, .float)) return "bad atan2 operands",
+        .float_format_number => {
+            const result = s.typeOf(inst.a) orelse return "bad numeric format result";
+            const args = operands(p, inst.c) orelse return "bad numeric format operands";
+            if (s.table().desc(result) != .result or s.table().desc(result).result != .str or !s.is(inst.b, .float) or
+                args.len != 2 or !s.is(args[0], .str) or (args[1] != ir.none and !s.is(args[1], .int)) or inst.span == ir.none) return "bad numeric format";
+        },
+        .str_transform => {
+            if (inst.d > @intFromEnum(ir.TextTransform.squeeze) or !s.is(inst.b, .str)) return "bad text transform";
+            const op: ir.TextTransform = @enumFromInt(inst.d);
+            const args = operands(p, inst.c) orelse return "bad text transform operands";
+            const count: usize = switch (op) { .reverse, .count_words => 0, .delete, .squeeze => 1, .translate => 2 };
+            if (args.len != count or !s.is(inst.a, if (op == .count_words) .int else .str)) return "bad text transform result";
+            for (args, 0..) |arg, index| {
+                if (op == .squeeze and index == 0 and arg == ir.none) continue;
+                if (!s.is(arg, .str)) return "bad text transform argument";
+            }
+        },
+        .str_fields, .str_wrap => {
+            if (!s.list(inst.a) or s.item(inst.a) != .str or !s.is(inst.b, .str) or inst.span == ir.none) return "bad text operation";
+            if (inst.op == .str_wrap and !s.is(inst.c, .int)) return "bad wrap width";
+            if (inst.op == .str_fields and inst.c != ir.none and !s.is(inst.c, .str)) return "bad fields delimiter";
+        },
         .str_split => {
             const args = operands(p, inst.c) orelse return "bad string split operands";
             if (!s.list(inst.a) or s.item(inst.a) != .str or !s.is(inst.b, .str) or args.len != 2 or !s.is(args[0], .str) or (args[1] != ir.none and !s.is(args[1], .int))) return "bad string split";
@@ -1738,6 +1761,23 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
+        .float_format_number, .str_transform => blk: {
+            const args = operands(p, inst.c).?;
+            buffer[0] = inst.b;
+            var count: usize = 1;
+            for (args) |arg| {
+                if (arg == ir.none) continue;
+                buffer[count] = arg;
+                count += 1;
+            }
+            break :blk buffer[0..count];
+        },
+        .float_atan2, .str_fields, .str_wrap => blk: {
+            buffer[0] = inst.b;
+            if (inst.c == ir.none) break :blk buffer[0..1];
+            buffer[1] = inst.c;
+            break :blk buffer[0..2];
+        },
         .str_replace => blk: {
             const args = operands(p, inst.c).?;
             buffer[0] = inst.b;
@@ -1952,7 +1992,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .io_stdin_bytes, .random_bytes, .fs_cwd, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
         .map_keys, .record_keys, .path_bytes, .path_strip_prefix, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant => inst.a,
         .require_uint_record, .list_set, .map_set, .field_set, .list_get_result, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .empty_stream => inst.a,
-        .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
+        .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_fields, .str_wrap, .str_transform, .float_atan2, .float_format_number, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
         .call, .closed_call => if (inst.a == ir.none) null else inst.a,
         .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable => inst.a,
         else => null,
