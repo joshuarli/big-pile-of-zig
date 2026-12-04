@@ -182,6 +182,7 @@ pub const Builtin = enum {
     any_require,
     pure_call,
     indexed_closed_call,
+    field_closed_call,
     bytes_from_text,
     bytes_from_ints,
     bytes_unpack_be,
@@ -964,22 +965,25 @@ fn misplacedDeclarationValue(table: types.Table, ty: Type) bool {
             if (misplacedDeclarationValue(table, field.ty)) break true;
         } else false,
         .result => |item| misplacedDeclarationValue(table, item),
-        .list, .nonempty, .set, .stream, .optional => |item| holdsDeclarationValue(table, item),
-        .map => |pair| holdsDeclarationValue(table, pair.key) or holdsDeclarationValue(table, pair.value),
-        .typed_result => |pair| holdsDeclarationValue(table, pair.item),
+        .list, .nonempty, .set, .stream, .optional => |item| holdsFunction(table, item, .declaration),
+        .map => |pair| holdsFunction(table, pair.key, .declaration) or holdsFunction(table, pair.value, .declaration),
+        .typed_result => |pair| holdsFunction(table, pair.item, .declaration),
         else => false,
     };
 }
 
-fn holdsDeclarationValue(table: types.Table, ty: Type) bool {
+const FunctionKinds = enum { declaration, declaration_or_closed };
+
+fn holdsFunction(table: types.Table, ty: Type, kinds: FunctionKinds) bool {
     return switch (table.desc(ty)) {
         .function_ref => true,
+        .callable => kinds == .declaration_or_closed,
         .record => |fields| for (fields) |field| {
-            if (holdsDeclarationValue(table, field.ty)) break true;
+            if (holdsFunction(table, field.ty, kinds)) break true;
         } else false,
-        .list, .nonempty, .set, .stream, .optional, .result => |item| holdsDeclarationValue(table, item),
-        .map => |pair| holdsDeclarationValue(table, pair.key) or holdsDeclarationValue(table, pair.value),
-        .typed_result => |pair| holdsDeclarationValue(table, pair.item),
+        .list, .nonempty, .set, .stream, .optional, .result => |item| holdsFunction(table, item, kinds),
+        .map => |pair| holdsFunction(table, pair.key, kinds) or holdsFunction(table, pair.value, kinds),
+        .typed_result => |pair| holdsFunction(table, pair.item, kinds),
         else => false,
     };
 }
@@ -1280,6 +1284,8 @@ const Checker = struct {
     /// Calls through a binding that holds a declaration value, which effect
     /// diagnostics name by the binding.
     declaration_value_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// Types below this index already meet the verifier's table rules.
+    validated_types: usize = types.first_compound,
     expression_depth: u32 = 0,
     return_expression: ?struct { id: u32, expected: Type } = null,
     empty_map_expected: ?struct { id: u32, ty: Type } = null,
@@ -1492,6 +1498,8 @@ const Checker = struct {
             try self.err("compact.indexed-build", message, span, message);
         };
         if (!self.diags.has()) try self.closeInstances();
+        const script = modules[0].program.stmts;
+        _ = try self.refuseInvalidTypes(if (script.len != 0) script[0].span else .{ .start = 0, .end = 0 });
     }
 
     fn directGuardedExpression(self: *const Checker, expression: *const ast.Expr, block: *const ast.Block, function: u32, depth: usize) bool {
@@ -3057,7 +3065,10 @@ const Checker = struct {
 
     fn mismatch(self: *Checker, span: Span, expected: Type, found: Type) error{OutOfMemory}!void {
         if (self.facts.table.assignable(found, expected)) return;
-        if (holdsDeclarationValue(self.facts.table, expected) or holdsDeclarationValue(self.facts.table, found)) {
+        if ((expected == .any or expected == .erased_record) and holdsFunction(self.facts.table, found, .declaration_or_closed)) {
+            return self.unsupported(span, "a callable erased to Any");
+        }
+        if (holdsFunction(self.facts.table, expected, .declaration) or holdsFunction(self.facts.table, found, .declaration)) {
             return self.unsupported(span, "a function value where another type is expected");
         }
         if (expected == .unit) {
@@ -3070,7 +3081,7 @@ const Checker = struct {
         const view = self.facts.table.view();
         const present = view.present(expected);
         if (found == .pure_handle and view.desc(present) == .callable) {
-            const message = try self.diags.fmt("a dynamic `Pure` has no checked signature and cannot be used as `{s}`; name a function or a value of that type", .{try self.closedSignatureName(view.desc(present).callable)});
+            const message = try self.diags.fmt("a dynamic `Pure` has no checked signature and cannot be used as `{s}`; name a function or a value of that type", .{try self.typeName(present)});
             return self.err("check.callable-mismatch", message, span, message);
         }
         if (expected == .any and view.containsTypedError(found)) {
@@ -3787,9 +3798,12 @@ const Checker = struct {
     fn polyBranchTarget(self: *Checker, block: *const ast.Block) ?u32 {
         if (block.stmts.len != 1 or block.stmts[0].kind != .expr) return null;
         const expression = block.stmts[0].kind.expr;
-        // A bare name in a block is command syntax in XSH. Parentheses or
-        // module selection make the same declaration an expression.
-        if (expression.kind == .name) return null;
+        // A bare declaration name in a block is command syntax in XSH; a
+        // local alias, parentheses or module selection is an expression.
+        if (expression.kind == .name) {
+            const binding = self.lookup(expression.kind.name) orelse return null;
+            return if (binding.ref == .callable) binding.ref.callable else null;
+        }
         return self.callableAliasTarget(unparen(expression));
     }
 
@@ -4043,6 +4057,7 @@ const Checker = struct {
                 ty = try self.facts.table.nominalRecord(self.arena, done.module, name, ty);
             }
         }
+        if (ty != .poison and try self.refuseInvalidTypes(value.span)) ty = .poison;
         done.state = .ready;
         done.ty = ty;
         done.schema = schema;
@@ -4223,6 +4238,7 @@ const Checker = struct {
     fn resolveType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         const result = try self.resolveTypeInner(t);
         if (try self.refuseDepth(t.span)) return .poison;
+        if (try self.refuseInvalidTypes(t.span)) return .poison;
         if (self.typeContainsStream(result, 0)) {
             if (!self.resolving_stream_signature) return self.unsupportedType(t, "this type");
             if (self.signature_stream_span == null) self.signature_stream_span = t.span;
@@ -4509,7 +4525,7 @@ const Checker = struct {
         if (isBroadResult(t)) {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
-            if (self.facts.table.desc(self.facts.table.view().present(item)) == .callable) return self.unsupportedType(t, "a Result containing a callable");
+            if (self.facts.table.view().isOptional(item) and self.facts.table.desc(self.facts.table.view().present(item)) == .callable) return self.unsupportedType(t, "a Result containing an optional callable");
             return self.facts.table.result(self.arena, item);
         }
         if (std.mem.eql(u8, t.name, "NonEmpty") and t.args.len == 1) {
@@ -5312,7 +5328,7 @@ const Checker = struct {
 
     fn reportInferenceConflict(self: *Checker, conflict: infer.Conflict, span: Span) error{OutOfMemory}!void {
         try self.inference_conflicts.append(self.arena, span);
-        if (holdsDeclarationValue(self.facts.table, conflict.expected) or holdsDeclarationValue(self.facts.table, conflict.found)) {
+        if (holdsFunction(self.facts.table, conflict.expected, .declaration) or holdsFunction(self.facts.table, conflict.found, .declaration)) {
             return self.unsupported(span, "a function value where another type is expected");
         }
         const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(conflict.expected), try self.typeName(conflict.found) });
@@ -5341,7 +5357,7 @@ const Checker = struct {
         }
         if (self.facts.table.assignable(ty, prior)) return prior;
         if (self.facts.table.assignable(prior, ty)) return ty;
-        if (holdsDeclarationValue(self.facts.table, prior) or holdsDeclarationValue(self.facts.table, ty)) {
+        if (holdsFunction(self.facts.table, prior, .declaration) or holdsFunction(self.facts.table, ty, .declaration)) {
             try self.unsupported(span, "a function value where another type is expected");
             self.ctx.inferred_conflict = true;
             return .poison;
@@ -5663,6 +5679,7 @@ const Checker = struct {
                     if (stmt.kind.expr.kind == .paren and kind == .name) break :blk try self.checkOperand(stmt.kind.expr);
                     const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and self.facts.table.view().isOptional(ret)) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
+                    if (self.closedReturnItem(stmt.kind.expr, ret)) |item| break :blk try self.checkExprExpected(stmt.kind.expr, item);
                     break :blk try self.checkExprExpected(stmt.kind.expr, if (ret == .pure_handle or contextual) ret else null);
                 };
                 if (self.facts.table.desc(ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != ret and ty != .poison) {
@@ -6015,7 +6032,8 @@ const Checker = struct {
                     if ((value.kind != .name and value.kind != .field) or self.callableAliasTarget(value) == null) break :blk false;
                     const wanted = try self.resolveType(annotation);
                     resolved_annotation = wanted;
-                    break :blk wanted == .pure_handle or self.facts.table.desc(self.facts.table.view().present(wanted)) == .callable;
+                    const present = self.facts.table.view().present(wanted);
+                    break :blk present == .pure_handle or self.facts.table.desc(present) == .callable;
                 } else false;
                 const result_context = unparen(l.value).kind == .method and std.mem.eql(u8, unparen(l.value).kind.method.name, "context");
                 const record_spread_context = if (l.ty != null and unparen(l.value).kind == .record_spread) blk: {
@@ -6073,6 +6091,7 @@ const Checker = struct {
                         }
                     }
                 }
+                if (l.ty == null and early == null) early = try self.selectedCallable(l.value);
                 self.list_expected = if (context_value) null else early;
                 if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = early;
                 const diagnostics_start = self.diags.items.items.len;
@@ -6610,6 +6629,7 @@ const Checker = struct {
                         }
                         const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret))) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
+                        if (self.closedReturnItem(v, self.ctx.ret)) |item| break :blk try self.checkExprExpected(v, item);
                         break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or contextual_branch) self.ctx.ret else null);
                     };
                     if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
@@ -8605,7 +8625,8 @@ const Checker = struct {
         }
         if (value.kind == .list or unparen(value).kind == .collect) self.list_expected = target_ty;
         const value_kind = unparen(value).kind;
-        const contextual = value_kind == .scalar_match or (value_kind == .if_expr and self.isList(target_ty));
+        const held = self.facts.table.view().present(target_ty);
+        const contextual = value_kind == .scalar_match or (value_kind == .if_expr and self.isList(target_ty)) or held == .pure_handle or self.facts.table.desc(held) == .callable;
         const value_ty = if (op == .set and value.kind == .record and self.facts.table.view().isRecord(target_ty)) blk: {
             try self.checkArgAs(value, target_ty);
             break :blk self.facts.types[value.id];
@@ -8711,6 +8732,10 @@ const Checker = struct {
             try self.unsupported(e.span, "a function value inside this kind of value");
             return .poison;
         }
+        if (try self.refuseInvalidTypes(e.span)) {
+            self.facts.types[e.id] = .poison;
+            return .poison;
+        }
         if (self.facts.table.isOpen(ty)) std.debug.assert(self.facts.builtins[e.id] == .none);
         self.facts.types[e.id] = ty;
         if (self.origins) |origins| {
@@ -8732,6 +8757,69 @@ const Checker = struct {
         return ty;
     }
 
+    /// The closed callable a returned function name must fit: the declared
+    /// return type or the success of a declared broad Result.
+    fn closedReturnItem(self: *Checker, value: *const ast.Expr, ret: Type) ?Type {
+        if (value.kind == .paren or self.callableAliasTarget(value) == null) return null;
+        const view = self.facts.table.view();
+        const item = switch (view.desc(ret)) {
+            .result => |inner| inner,
+            else => ret,
+        };
+        return if (view.desc(view.present(item)) == .callable) item else null;
+    }
+
+    /// The closed callable type of a value `if` whose branches each end in a
+    /// callable alias of one nongeneric declaration signature.
+    fn selectedCallable(self: *Checker, value: *const ast.Expr) error{OutOfMemory}!?Type {
+        if (value.kind != .if_expr) return null;
+        const choice = value.kind.if_expr;
+        const first = self.branchCallableTarget(choice.then) orelse return null;
+        const second = self.branchCallableTarget(choice.otherwise) orelse return null;
+        const ty = (try self.declarationSignature(first)) orelse return null;
+        return if ((try self.declarationSignature(second)) == ty) ty else null;
+    }
+
+    fn branchCallableTarget(self: *Checker, block: *const ast.Block) ?u32 {
+        if (block.stmts.len == 0) return null;
+        const tail = block.stmts[block.stmts.len - 1];
+        if (tail.kind != .expr) return null;
+        const value = tail.kind.expr;
+        if (value.kind != .name) return self.callableAliasTarget(unparen(value));
+        var index = block.stmts.len - 1;
+        while (index > 0) {
+            index -= 1;
+            const stmt = block.stmts[index];
+            if (stmt.kind != .let) continue;
+            const binding = stmt.kind.let;
+            const name = binding.name orelse continue;
+            if (!std.mem.eql(u8, name, value.kind.name)) continue;
+            if (binding.mutable or binding.ty != null) return null;
+            return self.callableAliasTarget(unparen(binding.value));
+        }
+        const binding = self.lookup(value.kind.name) orelse return null;
+        return if (binding.ref == .callable) binding.ref.callable else null;
+    }
+
+    fn declarationSignature(self: *Checker, target: u32) error{OutOfMemory}!?Type {
+        const info = self.facts.funcs[target];
+        if (info.decl.cli or info.scheme != null or (info.decl.kind != .pure and info.decl.kind != .proc)) return null;
+        if (info.decl.kind == .proc and info.decl.effects == null) return null;
+        if (info.signature == .pending or info.signature == .active) return null;
+        const params = try self.arena.alloc(types.Field, info.params.len);
+        for (params, info.params, info.decl.params) |*field, ty, parameter| {
+            if (parameter.rest or self.facts.table.isOpen(ty)) return null;
+            field.* = .{ .name = parameter.name, .ty = ty };
+        }
+        if (self.facts.table.isOpen(info.ret)) return null;
+        var effects: u8 = 0;
+        if (info.decl.effects) |items| for (items) |item| {
+            effects |= @as(u8, 1) << @intFromEnum(item);
+        };
+        const signature = try self.facts.table.closedCallable(self.arena, .{ .params = params, .ret = info.ret, .effects = effects, .pure = info.decl.kind == .pure });
+        return signature;
+    }
+
     fn bareCommandName(self: *Checker, expression: *const ast.Expr) bool {
         if (expression.kind != .name) return false;
         if (self.lookup(expression.kind.name) != null) return false;
@@ -8747,6 +8835,28 @@ const Checker = struct {
         const field_type = view.desc(record).record[index].ty;
         const descriptor = view.desc(field_type);
         return if (descriptor == .function_ref) descriptor.function_ref else null;
+    }
+
+    /// Refuses at `span` a type interned since the last call that the
+    /// verifier's table rules reject, unless an error is already reported.
+    fn refuseInvalidTypes(self: *Checker, span: Span) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        const end = view.descs.len;
+        if (self.validated_types >= end) return false;
+        const problem = view.malformedFrom(self.validated_types);
+        self.validated_types = end;
+        const reason = problem orelse return false;
+        if (self.diags.has()) return false;
+        try self.unsupported(span, reason);
+        return true;
+    }
+
+    fn closedField(self: *Checker, record: Type, name: []const u8) ?types.Callable {
+        const view = self.facts.table.view();
+        if (!view.isRecord(record)) return null;
+        const index = view.field(record, name) orelse return null;
+        const descriptor = view.desc(view.desc(record).record[index].ty);
+        return if (descriptor == .callable) descriptor.callable else null;
     }
 
     fn allowDeclarationValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
@@ -8796,27 +8906,9 @@ const Checker = struct {
         }
     }
 
-    fn closedSignatureName(self: *Checker, signature: types.Callable) error{OutOfMemory}![]const u8 {
+    fn effectListName(self: *Checker, effects: u8) error{OutOfMemory}![]const u8 {
         var output: std.Io.Writer.Allocating = .init(self.arena);
-        const writer = &output.writer;
-        writer.writeAll(if (signature.pure) "pure(" else "proc(") catch return error.OutOfMemory;
-        for (signature.params, 0..) |param, index| {
-            if (index != 0) writer.writeAll(", ") catch return error.OutOfMemory;
-            writer.print("{s}: {s}", .{ param.name, try self.typeName(param.ty) }) catch return error.OutOfMemory;
-        }
-        writer.writeAll(")") catch return error.OutOfMemory;
-        if (!signature.pure) if (signature.effects) |effects| {
-            writer.writeAll(" [") catch return error.OutOfMemory;
-            var first = true;
-            for (std.meta.tags(ast.Effect)) |effect| {
-                if ((effects & (@as(u8, 1) << @intFromEnum(effect))) == 0) continue;
-                if (!first) writer.writeAll(", ") catch return error.OutOfMemory;
-                first = false;
-                writer.writeAll(@tagName(effect)) catch return error.OutOfMemory;
-            }
-            writer.writeAll("]") catch return error.OutOfMemory;
-        };
-        writer.print(" -> {s}", .{try self.typeName(signature.ret)}) catch return error.OutOfMemory;
+        types.writeEffects(&output.writer, effects) catch return error.OutOfMemory;
         return output.written();
     }
 
@@ -8869,15 +8961,12 @@ const Checker = struct {
                     for (effects) |effect| actual |= @as(u8, 1) << @intFromEnum(effect);
                 } else if (info.decl.kind == .proc) return self.unsupportedTypeExpr(expression, "a callable value without an effect clause");
                 if (actual & ~expected != 0) {
-                    const expected_name = try self.closedSignatureName(signature);
                     const effect = for (std.meta.tags(ast.Effect)) |item| {
                         const bit = @as(u8, 1) << @intFromEnum(item);
                         if (actual & bit != 0 and expected & bit == 0) break item;
                     } else null;
                     if (effect) |item| {
-                        const brackets_start = std.mem.indexOfScalar(u8, expected_name, '[').?;
-                        const brackets_end = std.mem.indexOfScalarPos(u8, expected_name, brackets_start, ']').?;
-                        reason = try self.diags.fmt("it requires the `{s}` effect, which `{s}` does not allow", .{ @tagName(item), expected_name[brackets_start .. brackets_end + 1] });
+                        reason = try self.diags.fmt("it requires the `{s}` effect, which `{s}` does not allow", .{ @tagName(item), try self.effectListName(expected) });
                     } else reason = "its effects differ from the declared contract";
                 }
             };
@@ -8885,7 +8974,7 @@ const Checker = struct {
         if (reason) |why| {
             _ = self.facts.generic_calls.remove(expression.id);
             const name = switch (unparen(expression).kind) { .name => |value| value, .field => |value| value.name, else => "callable" };
-            const message = try self.diags.fmt("`{s}` does not fit `{s}`: {s}", .{ name, try self.closedSignatureName(signature), why });
+            const message = try self.diags.fmt("`{s}` does not fit `{s}`: {s}", .{ name, try self.typeName(ty), why });
             try self.err("check.callable-mismatch", message, expression.span, message);
             return .poison;
         }
@@ -8911,9 +9000,10 @@ const Checker = struct {
                 if (self.callableAliasTarget(e)) |target| return self.liftClosedCallable(e, target, present);
             }
         }
-        if ((result_expected == .pure_handle or self.ctx.in_default) and (e.kind == .name or e.kind == .field)) {
+        const handle_expected = if (result_expected) |expected| self.facts.table.view().present(expected) == .pure_handle else false;
+        if ((handle_expected or self.ctx.in_default) and (e.kind == .name or e.kind == .field)) {
             if (self.callableAliasTarget(e)) |target| {
-                if (result_expected == .pure_handle or self.facts.funcs[target].decl.kind == .pure) return self.liftPureHandle(e, target);
+                if (handle_expected or self.facts.funcs[target].decl.kind == .pure) return self.liftPureHandle(e, target);
             }
         }
         switch (e.kind) {
@@ -9803,7 +9893,7 @@ const Checker = struct {
                 try self.condition(i.cond, "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.isList(ty) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty.isScalar() or self.isList(ty) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -11691,6 +11781,12 @@ const Checker = struct {
                 try self.capture(binding.ref);
                 self.facts.builtins[e.id] = .module_call;
                 return self.checkCall(e, target, m.args, m.named, null, expected);
+            };
+            if (binding.ref != .callable and binding.ref != .module) if (self.closedField(binding.ty, m.name)) |signature| {
+                _ = try self.checkExpr(m.receiver);
+                try self.checkClosedCall(e, signature, m.name, m.args, m.named);
+                self.facts.builtins[e.id] = .field_closed_call;
+                return signature.ret;
             };
             const receiver = self.facts.table.desc(binding.ty);
             if (receiver == .loaded_module and std.mem.eql(u8, m.name, "require")) {
@@ -14721,6 +14817,10 @@ const Checker = struct {
             try self.pushScope();
             defer self.popScope();
             if (b.op == .fallback and b.rhs.kind == .block) if (b.rhs.kind.block.fallback_binding) |binding| {
+                if (self.facts.table.isOpen(lhs)) {
+                    self.facts.types[b.rhs.id] = .poison;
+                    break :rhs try self.unsupportedTypeExpr(e, "an error fallback block on an inferred value");
+                }
                 const descriptor = self.facts.table.desc(lhs);
                 const failure: ?Type = switch (descriptor) {
                     .result => try self.facts.table.errorValue(self.arena),
@@ -14754,6 +14854,9 @@ const Checker = struct {
             else if (equality and ((freshTextErr(b.rhs) and self.isTextFailureResult(lhs)) or
                 (result == .result and namedErrorConstructor(b.rhs)) or
                 (resultConstructor(b.rhs) and (result == .result or result == .typed_result)))) lhs else set_expected;
+            if (b.op == .fallback and right_first == null and self.callableAliasTarget(b.rhs) != null) if (self.facts.table.view().fallbackPayload(lhs)) |payload| {
+                if (self.facts.table.desc(payload) == .callable) break :rhs try self.checkOperandExpected(b.rhs, payload);
+            };
             break :rhs if (right_first) |ty| ty else try self.checkOperandExpected(b.rhs, right_expected);
         };
         if (before_fallback) |state| self.restoreProofState(state);
@@ -15918,32 +16021,17 @@ const Checker = struct {
             const binding_type = self.narrowed(binding);
             const descriptor = self.facts.table.desc(binding_type);
             if (descriptor == .callable) {
-                const signature = descriptor.callable;
-                const params = try self.arena.alloc(ast.Param, signature.params.len);
-                const types_wanted = try self.arena.alloc(Type, signature.params.len);
-                for (signature.params, params, types_wanted) |param, *syntax, *expected_type| {
-                    syntax.* = .{ .name = param.name, .span = e.span, .ty = null };
-                    expected_type.* = param.ty;
-                }
-                _ = try self.bindNamedArguments(e, params, types_wanted, .runtime, call.args, call.named);
-                if (!signature.pure) {
-                    if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful proc is not allowed in pure functions", e.span, "effectful proc is not allowed in pure functions");
-                    if (signature.effects != null or self.ctx.kind != .proc or self.facts.funcs[self.ctx.func.?].declared == null) try self.excludeCallableEffects(e.span, call.callee, signature.effects);
-                    if (signature.effects == null and self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].declared != null) {
-                        const message = try self.diags.fmt("callable `{s}` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration", .{call.callee});
-                        try self.err("check.effect-violation", message, e.span, message);
-                    } else for (std.meta.tags(ast.Effect)) |effect| {
-                        if (signature.effects == null or (signature.effects.? & (@as(u8, 1) << @intFromEnum(effect))) != 0) {
-                            const message = try self.diags.fmt("effect `{s}` required by `{s}` is not in caller's declared effects", .{ @tagName(effect), call.callee });
-                            const note = if (self.ctx.func) |owner| try self.diags.fmt("call chain: {s} -> {s}", .{ self.facts.funcs[owner].decl.name, call.callee }) else null;
-                            try self.recordEffect(.{ .effect = effect, .span = e.span, .message = message, .note = note, .check_exclusions = false });
-                        }
-                    }
-                    self.invalidateMutableFacts(.globals);
-                }
+                try self.checkClosedCall(e, descriptor.callable, call.callee, call.args, call.named);
                 try self.capture(binding.ref);
                 try self.facts.closed_calls.put(self.arena, e.id, binding.ref);
-                return signature.ret;
+                return descriptor.callable.ret;
+            }
+            if (binding_type == .pure_handle and binding.ref != .callable) {
+                for (call.args) |argument| _ = try self.checkExpr(argument);
+                for (call.named) |argument| _ = try self.checkExpr(argument.value);
+                const message = try self.diags.fmt("unresolved pure function call `{s}`", .{call.callee});
+                try self.err("check.unresolved-call", message, e.span, "unresolved pure function call");
+                return .poison;
             }
             if (descriptor == .module_callable) {
                 const target = descriptor.module_callable;
@@ -15995,6 +16083,32 @@ const Checker = struct {
             if (try self.liftImplicitUnitResult(e)) |result| return result;
         }
         return actual;
+    }
+
+    /// Checks a call through a value of closed callable type; `label` names
+    /// the value in effect diagnostics.
+    fn checkClosedCall(self: *Checker, e: *const ast.Expr, signature: types.Callable, label: []const u8, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const params = try self.arena.alloc(ast.Param, signature.params.len);
+        const types_wanted = try self.arena.alloc(Type, signature.params.len);
+        for (signature.params, params, types_wanted) |param, *syntax, *expected_type| {
+            syntax.* = .{ .name = param.name, .span = e.span, .ty = null };
+            expected_type.* = param.ty;
+        }
+        _ = try self.bindNamedArguments(e, params, types_wanted, .runtime, args, named);
+        if (signature.pure) return;
+        if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful proc is not allowed in pure functions", e.span, "effectful proc is not allowed in pure functions");
+        if (signature.effects != null or self.ctx.kind != .proc or self.facts.funcs[self.ctx.func.?].declared == null) try self.excludeCallableEffects(e.span, label, signature.effects);
+        if (signature.effects == null and self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].declared != null) {
+            const message = try self.diags.fmt("callable `{s}` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration", .{label});
+            try self.err("check.effect-violation", message, e.span, message);
+        } else for (std.meta.tags(ast.Effect)) |effect| {
+            if (signature.effects == null or (signature.effects.? & (@as(u8, 1) << @intFromEnum(effect))) != 0) {
+                const message = try self.diags.fmt("effect `{s}` required by `{s}` is not in caller's declared effects", .{ @tagName(effect), label });
+                const note = if (self.ctx.func) |owner| try self.diags.fmt("call chain: {s} -> {s}", .{ self.facts.funcs[owner].decl.name, label }) else null;
+                try self.recordEffect(.{ .effect = effect, .span = e.span, .message = message, .note = note, .check_exclusions = false });
+            }
+        }
+        self.invalidateMutableFacts(.globals);
     }
 
     fn liftImplicitUnitResult(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!?Type {
