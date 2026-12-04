@@ -2430,3 +2430,5 @@ local/fallible-stream-comprehension	local:cases/fallible-stream-comprehension.xs
 local/inferred-is-empty	local:cases/inferred-is-empty.xsh	[]
 local/inferred-is-empty-invalid	local:cases/inferred-is-empty-invalid.xsh	[]
 local/inferred-optional-record-field	local:cases/inferred-optional-record-field.xsh	[]
+local/map-grouped-invalid	local:cases/map-grouped-invalid.xsh	[]
+local/map-grouped-updates	local:cases/map-grouped-updates.xsh	[]

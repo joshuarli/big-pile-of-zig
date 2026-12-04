@@ -1555,12 +1555,15 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const args = operands(p, inst.b) orelse return "bad list_set operands";
             if (args.len != 3 or !s.list(args[0]) or !s.is(inst.a, s.typeOf(args[0]).?) or !s.is(args[1], .int) or !s.flows(args[2], s.item(args[0]))) return "bad list_set";
         },
-        .map_set => {
+        .map_set, .map_remove, .map_push => {
             const args = operands(p, inst.b) orelse return "bad map_set operands";
-            if (args.len != 3) return "bad map_set operands";
+            if (args.len != @as(usize, if (inst.op == .map_remove) 2 else 3)) return "bad map_set operands";
             const ty = s.typeOf(args[0]) orelse return "bad map_set";
             const descriptor = s.table().desc(ty);
-            if (descriptor != .map or !s.is(inst.a, ty) or !s.flows(args[1], descriptor.map.key) or !s.flows(args[2], descriptor.map.value)) return "bad map_set";
+            if (descriptor != .map or !s.is(inst.a, ty) or !s.flows(args[1], descriptor.map.key)) return "bad map_set";
+            if (inst.op == .map_set and !s.flows(args[2], descriptor.map.value)) return "bad map_set";
+            if (inst.op == .map_push and (!s.table().isList(descriptor.map.value) or
+                !s.flows(args[2], s.table().item(descriptor.map.value)))) return "bad map_push";
         },
         .process_command => {
             const args = operands(p, inst.b) orelse return "bad process plan operands";
@@ -2030,7 +2033,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .list_new, .process_command, .list_set, .map_set, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
+        .list_new, .process_command, .list_set, .map_set, .map_push, .map_remove, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
         .test_temp, .test_script, .test_script_io, .reduce_options, .batch_limits, .batch_push => blk: {
             var n: usize = 0;
             if (inst.op == .batch_push) {
@@ -2091,7 +2094,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
         .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_strip_prefix, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant => inst.a,
-        .require_uint_record, .list_set, .map_set, .field_set, .list_get_result, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .empty_stream => inst.a,
+        .require_uint_record, .list_set, .map_set, .map_push, .map_remove, .field_set, .list_get_result, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .empty_stream => inst.a,
         .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_fields, .str_wrap, .str_transform, .float_atan2, .float_format_number, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
         .call, .closed_call => if (inst.a == ir.none) null else inst.a,
         .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable => inst.a,

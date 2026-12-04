@@ -7730,3 +7730,17 @@ test "inferred values in optional record fields retain deferred constraints" {
         .rejected => |result| try testing.expect(result.diagnostics.len != 0),
     }
 }
+
+test "grouped map updates release intermediate maps and lists" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const source =
+        \\let base: Map[List[Str]] = {a: ["first"]}
+        \\let updated = base.push("a", "next").push("z", "last")
+        \\let result = updated.remove("z").remove("missing")
+        \\assert result["a"] == ["first", "next"] and base["a"] == ["first"]
+    ;
+    const program = try zxsh.prepare(arena.allocator(), "map-update.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}

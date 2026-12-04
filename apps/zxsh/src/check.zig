@@ -194,6 +194,8 @@ pub const Builtin = enum {
     set_empty,
     map_get,
     map_set,
+    map_remove,
+    map_push,
     map_len,
     map_keys,
     map_values,
@@ -11410,12 +11412,26 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .postfix);
         var receiver = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
-        if (!propagated and m.args.len == 2 and std.mem.eql(u8, m.name, "set") and self.facts.table.desc(receiver) == .map and !self.facts.table.isOpen(receiver)) {
+        if (!propagated and self.facts.table.desc(receiver) == .map and !self.facts.table.isOpen(receiver)) {
             const map = self.facts.table.desc(receiver).map;
-            try self.checkConvertedArgument(m.args[0], map.key, .expression);
-            try self.checkConvertedArgument(m.args[1], map.value, .expression);
-            self.facts.builtins[e.id] = .map_set;
-            return receiver;
+            if (m.args.len == 1 and std.mem.eql(u8, m.name, "remove")) {
+                try self.checkConvertedArgument(m.args[0], map.key, .expression);
+                self.facts.builtins[e.id] = .map_remove;
+                return receiver;
+            }
+            const push = std.mem.eql(u8, m.name, "push");
+            if (m.args.len == 2 and (push or std.mem.eql(u8, m.name, "set"))) {
+                try self.checkConvertedArgument(m.args[0], map.key, .expression);
+                if (push and !self.isList(map.value)) {
+                    _ = try self.checkExpr(m.args[1]);
+                    const message = try self.diags.fmt("method `push` requires List[<type needs an annotation>]; found {s}", .{try self.typeName(map.value)});
+                    try self.err("check.type-mismatch", message, e.span, message);
+                    return .poison;
+                }
+                try self.checkConvertedArgument(m.args[1], if (push) self.itemOf(map.value) else map.value, .expression);
+                self.facts.builtins[e.id] = if (push) .map_push else .map_set;
+                return receiver;
+            }
         }
         if (receiver == .path and m.args.len != 0 and (std.mem.eql(u8, m.name, "lines") or std.mem.eql(u8, m.name, "bytes_lines") or std.mem.eql(u8, m.name, "read_lines"))) {
             for (m.args) |arg| _ = try self.checkExpr(arg);

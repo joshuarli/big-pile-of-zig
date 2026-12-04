@@ -5892,18 +5892,29 @@ const Machine = struct {
                     self.store(&copy.items.items[@intCast(index)], share(s[args[2]]));
                     self.store(&s[inst.a], .{ .list = copy });
                 },
-                .map_set => {
+                .map_set, .map_push, .map_remove => {
                     const args = self.operands(inst.b);
                     const items = s[args[0]].map.items.items;
-                    const copy = try self.newList(&.{items}, 2);
                     var position: usize = 0;
-                    while (position < copy.items.items.len) : (position += 2) {
-                        if (valuesEqual(copy.items.items[position], s[args[1]])) break;
+                    while (position < items.len) : (position += 2) {
+                        if (valuesEqual(items[position], s[args[1]])) break;
                     }
-                    if (position == copy.items.items.len) {
+                    if (inst.op == .map_remove) {
+                        const result: Slot = if (position == items.len) share(s[args[0]]) else
+                            .{ .map = try self.newList(&.{ items[0..position], items[position + 2 ..] }, 0) };
+                        self.store(&s[inst.a], result);
+                        continue;
+                    }
+                    const copy = try self.newList(&.{items}, 2);
+                    errdefer self.release(.{ .map = copy });
+                    const value: Slot = if (inst.op == .map_push) blk: {
+                        const prior: []const Slot = if (position == items.len) &.{} else items[position + 1].list.items.items;
+                        break :blk .{ .list = try self.newList(&.{ prior, s[args[2]..][0..1] }, 0) };
+                    } else share(s[args[2]]);
+                    if (position == items.len) {
                         copy.items.appendAssumeCapacity(share(s[args[1]]));
-                        copy.items.appendAssumeCapacity(share(s[args[2]]));
-                    } else self.store(&copy.items.items[position + 1], share(s[args[2]]));
+                        copy.items.appendAssumeCapacity(value);
+                    } else self.store(&copy.items.items[position + 1], value);
                     self.store(&s[inst.a], .{ .map = copy });
                 },
                 .record_new => {
