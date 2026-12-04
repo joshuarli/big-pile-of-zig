@@ -2481,3 +2481,7 @@ local/pure-nominal-completions-generic-field-limit	local:cases/pure-nominal-comp
 local/pure-nominal-completions-prior-check	local:cases/pure-nominal-completions-prior-check.xsh	[]
 local/pure-nominal-completions-generic-constant	local:cases/pure-nominal-completions-generic-constant.xsh	[]
 local/pure-string-completions-generic-limit	local:cases/pure-string-completions-generic-limit.xsh	[]
+local/inferred-record-override-undetermined	local:cases/inferred-record-override-undetermined.xsh	[]
+local/inferred-record-override-direct	local:cases/inferred-record-override-direct.xsh	[]
+local/inferred-record-override-parameter	local:cases/inferred-record-override-parameter.xsh	[]
+local/inferred-record-override-guard	local:cases/inferred-record-override-guard.xsh	[]
