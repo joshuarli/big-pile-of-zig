@@ -1127,6 +1127,7 @@ const Parser = struct {
             var patterns: std.ArrayList(*ast.Expr) = .empty;
             var wildcard = false;
             var binding: ?ast.ErrorBinding = null;
+            const current_else = self.isIdent("else");
             if (self.isIdent("else")) {
                 self.advance();
                 saw_else = true;
@@ -1159,6 +1160,10 @@ const Parser = struct {
             }
             if (wildcard and patterns.items.len == 0 and !saw_else and !self.isIdent("if")) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
             const guard = if (self.isIdent("if")) blk: {
+                if (current_else) {
+                    const message = "an `else` match arm takes no guard; write `_ if COND =>` for a guarded arm";
+                    try self.diags.add(.{ .code = "parse.match-else-arm", .message = message, .span = self.tok.span, .label = message });
+                }
                 self.advance();
                 break :blk try self.parseExpr();
             } else null;
