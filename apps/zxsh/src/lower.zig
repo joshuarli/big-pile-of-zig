@@ -307,7 +307,7 @@ const Lowerer = struct {
         }
     };
 
-    const Recovery = struct { result: u32, retry: bool = false, exits: std.ArrayList(u32) = .empty };
+    const Recovery = struct { result: u32, cleanup_depth: u32 = 0, retry: bool = false, exits: std.ArrayList(u32) = .empty };
     const DefaultReturn = struct { result: u32, ret: ir.Type, owner: u32, call_span: Span, cleanup_depth: u32, recovery: ?*Recovery = null, exits: std.ArrayList(u32) = .empty };
     const DefaultFrame = struct { parent: u32, instruction: u32, value: *const ast.Expr, ty: ir.Type, owner: ?u32 };
     const FrameCheckTask = union(enum) { expression: *const ast.Expr, complete: u32 };
@@ -2906,7 +2906,7 @@ const Lowerer = struct {
         if (self.recovery) |recovery| {
             try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .d = if (recovery.retry) ir.retry_propagation else ir.none, .c = @intFromEnum(self.facts.assertion_error.?), .span = try self.span(at) });
             if (recovery.retry) return;
-            try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
+            for (recovery.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
             try recovery.exits.append(self.arena, self.here());
             try self.emit(.{ .op = .jump });
         } else try self.emit(.{ .op = .assert, .b = info, .span = try self.span(at) });
@@ -4266,7 +4266,7 @@ const Lowerer = struct {
                     return result;
                 }
                 const result = try self.temp(self.typeOf(e));
-                var recovery: Recovery = .{ .result = result };
+                var recovery: Recovery = .{ .result = result, .cleanup_depth = self.cleanup_depth };
                 const outer = self.recovery;
                 self.recovery = &recovery;
                 defer self.recovery = outer;

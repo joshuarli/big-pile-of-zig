@@ -30,3 +30,14 @@ pure guarded(input: Result[Str, SourceFailure]) -> Result[List[Str], SourceFailu
   try { [character for character in input] }
 }
 assert guarded(Ok("é"))? == ["é"]
+let body_failure = try {
+  for character in "ab" {
+    defer { print f"body cleanup:{character}" }
+    assert character != "b"
+  }
+}
+if let Err(error) = body_failure {
+  print "caught"
+} else {
+  print "wrong"
+}
