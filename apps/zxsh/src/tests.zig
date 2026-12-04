@@ -3310,6 +3310,28 @@ test "a value Result match needs a catch-all for each side" {
     }) |source| try expectRefusedSource(state.allocator(), source);
 }
 
+test "a proc tail match may leave subjects unmatched until runtime" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc show(x: Int) {
+        \\  match x {
+        \\    2 => { match x { 2 => print "two"; 5 => print "five" } }
+        \\    3 => print "three"
+        \\  }
+        \\}
+        \\show(2)
+        \\show(9)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("two\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "match-no-arm") != null);
+    try expectFirstCode(state.allocator(), "enum E { P, Q }\nproc f(x: E) {\n  match x {\n    P => print \"a\"\n  }\n}\n", "check.non-exhaustive-match");
+    try expectFirstCode(state.allocator(), "proc f(x: Int) -> Int {\n  match x {\n    2 => 1\n  }\n}\n", "check.match-value-exhaustive");
+    try expectFirstCode(state.allocator(), "pure f(x: Int) {\n  match x {\n    2 => 1\n  }\n}\n", "check.match-value-exhaustive");
+}
+
 test "retry selectors name the whole failure family and allow inferred error-free procs" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

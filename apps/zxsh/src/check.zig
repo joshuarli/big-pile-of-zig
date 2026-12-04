@@ -1151,6 +1151,7 @@ const Context = struct {
     parallel_worker: bool = false,
     worker_recovery: ?*bool = null,
     statement_expr: ?u32 = null,
+    open_proc_tail: ?u32 = null,
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
     authored_error: ?struct { success: Type, payload: Type, span: Span } = null,
@@ -5583,6 +5584,9 @@ const Checker = struct {
                     }
                 }
                 const position: ValuePosition = if (self.ctx.inferred_proc) .proc_completion else .expression;
+                const saved_open_tail = self.ctx.open_proc_tail;
+                defer self.ctx.open_proc_tail = saved_open_tail;
+                if (stmt.kind == .expr and self.openProcTail(null)) self.ctx.open_proc_tail = unparen(stmt.kind.expr).id;
                 if (stmt.kind == .expr) try self.expectInferredReturnCollection(stmt.kind.expr);
                 const ty = if (stmt.kind == .expr) try self.checkValueExpression(stmt.kind.expr, position) else try self.ifValue(stmt, position);
                 if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
@@ -5598,6 +5602,9 @@ const Checker = struct {
                 const saved_return_expression = self.return_expression;
                 self.return_expression = .{ .id = stmt.kind.expr.id, .expected = ret };
                 defer self.return_expression = saved_return_expression;
+                const saved_open_tail = self.ctx.open_proc_tail;
+                defer self.ctx.open_proc_tail = saved_open_tail;
+                if (self.openProcTail(ret)) self.ctx.open_proc_tail = unparen(stmt.kind.expr).id;
                 self.expectCollectType(stmt.kind.expr, ret);
                 if (stmt.kind.expr.kind == .recovery and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
@@ -6845,6 +6852,21 @@ const Checker = struct {
         return .poison;
     }
 
+    fn armTail(value: *const ast.Expr) ?u32 {
+        if (value.kind != .block) return unparen(value).id;
+        const stmts = value.kind.block.stmts;
+        if (stmts.len == 0 or stmts[stmts.len - 1].kind != .expr) return null;
+        return unparen(stmts[stmts.len - 1].kind.expr).id;
+    }
+
+    fn openProcTail(self: *Checker, expected: ?Type) bool {
+        const index = self.ctx.func orelse return false;
+        if (self.ctx.kind != .proc) return false;
+        if (self.facts.funcs[index].decl.ret == null) return true;
+        const ty = expected orelse return false;
+        return ty == .unit or (self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit);
+    }
+
     fn scalarMatchType(self: *Checker, expression: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const match = expression.kind.scalar_match;
         var subject = self.solver.resolve(try self.checkExpr(match.subject));
@@ -6883,6 +6905,7 @@ const Checker = struct {
             .typed_result => |result| result.item,
             else => null,
         } else null;
+        const partial = statement or self.ctx.open_proc_tail == expression.id;
         var has_else = false;
         var bool_patterns: [2]bool = @splat(false);
         const enum_desc = self.facts.table.desc(subject);
@@ -6994,6 +7017,9 @@ const Checker = struct {
             }
             if (arm.guard) |guard| try self.checkArgAs(guard, .bool);
 
+            const saved_open_tail = self.ctx.open_proc_tail;
+            defer self.ctx.open_proc_tail = saved_open_tail;
+            if (saved_open_tail == expression.id) self.ctx.open_proc_tail = armTail(arm.value);
             const actual = try self.checkScalarMatchArm(arm.value, expected, success, statement);
             if (expected != null or statement or actual == .poison) continue;
             if (joined == .poison) {
@@ -7020,16 +7046,17 @@ const Checker = struct {
             }
             if (missing.items.len != 0) {
                 const names = try std.mem.join(self.arena, ", ", missing.items);
-                const message = if (statement)
+                const message = if (partial)
                     try self.diags.fmt("non-exhaustive match: missing variant(s) `{s}`", .{names})
                 else
                     try self.diags.fmt("value-producing match must be exhaustive: missing variant(s) `{s}`", .{names});
-                try self.diags.add(.{ .code = if (statement) "check.non-exhaustive-match" else "check.match-value-exhaustive", .message = message, .span = match.subject.span, .label = if (!statement) message else if (enum_desc == .enumeration) "not every variant of this enum is handled" else "not every variant of this error family is handled", .note = if (statement) "handle each missing variant, or end the match with `else =>` as the deliberate catch-all" else null });
+                try self.diags.add(.{ .code = if (partial) "check.non-exhaustive-match" else "check.match-value-exhaustive", .message = message, .span = match.subject.span, .label = if (!partial) message else if (enum_desc == .enumeration) "not every variant of this enum is handled" else "not every variant of this error family is handled", .note = if (partial) "handle each missing variant, or end the match with `else =>` as the deliberate catch-all" else null });
                 return .poison;
             }
             if (!statement) return expected orelse joined;
         }
         if (statement) return .unit;
+        if (partial) return expected orelse joined;
         if (constructed != null) {
             if (!has_else and !(ok_covered and err_covered)) return self.nonExhaustiveValueMatch(expression.span);
             return expected orelse joined;
