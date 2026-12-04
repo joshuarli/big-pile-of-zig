@@ -2353,3 +2353,4 @@ local/inferred-empty-map-completion	local:cases/inferred-empty-map-completion.xs
 xsh/absence-lookups	xsh:docs/snippets/api/absence-lookups.xsh	[]
 local/match-no-arm	local:cases/match-no-arm.xsh	[]
 local/match-no-arm-cleanup	local:cases/match-no-arm-cleanup.xsh	[]
+xsh/docs/snippets/spec/rejected/23-match-else-arm	xsh:docs/snippets/spec/rejected/23-match-else-arm.xsh	[]
