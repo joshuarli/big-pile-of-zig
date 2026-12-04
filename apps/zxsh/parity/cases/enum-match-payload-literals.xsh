@@ -1,7 +1,7 @@
 enum Item { Empty, Pair(Int, Str) }
 pure label(value: Item) -> Str {
   match value {
-    Pair(1, "x") => "first",
+    (Pair(1, "x")) => "first",
     Pair(_, "y") => "second",
     Pair(_, _) => "other",
     Empty => "empty",

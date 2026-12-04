@@ -850,6 +850,7 @@ pub const Facts = struct {
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
     scalar_match_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
+    scalar_match_aliases: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
     scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
@@ -6581,6 +6582,11 @@ const Checker = struct {
                     try self.facts.scalar_match_bindings.put(self.arena, arm, ref);
                 }
             }
+            if (arm.alias) |alias| {
+                if (arm.binding != null or arm.facet != null) return self.unsupportedTypeExpr(expression, "this match binding");
+                const ref = try self.declare(alias.name, subject, false, alias.span);
+                try self.facts.scalar_match_aliases.put(self.arena, arm, ref);
+            }
             if (arm.guard == null and (arm.wildcard or (arm.pattern == null and enum_variant == null and arm.facet == null))) has_else = true;
             if (arm.guard) |guard| try self.checkArgAs(guard, .bool);
 
@@ -6626,8 +6632,9 @@ const Checker = struct {
     }
 
     fn localErrorPatternFamily(self: *Checker, pattern: *const ast.Expr) error{OutOfMemory}!?Type {
-        if (pattern.kind != .field or pattern.kind.field.target.kind != .name) return null;
-        const index = self.module_types[self.module].get(pattern.kind.field.target.kind.name) orelse return null;
+        const value = unparen(pattern);
+        if (value.kind != .field or value.kind.field.target.kind != .name) return null;
+        const index = self.module_types[self.module].get(value.kind.field.target.kind.name) orelse return null;
         const ty = try self.resolveDecl(index, pattern.span);
         return if (self.facts.table.desc(ty) == .error_family) ty else null;
     }
@@ -6644,7 +6651,8 @@ const Checker = struct {
         return variants.toOwnedSlice(self.arena);
     }
 
-    fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, pattern: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
+    fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
+        const pattern = unparen(original);
         const descriptor = self.facts.table.desc(subject.*);
         if (descriptor == .error_family) {
             const family = (try self.localErrorPatternFamily(pattern)) orelse return self.unsupported(pattern.span, "this error match pattern");
@@ -6653,7 +6661,7 @@ const Checker = struct {
                 return self.err("check.pattern-type", message, pattern.span, message);
             }
             const ordinal = errorVariantIndex(descriptor.error_family, pattern.kind.field.name) orelse return self.unsupported(pattern.span, "this error match pattern");
-            try self.facts.scalar_error_variants.put(self.arena, pattern, @intCast(ordinal));
+            try self.facts.scalar_error_variants.put(self.arena, original, @intCast(ordinal));
             if (arm.error_fields) |fields| {
                 const variant = descriptor.error_family.variants[ordinal];
                 var bindings: std.ArrayList(BindingField) = .empty;
@@ -6726,7 +6734,7 @@ const Checker = struct {
                 }
                 if (bindings.items.len != 0) try self.facts.scalar_pattern_bindings.put(self.arena, arm, try bindings.toOwnedSlice(self.arena));
             } else if (payload_count != 0) return self.unsupported(pattern.span, "this enum payload pattern");
-            try self.facts.scalar_pattern_variants.put(self.arena, pattern, @intCast(ordinal));
+            try self.facts.scalar_pattern_variants.put(self.arena, original, @intCast(ordinal));
             if (unguarded and total) covered[ordinal] = true;
             return;
         }

@@ -5263,6 +5263,8 @@ const Lowerer = struct {
                     const pattern = if (variant != null or facets != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
                     const error_variant = if (facets) |items| items[pattern_index] else if (pattern) |value| self.facts.scalar_error_variants.get(value) else null;
                     const ordinal = variant orelse (if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null) orelse error_variant;
+                    var shape = pattern;
+                    while (shape != null and shape.?.kind == .paren) shape = shape.?.kind.paren;
                     if (self.facts.scalar_error_fields.get(arm)) |fields| if (fields.literals.len != 0) {
                         const failures = try self.arena.alloc(u32, fields.literals.len + 1);
                         var count: usize = 0;
@@ -5285,8 +5287,8 @@ const Lowerer = struct {
                         for (failures[0..count]) |failed| self.body.items[failed].c = self.here();
                         continue;
                     };
-                    if (ordinal != null and pattern != null and (pattern.?.kind == .call or pattern.?.kind == .method)) {
-                        const args = if (pattern.?.kind == .call) pattern.?.kind.call.args else pattern.?.kind.method.args;
+                    if (ordinal != null and shape != null and (shape.?.kind == .call or shape.?.kind == .method)) {
+                        const args = if (shape.?.kind == .call) shape.?.kind.call.args else shape.?.kind.method.args;
                         const failures = try self.arena.alloc(u32, args.len + 1);
                         var failure_count: usize = 0;
                         const tag_matches = try self.temp(.bool);
@@ -5325,6 +5327,7 @@ const Lowerer = struct {
                 break :test_patterns skip;
             } else null;
             if (self.facts.scalar_match_bindings.get(arm)) |ref| try self.write(ref, subject);
+            if (self.facts.scalar_match_aliases.get(arm)) |ref| try self.write(ref, subject);
             if (self.facts.scalar_error_fields.get(arm)) |fields| {
                 for (fields.bindings) |binding| if (binding.ref) |ref| {
                     const field = try self.temp(binding.ty);

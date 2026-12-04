@@ -1118,7 +1118,7 @@ const Parser = struct {
 
     fn startsScalarMatchArm(self: *Parser) bool {
         return switch (self.tok.tag) {
-            .int, .number_other, .string, .minus, .dot => true,
+            .int, .number_other, .string, .minus, .dot, .lparen => true,
             .ident => !eqlAny(self.text(self.tok.span), &.{ "Ok", "Err" }),
             else => false,
         };
@@ -1136,6 +1136,7 @@ const Parser = struct {
             var patterns: std.ArrayList(*ast.Expr) = .empty;
             var wildcard = false;
             var binding: ?ast.ErrorBinding = null;
+            var alias: ?ast.ErrorBinding = null;
             var facet: ?Span = null;
             var error_fields: ?[]const ast.BindingField = null;
             var error_literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
@@ -1183,6 +1184,13 @@ const Parser = struct {
             if (self.tok.tag == .lbrace and patterns.items.len == 1 and patterns.items[0].kind == .field) {
                 error_fields = (try self.parseBindingFields(&error_literals)).fields;
             }
+            if (self.isIdent("as")) {
+                if (patterns.items.len == 0) return self.unsupported(self.tok.span, "this match binding");
+                self.advance();
+                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match binding");
+                if (!self.isIdent("_")) alias = .{ .name = self.text(self.tok.span), .span = self.tok.span };
+                self.advance();
+            }
             if (wildcard and patterns.items.len == 0 and !saw_else and !self.isIdent("if")) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
             const guard = if (self.isIdent("if")) blk: {
                 if (current_else) {
@@ -1194,7 +1202,7 @@ const Parser = struct {
             } else null;
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
-            try arms.append(self.arena, .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .facet = facet, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
+            try arms.append(self.arena, .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
             self.skipTerminators();
         }

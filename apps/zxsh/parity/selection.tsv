@@ -2412,3 +2412,4 @@ local/inferred-record-copy-missing	local:cases/inferred-record-copy-missing.xsh	
 local/error-match-fields	local:cases/error-match-fields.xsh	[]
 local/fresh-list-push-dynamic	local:cases/fresh-list-push-dynamic.xsh	[]
 local/fresh-list-push-context	local:cases/fresh-list-push-context.xsh	[]
+local/enum-match-imported-grouped	local:cases/enum-match-imported/grouped.xsh	[]
