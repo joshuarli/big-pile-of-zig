@@ -3294,6 +3294,13 @@ const Lowerer = struct {
                 return slot;
             },
             .variant_payload => |payload| {
+                if (self.facts.enum_constructors.get(e.id)) |variant| {
+                    const args = try self.arena.alloc(u32, payload.args.len);
+                    for (payload.args, args) |arg, *slot| slot.* = try self.expr(arg);
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .enum_new, .a = result, .b = variant, .c = try self.list(args) });
+                    return result;
+                }
                 const family_type = self.typeOf(e);
                 const family = self.facts.table.desc(family_type).error_family;
                 const variant = family.variants[self.facts.error_variants[e.id]];
