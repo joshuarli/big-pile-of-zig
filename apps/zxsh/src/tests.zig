@@ -970,6 +970,51 @@ test "test comparisons require a typed assertion result and a string message" {
     try expectRejected(arena, wrong_message.program(), "bad test comparison");
 }
 
+test "the verifier checks text and numeric adapter operands" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\let fields = "a,b".fields(",")
+        \\let wrapped = "abc".wrap(2)
+        \\let reversed = "abc".reverse()
+        \\let angle = 1.0.atan2(2.0)
+        \\let formatted = 1.0.format_number("f")
+        \\
+    );
+    {
+        var changed = try Mutable.init(arena, program);
+        const fields = changed.find(0, .str_fields);
+        const wrap = changed.find(0, .str_wrap);
+        changed.code[fields].c = changed.code[wrap].c;
+        try expectRejected(arena, changed.program(), "bad fields delimiter");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const fields = changed.find(0, .str_fields);
+        const wrap = changed.find(0, .str_wrap);
+        changed.code[wrap].c = changed.code[fields].b;
+        try expectRejected(arena, changed.program(), "bad wrap width");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        changed.code[changed.find(0, .str_transform)].d = 99;
+        try expectRejected(arena, changed.program(), "bad text transform");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const angle = changed.find(0, .float_atan2);
+        changed.code[angle].c = changed.code[changed.find(0, .str_wrap)].c;
+        try expectRejected(arena, changed.program(), "bad atan2 operands");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const format = changed.code[changed.find(0, .float_format_number)];
+        changed.extra[format.c + 1] = format.b;
+        try expectRejected(arena, changed.program(), "bad numeric format");
+    }
+}
+
 test "the verifier rejects an invalid text conversion" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -3070,6 +3115,25 @@ fn runUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, expected_status: 
         .source = p.program.source,
     }, p.program.ir);
     try testing.expectEqual(expected_status, status);
+}
+
+test "text adapters release allocations on failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\let fields = "a,b,c".fields(",")
+        \\let wrapped = "one two three".wrap(4)
+        \\let changed = "éé bb".translate("é", "x").squeeze()
+        \\let formatted = 1.25.format_number("f", precision: 1)?
+        \\test.error_kind(1.0.format_number("bad"), "text-format-number")
+        \\assert fields == ["a", "b", "c"]
+        \\assert wrapped == ["one", "two", "thre", "e"]
+        \\assert changed == "x b"
+        \\assert formatted == "1.2"
+        \\
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
 test "allocation failures release contextualized retry errors" {

@@ -22,6 +22,8 @@ pub const retry_recovery: u32 = 1;
 /// Result propagation to the current retry attempt's result slot.
 pub const retry_propagation: u32 = 2;
 
+pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
+
 pub const Op = enum(u8) {
     /// a = dst, b = int pool index
     const_int,
@@ -74,6 +76,11 @@ pub const Op = enum(u8) {
     str_count_lines,
     str_lines,
     str_split,
+    str_fields,
+    str_wrap,
+    str_transform,
+    float_atan2,
+    float_format_number,
     str_byte_at,
     bytes_get,
     str_scalar_at,

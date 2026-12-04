@@ -159,6 +159,15 @@ pub const Builtin = enum {
     str_count_lines,
     str_lines,
     str_split,
+    str_fields,
+    str_wrap,
+    str_reverse,
+    str_count_words,
+    str_translate,
+    str_delete,
+    str_squeeze,
+    float_atan2,
+    float_format_number,
     str_find,
     str_byte_at,
     str_byte_slice,
@@ -10735,6 +10744,76 @@ const Checker = struct {
                 return self.facts.table.result(self.arena, .unit);
             }
         }
+        if (!propagated and (std.mem.eql(u8, m.name, "fields") or std.mem.eql(u8, m.name, "wrap"))) {
+            const receiver = try self.checkOperand(m.receiver);
+            if (receiver == .str) {
+                const is_wrap = std.mem.eql(u8, m.name, "wrap");
+                var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
+                const params = [_]ast.Param{.{ .name = if (is_wrap) "width" else "delimiter", .span = e.span, .ty = null, .default = if (is_wrap) null else &omitted }};
+                const before = self.diags.items.items.len;
+                _ = try self.bindNamedArguments(e, &params, &.{if (is_wrap) .int else .str}, .runtime, m.args, m.named);
+                self.finishTextArguments(before, m.args, m.named, &params);
+                if (self.diags.items.items.len != before) return .poison;
+                self.facts.builtins[e.id] = if (is_wrap) .str_wrap else .str_fields;
+                return self.facts.table.list(self.arena, .str);
+            }
+        }
+        if (!propagated and std.mem.eql(u8, m.name, "split")) {
+            const receiver = try self.checkOperand(m.receiver);
+            if (receiver == .str) {
+                var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
+                const params = [_]ast.Param{
+                    .{ .name = "separator", .span = e.span, .ty = null },
+                    .{ .name = "maxsplit", .span = e.span, .ty = null, .default = &omitted },
+                };
+                const before = self.diags.items.items.len;
+                _ = try self.bindNamedArguments(e, &params, &.{ .str, .int }, .runtime, m.args, m.named);
+                self.finishTextArguments(before, m.args, m.named, &params);
+                if (self.diags.items.items.len != before) return .poison;
+                self.facts.builtins[e.id] = .str_split;
+                return self.facts.table.list(self.arena, .str);
+            }
+        }
+        if (!propagated and (std.mem.eql(u8, m.name, "reverse") or std.mem.eql(u8, m.name, "count_words") or
+            std.mem.eql(u8, m.name, "translate") or std.mem.eql(u8, m.name, "delete") or std.mem.eql(u8, m.name, "squeeze")))
+        {
+            const receiver = try self.checkOperand(m.receiver);
+            if (receiver == .str) {
+                const transform: Builtin = if (std.mem.eql(u8, m.name, "reverse")) .str_reverse else if (std.mem.eql(u8, m.name, "count_words")) .str_count_words else if (std.mem.eql(u8, m.name, "translate")) .str_translate else if (std.mem.eql(u8, m.name, "delete")) .str_delete else .str_squeeze;
+                var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
+                const params = [_]ast.Param{
+                    .{ .name = if (transform == .str_translate) "from" else "chars", .span = e.span, .ty = null, .default = if (transform == .str_squeeze) &omitted else null },
+                    .{ .name = "to", .span = e.span, .ty = null },
+                };
+                const count: usize = if (transform == .str_translate) 2 else if (transform == .str_delete or transform == .str_squeeze) 1 else 0;
+                const wanted = [_]Type{ .str, .str };
+                const before = self.diags.items.items.len;
+                _ = try self.bindNamedArguments(e, params[0..count], wanted[0..count], .runtime, m.args, m.named);
+                self.finishTextArguments(before, m.args, m.named, params[0..count]);
+                if (self.diags.items.items.len != before) return .poison;
+                self.facts.builtins[e.id] = transform;
+                return if (transform == .str_count_words) .int else .str;
+            }
+        }
+        if (std.mem.eql(u8, m.name, "format_number") or (!propagated and std.mem.eql(u8, m.name, "atan2"))) {
+            const receiver = try self.checkOperand(m.receiver);
+            if (receiver == .float) {
+                const formatting = std.mem.eql(u8, m.name, "format_number");
+                var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
+                const params = [_]ast.Param{
+                    .{ .name = if (formatting) "conversion" else "other", .span = e.span, .ty = null },
+                    .{ .name = "precision", .span = e.span, .ty = null, .default = &omitted },
+                };
+                const wanted = [_]Type{ if (formatting) .str else .float, .int };
+                const count: usize = if (formatting) 2 else 1;
+                const before = self.diags.items.items.len;
+                _ = try self.bindNamedArguments(e, params[0..count], wanted[0..count], .runtime, m.args, m.named);
+                self.finishTextArguments(before, m.args, m.named, params[0..count]);
+                if (self.diags.items.items.len != before) return .poison;
+                self.facts.builtins[e.id] = if (formatting) .float_format_number else .float_atan2;
+                return if (formatting) self.facts.table.result(self.arena, .str) else .float;
+            }
+        }
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
@@ -11123,12 +11202,6 @@ const Checker = struct {
             return if (propagated) wanted else self.facts.table.result(self.arena, wanted);
         }
         if ((receiver == .str or receiver == .bytes) and !propagated and m.named.len == 0) {
-            if (receiver == .str and std.mem.eql(u8, m.name, "split") and (m.args.len == 1 or m.args.len == 2)) {
-                try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
-                if (m.args.len == 2) try self.mismatch(m.args[1].span, .int, try self.checkExpr(m.args[1]));
-                self.facts.builtins[e.id] = .str_split;
-                return self.facts.table.list(self.arena, .str);
-            }
             if (m.args.len == 0) {
                 if (std.mem.eql(u8, m.name, "is_empty")) {
                     self.facts.builtins[e.id] = .str_is_empty;
@@ -17513,6 +17586,31 @@ const Checker = struct {
                 diagnostic.span.start == argument.value.span.start and diagnostic.span.end == argument.value.span.end)
             {
                 diagnostic.span = argument.span;
+            }
+        }
+    }
+
+    fn finishTextArguments(self: *Checker, start: usize, args: []const *ast.Expr, named: []const ast.NamedArg, params: []const ast.Param) void {
+        for (named) |argument| self.spanNamedArgumentMismatch(start, argument);
+        for (self.diags.items.items[start..]) |*diagnostic| {
+            if (std.mem.startsWith(u8, diagnostic.message, "incorrect function arity:") and args.len > params.len) {
+                diagnostic.message = "too many positional arguments";
+                diagnostic.label = diagnostic.message;
+                diagnostic.span = args[params.len].span;
+            } else if (std.mem.eql(u8, diagnostic.code, "check.named-arg")) {
+                if (std.mem.startsWith(u8, diagnostic.message, "missing required parameter") or
+                    std.mem.startsWith(u8, diagnostic.message, "parameter `"))
+                {
+                    diagnostic.code = "check.arity";
+                } else if (std.mem.startsWith(u8, diagnostic.message, "unknown named parameter")) {
+                    var supplied: usize = 0;
+                    for (args) |argument| if (argument.span.start < diagnostic.span.start) { supplied += 1; };
+                    for (named) |argument| {
+                        if (argument.span.start >= diagnostic.span.start) continue;
+                        for (params) |parameter| if (std.mem.eql(u8, parameter.name, argument.name)) { supplied += 1; break; };
+                    }
+                    if (supplied >= params.len) diagnostic.code = "check.arity";
+                }
             }
         }
     }
