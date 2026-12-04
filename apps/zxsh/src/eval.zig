@@ -148,6 +148,8 @@ pub const Host = struct {
 pub const preparation_observation_env = "ZXSH_TEST_PREPARATION_OBSERVATION";
 pub const preparation_observation_prefix = "zxsh-test-preparation-v1\n";
 
+pub const InvocationEnvironment = struct { name: []const u8, value: []const u8 };
+
 pub const InvocationRecord = struct {
     source: []const u8,
     argv: []const []const u8,
@@ -156,6 +158,8 @@ pub const InvocationRecord = struct {
     stderr_hex: []const u8,
     expected_status: ?i64,
     expected_stderr: []const []const u8,
+    environment: []const InvocationEnvironment = &.{},
+    inherited_environment_changed: bool = false,
     preparation_refused: bool = false,
 };
 
@@ -6633,6 +6637,7 @@ const Machine = struct {
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
         const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
+        var overrides: std.ArrayList(InvocationEnvironment) = .empty;
         var environment: ?std.process.Environ.Map = if (inst.op == .test_script_io and ops[7] != ir.none) try self.activeEnv().clone(self.heap) else null;
         defer if (environment) |*env| env.deinit();
         if (inst.op == .test_script_io and ops[7] != ir.none) {
@@ -6654,6 +6659,7 @@ const Machine = struct {
                     else => return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ if (inst.c == 1) "expect" else if (inst.c == 2) "run_xsh" else "run_script", field.name, slotTypeName(value) }), .span = inst.span } }),
                 };
                 try environment.?.put(field.name, text);
+                if (host.records != null) try overrides.append(self.arena, .{ .name = try self.arena.dupe(u8, field.name), .value = try self.arena.dupe(u8, text) });
             }
         }
         const written = if (ops[6] != ir.none) s[ops[6]].str.bytes else "";
@@ -6726,6 +6732,8 @@ const Machine = struct {
                 .stderr_hex = hex,
                 .expected_status = if (inst.c == 1) s[ops[2]].int else null,
                 .expected_stderr = try expected.toOwnedSlice(self.arena),
+                .environment = try overrides.toOwnedSlice(self.arena),
+                .inherited_environment_changed = if (self.host.environment) |state| state.current != null else false,
             });
         }
         if (output.timed_out) {

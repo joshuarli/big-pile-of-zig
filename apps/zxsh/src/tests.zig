@@ -5770,7 +5770,8 @@ test "nested invocation recording is optional and preserves arguments and stderr
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const text =
         \\test t_record { |ctx|
-        \\  let r = test.expect(ctx, "printf '\\377%s' \"$1\" >&2; exit 2", status: 2, args: ["hello world"])?
+        \\  env.PATH.prepend("/recorded-path")?
+        \\  let r = test.expect(ctx, "printf '\\377%s' \"$1\" >&2; exit 2", status: 2, args: ["hello world"], env: {CUSTOM_TEST_VAR: "test value"})?
         \\  assert r.status == 2
         \\}
         \\
@@ -5783,12 +5784,18 @@ test "nested invocation recording is optional and preserves arguments and stderr
     try testing.expect(on[0] == .passed);
     try testing.expectEqual(@as(usize, 1), records.items.len);
     try testing.expectEqualStrings("hello world", records.items[0].argv[0]);
+    try testing.expect(records.items[0].inherited_environment_changed);
+    try testing.expectEqual(@as(usize, 1), records.items[0].environment.len);
+    try testing.expectEqualStrings("CUSTOM_TEST_VAR", records.items[0].environment[0].name);
+    try testing.expectEqualStrings("test value", records.items[0].environment[0].value);
     try testing.expectEqualStrings("ff68656c6c6f20776f726c64", records.items[0].stderr_hex);
     try testing.expectEqual(@as(i64, 2), records.items[0].status);
     try zxsh.eval.writeInvocationRecords(arena, testing.io, root, records.items);
     const data = try tmp.dir.readFileAlloc(testing.io, "zxsh-invocations.json", arena, .limited(4096));
     const decoded = try std.json.parseFromSlice([]zxsh.eval.InvocationRecord, arena, data, .{});
     try testing.expectEqualStrings("hello world", decoded.value[0].argv[0]);
+    try testing.expectEqualStrings("CUSTOM_TEST_VAR", decoded.value[0].environment[0].name);
+    try testing.expectEqualStrings("test value", decoded.value[0].environment[0].value);
     try testing.expectEqualStrings("ff68656c6c6f20776f726c64", decoded.value[0].stderr_hex);
     try testing.expectEqual(@as(i64, 2), decoded.value[0].status);
 
