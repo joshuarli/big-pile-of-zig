@@ -5189,6 +5189,12 @@ const Lowerer = struct {
             if (branch) |at| self.patchTarget(at, self.here());
             if (guard_branch) |at| self.body.items[at].c = self.here();
         }
+        if (dst == ir.none) {
+            const catches_all = for (match.arms) |*arm| {
+                if (arm.guard == null and (arm.wildcard or (arm.pattern == null and self.facts.scalar_match_variants.get(arm) == null))) break true;
+            } else false;
+            if (!catches_all) try self.emit(.{ .op = .match_no_arm, .span = try self.span(expression.span) });
+        }
         for (skips[0..emitted_skips]) |skip| self.patchTarget(skip, self.here());
         return dst;
     }

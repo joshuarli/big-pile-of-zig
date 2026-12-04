@@ -28,6 +28,7 @@ pub const Op = enum(u8) {
     enum_new,
     enum_is,
     enum_field,
+    match_no_arm,
     const_float,
     const_unsigned,
     require_uint,

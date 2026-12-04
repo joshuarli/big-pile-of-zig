@@ -537,6 +537,17 @@ test "the verifier rejects invalid enum payload projections" {
     try expectRejected(arena, mutated.program(), "bad enum field");
 }
 
+test "the verifier requires a source span for unmatched statement matches" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "match 3 { 1 => print \"one\"\n 2 => print \"two\" }\n");
+    var mutated = try Mutable.init(arena, program);
+    mutated.code[mutated.find(0, .match_no_arm)].span = ir.none;
+    try expectRejected(arena, mutated.program(), "a fallible instruction has no span");
+}
+
+
 test "the verifier rejects an invalid map comprehension source" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

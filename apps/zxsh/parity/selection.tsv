@@ -2351,3 +2351,5 @@ local/inferred-empty-return-unbound	local:cases/inferred-empty-return-unbound.xs
 local/inferred-empty-map-unbound	local:cases/inferred-empty-map-unbound.xsh	[]
 local/inferred-empty-map-completion	local:cases/inferred-empty-map-completion.xsh	[]
 xsh/absence-lookups	xsh:docs/snippets/api/absence-lookups.xsh	[]
+local/match-no-arm	local:cases/match-no-arm.xsh	[]
+local/match-no-arm-cleanup	local:cases/match-no-arm-cleanup.xsh	[]
