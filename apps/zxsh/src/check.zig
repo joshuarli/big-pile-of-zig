@@ -5328,7 +5328,11 @@ const Checker = struct {
                     }
                     continue;
                 }
-                const candidate = if (self.facts.table.desc(ret) == .result and ty != ret) self.facts.table.desc(ret).result else ret;
+                const candidate = if (ty != ret) switch (self.facts.table.desc(ret)) {
+                    .result => |item| item,
+                    .typed_result => |result| result.item,
+                    else => ret,
+                } else ret;
                 const actual = try self.pathLiteralAs(stmt.kind.expr, ty, candidate);
                 const expected = if (candidate != ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate)) ret else candidate;
                 if (self.facts.table.isOpen(actual)) {

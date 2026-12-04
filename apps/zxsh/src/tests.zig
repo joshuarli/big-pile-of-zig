@@ -2644,6 +2644,31 @@ test "scalar comprehension retains its collection contract" {
     }
 }
 
+test "typed Result functions accept their success value as a tail" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error Fault = Bad
+        \\pure checked(fail: Bool) -> Result[Str, Fault] {
+        \\  if fail { return Err(.Bad()) }
+        \\  "ok"
+        \\}
+        \\print ${checked(false)?}
+        \\
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+    const invalid = "error Fault = Bad\npure invalid() -> Result[Str, Fault] { 3 }\n";
+    switch (try zxsh.prepare(state.allocator(), "invalid.xsh", invalid, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expect(result.diagnostics.len != 0);
+            try testing.expectEqualStrings("check.type-mismatch", result.diagnostics[0].code);
+        },
+    }
+}
+
 test "guarded wildcard match remains subject to exhaustiveness" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
