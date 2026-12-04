@@ -407,7 +407,6 @@ const ProjectionRequirement = struct {
     types: infer.Solver.Projection,
     span: Span,
     error_anchor: ?Span = null,
-    guarded_only: bool = false,
     selection: union(enum) {
         field: struct { name: []const u8, access: ProjectionAccess },
         present_payload,
@@ -17339,8 +17338,8 @@ const Checker = struct {
                     }
                     break :blk .{ .application = call.span };
                 },
-                .guarded_result_field => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
-                .guarded_optional, .guarded_field, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
+                .guarded_field, .guarded_result_field => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
+                .guarded_optional, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -17601,17 +17600,7 @@ const Checker = struct {
     fn resolveProjection(self: *Checker, requirement: ProjectionRequirement, receiver: Type, expected: Type, site: ProjectionSite) error{OutOfMemory}!bool {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
-        if (requirement.selection == .present_payload) {
-            if (requirement.guarded_only) {
-                const view = self.facts.table.view();
-                if (!view.isOptional(receiver) or view.present(receiver) == .any) {
-                    const message = "guarded field source is invalid";
-                    try self.err("check.null-safe-field", message, at, message);
-                    return false;
-                }
-            }
-            return self.resolvePresentPayload(receiver, expected, at, site);
-        }
+        if (requirement.selection == .present_payload) return self.resolvePresentPayload(receiver, expected, at, site);
         if (requirement.selection == .result_part) {
             const part = requirement.selection.result_part;
             const item = switch (self.facts.table.desc(receiver)) {
@@ -17675,16 +17664,19 @@ const Checker = struct {
         if (requirement.selection == .guarded_field) {
             const view = self.facts.table.view();
             if (!view.isOptional(receiver)) {
-                try self.unsupported(at, "guarded field access on this inferred receiver");
+                const message = "guarded field source is invalid";
+                try self.err("check.null-safe-field", message, at, message);
                 return false;
             }
             const present = view.present(receiver);
             if (!view.isRecord(present)) {
-                try self.unsupported(at, "guarded field access on this inferred receiver");
+                const message = "guarded field projection is invalid";
+                try self.err("check.null-safe-field", message, at, message);
                 return false;
             }
             const index = view.field(present, requirement.selection.guarded_field) orelse {
-                try self.unsupported(at, "an inferred guarded field missing from its receiver");
+                const message = "guarded field projection is invalid";
+                try self.err("check.null-safe-field", message, at, message);
                 return false;
             };
             const result = try self.facts.table.optional(self.arena, view.desc(present).record[index].ty);
@@ -17933,11 +17925,6 @@ const Checker = struct {
         const actual: Type = if (error_field) |field| field else if (receiver == .erased_record and member.access == .read) .any else if (index) |field|
             view.desc(receiver).record[field].ty
         else {
-            if (requirement.guarded_only) {
-                const message = "guarded field projection is invalid";
-                try self.err("check.null-safe-field", message, at, message);
-                return false;
-            }
             if (site == .write_argument and member.access == .write) {
                 if (record and !member.access.write.nested) {
                     const message = try self.diags.fmt("unknown field `{s}` on known record type", .{member.name});
