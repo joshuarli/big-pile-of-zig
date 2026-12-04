@@ -7259,3 +7259,20 @@ test "record value branches widen optional fields without changing aliases" {
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+test "inferred indexed values assigned to optional locals release allocations" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\pure pick(items, index: Int) -> Str? {
+        \\  var found: Str? = null
+        \\  if index < items.len() { found = items[index] }
+        \\  found
+        \\}
+        \\assert pick(["a", "b"], 1) == "b"
+        \\assert pick(["a"], 3) == null
+    ;
+    const program = try zxsh.prepare(state.allocator(), "optional-store.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
