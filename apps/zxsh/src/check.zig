@@ -17949,11 +17949,8 @@ const Checker = struct {
             if (self.facts.table.desc(receiver) == .map) {
                 const key = self.facts.table.desc(receiver).map.key;
                 if (self.mapKeyFits(key, .int)) {
-                    if (key == .uint) {
-                        try self.unifyTypes(expected, self.facts.table.desc(receiver).map.value, at);
-                        return true;
-                    }
-                    try self.unsupported(at, "indexing an inferred Map");
+                    try self.unifyTypes(expected, self.facts.table.desc(receiver).map.value, at);
+                    return true;
                 } else {
                     const message = try self.diags.fmt("callable application requirement failed: operation requires {s}, found Int", .{try self.typeName(key)});
                     try self.err("check.operator-type", message, at, message);
