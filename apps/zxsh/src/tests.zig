@@ -7163,3 +7163,26 @@ test "the verifier rejects an invalid environment path membership needle" {
     changed.code[contains].b = changed.code[changed.find(0, .const_int)].a;
     try expectRejected(arena, changed.program(), "contains of a non-Path in env.PATH");
 }
+
+test "record guard and stream bindings release owned values on allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\type Row = {name: Str}
+        \\pure row() -> Result[Row] { Ok({name: "selected"}) }
+        \\stream rows() [] -> Stream[Record] { yield {name: "streamed"} }
+        \\proc main() [error] {
+        \\  guard let {name} = row() else { return }
+        \\  assert name == "selected"
+        \\  for item in rows() {
+        \\    let {name: selected} = item.require(Row)?
+        \\    assert selected == "streamed"
+        \\    break
+        \\  }
+        \\}
+        \\
+    ;
+    const program = try zxsh.prepare(state.allocator(), "record-bindings.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}

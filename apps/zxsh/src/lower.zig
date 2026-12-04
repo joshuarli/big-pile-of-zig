@@ -2456,6 +2456,19 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .const_unit, .a = value });
                 }
                 if (l.fields) |fields| {
+                    const wanted = self.facts.binding_record_types.get(s).?;
+                    if (self.slots.items[value] != wanted) {
+                        const converted = try self.temp(wanted);
+                        if (self.facts.table.view().recordWidthFits(self.slots.items[value], wanted)) {
+                            try self.emit(.{ .op = .record_view, .a = converted, .b = value });
+                        } else if (self.facts.table.view().recordUintConvertible(self.slots.items[value], wanted)) {
+                            const message = try self.string(try std.fmt.allocPrint(self.arena, "expected {s}, found Record", .{l.ty.?.name}));
+                            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = value, .c = message, .span = try self.span(l.value.span) });
+                        } else {
+                            try self.copyInto(converted, value);
+                        }
+                        value = converted;
+                    }
                     return self.bindRecord(fields, value);
                 }
                 if (self.facts.bindings.get(s)) |ref| {
@@ -2640,9 +2653,10 @@ const Lowerer = struct {
                     self.body.items[branch].c = self.here();
                     const item = switch (f.binding) {
                         .name => self.facts.bindings.get(s).?.local,
-                        .record => unreachable,
+                        .record => try self.temp(self.facts.table.view().present(self.slots.items[next])),
                     };
                     try self.emit(.{ .op = .unwrap, .a = item, .b = next, .span = iterable_span });
+                    if (f.binding == .record) try self.bindRecord(f.binding.record, item);
                     try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth });
                     try self.block(f.body);
                     try self.emit(.{ .op = .jump, .a = top });
@@ -5072,7 +5086,7 @@ const Lowerer = struct {
         }
         const capture = self.facts.bindings.get(stmt_node);
         const alias = self.facts.pattern_aliases.get(stmt_node);
-        if (capture != null or alias != null) {
+        if (capture != null or alias != null or pattern.fields != null) {
             const item = switch (kind) {
                 .error_variant => unreachable,
                 .ok => blk: {
@@ -5108,6 +5122,7 @@ const Lowerer = struct {
             };
             if (capture) |ref| try self.write(ref, item);
             if (alias) |ref| try self.write(ref, item);
+            if (pattern.fields) |fields| try self.bindRecord(fields, item);
         }
         if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = pattern.then }) else try self.block(pattern.then);
         const skip = self.here();
