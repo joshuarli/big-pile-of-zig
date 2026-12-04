@@ -280,6 +280,14 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
             if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
+            if (std.mem.eql(u8, word, "nominal")) {
+                self.advance();
+                if (!self.isIdent("type") or !self.nextIsIdent()) return self.unsupported(start, "this nominal declaration");
+                const declaration = try self.parseTypeDecl();
+                declaration.span = start.join(declaration.span);
+                declaration.kind.type_decl.nominal = true;
+                return declaration;
+            }
             if (std.mem.eql(u8, word, "enum") and self.nextIsIdent()) return self.parseEnum();
             if (std.mem.eql(u8, word, "export") and self.nextIsIdent()) return self.parseExport();
             if (std.mem.eql(u8, word, "if")) return self.parseIf();

@@ -7187,3 +7187,50 @@ test "record guard and stream bindings release owned values on allocation failur
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+test "nominal record identity is checked by the verifier" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const record: ir.Type = @enumFromInt(hand_types.len);
+    const nominal: ir.Type = @enumFromInt(hand_types.len + 1);
+    const descriptors = hand_types ++ [_]ir.types.Desc{
+        .{ .record = &.{} },
+        .{ .nominal_record = .{ .module = 0, .name = "Package", .base = record } },
+    };
+    var program = try entryProgram(arena, &.{ record, nominal }, &.{
+        .{ .op = .record_new, .a = 0, .b = 0 },
+        .{ .op = .copy, .a = 1, .b = 0 },
+        .{ .op = .halt, .a = ir.none },
+    }, &.{});
+    program.types = &descriptors;
+    program.extra = &.{0};
+    try expectRejected(arena, program, "copy between different types");
+    program.code = &.{
+        .{ .op = .record_new, .a = 1, .b = 0 },
+        .{ .op = .copy, .a = 0, .b = 1 },
+        .{ .op = .halt, .a = ir.none },
+    };
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, program));
+}
+
+test "nominal record identity remains directional inside collections" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var table = try types.Table.init(arena);
+    const record = (try table.record(arena, &.{.{ .name = "name", .ty = .str }})).?;
+    const package = try table.nominalRecord(arena, 0, "Package", record);
+    const release = try table.nominalRecord(arena, 0, "Release", record);
+    try testing.expect(table.assignable(package, record));
+    try testing.expect(!table.assignable(record, package));
+    try testing.expect(!table.assignable(release, package));
+    const package_list = try table.list(arena, package);
+    const record_list = try table.list(arena, record);
+    try testing.expect(table.assignable(package_list, record_list));
+    try testing.expect(!table.assignable(record_list, package_list));
+    const family = try table.errorFamily(arena, .{ .module = 0, .name = "Failure", .variants = &.{.{ .name = "Bad", .fields = &.{.{ .name = "message", .ty = .str }} }} });
+    const payload = (try table.record(arena, &.{.{ .name = "failure", .ty = family }})).?;
+    const envelope = try table.nominalRecord(arena, 0, "Envelope", payload);
+    try testing.expect(!table.assignable(envelope, .any));
+}

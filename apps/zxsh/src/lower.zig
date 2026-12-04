@@ -52,6 +52,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .typed_result => |r| .{ .typed_result = r },
         .error_family => |e| .{ .error_family = e },
         .optional => |t| .{ .optional = t },
+        .nominal_record => |record| .{ .nominal_record = record },
         .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
         .record => |fields| .{ .record = fields },
         .@"union" => |members| .{ .@"union" = members },
@@ -1977,6 +1978,12 @@ const Lowerer = struct {
         const param = callee.params[index];
         const arg_type = self.slots.items[arg];
         const span_mode = if (origin == .dynamic_call) ir.constraint_caller_span else ir.none;
+        const view = self.facts.table.view();
+        if (view.nominal(arg_type) != null and view.recordWidthFits(arg_type, view.present(param))) {
+            const converted = try self.temp(param);
+            try self.emit(.{ .op = .record_view, .a = converted, .b = arg });
+            return converted;
+        }
         if (arg_type != param and self.facts.table.view().recordUintConvertible(arg_type, param)) {
             const name = if (self.facts.funcs[callee.func].decl.params[index].ty) |ty| ty.name else "Record";
             const subject = if (origin == .parameter_default) "parameter default" else "lowered call";
