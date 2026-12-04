@@ -960,8 +960,7 @@ const Parser = struct {
             defer self.field_before_block = previous;
             break :blk try self.parseExpr();
         };
-        _ = try self.expect(.lbrace, "`{`");
-        self.skipTerminators();
+        try self.openMatchArms();
         if (self.startsScalarMatchArm()) {
             const expression = try self.parseScalarMatchArms(start, value, .statement);
             return self.newStmt(expression.span, .{ .expr = expression });
@@ -990,7 +989,7 @@ const Parser = struct {
             }
         }
         const first_failure = if (error_first) try self.parseFailureArm() else null;
-        if (error_first) self.skipTerminators();
+        if (error_first) self.skipArmSeparator();
         const pattern_start = self.tok.span;
         const explicit_ok = self.isIdent("Ok");
         if (!explicit_ok and !(error_first and self.isIdent("else"))) return self.unsupported(pattern_start, "this match pattern");
@@ -1008,9 +1007,9 @@ const Parser = struct {
         const binding_name = if (explicit_ok) self.text(success_name) else "_";
         _ = try self.expect(.fat_arrow, "`=>`");
         const success = try self.parseResultArmStatement();
-        self.skipTerminators();
+        self.skipArmSeparator();
         const failure = first_failure orelse try self.parseFailureArm();
-        self.skipTerminators();
+        self.skipArmSeparator();
         if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
         const close = self.tok.span;
         self.advance();
@@ -1023,6 +1022,17 @@ const Parser = struct {
             break :blk try self.newExpr(start.join(close), .{ .result_match_values = .{ .value = value, .arms = arms } });
         } else null;
         return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = binding_name, .success_span = success_name, .success_pattern_span = success_pattern, .failure_pattern_span = failure.span, .success = success, .error_pattern = failure.pattern, .error_binding = failure.binding, .failure = failure.body, .value_form = value_form } });
+    }
+
+    fn openMatchArms(self: *Parser) Error!void {
+        self.bracket_depth = 0;
+        _ = try self.expect(.lbrace, "`{`");
+        self.skipTerminators();
+    }
+
+    fn skipArmSeparator(self: *Parser) void {
+        if (self.tok.tag == .comma) self.advance();
+        self.skipTerminators();
     }
 
     fn matchArmValue(self: *Parser, stmt: *ast.Stmt) Error!?*ast.Expr {
@@ -1093,8 +1103,7 @@ const Parser = struct {
             defer self.field_before_block = previous;
             break :blk try self.parseExpr();
         };
-        _ = try self.expect(.lbrace, "`{`");
-        self.skipTerminators();
+        try self.openMatchArms();
         if (self.startsScalarMatchArm()) return self.parseScalarMatchArms(start, value, .expression);
         return self.parseResultValueArms(start, value, .expression);
     }
@@ -1112,7 +1121,11 @@ const Parser = struct {
         const saved_places = self.place_assignments.items.len;
         const saved_break = if (self.loop_break) |flag| flag.* else null;
         const saved_diagnostics = self.diags.items.items.len;
-        return self.parseResultValue() catch |err| switch (err) {
+        if (self.parseResultValue()) |expression| {
+            self.bracket_depth = saved_brackets;
+            if (saved_brackets > 0) self.skipNewlines();
+            return expression;
+        } else |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Reported => {
                 self.lex = saved_lex;
@@ -1129,7 +1142,7 @@ const Parser = struct {
                 self.diags.items.shrinkRetainingCapacity(saved_diagnostics);
                 return self.unsupported(saved_tok.span, "`match`");
             },
-        };
+        }
     }
 
     const MatchArmContext = enum { statement, expression };

@@ -3202,6 +3202,52 @@ test "target typed enum payloads preserve their arguments" {
     try testing.expectEqualStrings("true\nfalse\n", ran.stdout);
 }
 
+test "a parenthesized multiline match propagates its selected Result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Stop = Bad(message: Str)
+        \\proc check(x: Int) [error] -> Result[Int] {
+        \\  return Err(Stop.Bad(message: "handled")) when x == 2
+        \\  Ok(x)
+        \\}
+        \\proc replaced(x: Int) [error] -> Result[Int] {
+        \\  let value = (match check(x) {
+        \\    Ok(v) => Ok(v)
+        \\    Err(_) => Err(Stop.Bad(message: "replacement"))
+        \\  })?
+        \\  value
+        \\}
+        \\proc nested(x: Int) [error] -> Result[Result[Unit]] {
+        \\  let _ = check(x)?
+        \\  Ok(Ok())
+        \\}
+        \\proc fallback(x: Int) [error] -> Result[Int] {
+        \\  nested(x) ?? Err(Stop.Bad(message: "nested replacement"))
+        \\  1
+        \\}
+        \\match replaced(2) {
+        \\  Ok(_) => { print "unexpected" },
+        \\  Err(e) => { print $e.message },
+        \\}
+        \\match fallback(2) { Ok(v) => print $v; Err(e) => print $e.message }
+        \\match fallback(1) { Ok(v) => print $v; Err(_) => print "unexpected" }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("replacement\nnested replacement\n1\n", ran.stdout);
+}
+
+test "an ungrouped if or match operand is rejected" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{
+        "let n = 1\nlet v = 1 + match n { 1 => 2, else => 3 }\n",
+        "let n = 1\nlet v = if n == 1 { 2 } else { 3 } + 1\n",
+        "pure f(x: Int) -> Result[Int] { Ok(x) }\nproc g() [error] -> Result[Int] { let v = match f(1) { Ok(v) => Ok(v), Err(e) => Err(e) }?\n v }\n",
+    }) |source| try expectFirstCode(state.allocator(), source, "check.ambiguous-grouping");
+}
+
 test "partial Result variant match executes matching arms and fails on another variant" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

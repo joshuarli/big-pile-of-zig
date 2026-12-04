@@ -13808,6 +13808,13 @@ const Checker = struct {
             self.facts.types[inner.id] = result;
             return self.checkPropagationType(result, e.span);
         }
+        if (operand.kind == .result_match_values or operand.kind == .scalar_match) {
+            try self.redundantParens(inner, .postfix);
+            if (inner.kind != .paren) return .poison;
+            const result = try self.checkOperand(operand);
+            self.facts.types[inner.id] = result;
+            return self.checkPropagationType(result, e.span);
+        }
         if (operand.kind == .env_string) return self.checkPropagationType(try self.checkExpr(operand), e.span);
         if (operand.kind == .retry_delays) return self.checkPropagationType(try self.checkExpr(inner), e.span);
         if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name) {
@@ -14628,7 +14635,10 @@ const Checker = struct {
                 }
             }
             const result = self.facts.table.desc(lhs);
-            const right_expected = if ((b.op.isSetSymbol() or b.op == .sub or (equality and setFromEmptyList(b.rhs))) and result == .set)
+            const nested_result: ?Type = if (b.op != .fallback or !resultConstructor(b.rhs)) null else if (self.facts.table.view().fallbackPayload(lhs)) |payload|
+                (if (self.facts.table.desc(payload) == .result or self.facts.table.desc(payload) == .typed_result) payload else null)
+            else null;
+            const right_expected = if (nested_result) |payload| payload else if ((b.op.isSetSymbol() or b.op == .sub or (equality and setFromEmptyList(b.rhs))) and result == .set)
                 lhs
             else if (equality and ((freshTextErr(b.rhs) and self.isTextFailureResult(lhs)) or
                 (result == .result and namedErrorConstructor(b.rhs)) or
@@ -19461,12 +19471,30 @@ const Checker = struct {
         rhs: ast.BinaryOp,
     };
 
+    fn ambiguousGrouping(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
+        if (position == .none) return;
+        switch (e.kind) {
+            .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match => {},
+            else => return,
+        }
+        const written = self.source.slice(e.span);
+        if (!std.mem.startsWith(u8, written, "if ") and !std.mem.startsWith(u8, written, "match ")) return;
+        try self.diags.add(.{
+            .phase = phase_grouping,
+            .code = "check.ambiguous-grouping",
+            .message = "group an `if` or `match` expression that an operator or suffix applies to",
+            .span = e.span,
+            .label = "add parentheses around this operand",
+            .help = try self.diags.fmt("add parentheses -> ({s})", .{written}),
+        });
+    }
+
     /// Parentheses are an error unless removing them would change the parse
     /// or break a grouping rule.
     fn redundantParens(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
         const inner = switch (e.kind) {
             .paren => |inner| inner,
-            else => return,
+            else => return self.ambiguousGrouping(e, position),
         };
         if (parensRequired(inner, position)) return;
         try self.diags.add(.{
@@ -19697,6 +19725,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         if (receiver.kind == .shape_pipeline) return position != .none;
     }
     if (isValueCallPipeline(inner) or inner.kind == .collect_stream) return position != .none;
+    if (inner.kind == .result_match_values or (inner.kind == .scalar_match and !inner.kind.scalar_match.pattern_test and !inner.kind.scalar_match.pattern_condition)) return position != .none;
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or
         inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or
         inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline or inner.kind == .buffer_adapter or inner.kind == .shape_pipeline) return position != .none;
