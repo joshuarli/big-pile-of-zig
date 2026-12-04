@@ -1037,9 +1037,10 @@ const Parser = struct {
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
             const variant = self.text(self.tok.span);
             self.advance();
+            const fields = if (self.tok.tag == .lbrace) (try self.parseBindingFields(null)).fields else &.{};
             const close = try self.expect(.rparen, "`)`");
             _ = try self.expect(.fat_arrow, "`=>`");
-            return .{ .span = pattern_start.join(close.span), .pattern = .{ .family = "", .variant = variant, .fields = &.{} }, .binding = null, .body = try self.parseResultArmStatement() };
+            return .{ .span = pattern_start.join(close.span), .pattern = .{ .family = "", .variant = variant, .fields = fields }, .binding = null, .body = try self.parseResultArmStatement() };
         }
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
         const family = self.tok.span;
