@@ -4389,10 +4389,10 @@ const Lowerer = struct {
                 const dst = try self.temp(.int);
                 const receiver_type = self.typeOf(m.receiver);
                 const map_length = method_builtin == .map_len or
-                    (method_builtin == .list_len and self.facts.table.desc(receiver_type) == .map);
+                    ((method_builtin == .list_len or method_builtin == .list_is_empty) and self.facts.table.desc(receiver_type) == .map);
                 const length: ir.Op = if (map_length)
                     .map_len
-                else if (method_builtin == .str_is_empty or (method_builtin == .list_len and receiver_type == .bytes))
+                else if (method_builtin == .str_is_empty or ((method_builtin == .list_len or method_builtin == .list_is_empty) and (receiver_type == .str or receiver_type == .bytes)))
                     .str_byte_len
                 else
                     .list_len;

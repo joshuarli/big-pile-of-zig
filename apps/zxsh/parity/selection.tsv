@@ -2427,3 +2427,5 @@ local/inferred-record-optional-match	local:cases/inferred-record-optional-match.
 local/inferred-index-optional-store	local:cases/inferred-index-optional-store.xsh	[]
 local/inferred-index-optional-store-invalid	local:cases/inferred-index-optional-store-invalid.xsh	[]
 local/fallible-stream-comprehension	local:cases/fallible-stream-comprehension.xsh	[]
+local/inferred-is-empty	local:cases/inferred-is-empty.xsh	[]
+local/inferred-is-empty-invalid	local:cases/inferred-is-empty-invalid.xsh	[]

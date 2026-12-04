@@ -7652,3 +7652,27 @@ test "inferred indexed values assigned to optional locals release allocations" {
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+test "inferred emptiness checks multiple container representations" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\pure empty(value) -> Bool { value.is_empty() }
+        \\assert empty("")
+        \\assert !empty(b"a")
+        \\let items: List[Int] = []
+        \\assert empty(items)
+        \\let entries: Map[Str, Int] = {a: 1}
+        \\assert !empty(entries)
+        \\let values: Set[Int] = set.empty()
+        \\assert empty(values)
+    ;
+    const program = try zxsh.prepare(state.allocator(), "empty.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    const invalid = "pure empty(value) -> Bool { value.is_empty() }\nprint \"before\"\nlet _ = empty(7)\n";
+    switch (try zxsh.prepare(state.allocator(), "invalid.xsh", invalid, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+    }
+}
