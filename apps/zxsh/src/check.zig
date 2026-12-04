@@ -5474,6 +5474,16 @@ const Checker = struct {
         return null;
     }
 
+    fn recordAsReturnedMap(self: *Checker, value: *const ast.Expr, ret: Type) ?Type {
+        if (value.kind != .record) return null;
+        const success = switch (self.facts.table.desc(ret)) {
+            .result => |item| item,
+            .typed_result => |result| result.item,
+            else => ret,
+        };
+        return if (self.facts.table.desc(success) == .map) success else null;
+    }
+
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
         const return_item: ?Type = switch (self.facts.table.desc(ret)) {
             .result => |item| item,
@@ -5568,6 +5578,9 @@ const Checker = struct {
                 if (stmt.kind.expr.kind == .variant or stmt.kind.expr.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
                 const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
                     try self.checkArgAs(stmt.kind.expr, ret);
+                    break :blk self.facts.types[stmt.kind.expr.id];
+                } else if (self.recordAsReturnedMap(stmt.kind.expr, ret)) |map| blk: {
+                    try self.checkArgAs(stmt.kind.expr, map);
                     break :blk self.facts.types[stmt.kind.expr.id];
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
@@ -6190,6 +6203,9 @@ const Checker = struct {
                     }
                     try self.checkArgAs(a.value, declared);
                     break :blk self.facts.types[a.value.id];
+                } else if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.desc(target_type.?) == .map) blk: {
+                    try self.checkArgAs(a.value, target_type.?);
+                    break :blk self.facts.types[a.value.id];
                 } else try self.checkExprExpected(a.value, expected);
                 var binding = self.lookup(a.name) orelse {
                     const message = try self.diags.fmt("unresolved name `{s}`", .{a.name});
@@ -6476,6 +6492,9 @@ const Checker = struct {
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
                         try self.checkArgAs(v, self.ctx.ret);
+                        break :blk self.facts.types[v.id];
+                    } else if (self.recordAsReturnedMap(v, self.ctx.ret)) |map| blk: {
+                        try self.checkArgAs(v, map);
                         break :blk self.facts.types[v.id];
                     } else blk: {
                         const node = unparen(v);
@@ -11127,7 +11146,7 @@ const Checker = struct {
                 if (item.kind == .variant or item.kind == .variant_payload) self.variant_expected = want;
                 const actual = if (self.facts.table.desc(want) == .callable and item.kind != .spread) blk: {
                     break :blk try self.checkExprExpected(item, want);
-                } else if (item.kind == .record and self.facts.table.view().isRecord(want)) blk: {
+                } else if (item.kind == .record and (self.facts.table.view().isRecord(want) or self.facts.table.desc(want) == .map)) blk: {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
                 } else try self.listItemType(item, want, surrounding);

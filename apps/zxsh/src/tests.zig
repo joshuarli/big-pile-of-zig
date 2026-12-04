@@ -6813,6 +6813,78 @@ test "an unanchored inferred fallback specializes per call" {
 }
 
 
+test "record-shaped literals take Map context from returns, list items and assignments" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error E = Missing(code: Int)
+        \\pure ret() -> Map[Int] { return {answer: 42} }
+        \\pure tail() -> Map[Int] { {answer: 43} }
+        \\pure res() -> Result[Map[Int], E] { {first: 4} }
+        \\pure nested(input: List[Map[Int]]) -> List[Map[Int]] { input }
+        \\assert ret().get("answer")? == 42
+        \\assert tail().get("answer")? == 43
+        \\assert res()?.get("first")? == 4
+        \\assert nested([{answer: 45}, {answer: 46}])[1].get("answer")? == 46
+        \\var replaced: Map[Int] = {answer: 48}
+        \\replaced = {answer: 49}
+        \\assert replaced.get("answer")? == 49
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+
+test "a test iterating a typed Result map source propagates its failure" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\error E = Missing(code: Int)
+        \\pure good() -> Result[Map[Int], E] {
+        \\  let m: Map[Int] = {first: 4}
+        \\  m
+        \\}
+        \\pure bad() -> Result[Map[Int], E] { Err(.Missing(code: 7)) }
+        \\test test_good {
+        \\  let wrapped = good()
+        \\  assert [entry.value for entry in wrapped] == [4]
+        \\}
+        \\test test_bad {
+        \\  let wrapped = bad()
+        \\  assert [entry.value for entry in wrapped] == [4]
+        \\}
+        \\
+    , root, .fromSeconds(60));
+    try testing.expectEqual(@as(usize, 2), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+    try testing.expect(outcomes[1] == .failed);
+}
+
+
+test "an Err pattern test with an unqualified record variant is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\error E = Missing(message: Str)
+        \\let failure: Result[Int, E] = Err(.Missing(message: "missing"))
+        \\let matched = failure is Err(.Missing {message: "missing"})
+        \\
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "this `is` pattern") != null);
+        },
+    }
+}
+
+
 test "operators on inferred types are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

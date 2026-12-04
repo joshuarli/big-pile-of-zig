@@ -872,7 +872,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
                 const ret = s.table().desc(enclosing_return);
                 const failure = s.table().desc(t).typed_result.failure;
-                const entry_failure = f.kind == .entry and inst.d == ir.none and s.table().desc(failure) == .error_family;
+                const entry_failure = (f.kind == .entry or f.kind == .@"test") and inst.d == ir.none and s.table().desc(failure) == .error_family;
                 const recovered_failure = inst.d == 1 and s.table().desc(failure) == .error_family;
                 const worker_recovery = if (f.worker_recovery) |recovery| blk: {
                     const recovery_desc = s.table().desc(recovery);

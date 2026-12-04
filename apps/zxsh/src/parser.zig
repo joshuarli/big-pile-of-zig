@@ -3248,7 +3248,7 @@ const Parser = struct {
                     lhs = test_expr;
                     continue;
                 }
-                if (self.tok.tag == .ident and blk: {
+                if (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
                     var probe = self.lex;
                     break :blk probe.next().tag == .lparen;
                 }) {

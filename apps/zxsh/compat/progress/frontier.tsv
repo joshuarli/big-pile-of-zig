@@ -71,7 +71,7 @@ core/tests/test-bb-test.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`
 core/tests/test-bb-touch.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-bb-tr.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-bb-true.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
-core/tests/test-bb-tsort.xsh	16	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	an empty list without a declared type	this method
+core/tests/test-bb-tsort.xsh	17	ERR check.local-inference	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	method `join` on an inferred type	this method
 core/tests/test-bb-unexpand.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-bb-uniq.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-bb-unlzma.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
@@ -81,24 +81,24 @@ core/tests/test-bb-wget.xsh	2	`spawn`	this defer expression
 core/tests/test-bb-xargs.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-boot-clock.xsh	1	`export nominal`
 core/tests/test-btop-cli.xsh	1	this defer expression
-core/tests/test-btop-color.xsh	3	`export enum`	`match`	interpolation width specs
+core/tests/test-btop-color.xsh	1	interpolation width specs
 core/tests/test-btop-defaults.xsh	1	`json.decode`
-core/tests/test-btop-disks.xsh	10	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator	this defer expression
-core/tests/test-btop-graph.xsh	1	`export enum`
-core/tests/test-btop-graphs.xsh	10	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator	this defer expression
-core/tests/test-btop-input.xsh	2	`export enum`	`match`
+core/tests/test-btop-disks.xsh	8	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-btop-graph.xsh	13	ERR check.inferred-variant	`??` on an inferred type	`Err`	`unix.isatty`	`unix.set_tty_attrs` with named arguments	`unix.tty_attrs`	`unix.tty_mode`	`unix.window_size`	`unix.write_fd`	a value conditional with no completing branch	calling a type alias	this method	this type
+core/tests/test-btop-graphs.xsh	8	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-btop-input.xsh	1	`match`
 core/tests/test-btop-loop.xsh	0
-core/tests/test-btop-model.xsh	11	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
-core/tests/test-btop-performance.xsh	11	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
-core/tests/test-btop-process-tree.xsh	9	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator
-core/tests/test-btop-render.xsh	11	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
-core/tests/test-btop-replay.xsh	10	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator	this defer expression
-core/tests/test-btop-schedule.xsh	1	`export enum`
-core/tests/test-btop-sensors.xsh	11	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
-core/tests/test-btop-sources.xsh	11	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
-core/tests/test-btop-surface.xsh	3	`export enum`	`match`	interpolation width specs
-core/tests/test-btop-terminal.xsh	1	`export enum`
-core/tests/test-btop-ui.xsh	11	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
+core/tests/test-btop-model.xsh	9	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
+core/tests/test-btop-performance.xsh	9	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
+core/tests/test-btop-process-tree.xsh	7	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator
+core/tests/test-btop-render.xsh	9	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
+core/tests/test-btop-replay.xsh	8	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-btop-schedule.xsh	0
+core/tests/test-btop-sensors.xsh	9	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
+core/tests/test-btop-sources.xsh	9	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
+core/tests/test-btop-surface.xsh	1	interpolation width specs
+core/tests/test-btop-terminal.xsh	11	ERR check.inferred-variant	`Err`	`unix.isatty`	`unix.set_tty_attrs` with named arguments	`unix.tty_attrs`	`unix.tty_mode`	`unix.window_size`	`unix.write_fd`	a value conditional with no completing branch	calling a type alias	this type
+core/tests/test-btop-ui.xsh	9	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this defer expression
 core/tests/test-bunzip2.xsh	1	test: FAIL without a diagnostic
 core/tests/test-cat.xsh	1	`cd`
 core/tests/test-chattr.xsh	5	`linux.file_attrs`	`linux.set_file_attrs`	`system.uname`	`test.linux_fake`	this method
@@ -109,32 +109,32 @@ core/tests/test-chroot.xsh	2	`user.current`	this method
 core/tests/test-chrt.xsh	1	this defer expression
 core/tests/test-cksum.xsh	3	`system.uname`	`unix.cpu_features`	this `if let` subject
 core/tests/test-clear.xsh	1	test: FAIL without a diagnostic
-core/tests/test-cmp.xsh	6	`bytes.write_at`	`bytes.zero`	`fs.copy_tree`	`unix.id`	an empty list without a declared type	this method
+core/tests/test-cmp.xsh	7	ERR check.local-inference	`bytes.write_at`	`bytes.zero`	`fs.copy_tree`	`unix.id`	a var store involving an inferred type	this method
 core/tests/test-comm.xsh	3	test: FAIL without a diagnostic	test: `cli.applet`	test: this method
 core/tests/test-compress.xsh	4	`run`	`run` forms	`try`	interpolation width specs
 core/tests/test-coreutils.xsh	2	these command argv items	this method
 core/tests/test-cp.xsh	3	`cd`	`run`	`run` forms
 core/tests/test-cpio.xsh	7	`bytes.write_at`	`bytes.zero`	`fs.mkfifo`	`fs.set_times` with named arguments	`fs.stat`	`system.uname`	this method
 core/tests/test-csplit.xsh	5	ERR check.unresolved-name	`fs.children`	these command argv items	this `if let` subject	this method
-core/tests/test-curl.xsh	6	`match`	`run`	`spawn`	`try`	interpolation width specs	this defer expression
+core/tests/test-curl.xsh	5	`run`	`spawn`	`try`	interpolation width specs	this defer expression
 core/tests/test-cut.xsh	1	`run`
 core/tests/test-date.xsh	2	`run`	this regex pattern
 core/tests/test-dd.xsh	3	`spawn`	`wait`	this defer expression
 core/tests/test-depmod.xsh	1	`test.linux_fake`
 core/tests/test-df.xsh	3	`run`	the `as` operator	this defer expression
 core/tests/test-dhcp-arp.xsh	3	`bytes.pack_be`	`bytes.pack_le`	`bytes.zero`
-core/tests/test-dhcp-client.xsh	10	ERR check.stream-item	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	this `for` form	this `if let` pattern	this defer expression
-core/tests/test-dhcp-dns.xsh	9	ERR check.stream-item	`export enum`	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	this `for` form	this defer expression
-core/tests/test-dhcp-frame.xsh	3	`match`	assignment whose target type could not be checked	this defer expression
-core/tests/test-dhcp-integration.xsh	4	`export enum`	`match`	assignment whose target type could not be checked	this defer expression
-core/tests/test-dhcp-machine.xsh	4	`export enum`	`match`	assignment whose target type could not be checked	this `if let` pattern
-core/tests/test-dhcp-net.xsh	4	`export enum`	`match`	assignment whose target type could not be checked	this `if let` pattern
-core/tests/test-dhcp-reference.xsh	4	`export enum`	`match`	assignment whose target type could not be checked	this defer expression
+core/tests/test-dhcp-client.xsh	10	ERR check.stream-item	ERR parse.expected-token	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	this `for` form	this `if let` pattern	this defer expression
+core/tests/test-dhcp-dns.xsh	7	ERR check.stream-item	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	this `for` form	this defer expression
+core/tests/test-dhcp-frame.xsh	2	assignment whose target type could not be checked	this defer expression
+core/tests/test-dhcp-integration.xsh	2	assignment whose target type could not be checked	this defer expression
+core/tests/test-dhcp-machine.xsh	2	assignment whose target type could not be checked	this `if let` pattern
+core/tests/test-dhcp-net.xsh	3	ERR parse.expected-token	assignment whose target type could not be checked	this `if let` pattern
+core/tests/test-dhcp-reference.xsh	2	assignment whose target type could not be checked	this defer expression
 core/tests/test-dhcp-route-identity.xsh	2	`linux.run_in_namespaces` with named arguments	`process.command_argv` with named arguments
-core/tests/test-dhcp-store.xsh	5	ERR check.stream-item	`export enum`	`match`	assignment whose target type could not be checked	this `if let` pattern
+core/tests/test-dhcp-store.xsh	4	ERR check.stream-item	ERR parse.expected-token	assignment whose target type could not be checked	this `if let` pattern
 core/tests/test-dhcp-wire.xsh	2	`match`	assignment whose target type could not be checked
-core/tests/test-dhcp-world.xsh	4	`export enum`	`match`	assignment whose target type could not be checked	this defer expression
-core/tests/test-diff.xsh	9	`fs.copy_tree`	`fs.mkfifo`	`fs.set_times` with named arguments	`fs.stat`	`fs.walk` with named arguments	`process.command_argv` with named arguments	`unix.id`	an empty list without a declared type	this method
+core/tests/test-dhcp-world.xsh	2	assignment whose target type could not be checked	this defer expression
+core/tests/test-diff.xsh	10	ERR check.local-inference	`fs.copy_tree`	`fs.mkfifo`	`fs.set_times` with named arguments	`fs.stat`	`fs.walk` with named arguments	`process.command_argv` with named arguments	`unix.id`	a var store involving an inferred type	this method
 core/tests/test-dig.xsh	4	`match`	`run`	interpolation width specs	the `as` operator
 core/tests/test-dir.xsh	2	ERR check.type-mismatch	this method
 core/tests/test-dircolors.xsh	1	`run`
@@ -152,8 +152,8 @@ core/tests/test-factor.xsh	1	file-backed standard input in a command plan
 core/tests/test-false.xsh	0
 core/tests/test-fatlabel.xsh	4	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	the `as` operator
 core/tests/test-fd.xsh	1	`run`
-core/tests/test-fdu-delete.xsh	4	`export enum`	`match`	assignment whose target type could not be checked	interpolation width specs
-core/tests/test-fdu-scan.xsh	4	`export enum`	`match`	assignment whose target type could not be checked	interpolation width specs
+core/tests/test-fdu-delete.xsh	2	assignment whose target type could not be checked	interpolation width specs
+core/tests/test-fdu-scan.xsh	3	`match`	assignment whose target type could not be checked	interpolation width specs
 core/tests/test-fgrep.xsh	1	`run`
 core/tests/test-file.xsh	1	this method
 core/tests/test-find-fixture.xsh	2	assignment whose target type could not be checked	the `|>` operator
@@ -162,9 +162,9 @@ core/tests/test-flock.xsh	1	this defer expression
 core/tests/test-fmt.xsh	1	`run`
 core/tests/test-fold.xsh	1	`run`
 core/tests/test-fsck.fat.xsh	4	`match`	an else-if branch of a pattern guard	assignment whose target type could not be checked	the `as` operator
-core/tests/test-getcap.xsh	3	`export enum`	the `as` operator	this regex pattern
+core/tests/test-getcap.xsh	2	the `as` operator	this regex pattern
 core/tests/test-getent.xsh	1	this method
-core/tests/test-getfacl.xsh	5	`export enum`	an else-if branch of a pattern guard	interpolation width specs	the `as` operator	this regex pattern
+core/tests/test-getfacl.xsh	4	an else-if branch of a pattern guard	interpolation width specs	the `as` operator	this regex pattern
 core/tests/test-getfattr.xsh	3	`fs.xattr_get`	`fs.xattr_set`	this method
 core/tests/test-getty.xsh	3	ERR parse.expected-expression	`run`	this defer expression
 core/tests/test-gnu-basenc.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
@@ -185,7 +185,7 @@ core/tests/test-gnu-expand.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo
 core/tests/test-gnu-expr.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-gnu-factor.xsh	2	`run`	a generic schema argument
 core/tests/test-gnu-fmt.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
-core/tests/test-gnu-fold.xsh	7	`export enum`	`spawn`	`unless`	an else-if branch of a pattern guard	interpolation width specs	this defer expression	this regex pattern
+core/tests/test-gnu-fold.xsh	6	`spawn`	`unless`	an else-if branch of a pattern guard	interpolation width specs	this defer expression	this regex pattern
 core/tests/test-gnu-groups.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-gnu-head.xsh	1	statement modifiers
 core/tests/test-gnu-help.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
@@ -229,7 +229,7 @@ core/tests/test-gnu-unexpand.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfi
 core/tests/test-gnu-uniq.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-gnu-wc.xsh	18	ERR check.unresolved-name	`fs.access` with named arguments	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this match subject	this method
 core/tests/test-gnu.xsh	2	`applet.current_euid`	this method
-core/tests/test-grep.xsh	3	`run`	interpolation width specs	this record or map literal
+core/tests/test-grep.xsh	2	`run`	interpolation width specs
 core/tests/test-groups.xsh	4	ERR check.local-inference	`group.by_gid`	`unix.id`	`user.lookup`
 core/tests/test-gunzip.xsh	1	test: FAIL without a diagnostic
 core/tests/test-halt.xsh	1	`test.linux_fake`
@@ -245,7 +245,7 @@ core/tests/test-ifup.xsh	4	`fs.lock`	`fs.unlock`	`test.linux_fake`	this method
 core/tests/test-insmod.xsh	2	`system.uname`	`test.linux_fake`
 core/tests/test-install.xsh	5	`run`	`run` forms	`spawn`	`wait`	this defer expression
 core/tests/test-ionice.xsh	1	this defer expression
-core/tests/test-ip.xsh	5	`export enum`	interpolation width specs	statement modifiers	this `for` form	this defer expression
+core/tests/test-ip.xsh	4	interpolation width specs	statement modifiers	this `for` form	this defer expression
 core/tests/test-iw.xsh	3	interpolation width specs	the `as` operator	this regex pattern
 core/tests/test-join.xsh	3	ERR check.unresolved-name	these command argv items	this `if let` subject
 core/tests/test-kill.xsh	2	`spawn`	`wait`
@@ -254,16 +254,16 @@ core/tests/test-link.xsh	2	`env` scopes	`run`
 core/tests/test-ln.xsh	3	`cd`	`run`	`run` forms
 core/tests/test-login.xsh	3	`applet.hash_password`	`unix.id`	this method
 core/tests/test-logname.xsh	1	test: FAIL without a diagnostic
-core/tests/test-ls.xsh	5	`export enum`	an else-if branch of a pattern guard	interpolation width specs	the `as` operator	this regex pattern
+core/tests/test-ls.xsh	4	an else-if branch of a pattern guard	interpolation width specs	the `as` operator	this regex pattern
 core/tests/test-lsattr.xsh	2	`test.linux_fake`	this method
-core/tests/test-lscpu.xsh	8	`export enum`	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
-core/tests/test-lsipc.xsh	8	`export enum`	`match`	`run`	`run` forms	`spawn`	interpolation width specs	the `as` operator	this defer expression
-core/tests/test-lslocks.xsh	7	`export enum`	`run`	`run` forms	`spawn`	interpolation width specs	the `as` operator	this defer expression
-core/tests/test-lsmem.xsh	6	`export enum`	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
+core/tests/test-lscpu.xsh	7	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-lsipc.xsh	7	`match`	`run`	`run` forms	`spawn`	interpolation width specs	the `as` operator	this defer expression
+core/tests/test-lslocks.xsh	6	`run`	`run` forms	`spawn`	interpolation width specs	the `as` operator	this defer expression
+core/tests/test-lsmem.xsh	5	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
 core/tests/test-lsmod.xsh	1	`test.linux_fake`
 core/tests/test-lsns.xsh	2	the `as` operator	this regex pattern
-core/tests/test-lspci.xsh	8	`export enum`	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
-core/tests/test-lsusb.xsh	8	`export enum`	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-lspci.xsh	7	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-lsusb.xsh	7	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
 core/tests/test-md5sum.xsh	2	ERR check.type-mismatch	this `if let` subject
 core/tests/test-mdev.xsh	3	`env`	`run`	`spawn`
 core/tests/test-mkdir.xsh	2	`run`	`run` forms
@@ -275,11 +275,11 @@ core/tests/test-modinfo.xsh	3	ERR check.type-mismatch	`system.uname`	`test.linux
 core/tests/test-modprobe.xsh	2	`system.uname`	`test.linux_fake`
 core/tests/test-monotonic.xsh	1	`export nominal`
 core/tests/test-more.xsh	3	ERR check.unresolved-name	these command argv items	this `if let` subject
-core/tests/test-mountpoint.xsh	7	`export enum`	`run`	`run` forms	`spawn`	interpolation width specs	the `as` operator	this defer expression
+core/tests/test-mountpoint.xsh	6	`run`	`run` forms	`spawn`	interpolation width specs	the `as` operator	this defer expression
 core/tests/test-mv.xsh	3	`cd`	`run`	`run` forms
-core/tests/test-namei.xsh	7	`export enum`	`run`	`run` forms	`spawn`	interpolation width specs	the `as` operator	this defer expression
+core/tests/test-namei.xsh	6	`run`	`run` forms	`spawn`	interpolation width specs	the `as` operator	this defer expression
 core/tests/test-nc.xsh	4	`match`	`spawn`	`wait`	this defer expression
-core/tests/test-net-state.xsh	7	`export enum`	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	this `for` form	this defer expression
+core/tests/test-net-state.xsh	6	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	this `for` form	this defer expression
 core/tests/test-network-slices.xsh	3	assignment whose target type could not be checked	interpolation width specs	statement modifiers
 core/tests/test-nice.xsh	1	`env` scopes
 core/tests/test-nl.xsh	1	`run`
@@ -312,19 +312,19 @@ core/tests/test-realpath.xsh	1	`run`
 core/tests/test-reboot.xsh	1	`test.linux_fake`
 core/tests/test-reset.xsh	1	`test.unix_fake`
 core/tests/test-rev.xsh	1	test: FAIL without a diagnostic
-core/tests/test-rfkill.xsh	8	`export enum`	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-rfkill.xsh	7	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
 core/tests/test-rg.xsh	1	`run`
 core/tests/test-rm.xsh	2	`run`	`run` forms
 core/tests/test-rmdir.xsh	2	`run`	`run` forms
 core/tests/test-rmmod.xsh	1	`test.linux_fake`
 core/tests/test-route.xsh	3	interpolation width specs	this `for` form	this defer expression
 core/tests/test-sed.xsh	2	`run`	statement modifiers
-core/tests/test-sensors.xsh	8	`export enum`	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-sensors.xsh	7	`match`	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression
 core/tests/test-seq.xsh	6	ERR check.type-mismatch	`process.command_argv` with named arguments	`system.long_double_precision`	`system.uname`	`test.skip`	this `if let` subject
-core/tests/test-setcap.xsh	3	`export enum`	the `as` operator	this regex pattern
-core/tests/test-setfacl.xsh	5	`export enum`	an else-if branch of a pattern guard	interpolation width specs	the `as` operator	this regex pattern
+core/tests/test-setcap.xsh	2	the `as` operator	this regex pattern
+core/tests/test-setfacl.xsh	4	an else-if branch of a pattern guard	interpolation width specs	the `as` operator	this regex pattern
 core/tests/test-setfattr.xsh	3	`fs.xattr_get`	`fs.xattr_remove`	`fs.xattr_set`
-core/tests/test-setpriv.xsh	3	`export enum`	the `as` operator	this regex pattern
+core/tests/test-setpriv.xsh	2	the `as` operator	this regex pattern
 core/tests/test-setsid.xsh	3	test: `spawn`	test: `wait`	test: this regex pattern
 core/tests/test-sha1sum.xsh	1	test: FAIL without a diagnostic
 core/tests/test-sha224sum.xsh	1	test: FAIL without a diagnostic
@@ -335,31 +335,31 @@ core/tests/test-shred.xsh	1	this defer expression
 core/tests/test-shuf.xsh	1	`cd`
 core/tests/test-sleep.xsh	1	`spawn`
 core/tests/test-smartctl.xsh	3	`match`	assignment whose target type could not be checked	this regex pattern
-core/tests/test-sort.xsh	7	`export enum`	`run`	`spawn`	`wait`	an else-if branch of a pattern guard	interpolation width specs	this regex pattern
+core/tests/test-sort.xsh	6	`run`	`spawn`	`wait`	an else-if branch of a pattern guard	interpolation width specs	this regex pattern
 core/tests/test-split.xsh	2	`spawn`	this defer expression
 core/tests/test-ss.xsh	6	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	this defer expression	this regex pattern
 core/tests/test-stat.xsh	3	`run`	the `as` operator	this defer expression
 core/tests/test-stdbuf.xsh	1	this method
-core/tests/test-storage.xsh	6	`export enum`	`match`	assignment whose target type could not be checked	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-storage.xsh	5	`match`	assignment whose target type could not be checked	the `as` operator	the `|>` operator	this defer expression
 core/tests/test-strings.xsh	1	`run`
 core/tests/test-stty.xsh	2	this defer expression	this regex pattern
 core/tests/test-su.xsh	3	ERR parse.expected-terminator	`run`	this `$` expression
 core/tests/test-sum.xsh	2	these command argv items	this `if let` subject
 core/tests/test-switch_root.xsh	1	`test.linux_fake`
 core/tests/test-sync.xsh	4	`applet.current_euid`	`fs.mkfifo`	`system.uname`	this method
-core/tests/test-sys-block.xsh	6	`export enum`	`match`	map comprehensions with earlier entries	the `as` operator	the `|>` operator	this defer expression
-core/tests/test-sys-ipc.xsh	3	`export enum`	the `as` operator	this `if let` pattern
-core/tests/test-sys-mount.xsh	3	`export enum`	the `|>` operator	this defer expression
-core/tests/test-sys-pci.xsh	4	`export enum`	the `as` operator	the `|>` operator	this defer expression
-core/tests/test-sys-source.xsh	3	`export enum`	the `|>` operator	this defer expression
-core/tests/test-sys-usb.xsh	6	`export enum`	map comprehensions with earlier entries	statement modifiers	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-sys-block.xsh	4	`match`	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-sys-ipc.xsh	2	the `as` operator	this `if let` pattern
+core/tests/test-sys-mount.xsh	2	the `|>` operator	this defer expression
+core/tests/test-sys-pci.xsh	3	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-sys-source.xsh	2	the `|>` operator	this defer expression
+core/tests/test-sys-usb.xsh	4	statement modifiers	the `as` operator	the `|>` operator	this defer expression
 core/tests/test-sysctl.xsh	2	`test.linux_fake`	this method
 core/tests/test-syslog-kmsg-device.xsh	4	`spawn`	`wait`	the `as` operator	this defer expression
-core/tests/test-syslog-kmsg.xsh	4	`export enum`	`match`	this defer expression	this regex pattern
+core/tests/test-syslog-kmsg.xsh	2	this defer expression	this regex pattern
 core/tests/test-syslog-libc.xsh	1	this regex pattern
-core/tests/test-syslog-limit.xsh	2	`export enum`	assignment whose target type could not be checked
-core/tests/test-syslog-parse.xsh	2	`export enum`	this regex pattern
-core/tests/test-syslog-render.xsh	3	`export enum`	`match`	this regex pattern
+core/tests/test-syslog-limit.xsh	5	ERR check.inferred-variant	ERR check.type-mismatch	`Err`	an operator on a typed error or Result	this method
+core/tests/test-syslog-parse.xsh	1	this regex pattern
+core/tests/test-syslog-render.xsh	1	this regex pattern
 core/tests/test-syslog-service.xsh	6	`spawn`	`wait`	assignment whose target type could not be checked	the `as` operator	this defer expression	this regex pattern
 core/tests/test-tac.xsh	2	these command argv items	this `if let` subject
 core/tests/test-tail.xsh	4	`run`	`spawn`	`wait`	this defer expression
@@ -377,10 +377,10 @@ core/tests/test-true.xsh	0
 core/tests/test-truncate.xsh	4	`fs.stat`	these command argv items	this `if let` subject	this method
 core/tests/test-tsort.xsh	2	these command argv items	this `if let` subject
 core/tests/test-tty.xsh	2	`spawn`	`wait`
-core/tests/test-tui-browser.xsh	2	`export enum`	`match`
-core/tests/test-tui-colors.xsh	1	`export enum`
-core/tests/test-tui-input.xsh	2	`export enum`	`match`
-core/tests/test-tui-surface.xsh	2	`export enum`	interpolation width specs
+core/tests/test-tui-browser.xsh	1	`match`
+core/tests/test-tui-colors.xsh	2	ERR check.type-mismatch	a record field of this type
+core/tests/test-tui-input.xsh	1	`match`
+core/tests/test-tui-surface.xsh	1	interpolation width specs
 core/tests/test-tui-terminal.xsh	6	`unix.set_tty_attrs` with named arguments	`unix.tty_attrs`	`unix.tty_mode`	`unix.window_size`	`unix.write_fd`	this type
 core/tests/test-udevadm.xsh	8	`fs.dev_major`	`fs.dev_minor`	`fs.open_root`	`fs.stat`	`process.command_argv` with named arguments	`test.linux_fake`	this method	this type
 core/tests/test-uname.xsh	1	`system.uname`
@@ -391,13 +391,13 @@ core/tests/test-unlzma.xsh	4	test: FAIL without a diagnostic	test: interpolation
 core/tests/test-unshare.xsh	9	ERR check.type-mismatch	`process.command_argv` with named arguments	`system.uname`	`test.skip`	`unix.id`	`user.current`	a `Result` condition	this `if let` subject	this method
 core/tests/test-uptime.xsh	1	this regex pattern
 core/tests/test-users.xsh	4	ERR check.type-mismatch	`bytes.pack_le`	`bytes.zero`	`system.uname`
-core/tests/test-util-linux-contexts.xsh	6	`export enum`	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
-core/tests/test-util-linux-io-boundaries.xsh	7	`export enum`	`match`	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
-core/tests/test-util-linux-ipc-waiters.xsh	6	`export enum`	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
+core/tests/test-util-linux-contexts.xsh	5	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
+core/tests/test-util-linux-io-boundaries.xsh	5	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
+core/tests/test-util-linux-ipc-waiters.xsh	5	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
 core/tests/test-util-linux-process-regressions.xsh	3	`fs.lock` with named arguments	`fs.unlock`	`system.uname`
-core/tests/test-util-linux-race-boundaries.xsh	6	`export enum`	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
+core/tests/test-util-linux-race-boundaries.xsh	5	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
 core/tests/test-util-linux-storage-regressions.xsh	2	`spawn`	this defer expression
-core/tests/test-util-linux-support.xsh	7	`env`	`export enum`	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
+core/tests/test-util-linux-support.xsh	6	`env`	`run`	`spawn`	interpolation width specs	the `as` operator	this defer expression
 core/tests/test-uu-arch.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-uu-b2sum.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-uu-base32.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
@@ -418,7 +418,7 @@ core/tests/test-uu-comm.xsh	19	ERR check.type-mismatch	ERR check.unresolved-name
 core/tests/test-uu-cp-1.xsh	2	`spawn`	`wait`
 core/tests/test-uu-cp-2.xsh	2	`match`	interpolation width specs
 core/tests/test-uu-cp-3.xsh	23	ERR check.type-mismatch	ERR check.unresolved-name	`bytes.write_at`	`bytes.zero`	`fs.data_ranges`	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`test.skip`	`unix.close_fd`	`unix.id`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this `if let` subject	this method
-core/tests/test-uu-cp-4.xsh	33	ERR check.irrefutable-pattern-condition	ERR check.type-mismatch	ERR check.unresolved-name	`bytes.pack_le`	`fs.children` with named arguments	`fs.link`	`fs.mkfifo`	`fs.mknod`	`fs.set_owner` with named arguments	`fs.set_times` with named arguments	`fs.stat`	`fs.xattr_get`	`fs.xattr_list`	`fs.xattr_set`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`process.which`	`system.uname`	`test.skip`	`time.sleep`	`unix.close_fd`	`unix.id`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	`user.lookup`	a binding whose only value is `null`	a value conditional with no completing branch	an assertion in a typed Result callable	this `if let` subject	this method
+core/tests/test-uu-cp-4.xsh	33	ERR check.local-inference	ERR check.type-mismatch	ERR check.unresolved-name	`bytes.pack_le`	`fs.children` with named arguments	`fs.link`	`fs.mkfifo`	`fs.mknod`	`fs.set_owner` with named arguments	`fs.set_times` with named arguments	`fs.stat`	`fs.xattr_get`	`fs.xattr_list`	`fs.xattr_set`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`process.which`	`system.uname`	`test.skip`	`time.sleep`	`unix.close_fd`	`unix.id`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	`user.lookup`	a value conditional with no completing branch	a var store involving an inferred type	an assertion in a typed Result callable	this `if let` subject	this method
 core/tests/test-uu-cp-5.xsh	2	`spawn`	this defer expression
 core/tests/test-uu-csplit-1.xsh	3	`spawn`	`wait`	this defer expression
 core/tests/test-uu-csplit-2.xsh	20	ERR check.type-mismatch	ERR check.unresolved-name	`fs.children`	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`test.skip`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this `if let` subject	this method
@@ -449,7 +449,7 @@ core/tests/test-uu-groups.xsh	2	`run`	the `as` operator
 core/tests/test-uu-head.xsh	20	ERR check.type-mismatch	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`test.skip`	`unix.close_fd`	`unix.id`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this `if let` subject	this method
 core/tests/test-uu-hostid.xsh	16	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`regex.compile`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-uu-hostname.xsh	1	`run`
-core/tests/test-uu-id.xsh	22	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`group.by_gid`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.id`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	`user.by_uid`	`user.current`	`user.groups`	`user.lookup`	a value conditional with no completing branch	an assertion in a typed Result callable	an empty list without a declared type	this method
+core/tests/test-uu-id.xsh	22	ERR check.local-inference	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`group.by_gid`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.id`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	`user.by_uid`	`user.current`	`user.groups`	`user.lookup`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-uu-install-1.xsh	3	`spawn`	`wait`	this defer expression
 core/tests/test-uu-install-2.xsh	1	the `as` operator
 core/tests/test-uu-join.xsh	19	ERR check.type-mismatch	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`test.skip`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this `if let` subject	this method
@@ -479,13 +479,13 @@ core/tests/test-uu-paste.xsh	19	ERR check.type-mismatch	ERR check.unresolved-nam
 core/tests/test-uu-pathchk.xsh	16	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-uu-pinky.xsh	2	`match`	interpolation width specs
 core/tests/test-uu-pr.xsh	1	this regex pattern
-core/tests/test-uu-printenv.xsh	16	ERR check.membership-type	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
-core/tests/test-uu-printf-1.xsh	17	ERR check.membership-type	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
+core/tests/test-uu-printenv.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
+core/tests/test-uu-printf-1.xsh	16	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-uu-printf-2.xsh	19	ERR check.type-mismatch	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`test.skip`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this `if let` subject	this method
 core/tests/test-uu-ptx.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-uu-pwd.xsh	15	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-uu-readlink.xsh	19	ERR check.type-mismatch	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`test.skip`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this `if let` subject	this method
-core/tests/test-uu-realpath.xsh	20	ERR check.membership-type	ERR check.type-mismatch	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`test.skip`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this `if let` subject	this method
+core/tests/test-uu-realpath.xsh	19	ERR check.type-mismatch	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`test.skip`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this `if let` subject	this method
 core/tests/test-uu-rm.xsh	3	`match`	`spawn`	this defer expression
 core/tests/test-uu-rmdir.xsh	2	`match`	this defer expression
 core/tests/test-uu-seq-1.xsh	3	`spawn`	`wait`	this defer expression
@@ -499,7 +499,7 @@ core/tests/test-uu-shred.xsh	2	`match`	this defer expression
 core/tests/test-uu-shuf.xsh	1	the `as` operator
 core/tests/test-uu-sleep.xsh	2	`spawn`	this defer expression
 core/tests/test-uu-sort-1.xsh	2	`spawn`	this defer expression
-core/tests/test-uu-sort-2.xsh	21	ERR check.type-mismatch	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.locale_time_info`	`system.uname`	`test.skip`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	an empty list without a declared type	this `if let` subject	this method
+core/tests/test-uu-sort-2.xsh	20	ERR check.type-mismatch	ERR check.unresolved-name	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`json.encode`	`process.command_argv`	`process.command_argv` with named arguments	`system.locale_time_info`	`system.uname`	`test.skip`	`unix.close_fd`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	this `if let` subject	this method
 core/tests/test-uu-sort-3.xsh	3	`spawn`	`wait`	this defer expression
 core/tests/test-uu-split-1.xsh	4	`match`	interpolation width specs	this defer expression	this regex pattern
 core/tests/test-uu-split-2.xsh	3	`spawn`	`wait`	this defer expression
@@ -546,20 +546,20 @@ core/tests/test-xargs.xsh	4	`run`	assignment whose target type could not be chec
 core/tests/test-yes.xsh	1	`run`
 dev/tests/test-archive-discovery.xsh	2	ERR check.field-access	`process.command_argv` with named arguments
 dev/tests/test-bench.xsh	1	`run`
-dev/tests/test-cargo-steps.xsh	5	`env`	`export enum`	`match`	`run`	this `if let` pattern
-dev/tests/test-docs.xsh	12	`cd`	`env`	`export enum`	`match`	`run`	assignment whose target type could not be checked	statement modifiers	the `as` operator	this `if let` pattern	this `is` pattern	this `rx"""` string literal	this regex pattern
+dev/tests/test-cargo-steps.xsh	3	`env`	`match`	`run`
+dev/tests/test-docs.xsh	9	`cd`	`env`	`match`	`run`	assignment whose target type could not be checked	statement modifiers	the `as` operator	this `rx"""` string literal	this regex pattern
 dev/tests/test-fuzz.xsh	3	`hash.sha256`	`json.decode`	this schema argument
-dev/tests/test-gates.xsh	20	ERR parse.expected-terminator	`cd`	`cd` scopes	`env`	`env` scopes	`export enum`	`match`	`run`	`spawn`	assignment whose target type could not be checked	interpolation width specs	redirections and pipelines	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this `is` pattern	this `rx"""` string literal	this defer expression	this regex pattern
-dev/tests/test-images.xsh	6	`cd`	`env`	`export enum`	`match`	`run`	statement modifiers
-dev/tests/test-lifecycle.xsh	4	`env`	`export enum`	interpolation width specs	statement modifiers
-dev/tests/test-native-workflows.xsh	8	`cd`	`env`	`export enum`	`match`	`run`	statement modifiers	the `as` operator	this `if let` pattern
-dev/tests/test-ratchets.xsh	4	`match`	`unless`	assignment whose target type could not be checked	map comprehensions with earlier entries
+dev/tests/test-gates.xsh	18	ERR parse.expected-terminator	`cd`	`cd` scopes	`env`	`env` scopes	`match`	`run`	`spawn`	assignment whose target type could not be checked	interpolation width specs	redirections and pipelines	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this `rx"""` string literal	this defer expression	this regex pattern
+dev/tests/test-images.xsh	4	`cd`	`env`	`run`	statement modifiers
+dev/tests/test-lifecycle.xsh	3	`env`	interpolation width specs	statement modifiers
+dev/tests/test-native-workflows.xsh	6	`cd`	`env`	`match`	`run`	statement modifiers	the `as` operator
+dev/tests/test-ratchets.xsh	3	`match`	`unless`	assignment whose target type could not be checked
 dev/tests/test-repository-contracts.xsh	2	`process.command_argv`	this method
-dev/tests/test-source-metrics.xsh	4	`match`	`unless`	assignment whose target type could not be checked	map comprehensions with earlier entries
+dev/tests/test-source-metrics.xsh	3	`match`	`unless`	assignment whose target type could not be checked
 dev/tests/test-stage-runner.xsh	6	test: ERR check.field-access	test: ERR check.type-mismatch	test: `Err`	test: `process.command_argv` with named arguments	test: `process.which`	test: this method
-dev/tests/test-targets.xsh	13	ERR parse.expected-terminator	`cd`	`env`	`export enum`	`match`	`run`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	this `$` expression	this `if let` pattern
-dev/tests/test-tour-html.xsh	5	`run`	this `if let` pattern	this `is` pattern	this `rx"""` string literal	this regex pattern
-dev/tests/test-verification.xsh	7	`cd`	`env`	`export enum`	`match`	`run`	statement modifiers	this `if let` pattern
+dev/tests/test-targets.xsh	11	ERR parse.expected-terminator	`cd`	`env`	`match`	`run`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	this `$` expression
+dev/tests/test-tour-html.xsh	3	`run`	this `rx"""` string literal	this regex pattern
+dev/tests/test-verification.xsh	5	`cd`	`env`	`match`	`run`	statement modifiers
 showcase/tests/test-archive-unpack.xsh	4	`run`	`run` forms	`spawn`	`wait`
 showcase/tests/test-backup-rotate.xsh	2	`run`	this defer expression
 showcase/tests/test-batch-rename.xsh	1	`run`
@@ -602,7 +602,7 @@ tests/xsh/as-conversion.xsh	4	`atomically`	`match`	`run`	the `as` operator
 tests/xsh/assert.xsh	3	test: a call with an implicit error in a retry attempt	test: a proc call in a try block	test: this statement in a try block
 tests/xsh/assertion-merge.xsh	4	test: `keys` on a module value	test: `match`	test: retry selection patterns	test: this method
 tests/xsh/assertion-tail-context.xsh	0
-tests/xsh/assertions.xsh	1	this method
+tests/xsh/assertions.xsh	7	test: `match`	test: `run`	test: a function used as a value	test: a non-scalar schema argument	test: an inferred return type	test: this method	test: this type
 tests/xsh/atomically.xsh	2	`atomically`	`run`
 tests/xsh/basic.xsh	1	interpolation width specs
 tests/xsh/binding-defects.xsh	0
@@ -615,10 +615,10 @@ tests/xsh/builtin-templates.xsh	1	`run`
 tests/xsh/bytes-length-scalar.xsh	0
 tests/xsh/call-depth.xsh	0
 tests/xsh/callable-aliases.xsh	5	test: a function used as a value	test: a rejected dynamically loaded module	test: a value conditional with no completing branch	test: calling a local value	test: this dynamic module value type
-tests/xsh/callable-map.xsh	3	`map.empty`	a function used as a value	calling a local value
+tests/xsh/callable-map.xsh	2	a function used as a value	calling a local value
 tests/xsh/callable-union.xsh	2	ERR check.type-mismatch	a union of these types
 tests/xsh/ceremonial-propagation.xsh	1	`run`
-tests/xsh/checked-producer-contracts.xsh	5	test: `Err`	test: `json.decode`	test: a non-scalar schema argument	test: an empty list without a declared type	test: this statement in a try block
+tests/xsh/checked-producer-contracts.xsh	4	test: `Err`	test: `json.decode`	test: a non-scalar schema argument	test: this statement in a try block
 tests/xsh/checker-boundaries.xsh	1	`cd`
 tests/xsh/checker-commands.xsh	1	`run`
 tests/xsh/checker-control-flow.xsh	2	`run`	the `|>` operator
@@ -629,25 +629,25 @@ tests/xsh/checker-signal-hooks.xsh	1	`run`
 tests/xsh/checker-streams.xsh	1	`run`
 tests/xsh/cli-scoped-preparation.xsh	0
 tests/xsh/collect.xsh	3	`run`	`within`	statement modifiers
-tests/xsh/collections.xsh	3	`match`	assignment whose target type could not be checked	map comprehensions with earlier entries
+tests/xsh/collections.xsh	2	`match`	assignment whose target type could not be checked
 tests/xsh/command-continuation.xsh	1	`run`
 tests/xsh/command-operation-boundaries.xsh	1	test: this command argument type
 tests/xsh/compact-declarations.xsh	0
 tests/xsh/compatibility-vocabulary.xsh	1	`run`
 tests/xsh/condition-propagation.xsh	1	`run`
 tests/xsh/constant-key-projections.xsh	0
-tests/xsh/constant-resolution.xsh	5	test: ERR check.non-exhaustive-match	test: ERR check.unresolved-name	test: multiple `with` bindings	test: splices	test: this enum payload pattern
+tests/xsh/constant-resolution.xsh	5	test: ERR check.non-exhaustive-match	test: ERR check.unresolved-name	test: bindings in alternative enum patterns	test: multiple `with` bindings	test: splices
 tests/xsh/constants.xsh	0
 tests/xsh/constructor-application-boundaries.xsh	1	`run`
 tests/xsh/context-scopes.xsh	4	`cd`	`cd` scopes	`env`	`env` scopes
 tests/xsh/coverage-tool.xsh	1	`env`
 tests/xsh/declaration-hoisting.xsh	2	`process.command_argv` with named arguments	this method
 tests/xsh/decoder-command-coverage.xsh	2	`json.encode`	`json.read`
-tests/xsh/decoder-pattern-coverage.xsh	1	test: `match`
+tests/xsh/decoder-pattern-coverage.xsh	0
 tests/xsh/default-parameters.xsh	0
 tests/xsh/defer-blocks.xsh	5	test: Result propagation in a try block	test: `?` on this expression	test: `errdefer`	test: control flow escaping a defer block	test: control flow in a defer block
 tests/xsh/desugar.xsh	2	`run`	interpolation width specs
-tests/xsh/diagnostic-cascades.xsh	8	test: ERR check.type-mismatch	test: `json.decode`	test: a dynamic Proc call	test: a field projection with an unbound receiver	test: a spread of an inferred record type	test: an empty list without a declared type	test: an inferred return variable absent from the parameters	test: field access on an inferred type
+tests/xsh/diagnostic-cascades.xsh	4	test: ERR check.type-mismatch	test: `json.decode`	test: a dynamic Proc call	test: a field projection with an unbound receiver
 tests/xsh/diagnostic-rendering.xsh	0
 tests/xsh/discovery.xsh	2	`cd`	`run`
 tests/xsh/display-strings.xsh	3	ERR lex.invalid-escape	ERR parse.expected-token	interpolation width specs
@@ -657,8 +657,8 @@ tests/xsh/dynamic-error-boundary.xsh	2	test: `Err`	test: this match subject
 tests/xsh/dynamic-module-imports.xsh	1	`run`
 tests/xsh/effects.xsh	2	`run`	`run` forms
 tests/xsh/empty-membership.xsh	0
-tests/xsh/enum-declarations.xsh	7	test: ERR check.match-value-exhaustive	test: ERR check.unresolved-name	test: `export enum`	test: `match`	test: `run`	test: an empty enum	test: this enum payload pattern
-tests/xsh/ergonomics-extended.xsh	3	assignment whose target type could not be checked	this `if let` pattern	this `is` pattern
+tests/xsh/enum-declarations.xsh	2	test: `run`	test: an empty enum
+tests/xsh/ergonomics-extended.xsh	0
 tests/xsh/ergonomics.xsh	0
 tests/xsh/errdefer.xsh	2	`errdefer`	`run`
 tests/xsh/error-context-blocks.xsh	0
@@ -676,16 +676,16 @@ tests/xsh/float-equality.xsh	0
 tests/xsh/for-index.xsh	2	`run`	this `for` form
 tests/xsh/formatter-layout.xsh	1	`run`
 tests/xsh/formatter.xsh	1	`run`
-tests/xsh/frame-apply-oracles.xsh	7	test: ERR check.non-exhaustive-match	test: ERR check.unresolved-name	test: `json.encode`	test: `range`	test: `regex.compile`	test: a value conditional with no completing branch	test: this enum payload pattern
+tests/xsh/frame-apply-oracles.xsh	4	test: `json.encode`	test: `range`	test: `regex.compile`	test: a value conditional with no completing branch
 tests/xsh/frame-format-spans.xsh	0
 tests/xsh/fresh-result-context.xsh	0
 tests/xsh/frontend-indexed.xsh	0
 tests/xsh/fs-path-frame-oracles.xsh	1	`tempdir`
-tests/xsh/full-inference-argument-closure.xsh	6	test: ERR check.type-mismatch	test: a spread of an inferred record type	test: a var store involving an inferred type	test: an empty list without a declared type	test: an open argument to a nullable parameter	test: method `is_empty` on an inferred type
+tests/xsh/full-inference-argument-closure.xsh	0
 tests/xsh/full-inference-bodies.xsh	1	`?` after this block
 tests/xsh/full-inference-callable-lists.xsh	0
 tests/xsh/full-inference-callable-relays.xsh	4	test: `json.encode`	test: a function used as a value	test: a value conditional with no completing branch	test: calling a local value
-tests/xsh/full-inference-callables.xsh	17	test: ERR check.fallback-block-result	test: ERR check.type-mismatch	test: ERR check.unresolved-name	test: `+` on an inferred type	test: `-` on an inferred type	test: `/` on an inferred type	test: `??` on an inferred type	test: `errdefer`	test: a Unit value used as data	test: a function used as a value	test: a value conditional with no completing branch	test: a var store involving an inferred type	test: calling a local value	test: guarded access on an inferred value	test: this callable value	test: this stream loop	test: this stream yield
+tests/xsh/full-inference-callables.xsh	8	test: ERR check.fallback-block-result	test: ERR check.unresolved-name	test: `??` on an inferred type	test: `errdefer`	test: a function used as a value	test: a value conditional with no completing branch	test: calling a local value	test: guarded access on an inferred value
 tests/xsh/full-inference-captured-callables.xsh	5	test: a Result containing a callable	test: a Unit value used as data	test: a function used as a value	test: a generic function used as a value	test: calling a local value
 tests/xsh/full-inference-closed-callbacks.xsh	0
 tests/xsh/full-inference-collect-expressions.xsh	0
@@ -696,12 +696,12 @@ tests/xsh/full-inference-defaults.xsh	2	test: an inferred rest parameter	test: c
 tests/xsh/full-inference-deferred-effects.xsh	0
 tests/xsh/full-inference-deferred-fallback.xsh	0
 tests/xsh/full-inference-effect-union.xsh	0
-tests/xsh/full-inference-equality.xsh	8	test: ERR check.type-mismatch	test: `!=` on an inferred type	test: `==` on an inferred type	test: `Err`	test: a field access under an inferred null guard	test: a spread of an inferred record type	test: a var store involving an inferred type	test: guarded access on an inferred value
+tests/xsh/full-inference-equality.xsh	0
 tests/xsh/full-inference-error-projections.xsh	0
 tests/xsh/full-inference-fsroot-calls.xsh	3	test: `tempdir`	test: this defer expression	test: this method
 tests/xsh/full-inference-generated.xsh	0
 tests/xsh/full-inference-ground-captures.xsh	3	test: a function used as a value	test: calling a local value	test: this method
-tests/xsh/full-inference-ground-producers.xsh	10	test: ERR check.type-mismatch	test: `in` on an inferred type	test: `json.decode`	test: `linux.connect`	test: a binding whose only value is `null`	test: a value conditional with no completing branch	test: an empty list without a declared type	test: method `push` on an inferred type	test: this `if let` pattern	test: this method
+tests/xsh/full-inference-ground-producers.xsh	7	test: `in` on an inferred type	test: `json.decode`	test: `linux.connect`	test: a value conditional with no completing branch	test: method `push` on an inferred type	test: this `if let` pattern	test: this method
 tests/xsh/full-inference-hidden-resources.xsh	6	test: ERR check.match-value-exhaustive	test: ERR check.unresolved-name	test: `Owns`	test: `fs.tempdir`	test: this match pattern	test: this type
 tests/xsh/full-inference-host-results.xsh	3	test: `cd` scopes	test: `env` scopes	test: `run`
 tests/xsh/full-inference-index-conversion.xsh	0
@@ -712,24 +712,24 @@ tests/xsh/full-inference-null-arguments.xsh	0
 tests/xsh/full-inference-operation-boundaries.xsh	0
 tests/xsh/full-inference-order.xsh	0
 tests/xsh/full-inference-owner-optional.xsh	2	test: `fs.set_owner` with named arguments	test: `fs.stat`
-tests/xsh/full-inference-pattern-guards.xsh	18	test: ERR check.callable-mismatch	test: ERR check.display-conversion	test: ERR check.type-mismatch	test: `/` on an inferred type	test: `??` on an inferred type	test: `in` on an inferred type	test: `match`	test: `process.command_argv`	test: `unix.exec_env`	test: `unix.exec`	test: a binding whose only value is `null`	test: a presence pattern with no inferred payload type	test: a var store involving an inferred type	test: an else-if branch of a pattern guard	test: an empty list without a declared type	test: an open argument to a nullable parameter	test: arithmetic or ordering on an inferred payload under a null guard	test: this `if let` pattern
-tests/xsh/full-inference-pipeline-inputs.xsh	5	test: `Err`	test: calling a stream before stream execution is supported	test: iterating this value	test: iteration over an inferred type	test: this type
-tests/xsh/full-inference-procedures.xsh	6	test: ERR check.field-access	test: `process.command_argv` with named arguments	test: `spawn`	test: `wait`	test: method `set` on an inferred type	test: this method
+tests/xsh/full-inference-pattern-guards.xsh	18	test: ERR check.callable-mismatch	test: ERR check.local-inference	test: ERR check.type-mismatch	test: ERR check.unresolved-name	test: `/` on an inferred type	test: `??` on an inferred type	test: `in` on an inferred type	test: `match`	test: `process.command_argv`	test: `unix.exec_env`	test: `unix.exec`	test: a presence pattern with no inferred payload type	test: a var store involving an inferred type	test: an else-if branch of a pattern guard	test: arithmetic or ordering on an inferred payload under a null guard	test: this `if let` pattern	test: this inferred nullable assignment	test: this match pattern
+tests/xsh/full-inference-pipeline-inputs.xsh	5	test: `Err`	test: calling a stream before stream execution is supported	test: iterating a fallible iterable value	test: iteration over an inferred type	test: this type
+tests/xsh/full-inference-procedures.xsh	5	test: ERR check.field-access	test: `process.command_argv` with named arguments	test: `spawn`	test: `wait`	test: method `set` on an inferred type
 tests/xsh/full-inference-producers.xsh	0
 tests/xsh/full-inference-projected-fallback.xsh	0
-tests/xsh/full-inference-record-constructors.xsh	6	test: `Err`	test: `nominal`	test: a non-scalar error field	test: an inferred nullable constructor argument constrained by a return type	test: an open argument to a nullable parameter	test: this match subject
+tests/xsh/full-inference-record-constructors.xsh	6	test: `Err`	test: a non-scalar error field	test: an inferred nullable constructor argument constrained by a return type	test: calling a type alias	test: this generic type alias	test: this match subject
 tests/xsh/full-inference-record-erasure.xsh	1	`test.unix_fake`
 tests/xsh/full-inference-record-get.xsh	0
 tests/xsh/full-inference-recursive-components.xsh	0
 tests/xsh/full-inference-relational-constraints.xsh	0
 tests/xsh/full-inference-result-storage.xsh	0
 tests/xsh/full-inference-row-flow.xsh	0
-tests/xsh/full-inference-safety.xsh	16	test: ERR check.local-inference	test: `fs.tempdir`	test: a Result containing a callable	test: a function used as a value	test: a generic function used as a value	test: a proc call in a try block	test: a var store involving an inferred type	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: method `push` on an inferred type	test: this type	test: using a stream as a value
+tests/xsh/full-inference-safety.xsh	13	test: `fs.tempdir`	test: a Result containing a callable	test: a function used as a value	test: a generic function used as a value	test: a proc call in a try block	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this type	test: using a stream as a value
 tests/xsh/full-inference-signal-iteration.xsh	1	test: a pattern guard with a non-value branch
 tests/xsh/full-inference-stream-effects.xsh	6	test: a generic function used as a value	test: a named spread in this call	test: a stream in a callable signature	test: calling a local value	test: calling a stream before stream execution is supported	test: using this stream value
 tests/xsh/full-inference-uint-arithmetic.xsh	0
 tests/xsh/generic-comprehension-list-builds.xsh	0
-tests/xsh/generic-constructors.xsh	7	test: ERR check.constructor-inference	test: ERR check.map-key-type	test: ERR check.unknown-type	test: a generic constructor requiring enclosing type context	test: a named spread in an inferred generic record constructor	test: this constant form	test: this method
+tests/xsh/generic-constructors.xsh	6	test: ERR check.constructor-inference	test: ERR check.map-key-type	test: ERR check.unknown-type	test: a generic constructor requiring enclosing type context	test: a named spread in an inferred generic record constructor	test: this constant form
 tests/xsh/generic-env-values.xsh	2	test: `env`	test: `env` scopes
 tests/xsh/generic-nullary-variants.xsh	0
 tests/xsh/generic-optional-returns.xsh	0
@@ -751,7 +751,7 @@ tests/xsh/generic-proc-bare-returns.xsh	0
 tests/xsh/generic-proc-statement-bodies.xsh	1	`run`
 tests/xsh/generic-record-field-guards.xsh	0
 tests/xsh/grep-tool.xsh	2	`cd` scopes	`run`
-tests/xsh/ground-producer-contracts.xsh	9	test: ERR check.inferred-variant	test: ERR check.match-value-exhaustive	test: ERR check.unresolved-name	test: `run`	test: a proc call in a try block	test: an empty list without a declared type	test: interpolation width specs	test: this enum payload pattern	test: this statement in a try block
+tests/xsh/ground-producer-contracts.xsh	5	test: `run`	test: a proc call in a try block	test: an empty list without a declared type	test: interpolation width specs	test: this statement in a try block
 tests/xsh/guarded-control-proofs.xsh	1	`run`
 tests/xsh/guarded-control.xsh	4	test: `break` or `continue` outside a loop	test: `run`	test: a break value outside a value loop	test: statement modifiers
 tests/xsh/guarded-correspondence.xsh	0
@@ -761,21 +761,21 @@ tests/xsh/guarded-row-null-input.xsh	1	test: `env`
 tests/xsh/guarded-statements.xsh	3	`run`	assignment whose target type could not be checked	statement modifiers
 tests/xsh/handled-error-tracebacks.xsh	2	test: `match`	test: the `as` operator
 tests/xsh/implicit-result-return.xsh	0
-tests/xsh/imported-enum-diagnostics.xsh	2	test: `export enum`	test: this `is` pattern
+tests/xsh/imported-enum-diagnostics.xsh	1	test: this `is` pattern
 tests/xsh/imported-exit.xsh	1	`run`
 tests/xsh/inferred-compound-list-append.xsh	0
 tests/xsh/inferred-proc-return.xsh	1	`run`
-tests/xsh/inferred-pure-result-completions.xsh	3	ERR check.pattern-type	ERR check.type-mismatch	`Err`
-tests/xsh/inferred-require.xsh	1	this `if let` pattern
+tests/xsh/inferred-pure-result-completions.xsh	0
+tests/xsh/inferred-require.xsh	1	this list pattern binding
 tests/xsh/inferred-sort-keys.xsh	0
 tests/xsh/inferred-stream-reassignment.xsh	0
 tests/xsh/int-arithmetic-routes.xsh	0
 tests/xsh/ir-coverage-tool.xsh	2	`run`	a generic schema argument
 tests/xsh/is-empty.xsh	1	`run`
 tests/xsh/item-shorthand.xsh	0
-tests/xsh/known-tag-pattern-relationships.xsh	2	test: this `if let` pattern	test: this `is` pattern
+tests/xsh/known-tag-pattern-relationships.xsh	0
 tests/xsh/lexical-blocks.xsh	1	`run`
-tests/xsh/lexical-effect-bounds.xsh	7	`net.request`	`test.calls`	`test.mock`	a var store involving an inferred type	an empty list without a declared type	calling a stream before stream execution is supported	this type
+tests/xsh/lexical-effect-bounds.xsh	7	ERR check.local-inference	`net.request`	`test.calls`	`test.mock`	a var store involving an inferred type	calling a stream before stream execution is supported	this type
 tests/xsh/lint-annotations.xsh	2	`run`	`run` forms
 tests/xsh/lint-callables.xsh	2	`run`	`run` forms
 tests/xsh/lint-collections.xsh	2	`run`	`run` forms
@@ -807,17 +807,17 @@ tests/xsh/lint2-records.xsh	4	`cd` scopes	`run`	statement modifiers	this regex p
 tests/xsh/lint2-recovery.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-statements.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-values.xsh	2	`cd` scopes	`run`
-tests/xsh/list-assignment.xsh	3	assignment whose target type could not be checked	compound map assignment	this method
-tests/xsh/list-inference-proof.xsh	5	test: `map.empty`	test: a var store involving an inferred type	test: an empty list without a declared type	test: field access on an inferred type	test: method `push` on an inferred type
-tests/xsh/list-pattern.xsh	3	`match`	this `if let` pattern	this `is` pattern
+tests/xsh/list-assignment.xsh	1	compound map assignment
+tests/xsh/list-inference-proof.xsh	0
+tests/xsh/list-pattern.xsh	4	ERR parse.expected-token	`match`	this list pattern binding	this list pattern element
 tests/xsh/list-splice-proof.xsh	0
 tests/xsh/llvm-lines-repeat-offenders.xsh	1	`json.decode`
-tests/xsh/local-inference.xsh	16	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `*` on an inferred type	test: `?` on this expression	test: `Err`	test: `export enum`	test: `map.empty`	test: `not in` on an inferred type	test: a binding whose only value is `null`	test: a var store involving an inferred type	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: inferring the element type of a mutable empty set	test: method `push` on an inferred type	test: this `if let` subject
+tests/xsh/local-inference.xsh	9	test: `*` on an inferred type	test: `??` on an inferred type	test: `Err`	test: `map.empty`	test: `not in` on an inferred type	test: a var store involving an inferred type	test: inferring the element type of a mutable empty set	test: this `if let` subject	test: widening an inferred relative path
 tests/xsh/lowered-scanners.xsh	0
-tests/xsh/lowering-coverage.xsh	10	test: `?` after a command	test: `linux.run_in_namespaces` with named arguments	test: `on`	test: `process.command_argv`	test: `run`	test: `tempdir`	test: interpolation width specs	test: propagating this typed error	test: this `if let` pattern	test: this method
+tests/xsh/lowering-coverage.xsh	9	test: `?` after a command	test: `linux.run_in_namespaces` with named arguments	test: `on`	test: `process.command_argv`	test: `run`	test: `tempdir`	test: interpolation width specs	test: propagating this typed error	test: this method
 tests/xsh/main-callable-path.xsh	0
 tests/xsh/match-else.xsh	2	`match`	`run`
-tests/xsh/match-exhaustive.xsh	1	`match`
+tests/xsh/match-exhaustive.xsh	0
 tests/xsh/mistakes.xsh	1	`run`
 tests/xsh/module-command-contracts.xsh	2	test: a module function called in command style	test: this defer expression
 tests/xsh/named-argument-spreading.xsh	2	assignment whose target type could not be checked	this `if let` pattern
@@ -826,12 +826,12 @@ tests/xsh/narrowing-loop-back-edges.xsh	0
 tests/xsh/negative-index.xsh	1	`run`
 tests/xsh/nested-accumulator-proof.xsh	0
 tests/xsh/nested-machine-bounds.xsh	2	the `as` operator	this defer expression
-tests/xsh/nominal-types.xsh	2	`match`	`nominal`
+tests/xsh/nominal-types.xsh	1	`match`
 tests/xsh/non-empty.xsh	7	`match`	`run`	`run` forms	a generic schema argument	assignment whose target type could not be checked	this `for` form	this `if let` pattern
 tests/xsh/numeric-aggregate-regressions.xsh	3	test: ERR check.type-mismatch	test: `json.encode`	test: the `|>` operator
 tests/xsh/opaque-any.xsh	1	this `if let` pattern
-tests/xsh/operand-order-collections.xsh	6	test: ERR check.non-exhaustive-match	test: ERR check.unresolved-name	test: `cd`	test: `match`	test: `range`	test: this enum payload pattern
-tests/xsh/operand-order-control-oracles.xsh	7	test: ERR check.type-mismatch	test: `env` scopes	test: `json.encode` with named arguments	test: a dynamic Proc call	test: interpolation width specs	test: this `if let` pattern	test: this dynamic module signature
+tests/xsh/operand-order-collections.xsh	3	test: `cd`	test: `match`	test: `range`
+tests/xsh/operand-order-control-oracles.xsh	11	test: ERR check.type-mismatch	test: `env` scopes	test: `json.encode` with named arguments	test: a dynamic Proc call	test: a proc call in a try block	test: interpolation width specs	test: propagating this typed error	test: this dynamic module signature	test: this match subject	test: this pattern condition expression	test: this stream yield
 tests/xsh/operand-order-host.xsh	1	this method
 tests/xsh/operand-order-resume-oracles.xsh	2	test: `fs.tempdir`	test: this method
 tests/xsh/operand-order-scalars.xsh	0
@@ -846,13 +846,13 @@ tests/xsh/par-map-worker-propagation.xsh	2	`env`	this defer expression
 tests/xsh/parametric-records.xsh	0
 tests/xsh/parser-diagnostics.xsh	1	`run`
 tests/xsh/parser-forms.xsh	2	`run`	this regex pattern
-tests/xsh/pattern-aliases.xsh	3	`match`	this `if let` pattern	this `is` pattern
+tests/xsh/pattern-aliases.xsh	4	ERR parse.expected-token	`match`	this `is` pattern	this list pattern element
 tests/xsh/pattern-conditionals.xsh	2	`run`	an else-if branch of a pattern guard
 tests/xsh/pattern-tests.xsh	3	`match`	`run`	this `is` pattern
 tests/xsh/private-error-alias.xsh	3	test: ERR check.inferred-variant	test: `Err`	test: this generic type alias
 tests/xsh/private-proc-effects.xsh	1	`run`
 tests/xsh/private-proc-returns.xsh	2	`run`	the `as` operator
-tests/xsh/private-pure-inference.xsh	2	test: an empty list without a declared type	test: an inferred match subject without a Result type
+tests/xsh/private-pure-inference.xsh	0
 tests/xsh/process-failure-ownership.xsh	1	`run`
 tests/xsh/process-stream-ownership.xsh	1	interpolation width specs
 tests/xsh/process-stream-proof.xsh	1	test: `run`
@@ -860,22 +860,22 @@ tests/xsh/project-module-path.xsh	3	`cd`	`env`	`run`
 tests/xsh/proof-provenance.xsh	0
 tests/xsh/public-result-errors.xsh	1	`run`
 tests/xsh/pure-error-return-domains.xsh	0
-tests/xsh/rank1-inference.xsh	8	test: ERR check.type-mismatch	test: `+` on an inferred type	test: `==` on an inferred type	test: guarded access on an inferred value	test: multiplication with an unbound operand	test: named argument spreads	test: this callable value	test: this method
+tests/xsh/rank1-inference.xsh	0
 tests/xsh/record-constructors.xsh	2	`run`	assignment whose target type could not be checked
 tests/xsh/record-contract-removal.xsh	1	`run`
-tests/xsh/record-exactness.xsh	4	ERR parse.expected-token	`nominal`	`run`	a generic schema argument
+tests/xsh/record-exactness.xsh	3	ERR parse.expected-token	`run`	a generic schema argument
 tests/xsh/record-field-arithmetic.xsh	0
 tests/xsh/record-list-conditionals.xsh	0
 tests/xsh/record-update.xsh	0
-tests/xsh/record_binding.xsh	3	ERR parse.expected-token	assignment whose target type could not be checked	this `if let` pattern
+tests/xsh/record_binding.xsh	0
 tests/xsh/regex-literals.xsh	3	ERR lex.invalid-escape	this `rx"""` string literal	this regex pattern
 tests/xsh/repeat.xsh	1	`run`
-tests/xsh/resource-ownership.xsh	7	`match`	`spawn`	`wait`	assignment whose target type could not be checked	the `as` operator	this `if let` pattern	this defer expression
+tests/xsh/resource-ownership.xsh	6	`spawn`	`wait`	assignment whose target type could not be checked	the `as` operator	this `if let` pattern	this defer expression
 tests/xsh/resource-scope-failure-tail.xsh	1	test: `tempdir`
 tests/xsh/resource-scope-return.xsh	2	test: `tempdir`	test: `with`
 tests/xsh/result-annotation-lint.xsh	1	`run`
 tests/xsh/result-chaining.xsh	1	`run`
-tests/xsh/result-contexts.xsh	2	test: `match`	test: this `is` pattern
+tests/xsh/result-contexts.xsh	1	test: `match`
 tests/xsh/retry-no-completion.xsh	0
 tests/xsh/retry.xsh	1	`run`
 tests/xsh/root-binding-publication.xsh	0
@@ -895,7 +895,7 @@ tests/xsh/signature-cli-subcommands.xsh	1	`run`
 tests/xsh/signature-cli.xsh	2	`cd` scopes	`run`
 tests/xsh/size-literals.xsh	1	`run`
 tests/xsh/slicing.xsh	0
-tests/xsh/socket-effects.xsh	21	test: `linux.connect`	test: `linux.genl_family_id`	test: `linux.getpeername`	test: `linux.getsockname`	test: `linux.getsockopt_bytes`	test: `linux.getsockopt_int`	test: `linux.ioctl`	test: `linux.netlink_open`	test: `linux.netlink_request`	test: `linux.netlink_route_request`	test: `linux.network_dump`	test: `linux.set_socket_timeout`	test: `linux.setsockopt_bytes`	test: `linux.setsockopt_int`	test: `linux.shutdown`	test: `linux.socket`	test: `run`	test: `unix.close_fd`	test: `unix.notify_close`	test: `unix.poll_fd`	test: an empty list without a declared type
+tests/xsh/socket-effects.xsh	21	test: ERR check.local-inference	test: `linux.connect`	test: `linux.genl_family_id`	test: `linux.getpeername`	test: `linux.getsockname`	test: `linux.getsockopt_bytes`	test: `linux.getsockopt_int`	test: `linux.ioctl`	test: `linux.netlink_open`	test: `linux.netlink_request`	test: `linux.netlink_route_request`	test: `linux.network_dump`	test: `linux.set_socket_timeout`	test: `linux.setsockopt_bytes`	test: `linux.setsockopt_int`	test: `linux.shutdown`	test: `linux.socket`	test: `run`	test: `unix.close_fd`	test: `unix.notify_close`	test: `unix.poll_fd`
 tests/xsh/ssh-argv.xsh	1	`match`
 tests/xsh/ssh-connect.xsh	2	`match`	this `is` pattern
 tests/xsh/ssh-exec.xsh	4	`match`	`spawn`	`wait`	this `is` pattern
@@ -905,18 +905,18 @@ tests/xsh/stage-functions.xsh	1	`run`
 tests/xsh/stage-list-stream-parity.xsh	1	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	1	`test.run_xsht_trace`
 tests/xsh/statement-propagation.xsh	1	`run`
-tests/xsh/statement-route-oracles.xsh	2	test: ERR check.unresolved-name	test: this match pattern
-tests/xsh/statement-value-contracts.xsh	9	test: ERR check.redundant-parens	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `run`	test: a Unit value used as data	test: a value branch paired with an early return	test: propagating this typed error	test: this statement in a try block
+tests/xsh/statement-route-oracles.xsh	1	test: this dynamic named pattern
+tests/xsh/statement-value-contracts.xsh	8	test: ERR check.redundant-parens	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `run`	test: a value branch paired with an early return	test: propagating this typed error	test: this statement in a try block
 tests/xsh/stdlib/archive.xsh	5	`cd`	`match`	`run`	interpolation width specs	this `is` pattern
-tests/xsh/stdlib/args.xsh	12	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this cli.parse descriptor	this match subject
+tests/xsh/stdlib/args.xsh	12	ERR check.local-inference	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	this cli.parse descriptor	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`
 tests/xsh/stdlib/auth.xsh	2	interpolation width specs	the `|>` operator
-tests/xsh/stdlib/bytes.xsh	19	ERR check.membership-type	`bytes.copy_file` with named arguments	`bytes.copy`	`bytes.human`	`bytes.pack_be`	`bytes.pack_le`	`bytes.read_at`	`bytes.repeat_prefix_count`	`bytes.squeeze`	`bytes.unpack_float`	`bytes.unpack_le`	`bytes.write_at` with named arguments	`bytes.zero_at`	`bytes.zero`	`hash.md5`	`hash.sha1`	`hash.sha256`	`hash.sha512`	this method
+tests/xsh/stdlib/bytes.xsh	18	`bytes.copy_file` with named arguments	`bytes.copy`	`bytes.human`	`bytes.pack_be`	`bytes.pack_le`	`bytes.read_at`	`bytes.repeat_prefix_count`	`bytes.squeeze`	`bytes.unpack_float`	`bytes.unpack_le`	`bytes.write_at` with named arguments	`bytes.zero_at`	`bytes.zero`	`hash.md5`	`hash.sha1`	`hash.sha256`	`hash.sha512`	this method
 tests/xsh/stdlib/bytes_files.xsh	1	`cd`
 tests/xsh/stdlib/bytes_views.xsh	2	ERR check.type-mismatch	`process.command_argv` with named arguments
-tests/xsh/stdlib/cli.xsh	9	`cli.applet`	`cli.commands`	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`json.encode`	an empty list without a declared type	this method
+tests/xsh/stdlib/cli.xsh	11	ERR check.local-inference	`??` on an inferred type	`cli.applet`	`cli.commands`	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`json.encode`	guarded join on this receiver	this method
 tests/xsh/stdlib/cli_commands_constants.xsh	6	test: `cli.applet`	test: `cli.commands`	test: `cli.parse_full`	test: an empty list without a declared type	test: named argument spreads	test: this constant form
-tests/xsh/stdlib/cli_constants.xsh	4	`cli.applet`	`cli.parse_full`	an empty list without a declared type	this cli.parse descriptor
+tests/xsh/stdlib/cli_constants.xsh	5	ERR check.local-inference	`==` on an inferred type	`cli.applet`	`cli.parse_full`	this cli.parse descriptor
 tests/xsh/stdlib/cli_gnu.xsh	1	`run`
 tests/xsh/stdlib/codec-file-context.xsh	2	this `if let` pattern	this defer expression
 tests/xsh/stdlib/codec-sequences.xsh	7	ERR check.type-mismatch	`codec.decode_all_bytes`	`codec.decode_all`	`codec.encode_all_bytes`	`codec.encode_all`	`codec.read_all`	a record of a different shape here
@@ -924,7 +924,7 @@ tests/xsh/stdlib/codec-table.xsh	1	this `if let` pattern
 tests/xsh/stdlib/codec-typed.xsh	4	ERR parse.expected-token	a generic schema argument	this `if let` pattern	validated types
 tests/xsh/stdlib/codec.xsh	1	this `if let` pattern
 tests/xsh/stdlib/compression.xsh	3	`compression.transform`	`compression.transform` with named arguments	`process.command_argv` with named arguments
-tests/xsh/stdlib/config-codecs.xsh	12	`ini.decode`	`json.decode`	`json.encode`	`toml.decode`	`toml.encode`	`toml.read`	`toml.write`	`yaml.decode`	`yaml.encode`	`yaml.read`	`yaml.write`	an empty list without a declared type
+tests/xsh/stdlib/config-codecs.xsh	13	ERR check.local-inference	`==` on an inferred type	`ini.decode`	`json.decode`	`json.encode`	`toml.decode`	`toml.encode`	`toml.read`	`toml.write`	`yaml.decode`	`yaml.encode`	`yaml.read`	`yaml.write`
 tests/xsh/stdlib/cpu.xsh	1	`cpu.count`
 tests/xsh/stdlib/cross_program_callbacks.xsh	9	test: `utils.cache`	test: a function used as a value	test: a module contract with an inferred signature	test: a non-scalar stream item	test: an empty list without a declared type	test: calling a stream before stream execution is supported	test: this dynamic module signature	test: this dynamic module value type	test: this type
 tests/xsh/stdlib/cross_program_error_callbacks.xsh	13	test: ERR check.unknown-field	test: Result propagation in a try block	test: `Err`	test: a function used as a value	test: a module contract with an inferred signature	test: a non-scalar error field	test: a proc call in a try block	test: calling a stream before stream execution is supported	test: this dynamic module signature	test: this error match pattern	test: this match subject	test: this method	test: this type
@@ -940,7 +940,7 @@ tests/xsh/stdlib/fs.xsh	2	the `|>` operator	this defer expression
 tests/xsh/stdlib/fs_children.xsh	2	`fs.children`	`fs.children` with named arguments
 tests/xsh/stdlib/fs_control.xsh	11	`applet.current_euid`	`fs.access`	`fs.access` with named arguments	`fs.mkfifo`	`fs.path_limits`	`fs.rename_exchange`	`fs.stat`	`fs.sync_path`	`fs.sync_path` with named arguments	`system.uname`	this method
 tests/xsh/stdlib/fs_prims.xsh	4	`cd`	`spawn`	`wait`	an else-if branch of a pattern guard
-tests/xsh/stdlib/fs_root_children.xsh	4	`fs.children` with named arguments	`fs.open_root`	an empty list without a declared type	this method
+tests/xsh/stdlib/fs_root_children.xsh	5	ERR check.local-inference	`==` on an inferred type	`fs.children` with named arguments	`fs.open_root`	this method
 tests/xsh/stdlib/fs_root_command.xsh	2	`spawn`	`wait`
 tests/xsh/stdlib/fs_root_lifetime.xsh	1	this defer expression
 tests/xsh/stdlib/fs_root_methods.xsh	3	this `for` form	this `is` pattern	this defer expression
@@ -956,20 +956,20 @@ tests/xsh/stdlib/ini.xsh	7	`ini.decode`	`ini.encode`	`ini.read`	`ini.write`	`ini
 tests/xsh/stdlib/io.xsh	1	`run`
 tests/xsh/stdlib/json.xsh	4	`match`	a generic schema argument	the `|>` operator	this `if let` pattern
 tests/xsh/stdlib/linux.xsh	2	`spawn`	`wait`
-tests/xsh/stdlib/linux_block_control.xsh	20	`bytes.pack_le`	`bytes.zero`	`linux.block_signatures`	`linux.blockdev_flush`	`linux.blockdev_info`	`linux.blockdev_reread_partition_table`	`linux.blockdev_set_read_only`	`linux.fsfreeze`	`linux.fstrim`	`linux.fstrim` with named arguments	`linux.mount` with named arguments	`linux.umount`	`linux.umount` with named arguments	`linux.wipe_block_signatures`	`linux.write_partition_table`	`system.uname`	`unix.id`	an empty list without a declared type	this match subject	this method
-tests/xsh/stdlib/linux_capabilities.xsh	13	`linux.drop_bounding_capability`	`linux.privileges`	`linux.set_ambient_capability`	`linux.set_capabilities` with named arguments	`linux.set_parent_death_signal`	`linux.set_ptracer`	`linux.set_securebits`	`process.current_pid`	`system.uname`	`unix.id`	`unix.set_resgid` with named arguments	`unix.set_resuid` with named arguments	an empty list without a declared type
+tests/xsh/stdlib/linux_block_control.xsh	21	ERR check.local-inference	`==` on an inferred type	`bytes.pack_le`	`bytes.zero`	`linux.block_signatures`	`linux.blockdev_flush`	`linux.blockdev_info`	`linux.blockdev_reread_partition_table`	`linux.blockdev_set_read_only`	`linux.fsfreeze`	`linux.fstrim`	`linux.fstrim` with named arguments	`linux.mount` with named arguments	`linux.umount`	`linux.umount` with named arguments	`linux.wipe_block_signatures`	`linux.write_partition_table`	`system.uname`	`unix.id`	this match subject	this method
+tests/xsh/stdlib/linux_capabilities.xsh	13	ERR check.local-inference	`linux.drop_bounding_capability`	`linux.privileges`	`linux.set_ambient_capability`	`linux.set_capabilities` with named arguments	`linux.set_parent_death_signal`	`linux.set_ptracer`	`linux.set_securebits`	`process.current_pid`	`system.uname`	`unix.id`	`unix.set_resgid` with named arguments	`unix.set_resuid` with named arguments
 tests/xsh/stdlib/linux_confined.xsh	2	`match`	this defer expression
 tests/xsh/stdlib/linux_fileattrs.xsh	8	`linux.file_attrs`	`linux.file_project`	`linux.file_version`	`linux.set_file_attrs`	`linux.set_file_project`	`linux.set_file_version`	`system.uname`	this method
 tests/xsh/stdlib/linux_ipc.xsh	5	`linux.posix_message_queue_messages`	`linux.posix_semaphore_value`	`linux.system_v_semaphore_element`	`system.uname`	`test.linux_fake`
 tests/xsh/stdlib/linux_namespaces.xsh	3	`spawn`	interpolation width specs	the `as` operator
-tests/xsh/stdlib/linux_net.xsh	7	`export enum`	interpolation width specs	statement modifiers	the `as` operator	this `for` form	this defer expression	this regex pattern
+tests/xsh/stdlib/linux_net.xsh	6	interpolation width specs	statement modifiers	the `as` operator	this `for` form	this defer expression	this regex pattern
 tests/xsh/stdlib/linux_netlink_fake.xsh	1	this defer expression
-tests/xsh/stdlib/linux_netlink_route_request.xsh	8	`bytes.pack_le`	`bytes.zero`	`json.encode_lines`	`linux.netlink_route_request`	`system.uname`	`test.linux_fake`	an empty list without a declared type	this type
+tests/xsh/stdlib/linux_netlink_route_request.xsh	9	ERR check.local-inference	ERR check.type-mismatch	`bytes.pack_le`	`bytes.zero`	`json.encode_lines`	`linux.netlink_route_request`	`system.uname`	`test.linux_fake`	this type
 tests/xsh/stdlib/linux_partitions.xsh	4	`bytes.zero`	`linux.partition_table`	`linux.write_partition_table`	`system.uname`
 tests/xsh/stdlib/linux_sampling.xsh	8	`fs.stat`	`linux.open_files`	`linux.sample`	`linux.sample` with named arguments	`process.current_pid`	`process.list`	`system.uname`	this method
 tests/xsh/stdlib/linux_storage.xsh	30	`bytes.zero`	`json.encode_lines`	`linux.ata_identify`	`linux.ata_identify` with named arguments	`linux.ata_smart_disable`	`linux.ata_smart_enable`	`linux.ata_smart_read_data`	`linux.ata_smart_read_log` with named arguments	`linux.ata_smart_read_thresholds`	`linux.ata_smart_start_self_test`	`linux.ata_smart_status`	`linux.nvme_admin_command` with named arguments	`linux.nvme_admin`	`linux.nvme_admin` with named arguments	`linux.nvme_get_feature`	`linux.nvme_get_feature` with named arguments	`linux.nvme_identify_controller`	`linux.nvme_identify_namespace`	`linux.nvme_log_page`	`linux.nvme_log_page` with named arguments	`linux.nvme_namespace_id`	`linux.nvme_set_feature`	`linux.nvme_set_feature` with named arguments	`linux.sg_io_command`	`linux.sg_io`	`linux.storage_candidates` with named arguments	`system.uname`	`test.linux_fake`	`unix.close_fd`	`unix.open_fd`
 tests/xsh/stdlib/locale.xsh	3	`system.locale_numeric_info`	`system.locale_time_info`	`system.uname`
-tests/xsh/stdlib/map.xsh	5	ERR parse.expected-token	`match`	assignment whose target type could not be checked	map comprehensions with earlier entries	this record or map literal
+tests/xsh/stdlib/map.xsh	1	test: compound map assignment
 tests/xsh/stdlib/method_effects.xsh	0
 tests/xsh/stdlib/methods.xsh	3	`run`	assignment whose target type could not be checked	the `as` operator
 tests/xsh/stdlib/mime.xsh	4	`mime.lookup_ext`	`mime.lookup_path`	`mime.parse`	this type
@@ -990,7 +990,7 @@ tests/xsh/stdlib/path_queries.xsh	1	`run`
 tests/xsh/stdlib/path_sinks.xsh	1	`run`
 tests/xsh/stdlib/path_sinks_argv.xsh	1	`env`
 tests/xsh/stdlib/process.xsh	5	`env`	`match`	`run`	`spawn`	`wait`
-tests/xsh/stdlib/process_command_env.xsh	1	this method
+tests/xsh/stdlib/process_command_env.xsh	2	test: `env`	test: `process.command_argv` with named arguments
 tests/xsh/stdlib/process_frames.xsh	1	`test.run_xsht_trace`
 tests/xsh/stdlib/process_prims.xsh	2	`spawn`	`wait`
 tests/xsh/stdlib/process_sched.xsh	1	this defer expression
@@ -1001,17 +1001,17 @@ tests/xsh/stdlib/regex.xsh	1	this regex pattern
 tests/xsh/stdlib/rel_path.xsh	4	`match`	`run`	assignment whose target type could not be checked	this `if let` pattern
 tests/xsh/stdlib/remove_default.xsh	1	`run`
 tests/xsh/stdlib/set.xsh	0
-tests/xsh/stdlib/shlex.xsh	3	`shlex.join`	`shlex.quote`	an empty list without a declared type
+tests/xsh/stdlib/shlex.xsh	3	ERR check.local-inference	`shlex.join`	`shlex.quote`
 tests/xsh/stdlib/source_locks.xsh	2	a generic schema argument	this defer expression
 tests/xsh/stdlib/sqlite.xsh	4	`cd`	`with`	`within`	this `is` pattern
 tests/xsh/stdlib/stage-engine-oracles.xsh	1	`test.run_xsht_trace`
-tests/xsh/stdlib/stage-result-contracts.xsh	2	test: Result propagation out of a multi-worker par-map callback	test: this match subject
+tests/xsh/stdlib/stage-result-contracts.xsh	0
 tests/xsh/stdlib/streams.xsh	6	`cd`	`run`	redirections and pipelines	splices	the `|>` operator	this value pipeline placeholder
 tests/xsh/stdlib/system.xsh	5	`system.execution_units`	`system.hostname`	`system.memory`	`system.os_release`	`system.uname`
 tests/xsh/stdlib/template.xsh	2	`json.decode`	`template.render`
-tests/xsh/stdlib/test.xsh	3	`test.run_xsh` with `xsh_args:`	`test.run_xsht_trace`	an empty list without a declared type
+tests/xsh/stdlib/test.xsh	3	ERR check.local-inference	`test.run_xsh` with `xsh_args:`	`test.run_xsht_trace`
 tests/xsh/stdlib/test_expect.xsh	2	Result propagation in a try block	a `Result` value that is not propagated with `?`
-tests/xsh/stdlib/text.xsh	3	ERR check.redundant-parens	an empty list without a declared type	this method
+tests/xsh/stdlib/text.xsh	0
 tests/xsh/stdlib/time.xsh	13	`process.command_argv`	`process.command_argv` with named arguments	`time.clock_resolution`	`time.duration_compact`	`time.format` with named arguments	`time.from_calendar` with named arguments	`time.measure`	`time.measure` with named arguments	`time.millis`	`time.monotonic`	`time.seconds`	`time.sleep`	`time.to_calendar` with named arguments
 tests/xsh/stdlib/time_boottime.xsh	1	the `as` operator
 tests/xsh/stdlib/tty_prims.xsh	2	assignment whose target type could not be checked	this defer expression
@@ -1020,7 +1020,7 @@ tests/xsh/stdlib/unix.xsh	2	`match`	`spawn`
 tests/xsh/stdlib/unix_daemon.xsh	17	test: `applet.current_exe`	test: `on`	test: `process.command_argv`	test: `process.command_argv` with named arguments	test: `process.current_pid`	test: `process.kill` with named arguments	test: `process.session_id`	test: `process.set_signal_action`	test: `process.signal_action`	test: `system.uname`	test: `time.sleep`	test: `unix.daemon_start`	test: `unix.signal_setup`	test: `unix.take_signals`	test: an `and` or `or` assertion	test: an empty list without a declared type	test: this method
 tests/xsh/stdlib/unix_poll.xsh	5	ERR check.local-inference	`unix.close_fd`	`unix.open_fd`	`unix.poll_fds`	this type
 tests/xsh/stdlib/unix_process.xsh	1	this defer expression
-tests/xsh/stdlib/unix_sessions.xsh	6	`bytes.pack_le`	`bytes.zero`	`system.uname`	`unix.read_utmp`	an empty list without a declared type	this match subject
+tests/xsh/stdlib/unix_sessions.xsh	7	ERR check.local-inference	`==` on an inferred type	`bytes.pack_le`	`bytes.zero`	`system.uname`	`unix.read_utmp`	this match subject
 tests/xsh/stdlib/user.xsh	3	`run`	the `as` operator	this `$` expression
 tests/xsh/stdlib/utils.xsh	3	`test.run_xsht_trace`	`utils.cache`	a function used as a value
 tests/xsh/stream-loop-bindings.xsh	0
@@ -1028,8 +1028,8 @@ tests/xsh/stream-options.xsh	1	`run`
 tests/xsh/stream-producers.xsh	3	`run`	interpolation width specs	the `as` operator
 tests/xsh/string-patterns.xsh	4	`match`	`run`	this `is` pattern	this text pattern
 tests/xsh/sugar-conditionals.xsh	4	test: `run`	test: a Unit value used as data	test: a `guard` whose `else` can fall through	test: statement modifiers
-tests/xsh/system-report-collect.xsh	3	`export enum`	the `|>` operator	this defer expression
-tests/xsh/system-report.xsh	7	ERR parse.expected-terminator	ERR parse.expected-token	`export enum`	`run`	the `|>` operator	this `$` expression	this defer expression
+tests/xsh/system-report-collect.xsh	2	the `|>` operator	this defer expression
+tests/xsh/system-report.xsh	6	ERR parse.expected-terminator	ERR parse.expected-token	`run`	the `|>` operator	this `$` expression	this defer expression
 tests/xsh/target-typed-variants.xsh	1	`run`
 tests/xsh/tempdir-scopes.xsh	3	ERR parse.expected-terminator	`run`	`tempdir`
 tests/xsh/tempdir.xsh	4	ERR parse.expected-terminator	`run`	`tempdir`	this `is` pattern
@@ -1048,14 +1048,14 @@ tests/xsh/try-run.xsh	2	`run`	`try`
 tests/xsh/typed-callable-verifier.xsh	2	an inferred rest parameter	this defer expression
 tests/xsh/typed-callables.xsh	8	ERR parse.expected-terminator	`cd` scopes	`match`	`within`	assignment whose target type could not be checked	interpolation width specs	the `as` operator	the `|>` operator
 tests/xsh/typed-causes.xsh	1	`test.run_xsht_trace`
-tests/xsh/typed-map-keys.xsh	4	`json.encode`	iterating this value	this constant form	this method
+tests/xsh/typed-map-keys.xsh	2	`json.encode`	this constant form
 tests/xsh/typed-scalar-route-oracles.xsh	0
 tests/xsh/typed-set-producers.xsh	0
 tests/xsh/typing-capability-witnesses.xsh	1	`run`
 tests/xsh/typing-generic-body.xsh	5	test: `hash.sha256`	test: a var store involving an inferred type	test: method `parse_int` on an inferred type	test: this method	test: this type
-tests/xsh/typing-generic-comprehensions.xsh	4	test: ERR check.type-mismatch	test: calling a stream before stream execution is supported	test: iterating this value	test: this method
+tests/xsh/typing-generic-comprehensions.xsh	0
 tests/xsh/typing-higher-order-contracts.xsh	4	test: a callback parameter used as data	test: a function used as a value	test: an argument whose callable target is not statically known	test: calling a local value
-tests/xsh/typing-imported-pure.xsh	4	test: `export enum`	test: a function used as a value	test: an argument whose callable target is not statically known	test: the `|>` operator
+tests/xsh/typing-imported-pure.xsh	1	test: the `|>` operator
 tests/xsh/uint-mutation.xsh	2	ERR check.type-mismatch	compound map assignment
 tests/xsh/union-types.xsh	6	`match`	`run`	assignment whose target type could not be checked	statement modifiers	this `if let` pattern	this `is` pattern
 tests/xsh/unix-spawn-ownership.xsh	1	`system.uname`
@@ -1063,7 +1063,7 @@ tests/xsh/value-blocks.xsh	0
 tests/xsh/value-pipeline-holes.xsh	0
 tests/xsh/verifier-corpus-witnesses.xsh	8	`env`	`match`	`run`	`run` forms	assignment whose target type could not be checked	this `if let` pattern	this `is` pattern	validated types
 tests/xsh/wait-until.xsh	3	`run`	`wait`	this retry schedule
-tests/xsh/wire-enums.xsh	9	test: `export enum`	test: `json.decode`	test: `json.encode`	test: `match`	test: a generic schema argument	test: a non-literal enum wire string	test: a non-scalar schema argument	test: a wire enum variant with a payload	test: this match subject
+tests/xsh/wire-enums.xsh	11	test: ERR check.match-value-exhaustive	test: `json.decode`	test: `json.encode`	test: `match`	test: a generic schema argument	test: a non-literal enum wire string	test: a non-scalar schema argument	test: a wire enum variant with a payload	test: this dynamic module value type	test: this match pattern	test: this match subject
 tests/xsh/with-resource.xsh	6	ERR parse.expected-expression	ERR parse.expected-terminator	`run`	`with`	this `is` pattern	this `with` binding
 tests/xsh/within.xsh	4	`run`	`spawn`	`within`	this defer expression
 tests/xsh/without.xsh	1	`run`
