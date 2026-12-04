@@ -5206,6 +5206,11 @@ const Checker = struct {
     }
 
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
+        const return_item: ?Type = switch (self.facts.table.desc(ret)) {
+            .result => |item| item,
+            .typed_result => |result| result.item,
+            else => null,
+        };
         self.ctx.sorted_initializer = self.sortedInitializer(body, ret);
         defer self.ctx.sorted_initializer = null;
         try self.pushScope();
@@ -5313,7 +5318,7 @@ const Checker = struct {
             }
             if (last and ret != .unit and stmt.kind == .@"if" and !isValueIf(stmt)) {
                 const branch = stmt.kind.@"if";
-                if (branch.otherwise == null and endsInValue(branch.then) and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
+                if (branch.otherwise == null and endsInValue(branch.then) and return_item != .unit) {
                     try self.condition(branch.cond, "check.if-condition");
                     const ty = try self.blockValue(branch.then, .expression);
                     if (ty != .poison) {
@@ -5349,7 +5354,7 @@ const Checker = struct {
             }
             const command_unit = stmt.kind == .command and (ret == .any or
                 (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .any));
-            if (last and ret != .unit and !alwaysReturns(stmt) and !command_unit and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
+            if (last and ret != .unit and !alwaysReturns(stmt) and !command_unit and return_item != .unit) {
                 const message = "function can fall through without returning its declared type";
                 try self.err("check.missing-return", message, body.span, message);
             }
@@ -5360,7 +5365,7 @@ const Checker = struct {
                 self.ctx.inferred_type = try self.joinCompletions(self.ctx.inferred_type.?, .unit, body.span);
             }
         }
-        if (body.stmts.len == 0 and ret != .unit and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
+        if (body.stmts.len == 0 and ret != .unit and return_item != .unit) {
             const message = "function can fall through without returning its declared type";
             try self.err("check.missing-return", message, body.span, message);
         }
