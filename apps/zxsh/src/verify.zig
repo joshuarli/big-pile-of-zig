@@ -603,7 +603,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
     if (f.worker_slots != null and ir.escapesWorker(inst)) return "a worker propagates control out of its callback";
     if (writes(inst)) |destination| {
         if (s.typeOf(destination)) |ty| if (s.table().desc(ty) == .nonempty) switch (inst.op) {
-            .list_new, .list_set, .copy, .load_global, .call, .field_get, .list_get, .list_index, .list_place_get, .result_value, .result_unwrap, .unwrap, .list_concat, .list_shuffle, .list_sort, .any_require => {},
+            .list_new, .list_set, .list_nonempty, .copy, .load_global, .call, .field_get, .list_get, .list_index, .list_place_get, .result_value, .result_unwrap, .unwrap, .list_concat, .list_shuffle, .list_sort, .any_require => {},
             else => return "an operation cannot establish a NonEmpty value",
         };
     }
@@ -1406,6 +1406,16 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const descriptor = s.table().desc(ty);
             if (descriptor != .map or !s.list(inst.a) or s.item(inst.a) != descriptor.map.key) return "bad map_keys";
         },
+        .map_values => {
+            const ty = s.typeOf(inst.b) orelse return "bad map_values";
+            const descriptor = s.table().desc(ty);
+            if (descriptor != .map or !s.list(inst.a) or s.item(inst.a) != descriptor.map.value) return "bad map_values";
+        },
+        .list_nonempty => {
+            const input = s.typeOf(inst.b) orelse return "bad list_nonempty";
+            const output = s.typeOf(inst.a) orelse return "bad list_nonempty";
+            if (s.table().desc(input) != .list or s.table().desc(output) != .nonempty or s.table().item(input) != s.table().item(output) or inst.span == ir.none) return "bad list_nonempty";
+        },
         .const_null => {
             const t = s.typeOf(inst.a) orelse return "bad const_null";
             if (t != .null and !s.table().isOptional(t)) return "const_null into a slot that cannot hold null";
@@ -1924,7 +1934,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .enum_field, .enum_is, .map_collect, .map_keys, .map_entries, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_exists, .path_is_dir, .path_mkdir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
+        .enum_field, .enum_is, .map_collect, .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_exists, .path_is_dir, .path_mkdir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -2078,7 +2088,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .stream_open, .stream_next, .path_lines_open => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
-        .map_keys, .map_entries, .record_keys, .path_bytes, .path_strip_prefix, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant => inst.a,
+        .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_strip_prefix, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant => inst.a,
         .require_uint_record, .list_set, .map_set, .field_set, .list_get_result, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .empty_stream => inst.a,
         .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_fields, .str_wrap, .str_transform, .float_atan2, .float_format_number, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
         .call, .closed_call => if (inst.a == ir.none) null else inst.a,

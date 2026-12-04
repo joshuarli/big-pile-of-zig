@@ -3700,7 +3700,7 @@ const Parser = struct {
         while (index > 0) {
             index -= 1;
             const stmt = switch (clauses.items[index]) {
-                .iteration => |loop| try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = loop.binding, .iterable = loop.iterable, .body = inner } }),
+                .iteration => |loop| try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = loop.binding, .iterable = loop.iterable, .body = inner, .comprehension = true } }),
                 .filter => |cond| try self.newStmt(open.join(close), .{ .@"if" = .{ .cond = cond, .then = inner, .otherwise = null, .comprehension_filter = true } }),
             };
             const body = try self.arena.create(ast.Block);

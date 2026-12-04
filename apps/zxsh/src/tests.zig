@@ -812,6 +812,26 @@ test "the verifier rejects an empty NonEmpty list" {
     try expectRejected(arena, concat.program(), "bad list_concat");
 }
 
+test "the verifier checks map values and nonempty comprehension conversions" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const map = try prepared(arena, "let items: Map[Int] = {a: 1}\nlet values = items.values()\n");
+    var bad_map = try Mutable.init(arena, map);
+    const values = bad_map.find(0, .map_values);
+    bad_map.code[values].b = bad_map.code[values].a;
+    try expectRejected(arena, bad_map.program(), "bad map_values");
+
+    const comprehension = try prepared(arena,
+        "pure copy(items: NonEmpty[Int]) { [item for item in items] }\nlet items: NonEmpty[Int] = copy([1])\n");
+    var bad_conversion = try Mutable.init(arena, comprehension);
+    const conversion = for (bad_conversion.code, 0..) |inst, i| {
+        if (inst.op == .list_nonempty) break i;
+    } else return error.TestUnexpectedResult;
+    bad_conversion.code[conversion].b = bad_conversion.code[conversion].a;
+    try expectRejected(arena, bad_conversion.program(), "bad list_nonempty");
+}
+
 test "the verifier rejects a set operation with different input or output domains" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -4182,6 +4202,21 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\
     ;
     const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", text, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "allocation failure releases map values and comprehension output" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\pure copy(items: NonEmpty[Str]) { [item for item in items] }
+        \\let items: Map[Str] = {z: "last", a: "first"}
+        \\let values = items.values()
+        \\let copied: NonEmpty[Str] = copy([values[0], values[1]])
+        \\assert copied.last() == "last"
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "comprehension.xsh", source, .run);
     try testing.expect(p == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
 }
