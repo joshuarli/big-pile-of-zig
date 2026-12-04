@@ -12204,7 +12204,7 @@ const Checker = struct {
             if (attempt.failure != null and attempt.failure.? != failure) return self.unsupportedTypeExpr(expr, "mixed retry failure types");
             return item;
         }
-        const noncompleting = for (body.stmts) |stmt| {
+        const noncompleting = diverges(body) or for (body.stmts) |stmt| {
             if (stmt.kind == .assert and ast.literalBool(stmt.kind.assert.cond) == false) break true;
         } else false;
         if (noncompleting) try self.facts.noncompleting_retries.put(self.arena, expr.id, {});

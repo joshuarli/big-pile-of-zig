@@ -2544,11 +2544,16 @@ test "retry return transfers a value after cleanup" {
         \\}
         \\print ${choose(true)} ${choose(false)}
         \\assert maybe() == null
+        \\proc escape() [io, error] -> Result[Str] {
+        \\  let captured: Result[Int] = retry [] { defer { print "cleanup" }; return Ok("outer") }
+        \\  Ok("after")
+        \\}
+        \\print ${escape()?}
         \\
     ;
     const ran = try runCounted(state.allocator(), source, &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expectEqualStrings("cleanup\n9 3\n", ran.stdout);
+    try testing.expectEqualStrings("cleanup\n9 3\ncleanup\nouter\n", ran.stdout);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
     const program = try zxsh.prepare(state.allocator(), "retry-return.xsh", source, .run);
     try testing.expect(program == .program);
