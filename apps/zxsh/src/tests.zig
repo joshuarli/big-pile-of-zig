@@ -511,6 +511,8 @@ test "string iteration refuses an index inside a Unicode scalar" {
     var mutated = try Mutable.init(arena, program);
     const instruction = mutated.find(0, .str_scalar_at);
     mutated.code[instruction].c = mutated.code[mutated.find(0, .const_int)].a;
+    mutated.base.spans = &.{.{ .start = 0, .end = 1 }};
+    for (mutated.code) |*inst| inst.span = 0;
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, mutated.program()));
     const status, _ = try execute(arena, mutated.program());
     try testing.expectEqual(@as(u8, 3), status);
