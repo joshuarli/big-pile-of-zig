@@ -6037,7 +6037,8 @@ const Checker = struct {
                     try self.requireClosedExport(stmt, l.value, ty);
                     ty = .poison;
                 }
-                if (ty == .unit and (l.name != null or l.fields != null or l.ty != null)) try self.unsupported(l.value.span, "a Unit value used as data");
+                if (ty == .unit and (l.name != null or l.fields != null or l.ty != null) and
+                    !(l.name != null and l.fields == null and l.ty != null and !l.mutable)) try self.unsupported(l.value.span, "a Unit value used as data");
                 if (ty == .null and (l.mutable or l.fields != null)) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
                     const nonempty_list = !l.mutable and self.isList(ty) and self.knownNonemptyList(l.value);

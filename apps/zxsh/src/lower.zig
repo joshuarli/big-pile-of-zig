@@ -2470,7 +2470,12 @@ const Lowerer = struct {
                 var value = try self.expr(l.value);
                 if (l.name == null and l.fields == null) return;
                 if (value == ir.none and self.facts.types[l.value.id] == .unit) {
-                    value = try self.temp(.any);
+                    const unit_target = if (self.facts.bindings.get(s)) |ref| switch (ref) {
+                        .local => |slot| self.slots.items[slot] == .unit,
+                        .global => |index| irType(self.facts.globals.items[index]) == .unit,
+                        else => false,
+                    } else false;
+                    value = try self.temp(if (unit_target) .unit else .any);
                     try self.emit(.{ .op = .const_unit, .a = value });
                 }
                 if (l.fields) |fields| {

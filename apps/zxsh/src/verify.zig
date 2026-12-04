@@ -424,7 +424,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         return .{ .function = 0, .inst = ir.none, .reason = "globals and their names differ in number" };
     }
     for (p.global_types) |t| {
-        if (t == .unit) return .{ .function = 0, .inst = ir.none, .reason = "a Unit global" };
+        if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a global type outside the type table" };
     }
     var code_cursor: usize = 0;
     for (p.functions, 0..) |f, fi| {
@@ -1179,7 +1179,9 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .copy => {
             const t = s.typeOf(inst.b) orelse return "bad copy source";
-            if (t == .unit or s.typeOf(inst.a) == null or !s.flows(inst.b, s.typeOf(inst.a).?)) return "copy between different types";
+            if (t == .unit) {
+                if (!s.is(inst.a, .unit)) return "copy between different types";
+            } else if (s.typeOf(inst.a) == null or !s.flows(inst.b, s.typeOf(inst.a).?)) return "copy between different types";
         },
         .record_view => {
             const source = s.typeOf(inst.b) orelse return "bad record view source";
@@ -1192,7 +1194,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .store_global => {
             if (pure) return "a pure function writes a global";
-            if (inst.a >= p.global_types.len or !s.flows(inst.b, p.global_types[inst.a])) return "bad store_global";
+            if (inst.a >= p.global_types.len or !(p.global_types[inst.a] == .unit and s.is(inst.b, .unit)) and !s.flows(inst.b, p.global_types[inst.a])) return "bad store_global";
             if (!captured(p, f, inst.a)) return "a function accesses a global it does not capture";
         },
         .add, .sub, .mul, .div, .rem => {
