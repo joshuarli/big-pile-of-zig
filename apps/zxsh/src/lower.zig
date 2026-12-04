@@ -4698,6 +4698,30 @@ const Lowerer = struct {
         }
         const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
         const typed = self.facts.table.desc(self.slots.items[value]) == .typed_result;
+        if (typed and !in_stream and self.recovery == null and self.facts.table.desc(self.current_return) == .result) {
+            const failure_type = self.facts.table.desc(self.slots.items[value]).typed_result.failure;
+            if (failure_type == .str or self.facts.table.desc(failure_type) == .error_family) {
+                const failed = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = failed });
+                self.body.items[branch].b = self.here();
+                const failure = try self.temp(failure_type);
+                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = origin });
+                const converted = try self.temp(self.current_return);
+                try self.emit(.{ .op = .result_fail, .a = converted, .b = failure });
+                const return_item = self.facts.table.desc(self.current_return).result;
+                if (return_item == .unit) {
+                    try self.emit(.{ .op = .result_propagate, .a = converted, .span = origin });
+                } else {
+                    const unused = try self.temp(return_item);
+                    try self.emit(.{ .op = .result_unwrap, .a = unused, .b = converted, .span = origin });
+                }
+                self.body.items[branch].c = self.here();
+                if (item != .unit) try self.emit(.{ .op = .result_value, .a = dest, .b = value, .span = origin });
+                return dest;
+            }
+        }
         const boundary: u32 = if (self.recovery) |recovery| (if (recovery.retry) ir.retry_propagation else 1) else ir.none;
         if (in_stream and typed) {
             try self.emit(.{ .op = .stream_propagate, .a = value, .b = dest, .span = try self.spanPair(at, at) });

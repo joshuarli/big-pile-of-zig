@@ -4107,6 +4107,25 @@ test "the verifier rejects unsigned schema propagation outside Result functions"
     try expectRejected(arena, m.program(), "bad require_uint_schema");
 }
 
+test "indexed completion owns normalized errors across specializations" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\pure reject(value: Str) -> Result[Str, Str] { Err(value) }
+        \\proc page(items, key: Int) { reject(items[key])? }
+        \\let values: Map[UInt, Str] = {[0]: "declined"}
+        \\let typed: Result[Str, Str] = page(["typed"], 0)
+        \\let normalized: Result[Str, Error] = page(values, 0)
+        \\let invalid: Result[Str, Error] = page(values, -1)
+        \\assert typed is Err("typed")
+        \\if let Err(error) = normalized { assert error.message == "declined" } else { assert false }
+        \\if let Err(error) = invalid { assert error.message == "schema check failed: expected UInt, found Int" } else { assert false }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "the verifier rejects unsigned record checks on unrelated types" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

@@ -1430,11 +1430,12 @@ const Checker = struct {
         for (info.params, params) |ty, *out| out.* = try self.solver.substitute(ty, variables, arguments);
         const locals = try self.arena.alloc(Type, info.locals.items.len);
         for (info.locals.items, locals) |ty, *out| out.* = try self.solver.substitute(ty, variables, arguments);
+        const generic_ret = try self.solver.substitute(if (info.decl.kind == .stream) info.stream_item.? else info.ret, variables, arguments);
         var instance: Instance = .{
             .func = function,
             .arguments = try self.arena.dupe(Type, arguments),
             .params = params,
-            .ret = try self.solver.substitute(if (info.decl.kind == .stream) info.stream_item.? else info.ret, variables, arguments),
+            .ret = try self.indexedCompletionReturn(info, variables, arguments, generic_ret),
             .locals = locals,
         };
         for (info.expressions.items) |id| {
@@ -1470,6 +1471,20 @@ const Checker = struct {
         const index: u32 = @intCast(self.facts.instances.items.len);
         try self.facts.instances.append(self.arena, instance);
         return index;
+    }
+
+    fn indexedCompletionReturn(self: *Checker, info: FuncInfo, variables: []const Type, arguments: []const Type, raw: Type) error{OutOfMemory}!Type {
+        const result = try self.solver.substitute(raw, &.{}, &.{});
+        if (info.decl.kind != .proc or info.decl.ret != null or self.facts.table.desc(result) != .typed_result) return result;
+        for (info.callProjections()) |requirement| {
+            if (requirement.selection != .list_index) continue;
+            const receiver = try self.applicationType(requirement.types.receiver, variables, arguments);
+            const descriptor = self.facts.table.desc(receiver);
+            if (descriptor == .map and descriptor.map.key == .uint) {
+                return self.facts.table.result(self.arena, self.facts.table.desc(result).typed_result.item);
+            }
+        }
+        return result;
     }
 
     fn callInstance(self: *Checker, call: GenericCall, variables: []const Type, arguments: []const Type) error{OutOfMemory}!?u32 {
@@ -16121,7 +16136,7 @@ const Checker = struct {
                 }
             }
             if (requirement.selection == .list_index and self.facts.table.desc(receiver) == .map and
-                self.facts.table.desc(receiver).map.key == .uint and self.facts.table.desc(info.ret) != .result)
+                self.facts.table.desc(receiver).map.key == .uint and (info.decl.kind != .proc or info.decl.ret != null))
             {
                 try self.unsupported(call.span, "an inferred UInt map index with this failure type");
                 return .poison;
@@ -16180,7 +16195,7 @@ const Checker = struct {
                 .targets = effect_targets.items,
             });
         }
-        return self.solver.substitute(result, &.{}, &.{});
+        return self.indexedCompletionReturn(info, scheme.variables, call.arguments, result);
     }
 
     fn applicationType(self: *Checker, template: Type, variables: []const Type, arguments: []const Type) error{OutOfMemory}!Type {
