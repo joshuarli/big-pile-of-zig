@@ -14255,13 +14255,17 @@ const Checker = struct {
                 return .poison;
             }
         }
-        const deferred_stream = switch (self.facts.table.desc(ty)) {
-            .result => |item| self.facts.table.desc(item) == .stream,
-            .typed_result => |result| self.facts.table.desc(result.item) == .stream,
+        const fallible_item = switch (self.facts.table.desc(ty)) {
+            .result => |item| item,
+            .typed_result => |result| result.item,
+            else => .poison,
+        };
+        const fallible_iterable = switch (self.facts.table.desc(fallible_item)) {
+            .stream, .list, .nonempty, .map, .set => true,
             else => false,
         };
-        if (deferred_stream) {
-            try self.unsupported(iterable.span, "iterating a fallible stream value");
+        if (fallible_iterable) {
+            try self.unsupported(iterable.span, "iterating a fallible iterable value");
         } else if (stmt != null and stmt.?.kind.@"for".comprehension and ty != .poison and !self.facts.table.isOpen(ty)) {
             const message = "comprehension iterates over List, Stream, Set, Map, Str, or Bytes values";
             try self.err("check.listcomp-iterator", message, iterable.span, message);
