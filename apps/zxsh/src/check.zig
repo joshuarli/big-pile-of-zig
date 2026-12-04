@@ -3310,8 +3310,11 @@ const Checker = struct {
             .paren, .@"try", .path_conversion, .text_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
-            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop => true,
-            .fold_pipeline => |fold| !self.ctx.in_recovery or self.callsProc(fold.source) or self.callsProc(fold.initial) or self.recoveryFoldCallsProc(fold.body),
+            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop => true,
+            .parallel_pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.source) or
+                (if (stage.jobs) |jobs| self.callsProc(jobs) else false) or stage.callback.named != null or
+                self.recoveryCallbackCallsProc(stage.callback.body),
+            .fold_pipeline => |fold| !self.ctx.in_recovery or self.callsProc(fold.source) or self.callsProc(fold.initial) or self.recoveryCallbackCallsProc(fold.body),
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -3357,7 +3360,7 @@ const Checker = struct {
         return self.recoveryBlockCallsProcDepth(block, 0, false);
     }
 
-    fn recoveryFoldCallsProc(self: *Checker, block: *const ast.Block) bool {
+    fn recoveryCallbackCallsProc(self: *Checker, block: *const ast.Block) bool {
         for (block.stmts) |stmt| switch (stmt.kind) {
             .deferred => |cleanup| for (cleanup.stmts) |action| {
                 if (action.kind != .command or self.mentionsProcCall(action)) return true;
@@ -12392,6 +12395,7 @@ const Checker = struct {
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const operand = unparen(inner);
+        if (self.ctx.in_recovery and self.ctx.parallel_worker) return self.unsupportedTypeExpr(e, "Result propagation out of a multi-worker par-map callback");
         if (self.ctx.in_default_return and operand.kind != .call and operand.kind != .name) return self.unsupportedTypeExpr(e, "this propagation in a parameter-default return");
         if (self.ctx.retry_attempt == null and (operand.kind == .call or operand.kind == .method)) try self.facts.eager_result_uses.put(self.arena, operand.id, {});
         if (inner.kind == .method) {
