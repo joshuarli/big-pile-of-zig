@@ -2203,6 +2203,48 @@ test "closed proc contracts reject incompatible labels types and effects" {
     }
 }
 
+test "finite generic callable lists check every target and reject unsupported indexes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const incompatible = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\pure first(value) { value.parent() }
+        \\pure second(value) { value + 1 }
+        \\let handlers = [first, second]
+        \\print handlers[1](2)
+        \\
+    , .run);
+    try testing.expect(incompatible == .rejected);
+    const different_guards = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\pure first(value, other) -> Str { if value == null { "x" } else { f"{other}" } }
+        \\pure second(value, other) -> Str { if value != null { "x" } else { f"{other}" } }
+        \\let handlers = [first, second]
+        \\print handlers[0](3, "yes")
+        \\
+    , .run);
+    try testing.expect(different_guards == .rejected);
+    const guarded_identity = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\pure first(value) { value }
+        \\pure second(value) { if value == null { value } else { value } }
+        \\let handlers = [first, second]
+        \\print handlers[0](3)
+        \\
+    , .run);
+    try testing.expect(guarded_identity == .rejected);
+    const dynamic = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\pure first(value) { value }
+        \\pure second(value) { value }
+        \\let handlers = [first, second]
+        \\let index = 0
+        \\print handlers[index](missing())
+        \\
+    , .run);
+    try testing.expect(dynamic == .rejected);
+    const unresolved = for (dynamic.rejected.diagnostics) |diagnostic| {
+        if (std.mem.eql(u8, diagnostic.code, "check.unresolved-call")) break true;
+    } else false;
+    try testing.expect(unresolved);
+}
+
 test "the verifier rejects a closed callable targeting an incompatible function" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -5856,14 +5898,14 @@ test "a proc call inside a list pipeline requires the error effect" {
     }
 }
 
-test "a generic function used as a value is named as unsupported" {
+test "a generic callable list cannot escape as a value" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure identity(value) { value }\nlet f = [identity]\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure identity(value) { value }\nlet f = [identity]\nlet escape = f\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a generic function used as a value") != null);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a generic callable used as a value") != null);
         },
     }
 }

@@ -296,6 +296,9 @@ const CallbackEffectApplication = struct {
     targets: []const u32,
 };
 
+const GuardRequirement = struct { source: Type, present: Type, absent: Type };
+const GuardedRequirement = struct { kind: enum { operator, projection, guard, call }, index: usize, source: Type, present: bool };
+
 pub const FuncInfo = struct {
     decl: *const ast.Func,
     module: u32,
@@ -337,6 +340,9 @@ pub const FuncInfo = struct {
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
     empty_list_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
+    guard_requirements: std.ArrayList(GuardRequirement) = .empty,
+    guarded_requirements: std.ArrayList(GuardedRequirement) = .empty,
+    guard_evidence_complete: bool = true,
     component_requirements: ?ComponentRequirements = null,
     rejected_callback_permission: bool = false,
     refused_inferred_field_write: bool = false,
@@ -668,6 +674,7 @@ pub const Instance = struct {
     types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     calls: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    poly_targets: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     stream_sources: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     key_stages: std.AutoHashMapUnmanaged(u32, KeyStageLayout) = .empty,
 };
@@ -690,6 +697,8 @@ const GenericCallEntry = struct {
     }
 };
 
+pub const PolyCall = struct { selector: Ref, alternative: GenericCall };
+
 pub const Facts = struct {
     types: []Type,
     assertion_error: ?Type = null,
@@ -710,6 +719,9 @@ pub const Facts = struct {
     null_effect_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
+    poly_initializations: std.AutoHashMapUnmanaged(*const ast.Stmt, PolyInitialization) = .empty,
+    poly_calls: std.AutoHashMapUnmanaged(u32, PolyCall) = .empty,
+    entry_poly_targets: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
     enum_constructors: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     pure_values: std.AutoHashMapUnmanaged(u32, struct { target: u32, span: Span }) = .empty,
@@ -903,11 +915,15 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     return c.facts;
 }
 
+const PolyBinding = struct { targets: []const u32, selector: ?Ref };
+const PolyInitialization = struct { condition: ?*const ast.Expr, reference: Ref };
+
 const Binding = struct {
     name: []const u8,
     ref: Ref,
     ty: Type,
     mutable: bool,
+    poly: ?PolyBinding = null,
     proofs: []Narrowing = &.{},
     false_proofs: []Narrowing = &.{},
     exported: bool = false,
@@ -1564,6 +1580,13 @@ const Checker = struct {
                 if (self.facts.table.isOpen(self.facts.types[entry.id])) self.facts.types[entry.id] = self.facts.instances.items[target].ret;
             }
         }
+        var entry_poly = self.facts.poly_calls.iterator();
+        while (entry_poly.next()) |entry| {
+            if (entry.value_ptr.alternative.owner != null) continue;
+            if (try self.callInstance(entry.value_ptr.alternative, &.{}, &.{})) |target| {
+                try self.facts.entry_poly_targets.put(self.arena, entry.key_ptr.*, target);
+            }
+        }
         if (closes_entry_literals and !self.diags.has()) {
             // A later use can ground a literal stored by an earlier call.
             for ([_][]Type{ self.facts.types, self.facts.globals.items, self.facts.entry_locals.items }) |slots| {
@@ -1585,6 +1608,15 @@ const Checker = struct {
             for (calls) |entry| {
                 if (try self.callInstance(entry.call, variables, instance.arguments)) |target| try targets.put(self.arena, entry.id, target);
             }
+            var poly_targets: std.AutoHashMapUnmanaged(u32, u32) = .empty;
+            var poly_calls = self.facts.poly_calls.iterator();
+            while (poly_calls.next()) |entry| {
+                if (entry.value_ptr.alternative.owner != instance.func) continue;
+                if (try self.callInstance(entry.value_ptr.alternative, variables, instance.arguments)) |target| {
+                    try poly_targets.put(self.arena, entry.key_ptr.*, target);
+                }
+            }
+            self.facts.instances.items[index].poly_targets = poly_targets;
             var callback_instances: CallbackInstantiations = .empty;
             for (info.projection_requirements.items) |requirement| {
                 if (requirement.selection != .callback or requirement.selection.callback.function != instance.func) continue;
@@ -3351,6 +3383,159 @@ const Checker = struct {
         const ref: Ref = .{ .callable = target };
         try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false, .exported = binding.exported });
         try self.facts.bindings.put(self.arena, stmt, ref);
+        return true;
+    }
+
+    const Correspondence = enum { equivalent, unknown };
+
+    fn correspondingType(self: *Checker, left: Type, right: Type, a: infer.Scheme, b: infer.Scheme) error{OutOfMemory}!bool {
+        const canonical = try self.solver.substitute(left, &.{}, &.{});
+        const mapped = try self.solver.substitute(right, b.variables, a.variables);
+        return canonical == mapped;
+    }
+
+    fn genericCallOrdinal(self: *const Checker, owner: u32, id: u32) ?usize {
+        const target = self.facts.generic_calls.get(id) orelse return null;
+        var ordinal: usize = 0;
+        var calls = self.facts.generic_calls.iterator();
+        while (calls.next()) |entry| {
+            if (entry.value_ptr.owner != owner) continue;
+            if (entry.value_ptr.span.start < target.span.start or
+                (entry.value_ptr.span.start == target.span.start and entry.key_ptr.* < id)) ordinal += 1;
+        }
+        return ordinal;
+    }
+
+    // Admit only the requirements represented here. Other relationships remain
+    // unsupported until their full binder and guard correspondence is known.
+    fn callableCorrespondence(self: *Checker, left: u32, right: u32) error{OutOfMemory}!Correspondence {
+        return self.callableCorrespondenceAt(left, right, 0);
+    }
+
+    fn callableCorrespondenceAt(self: *Checker, left: u32, right: u32, depth: usize) error{OutOfMemory}!Correspondence {
+        if (depth >= 32) return .unknown;
+        const a = self.facts.funcs[left];
+        const b = self.facts.funcs[right];
+        const x = a.scheme orelse return .unknown;
+        const y = b.scheme orelse return .unknown;
+        if (a.decl.kind != .pure or b.decl.kind != .pure or a.decl.cli or b.decl.cli) return .unknown;
+        // Captured state is outside the checked binder correspondence.
+        if (a.captures.items.len != 0 or b.captures.items.len != 0) return .unknown;
+        if (x.params.len != y.params.len or x.variables.len != y.variables.len or !a.guard_evidence_complete or !b.guard_evidence_complete or
+            a.component_requirements != null or b.component_requirements != null) return .unknown;
+        if (a.guard_requirements.items.len != b.guard_requirements.items.len or
+            a.guarded_requirements.items.len != b.guarded_requirements.items.len) return .unknown;
+        for (a.guard_requirements.items, b.guard_requirements.items) |p, q| {
+            if (!try self.correspondingType(p.source, q.source, x, y) or
+                !try self.correspondingType(p.present, q.present, x, y) or
+                !try self.correspondingType(p.absent, q.absent, x, y)) return .unknown;
+        }
+        const matched_guards = try self.arena.alloc(bool, b.guarded_requirements.items.len);
+        @memset(matched_guards, false);
+        for (a.guarded_requirements.items) |p| {
+            const matched = for (b.guarded_requirements.items, 0..) |q, index| {
+                if (matched_guards[index] or p.kind != q.kind or p.present != q.present) continue;
+                if (p.kind == .call) {
+                    const first = self.genericCallOrdinal(left, @intCast(p.index)) orelse continue;
+                    const second = self.genericCallOrdinal(right, @intCast(q.index)) orelse continue;
+                    if (first != second) continue;
+                } else if (p.index != q.index) continue;
+                if (try self.correspondingType(p.source, q.source, x, y)) {
+                    matched_guards[index] = true;
+                    break true;
+                }
+            } else false;
+            if (!matched) return .unknown;
+        }
+        var left_calls: std.ArrayList(GenericCallEntry) = .empty;
+        var right_calls: std.ArrayList(GenericCallEntry) = .empty;
+        var calls = self.facts.generic_calls.iterator();
+        while (calls.next()) |entry| {
+            if (entry.value_ptr.owner == left) try left_calls.append(self.arena, .{ .id = entry.key_ptr.*, .call = entry.value_ptr.* });
+            if (entry.value_ptr.owner == right) try right_calls.append(self.arena, .{ .id = entry.key_ptr.*, .call = entry.value_ptr.* });
+        }
+        std.mem.sort(GenericCallEntry, left_calls.items, {}, GenericCallEntry.lessThan);
+        std.mem.sort(GenericCallEntry, right_calls.items, {}, GenericCallEntry.lessThan);
+        if (left_calls.items.len != right_calls.items.len) return .unknown;
+        for (left_calls.items, right_calls.items) |p, q| {
+            if (p.call.arguments.len != q.call.arguments.len) return .unknown;
+            for (p.call.arguments, q.call.arguments) |argument, mapped| {
+                if (!try self.correspondingType(argument, mapped, x, y)) return .unknown;
+            }
+            if (try self.callableCorrespondenceAt(p.call.callee, q.call.callee, depth + 1) != .equivalent) return .unknown;
+        }
+        for (a.decl.params, b.decl.params) |p, q| {
+            if (!std.mem.eql(u8, p.name, q.name) or p.rest or q.rest or p.default != null or q.default != null) return .unknown;
+        }
+        for (x.params, y.params) |p, q| if (!try self.correspondingType(p, q, x, y)) return .unknown;
+        if (!try self.correspondingType(x.result, y.result, x, y)) return .unknown;
+        const xp = a.callProjections();
+        const yp = b.callProjections();
+        const xo = a.callOperators();
+        const yo = b.callOperators();
+        for (xp) |p| if (p.selection != .guarded_optional or p.error_anchor != null) return .unknown;
+        for (yp) |p| if (p.selection != .guarded_optional or p.error_anchor != null) return .unknown;
+        for (xo) |o| if (o != .display and o != .receiver_method) return .unknown;
+        for (yo) |o| if (o != .display and o != .receiver_method) return .unknown;
+        if (xp.len != yp.len or xo.len != yo.len) return .unknown;
+        for (xp, yp) |p, q| {
+            if (!try self.correspondingType(p.types.receiver, q.types.receiver, x, y) or
+                !try self.correspondingType(p.types.field_type, q.types.field_type, x, y)) return .unknown;
+        }
+        for (xo, yo) |p, q| {
+            if (std.meta.activeTag(p) != std.meta.activeTag(q)) return .unknown;
+            switch (p) {
+                .display => |d| {
+                    const e = q.display;
+                    if (d.form != e.form or d.guarded != e.guarded) return .unknown;
+                    if (!try self.correspondingType(d.value, e.value, x, y)) return .unknown;
+                },
+                .receiver_method => |d| {
+                    const e = q.receiver_method;
+                    if (d.method != e.method or d.guarded != e.guarded) return .unknown;
+                    if (!try self.correspondingType(d.receiver, e.receiver, x, y)) return .unknown;
+                },
+                else => unreachable,
+            }
+        }
+        return .equivalent;
+    }
+
+    fn polyBranchTarget(self: *Checker, block: *const ast.Block) ?u32 {
+        if (block.stmts.len != 1 or block.stmts[0].kind != .expr) return null;
+        return self.callableAliasTarget(unparen(block.stmts[0].kind.expr));
+    }
+
+    fn bindPolyCallable(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!bool {
+        const binding = stmt.kind.let;
+        if (binding.mutable or binding.exported or binding.ty != null or binding.fields != null) return false;
+        const name = binding.name orelse return false;
+        const value = unparen(binding.value);
+        var targets: std.ArrayList(u32) = .empty;
+        var predicate: ?*const ast.Expr = null;
+        switch (value.kind) {
+            .if_expr => |choice| {
+                const first = self.polyBranchTarget(choice.then) orelse return false;
+                const second = self.polyBranchTarget(choice.otherwise) orelse return false;
+                try targets.appendSlice(self.arena, &.{ first, second });
+                predicate = choice.cond;
+            },
+            .list => |items| {
+                if (items.len == 0) return false;
+                for (items) |item| try targets.append(self.arena, self.callableAliasTarget(unparen(item)) orelse return false);
+            },
+            else => return false,
+        }
+        if (self.facts.funcs[targets.items[0]].scheme == null) return false;
+        for (targets.items) |target| switch (try self.callableCorrespondence(targets.items[0], target)) {
+            .equivalent => {},
+            .unknown => return false,
+        };
+        if (predicate) |expression| try self.checkArgAs(expression, .bool);
+        const ref = try self.declare(name, .bool, false, stmt.span);
+        self.mutableBindingInScope(name).?.poly = .{ .targets = targets.items, .selector = if (predicate != null) ref else null };
+        try self.facts.bindings.put(self.arena, stmt, ref);
+        try self.facts.poly_initializations.put(self.arena, stmt, .{ .condition = predicate, .reference = ref });
         return true;
     }
 
@@ -5132,6 +5317,13 @@ const Checker = struct {
     }
 
     fn checkStmt(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+        if (self.ctx.func) |function| {
+            const info = &self.facts.funcs[function];
+            if (info.signature == .active) switch (stmt.kind) {
+                .@"if", .if_let, .result_match, .@"while", .@"for", .guard, .@"return", .assign => info.guard_evidence_complete = false,
+                else => {},
+            };
+        }
         if (self.ctx.parallel_worker) switch (stmt.kind) {
             .@"fail", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
             else => {},
@@ -5197,6 +5389,7 @@ const Checker = struct {
                 if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
                 if (l.constant) return self.checkConstant(stmt);
                 if (try self.bindCallableAlias(stmt)) return;
+                if (try self.bindPolyCallable(stmt)) return;
                 const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc else false;
                 const can_bind_stream = (in_proc or (self.ctx.kind == .entry and !l.mutable)) and !l.exported and l.fields == null and l.ty == null;
                 if (can_bind_stream and (l.value.kind == .call or l.value.kind == .method)) {
@@ -7336,6 +7529,17 @@ const Checker = struct {
     }
 
     fn exprType(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
+        if (self.ctx.func) |function| {
+            const info = &self.facts.funcs[function];
+            if (info.signature == .active) switch (e.kind) {
+                .if_let_expr, .result_match, .result_match_values, .scalar_match, .recovery, .retry_delays,
+                .pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .collect, .collect_stream, .take_stream => info.guard_evidence_complete = false,
+                .binary => |binary| if (binary.op == .@"and" or binary.op == .@"or" or binary.op == .fallback) {
+                    info.guard_evidence_complete = false;
+                },
+                else => {},
+            };
+        }
         if (result_expected) |expected| {
             const present = self.facts.table.view().present(expected);
             if (self.facts.table.desc(present) == .callable) {
@@ -7518,6 +7722,7 @@ const Checker = struct {
                     try self.unsupported(e.span, "a module used as a value");
                     return .poison;
                 }
+                if (binding.poly != null) return self.unsupportedTypeExpr(e, "a generic callable used as a value");
                 if (binding.ref == .callable) return self.unsupportedTypeExpr(e, "a function used as a value");
                 if (binding.unproduced_pipeline_list) return self.unsupportedTypeExpr(e, "reading an unannotated result of a completing pipeline");
                 if (self.facts.table.desc(binding.ty) == .stream) {
@@ -8153,6 +8358,7 @@ const Checker = struct {
                     const alternative = try self.checkResultAlternative(i.otherwise, i.cond, .expression, want, matched, e.span);
                     break :blk .{ matched, alternative };
                 };
+                try self.recordGuardValue(i.cond, then, otherwise);
                 if (want) |ty| return ty;
                 if (then == .poison and otherwise == .poison) return self.unsupportedTypeExpr(e, "a value conditional with no completing branch");
                 if (then == .poison) return otherwise;
@@ -9591,6 +9797,23 @@ const Checker = struct {
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
         if (m.indexed_call) {
+            const indexed = unparen(m.receiver);
+            if (indexed.kind == .index and indexed.kind.index.access == .direct) {
+                const target = unparen(indexed.kind.index.target);
+                const subscript = unparen(indexed.kind.index.index);
+                if (target.kind == .name) if (self.lookup(target.kind.name)) |binding| {
+                    if (binding.poly) |poly| {
+                        if (poly.selector != null or subscript.kind != .int or subscript.kind.int < 0 or subscript.kind.int >= poly.targets.len) {
+                            _ = try self.checkExpr(subscript);
+                            for (m.args) |arg| _ = try self.checkExpr(arg);
+                            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+                            return self.unsupportedTypeExpr(e, "a generic callable list with a nonliteral or out-of-bounds index");
+                        }
+                        self.facts.builtins[e.id] = .module_call;
+                        return self.checkCall(e, poly.targets[@intCast(subscript.kind.int)], m.args, m.named, null, expected);
+                    }
+                };
+            }
             const receiver = try self.checkExpr(m.receiver);
             const descriptor = self.facts.table.desc(receiver);
             if (descriptor != .callable) {
@@ -11706,6 +11929,9 @@ const Checker = struct {
         const guard = self.inferredNullComparison(cond);
         const function = self.ctx.func;
         const start = if (function) |index| self.facts.funcs[index].sites.items.len else 0;
+        const operator_start = if (function) |index| self.facts.funcs[index].operator_requirements.items.len else 0;
+        const projection_start = if (function) |index| self.facts.funcs[index].projection_requirements.items.len else 0;
+        const guard_start = if (function) |index| self.facts.funcs[index].guard_requirements.items.len else 0;
         const result = scope: {
             try self.pushScope();
             defer self.popScope();
@@ -11727,6 +11953,23 @@ const Checker = struct {
             break :scope try self.blockValueExpected(block, position, expected);
         };
         try self.guardEffects(guard, function, start, outcome);
+        if (function) |index| {
+            const info = &self.facts.funcs[index];
+            if (info.signature == .active) {
+                if (guard) |comparison| {
+                    const source = self.facts.types[comparison.subject.id];
+                    const present = comparison.present_outcome == outcome;
+                    for (operator_start..info.operator_requirements.items.len) |site| try info.guarded_requirements.append(self.arena, .{ .kind = .operator, .index = site, .source = source, .present = present });
+                    for (projection_start..info.projection_requirements.items.len) |site| try info.guarded_requirements.append(self.arena, .{ .kind = .projection, .index = site, .source = source, .present = present });
+                    for (guard_start..info.guard_requirements.items.len) |site| try info.guarded_requirements.append(self.arena, .{ .kind = .guard, .index = site, .source = source, .present = present });
+                    var calls = self.facts.generic_calls.iterator();
+                    while (calls.next()) |entry| {
+                        if (entry.value_ptr.owner != index or entry.value_ptr.span.start < block.span.start or entry.value_ptr.span.end > block.span.end) continue;
+                        try info.guarded_requirements.append(self.arena, .{ .kind = .call, .index = entry.key_ptr.*, .source = source, .present = present });
+                    }
+                } else info.guard_evidence_complete = false;
+            }
+        }
         return result;
     }
 
@@ -12011,6 +12254,19 @@ const Checker = struct {
         };
     }
 
+    fn recordGuardValue(self: *Checker, condition_expr: *const ast.Expr, then: Type, otherwise: Type) error{OutOfMemory}!void {
+        const function = self.ctx.func orelse return;
+        const info = &self.facts.funcs[function];
+        if (info.signature != .active) return;
+        if (self.inferredNullComparison(condition_expr)) |comparison| {
+            try info.guard_requirements.append(self.arena, .{
+                .source = self.facts.types[comparison.subject.id],
+                .present = if (comparison.present_outcome) then else otherwise,
+                .absent = if (comparison.present_outcome) otherwise else then,
+            });
+        } else info.guard_evidence_complete = false;
+    }
+
     fn inferredNullComparison(self: *const Checker, condition_expr: *const ast.Expr) ?NullGuardTest {
         const guard = unparen(condition_expr);
         if (guard.kind != .binary) return null;
@@ -12040,6 +12296,9 @@ const Checker = struct {
 
     fn ifValueExpected(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition, contextual: ?Type) error{OutOfMemory}!Type {
         if (stmt.kind == .if_let) {
+            if (self.ctx.func) |function| if (self.facts.funcs[function].signature == .active) {
+                self.facts.funcs[function].guard_evidence_complete = false;
+            };
             const expected = if (contextual) |ty| if (ty.isScalar() or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result) ty else null else null;
             return self.checkIfLet(stmt, if (position == .proc_completion) .proc_completion else .value, expected);
         }
@@ -12059,6 +12318,9 @@ const Checker = struct {
             const alternative = switch (i.otherwise.?) {
                 .block => |block| try self.checkResultAlternative(block, i.cond, position, expected, matched, stmt.span),
                 .@"if" => |nested| alternative: {
+                    if (self.ctx.func) |function| if (self.facts.funcs[function].signature == .active) {
+                        self.facts.funcs[function].guard_evidence_complete = false;
+                    };
                     try self.pushScope();
                     defer self.popScope();
                     try self.assume(i.cond, false);
@@ -12070,6 +12332,7 @@ const Checker = struct {
             };
             break :blk .{ matched, alternative };
         };
+        try self.recordGuardValue(i.cond, then, otherwise);
         if (then == .poison and otherwise == .poison) {
             try self.unsupported(stmt.span, "a value conditional with no completing branch");
             return .poison;
@@ -13035,6 +13298,22 @@ const Checker = struct {
     }
 
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
+        if (self.lookup(call.callee)) |binding| if (binding.poly) |poly| {
+            const selector = poly.selector orelse {
+                for (call.args) |arg| _ = try self.checkExpr(arg);
+                for (call.named) |arg| _ = try self.checkExpr(arg.value);
+                return self.unsupportedTypeExpr(e, "calling a generic callable list");
+            };
+            try self.capture(selector);
+            const result = try self.checkCall(e, poly.targets[0], call.args, call.named, null, result_expected);
+            if (self.facts.generic_calls.get(e.id)) |canonical| {
+                try self.facts.poly_calls.put(self.arena, e.id, .{ .selector = selector, .alternative = .{
+                    .callee = poly.targets[1], .owner = canonical.owner, .arguments = canonical.arguments,
+                    .span = canonical.span, .empty_literals = canonical.empty_literals,
+                } });
+            }
+            return result;
+        };
         if (try self.enumConstructor(call.callee, e.span)) |constructor| {
             if (call.named.len != 0) return self.unsupportedTypeExpr(e, "named enum payload arguments");
             if (call.args.len != constructor.fields.len) {

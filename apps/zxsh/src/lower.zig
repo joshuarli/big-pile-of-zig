@@ -1965,6 +1965,10 @@ const Lowerer = struct {
             self.facts.entry_instances.get(e.id).?
         else
             self.facts.function_instances[self.facts.calls[e.id]];
+        return self.callFuncTarget(e, call_args, named, target);
+    }
+
+    fn callFuncTarget(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg, target: u32) Error!u32 {
         const callee = self.facts.instances.items[target];
         const index = callee.func;
         const positional = self.facts.expanded_calls.get(e.id) orelse call_args;
@@ -2377,6 +2381,13 @@ const Lowerer = struct {
             .expr => |e| try self.statementExpr(e),
             .let => |l| {
                 if (l.constant) return;
+                if (self.facts.poly_initializations.get(s)) |initialization| {
+                    if (initialization.condition) |condition| {
+                        const selected = try self.expr(condition);
+                        try self.write(initialization.reference, selected);
+                    }
+                    return;
+                }
                 if (self.facts.stream_bindings.get(s)) |stream| {
                     const where = try self.span(l.value.span);
                     if (self.facts.bindings.get(s)) |ref| {
@@ -2988,6 +2999,24 @@ const Lowerer = struct {
     /// Lowers an expression and returns the slot holding its value, or
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.poly_calls.get(e.id)) |choice| {
+            const selected = try self.read(choice.selector, e.span);
+            const alternate = if (self.instance) |instance| instance.poly_targets.get(e.id).? else self.facts.entry_poly_targets.get(e.id).?;
+            const result_type = self.typeOf(e);
+            const result = if (result_type == .unit) ir.none else try self.temp(result_type);
+            const branch = self.here();
+            try self.emit(.{ .op = .branch, .a = selected });
+            self.body.items[branch].b = self.here();
+            const first = try self.callFunc(e, e.kind.call.args, e.kind.call.named);
+            if (result != ir.none) try self.copyInto(result, first);
+            const done = self.here();
+            try self.emit(.{ .op = .jump });
+            self.body.items[branch].c = self.here();
+            const second = try self.callFuncTarget(e, e.kind.call.args, e.kind.call.named, alternate);
+            if (result != ir.none) try self.copyInto(result, second);
+            self.patchTarget(done, self.here());
+            return result;
+        }
         if (self.facts.closed_values.get(e.id)) |target| {
             const slot = try self.temp(self.typeOf(e));
             try self.emit(.{ .op = .const_closed_callable, .a = slot, .b = self.facts.function_instances[target] + 1 });

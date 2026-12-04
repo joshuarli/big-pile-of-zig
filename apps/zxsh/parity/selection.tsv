@@ -2231,3 +2231,5 @@ local/scalar-match-binding-constant	local:cases/scalar-match-binding-constant.xs
 local/scalar-match-guarded-invalid	local:cases/scalar-match-guarded-invalid.xsh	[]
 local/scalar-match-guarded-pure-effect	local:cases/scalar-match-guarded-pure-effect.xsh	[]
 local/typed-unit-result-branches	local:cases/typed-unit-result-branches.xsh	[]
+local/finite-generic-callables	local:cases/finite-generic-callables/main.xsh	[]
+local/finite-generic-callables-invalid	local:cases/finite-generic-callables/invalid-argument.xsh	[]
