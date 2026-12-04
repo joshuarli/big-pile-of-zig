@@ -528,7 +528,7 @@ const StoreRequirement = struct {
     destination: Type,
     value: Type,
     span: Span,
-    kind: enum { field, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
+    kind: enum { field, record_copy, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
     when_present: ?Type = null,
 };
 
@@ -5904,6 +5904,15 @@ const Checker = struct {
                     }
                 }
                 if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
+                    const updated = unparen(a.value);
+                    if (a.op == .set and binding.ref == .local and updated.kind == .record_spread and value_ty == binding.ty and updated.kind.record_spread.len != 0 and updated.kind.record_spread[0] == .spread) {
+                        const source = unparen(updated.kind.record_spread[0].spread.value);
+                        if (source.kind == .name and std.meta.eql(self.facts.refs[source.id], binding.ref)) {
+                            self.invalidate(binding.ref);
+                            try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                            return;
+                        }
+                    }
                     if (a.op == .set and try self.checkCopiedStore(stmt, binding, value_ty)) return;
                     const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
                         (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
@@ -9926,6 +9935,26 @@ const Checker = struct {
     }
 
     fn recordSpreadType(self: *Checker, entries: []const ast.RecordEntry, expected: ?Type) error{OutOfMemory}!Type {
+        if (entries.len > 1 and entries[0] == .spread) inferred: {
+            for (entries[1..]) |entry| if (entry != .field) break :inferred;
+            const operand = unparen(entries[0].spread.value);
+            if (operand.kind != .name) break :inferred;
+            const binding = self.lookup(operand.kind.name) orelse break :inferred;
+            if (self.facts.table.desc(binding.ty) != .variable) break :inferred;
+            const function = self.ctx.func orelse break :inferred;
+            if (self.facts.funcs[function].signature != .active) break :inferred;
+            const source = try self.checkExpr(entries[0].spread.value);
+            for (entries[1..]) |entry| {
+                const field = entry.field;
+                const value = try self.checkExpr(field.value);
+                if (value == .poison) return .poison;
+                const destination = (try self.inferField(source, field.name, field.span, .{ .read = null })) orelse return .poison;
+                try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .store = .{
+                    .destination = destination, .value = value, .span = field.span, .kind = .record_copy,
+                } });
+            }
+            return source;
+        }
         const WrittenField = struct { ty: Type, span: Span, obscured_by: ?Span = null };
         var fields: std.StringArrayHashMapUnmanaged(WrittenField) = .empty;
         var saw_spread = false;
@@ -15130,6 +15159,20 @@ const Checker = struct {
             return actual;
         }
         const found = try self.pathLiteralAs(arg, actual, want);
+        const current = self.facts.table.view();
+        if (site == .parameter and arg.kind == .record and current.isRecord(want) and current.isRecord(found)) {
+            const missing = for (current.desc(want).record) |field| {
+                if (current.field(found, field.name) == null) break true;
+            } else false;
+            if (missing) {
+                const fields = arg.kind.record;
+                const at = if (fields.len == 0) arg.span else fields[fields.len - 1].span;
+                try self.err("check.schema-field", "missing schema field", at, "missing schema field");
+                const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeNameBeside(want, found), try self.typeNameBeside(found, want) });
+                try self.err("check.type-mismatch", "type mismatch", diagnostic_span, label);
+                return found;
+            }
+        }
         if (site != .result_constructor and site != .inferred_record_store and !self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(diagnostic_span, want, found);
         return found;
     }
@@ -17304,6 +17347,14 @@ const Checker = struct {
             },
             .field => {
                 if (view.recordUintConvertible(store.value, store.destination) or (store.destination == .uint and store.value == .int)) return true;
+                const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{ try self.typeName(store.destination), try self.typeName(store.value) });
+                try self.err("check.type-mismatch", message, at, message);
+            },
+            .record_copy => {
+                if (view.recordUintConvertible(store.value, store.destination) or (store.destination == .uint and store.value == .int)) {
+                    try self.unsupported(at, "UInt conversion in an inferred record copy");
+                    return false;
+                }
                 const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{ try self.typeName(store.destination), try self.typeName(store.value) });
                 try self.err("check.type-mismatch", message, at, message);
             },

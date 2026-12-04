@@ -7163,3 +7163,30 @@ test "the verifier rejects an invalid environment path membership needle" {
     changed.code[contains].b = changed.code[changed.find(0, .const_int)].a;
     try expectRejected(arena, changed.program(), "contains of a non-Path in env.PATH");
 }
+
+test "inferred record copies retain shape and reject invalid stores" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\type Row = {name: Str, count: Int}
+        \\pure copied(row, name) -> Row { {...row, name: name, count: 2} }
+        \\let original: Row = {name: "before", count: 1}
+        \\let after = copied(original, "after")
+        \\assert original.name == "before"
+        \\assert after.name == "after"
+        \\assert after.count == 2
+    ;
+    const program = try zxsh.prepare(arena, "copy.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    const invalid = [_][]const u8{
+        "type Row = {name: Str, count: Int}\npure copied(row, name) -> Row { {...row, name: name} }\nprint \"before\"\nlet value: Row = {name: \"ok\", count: 1}\nlet _ = copied(value, 7)\n",
+        "type Row = {name: Str, count: Int}\npure copied(row) -> Row { {...row, name: \"changed\"} }\nprint \"before\"\nlet _ = copied({name: \"ok\"})\n",
+        "type Row = {name: Str, count: UInt}\npure copied(row, count: Int) -> Row { {...row, count: count} }\nprint \"before\"\nlet value: Row = {name: \"ok\", count: 1}\nlet _ = copied(value, -1)\n",
+    };
+    for (invalid) |text| switch (try zxsh.prepare(arena, "invalid.xsh", text, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |diagnostics| try testing.expect(diagnostics.diagnostics.len != 0),
+    };
+}
