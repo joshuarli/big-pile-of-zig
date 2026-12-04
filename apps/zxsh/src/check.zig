@@ -9035,6 +9035,7 @@ const Checker = struct {
                                 if (std.mem.eql(u8, field.name, f.name)) break i;
                             } else break :common;
                             const ty = variant.fields[position].ty;
+                            if (ty != .str) break :common;
                             if (field_type) |prior| if (prior != ty) break :common;
                             field_type = ty;
                             index.* = @intCast(position);
