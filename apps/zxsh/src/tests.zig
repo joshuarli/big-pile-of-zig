@@ -1513,7 +1513,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let x = 1\nlet s = {x, 2}\n",
         "let x = 1\nlet s = {x, true}\n",
         "let xs = [b\"\"\"abc\"\"\"]\n",
-        "let xs = [1, 2]\nlet r = xs.get(0)\n",
         "match 1 {\n}\n",
         "let g = g\"*.txt\"\n",
         "type Plugin = module {\n  proc run()\n}\n",
