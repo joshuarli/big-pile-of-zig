@@ -1,4 +1,4 @@
-let source = p".work/tmp/zxsh-stream-case"
+let source = p"tmp/zxsh-stream-case"
 source.write("first\r\nsecond\n")
 let values = ["first", "second"]
 var index = 0
