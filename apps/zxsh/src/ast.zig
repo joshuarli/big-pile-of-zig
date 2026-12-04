@@ -451,6 +451,8 @@ pub const ErrorFieldPattern = struct {
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
+    excluded_effects: []const Effect = &.{},
+    exclusion_head: ?Span = null,
     deferred_call: enum { none, implicit, propagated } = .none,
     fallback_handler: bool = false,
     fallback_binding: ?struct { name: []const u8, span: Span, used: bool } = null,

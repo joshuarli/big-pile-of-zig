@@ -288,6 +288,7 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "loop")) return self.parseLoop();
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
             if (std.mem.eql(u8, word, "with")) return self.parseWith();
+            if (std.mem.eql(u8, word, "without") and self.isWithoutHead()) return self.parseWithout();
             if (std.mem.eql(u8, word, "defer")) {
                 self.advance();
                 if (self.tok.tag != .lbrace) {
@@ -1400,6 +1401,38 @@ const Parser = struct {
             .span = start.join(body.span),
         };
         return self.newStmt(func.span, .{ .func = func });
+    }
+
+    fn isWithoutHead(self: *Parser) bool {
+        var probe = self.lex;
+        var token = probe.next();
+        if (token.span.start == self.tok.span.end) return false;
+        while (true) {
+            if (token.tag != .ident or std.meta.stringToEnum(ast.Effect, self.text(token.span)) == null) return false;
+            token = probe.next();
+            if (token.tag == .lbrace) return true;
+            if (token.tag != .comma) return false;
+            token = probe.next();
+        }
+    }
+
+    fn parseWithout(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        var effects: std.ArrayList(ast.Effect) = .empty;
+        var end = start;
+        while (true) {
+            end = self.tok.span;
+            try effects.append(self.arena, std.meta.stringToEnum(ast.Effect, self.text(end)).?);
+            self.advance();
+            if (self.tok.tag != .comma) break;
+            self.advance();
+        }
+        const body = try self.parseBlock();
+        body.excluded_effects = try effects.toOwnedSlice(self.arena);
+        body.exclusion_head = start.join(end);
+        const value = try self.newExpr(body.span, .{ .block = body });
+        return self.newStmt(start.join(body.span), .{ .expr = value });
     }
 
     fn parseEffects(self: *Parser) Error![]const ast.Effect {
