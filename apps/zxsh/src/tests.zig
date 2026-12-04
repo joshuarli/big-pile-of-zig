@@ -3095,6 +3095,96 @@ test "closed callable target is read before its argument effects" {
     try testing.expectEqualStrings("11\n21\n", ran.stdout);
 }
 
+test "returned and stored function values keep their declaration at each call" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const generic = try runCounted(arena,
+        \\let marker = "capture:"
+        \\pure attach(value) { {marker: marker, value: value} }
+        \\let operation = attach
+        \\pure factory() { operation }
+        \\let make = factory()
+        \\let integer = make(42)
+        \\let text = make("demo")
+        \\print f"{integer.marker}{integer.value} {text.value}"
+        \\pure identity(value) { value }
+        \\proc choose(flag) {
+        \\  if flag { return identity }
+        \\  return identity
+        \\}
+        \\let chosen = choose(true)?
+        \\let number: Int = chosen(7)
+        \\let word: Str = chosen("seven")
+        \\print $number $word
+        \\pure increment(value: Int) -> Int { value + 1 }
+        \\proc ground() { return increment }
+        \\let next = ground()?
+        \\print ${next(value: 41)}
+        \\let operations = {copy: identity}
+        \\print ${operations.copy(3)} ${operations.copy("three")}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), generic.status);
+    try testing.expectEqualStrings("capture:42 demo\n7 seven\n42\n3 three\n", generic.stdout);
+    try testing.expectEqual(@as(u64, 0), generic.stats.live_bytes);
+    try expectFirstCode(arena,
+        \\var shared = {items: [0]}
+        \\proc remember(value) {
+        \\  shared.items = shared.items.push(value)
+        \\  value
+        \\}
+        \\proc factory() { return remember }
+        \\let captured = factory()?
+        \\let text = captured("demo")
+        \\
+    , "check.type-mismatch");
+    try expectFirstCode(arena,
+        \\pure inc(value: Int) -> Int { value + 1 }
+        \\let r = {copy: inc}
+        \\print ${r.copy(2)}
+        \\
+    , "check.unknown-method");
+    switch (try zxsh.prepare(arena, "t.xsh",
+        \\proc read_value(value = env.get_or("NAME", "fallback")?) [env, error] -> Result[Str] { Ok(value) }
+        \\proc retain(callback) { callback }
+        \\proc denied() [error] -> Result[Str] {
+        \\  let callback = retain(read_value)?
+        \\  callback()
+        \\}
+        \\
+    , .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("check.effect-violation", r.diagnostics[0].code);
+            try testing.expectEqualStrings("effect `env` required by `callback` is not in caller's declared effects", r.diagnostics[0].message);
+            try testing.expectEqualStrings("call chain: denied -> callback", r.diagnostics[0].note.?);
+        },
+    }
+}
+
+test "a function value is refused where its declaration would be lost" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const prefix =
+        \\pure inc(value: Int) -> Int { value + 1 }
+        \\pure dec(value: Int) -> Int { value - 1 }
+        \\pure up() { inc }
+        \\pure down() { dec }
+        \\let a = up()
+        \\let b = down()
+        \\
+    ;
+    for ([_][]const u8{
+        "let listed = [a]\n",
+        "let keyed = {[\"k\"]: a}\n",
+        "let both = [a, b]\n",
+        "let same = a == b\n",
+        "pure wrap(value) { [value] }\nlet wrapped = wrap(a)\n",
+    }) |tail| try expectRefusedSource(arena, try std.mem.concat(arena, u8, &.{ prefix, tail }));
+}
+
 test "enum payload values preserve identity and aliases" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

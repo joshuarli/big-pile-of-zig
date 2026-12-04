@@ -570,7 +570,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         for (e.variants[0..vi]) |prior| if (std.mem.eql(u8, variant, prior)) return "a repeated enum variant";
                     }
                 },
-                .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .function_ref or self.descs[@intFromEnum(t)] == .failure or self.descs[@intFromEnum(t)] == .callable or (self.descs[@intFromEnum(t)] == .optional and self.desc(self.descs[@intFromEnum(t)].optional) == .callable)) return "a result of an invalid type",
+                .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .failure or self.descs[@intFromEnum(t)] == .callable or (self.descs[@intFromEnum(t)] == .optional and self.desc(self.descs[@intFromEnum(t)].optional) == .callable)) return "a result of an invalid type",
                 .typed_result => |r| {
                     if (!earlier(r.item, i) or !earlier(r.failure, i) or
                         (r.failure != .str and self.descs[@intFromEnum(r.failure)] != .error_family and
@@ -606,7 +606,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .record => |fields| for (fields, 0..) |f, fi| {
-                    if (!earlier(f.ty, i) or f.ty == .unit or self.isOpaqueReference(f.ty)) return "a record field of an invalid type";
+                    if (!earlier(f.ty, i) or f.ty == .unit or (self.isOpaqueReference(f.ty) and self.desc(f.ty) != .function_ref)) return "a record field of an invalid type";
                     if (fi != 0 and std.mem.order(u8, fields[fi - 1].name, f.name) != .lt) return "record fields are not sorted and unique";
                 },
                 .@"union" => |members| {
