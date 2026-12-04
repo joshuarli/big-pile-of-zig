@@ -8996,6 +8996,24 @@ test "record keys require a record input and a string list destination" {
     try expectRejected(arena, changed.program(), "bad record_keys");
 }
 
+test "the verifier checks JSON encode operands and failure origin" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let raw = b\"a\"\nlet encoded = json.encode([2, 7])\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const encode = m.find(0, .json_encode);
+        m.code[encode].b = m.code[m.find(0, .const_str)].a;
+        try expectRejected(arena, m.program(), "bad JSON encode");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(0, .json_encode)].span = ir.none;
+        try expectRejected(arena, m.program(), "bad JSON encode");
+    }
+}
+
 test "the verifier rejects invalid bytes unpack operands" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -9954,6 +9972,8 @@ test "inferred applications Rust accepts but zxsh does not model are refused" {
         "error A = One()\nerror B = Two()\npure pick(n: Int) { return Err(A.One()) when n == 1; return Err(B.Two()) when n == 2; 7 }\nprint \"x\"\n",
         "error A = One()\npure pick(n: Int) { return Err(A.One()) when n == 1; Ok(3) }\nprint \"x\"\n",
         "error A = One()\npure pick(n: Int) { return Err(A.One()) when n == 1; return Ok(3) when n == 2; 7 }\nprint \"x\"\n",
+        // A live stream supplying the source of an inferred reduce-by.
+        "stream items(a: Int, b: Int) { yield a; yield b }\npure total(values) { values |> reduce-by(sum: true) { |value| {key: \"all\", value: value} } }\nlet t = total(items(1, 2))\n",
         // Maps of NonEmpty values cannot be read or updated through verified IR.
         "let a: Map[NonEmpty[Int]] = {x: [1]}\nlet b = a.set(\"y\", [5])\nprint ${b.len()}\n",
         "let a: Map[NonEmpty[Int]] = {x: [1]}\nlet b = a.push(\"x\", 2)\nprint ${b.len()}\n",

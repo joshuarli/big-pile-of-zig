@@ -385,6 +385,8 @@ const ResultFailureKind = enum {
     assertion_failed,
     parse_int,
     parse_uint,
+    codec_limit,
+    codec_unsupported_value,
     sqlite_closed,
     sqlite_open,
     sqlite_invalid_argument,
@@ -411,6 +413,8 @@ const ResultFailureKind = enum {
             .assertion_failed => "AssertionError.Failed",
             .parse_int => "parse-int",
             .parse_uint => "parse-uint",
+            .codec_limit => "CodecError.Limit",
+            .codec_unsupported_value => "CodecError.UnsupportedValue",
             .sqlite_closed => "SqliteError.Closed",
             .sqlite_open => "SqliteError.Open",
             .sqlite_invalid_argument => "SqliteError.InvalidArgument",
@@ -2175,6 +2179,154 @@ const Machine = struct {
         for (output) |value| result.items.appendAssumeCapacity(try self.transferSlot(value, inst.span));
         for (workers) |*worker| try self.host.err.writeAll(worker.diagnostics.written());
         return .{ .list = result };
+    }
+
+    const JsonEncoder = struct {
+        const EncodeError = Error || error{ CodecFailure, UnsupportedSlot };
+        const max_output = 128 * 1024 * 1024;
+
+        output: *std.Io.Writer.Allocating,
+        json: std.json.Stringify,
+        heap: std.mem.Allocator,
+        types: ir.types.View,
+        problem: []const u8 = "",
+        kind: ResultFailureKind = .codec_limit,
+        events: usize = 0,
+        payload: usize = 0,
+
+        fn limit(self: *JsonEncoder, message: []const u8) error{CodecFailure} {
+            self.problem = message;
+            return error.CodecFailure;
+        }
+
+        fn unsupported(self: *JsonEncoder, message: []const u8) error{CodecFailure} {
+            self.kind = .codec_unsupported_value;
+            self.problem = message;
+            return error.CodecFailure;
+        }
+
+        fn event(self: *JsonEncoder) EncodeError!void {
+            if (self.output.written().len > max_output) return self.limit("codec output exceeds 128 MiB");
+            self.events += 1;
+            if (self.events > 4_000_000) return self.limit("codec events exceed 4000000");
+        }
+
+        fn text(self: *JsonEncoder, value: []const u8, key: bool) EncodeError!void {
+            if (value.len > max_output - self.payload) return self.limit("codec payload exceeds 128 MiB");
+            self.payload += value.len;
+            if (value.len > 16 * 1024 * 1024) return self.limit("codec string exceeds 16 MiB");
+            if (key) try self.json.objectField(value) else try self.json.write(value);
+        }
+
+        fn container(self: *JsonEncoder, depth: usize, len: usize) EncodeError!void {
+            if (depth >= 128) return self.limit("codec nesting exceeds 128");
+            if (len > 1_000_000) return self.limit("codec container exceeds 1000000 entries");
+        }
+
+        fn number(self: *JsonEncoder, value: f64) EncodeError!void {
+            if (!std.math.isFinite(value)) return self.unsupported("non-finite Float values are not JSON-compatible");
+            // The oracle uses shortest round-trip digits with fixed notation
+            // for decimal exponents from -5 through 15, and retains .0.
+            var buffer: [64]u8 = undefined;
+            const sci = std.fmt.bufPrint(&buffer, "{e}", .{value}) catch unreachable;
+            const e = std.mem.indexOfScalar(u8, sci, 'e').?;
+            const exponent = std.fmt.parseInt(i16, sci[e + 1 ..], 10) catch unreachable;
+            if (exponent < -5 or exponent > 15) {
+                try self.json.print("{s}e{s}{d}", .{ sci[0..e], if (exponent >= 0) "+" else "", exponent });
+            } else {
+                var fixed: [64]u8 = undefined;
+                const decimal = std.fmt.bufPrint(&fixed, "{d}", .{value}) catch unreachable;
+                try self.json.print("{s}{s}", .{ decimal, if (std.mem.indexOfScalar(u8, decimal, '.') == null) ".0" else "" });
+            }
+        }
+
+        fn write(self: *JsonEncoder, value: Slot, depth: usize) EncodeError!void {
+            try self.event();
+            switch (value) {
+                .none => try self.json.write(null),
+                .boolean => |item| try self.json.write(item),
+                .int => |item| try self.json.write(item),
+                .float => |item| try self.number(item),
+                .str => |item| try self.text(item.bytes, false),
+                .tag => |item| {
+                    const declaration = self.types.desc(item.declaration).enumeration;
+                    if (declaration.wire_values) |values| {
+                        try self.text(values[@intCast(item.ordinal)], false);
+                    } else return self.unsupported("Tag is not JSON-compatible; convert Path, Bytes, Status, Result, and errors explicitly");
+                },
+                .list, .set => |list| {
+                    try self.container(depth, list.items.items.len);
+                    try self.json.beginArray();
+                    for (list.items.items) |item| try self.write(item, depth + 1);
+                    try self.event();
+                    try self.json.endArray();
+                },
+                .record => |record| {
+                    try self.container(depth, record.names.len);
+                    try self.json.beginObject();
+                    for (record.names, record.values) |field, item| {
+                        try self.event();
+                        try self.text(field.name, true);
+                        try self.write(item, depth + 1);
+                    }
+                    try self.event();
+                    try self.json.endObject();
+                },
+                .map => |map| {
+                    const entries = map.items.items;
+                    try self.container(depth, entries.len / 2);
+                    for (0..entries.len / 2) |i| {
+                        if (entries[2 * i] != .str) return self.unsupported("JSON objects require Str map keys");
+                    }
+                    const sorted = try sortedMapIndices(self.heap, entries);
+                    defer self.heap.free(sorted);
+                    try self.json.beginObject();
+                    for (sorted) |index| {
+                        try self.event();
+                        try self.text(entries[2 * index].str.bytes, true);
+                        try self.write(entries[2 * index + 1], depth + 1);
+                    }
+                    try self.event();
+                    try self.json.endObject();
+                },
+                else => {
+                    self.problem = slotTypeName(value);
+                    return error.UnsupportedSlot;
+                },
+            }
+        }
+    };
+
+    fn encodeJson(self: *Machine, value: Slot, pretty: bool, span: u32) Error!Slot {
+        var output: std.Io.Writer.Allocating = .init(self.heap);
+        defer output.deinit();
+        var encoder: JsonEncoder = .{
+            .output = &output,
+            .json = .{ .writer = &output.writer, .options = .{ .whitespace = if (pretty) .indent_2 else .minified } },
+            .heap = self.heap,
+            .types = .{ .descs = self.p.types },
+        };
+        encoder.write(value, 0) catch |err| switch (err) {
+            error.CodecFailure => return self.jsonEncodeFailure(encoder.problem, encoder.kind, span),
+            error.UnsupportedSlot => {
+                const message = try std.fmt.allocPrint(self.heap, "{s} is not JSON-compatible; convert Path, Bytes, Status, Result, and errors explicitly", .{encoder.problem});
+                defer self.heap.free(message);
+                return self.jsonEncodeFailure(message, .codec_unsupported_value, span);
+            },
+            error.WriteFailed => return error.OutOfMemory,
+            else => |other| return other,
+        };
+        if (output.written().len > JsonEncoder.max_output) return self.jsonEncodeFailure("codec output exceeds 128 MiB", .codec_limit, span);
+        return self.successValue(try self.ownStr(try output.toOwnedSlice()));
+    }
+
+    fn jsonEncodeFailure(self: *Machine, message: []const u8, kind: ResultFailureKind, span: u32) Error!Slot {
+        const value = try self.failureValue(message, null, span);
+        value.result_fail.kind = kind;
+        // Encoding returns an error value. Rust locates the error at the
+        // expression that propagates it, not at the encoder call.
+        value.result_fail.origin = null;
+        return value;
     }
 
     fn parseJsonLines(self: *Machine, input: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -4761,6 +4913,7 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .list = list });
                 },
                 .json_lines => self.store(&s[inst.a], try self.parseJsonLines(s[inst.b].str.bytes, inst.span)),
+                .json_encode => self.store(&s[inst.a], try self.encodeJson(s[inst.b], s[inst.c].boolean, inst.span)),
                 .json_get => self.store(&s[inst.a], try self.jsonPathGet(s[inst.b], s[inst.c].list.items.items)),
                 .bytes_chunks => {
                     const length = s[inst.c].int;
@@ -6279,13 +6432,12 @@ const Machine = struct {
                         }
                     }
                     const op: ir.ReduceOp = @enumFromInt(inst.d);
-                    if (op != .sum) try self.validateExtremaItem(item, inst.span);
+                    if (!op.isSum()) try self.validateExtremaItem(item, inst.span);
                     if (existing) |found| {
                         const previous = &items[found + 1];
-                        switch (op) {
-                            .sum => self.store(previous, try self.reduceSum(previous.*, item, inst.span, .group)),
-                            .min, .max => self.store(previous, share(try self.selectExtrema(previous.*, item, op == .max, inst.span))),
-                        }
+                        if (op.isSum()) {
+                            self.store(previous, try self.reduceSum(previous.*, item, inst.span, .group));
+                        } else self.store(previous, share(try self.selectExtrema(previous.*, item, op.isMaximum(), inst.span)));
                     } else {
                         try map.items.ensureUnusedCapacity(self.heap, 2);
                         map.items.items.len += 2;

@@ -670,6 +670,24 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.desc(t) == .optional;
     }
 
+    pub fn isJsonCompatible(self: Self, ty: Type) bool {
+        return switch (ty) {
+            .any, .null, .bool, .int, .uint, .float, .str, .erased_record, .poison => true,
+            else => switch (self.desc(ty)) {
+                .list, .nonempty, .stream, .set, .optional => |element| self.isJsonCompatible(element),
+                .map => |map| map.key == .str and self.isJsonCompatible(map.value),
+                .record => |fields| for (fields) |part| {
+                    if (!self.isJsonCompatible(part.ty)) break false;
+                } else true,
+                .@"union" => |members| for (members) |member| {
+                    if (!self.isJsonCompatible(member)) break false;
+                } else true,
+                .enumeration => |tag| tag.wire_values != null,
+                else => false,
+            },
+        };
+    }
+
     pub fn isExtremaItem(self: Self, ty: Type) bool {
         if (ty == .int or ty == .uint or ty == .float or ty == .duration or ty == .str or ty == .bool or ty == .path) return true;
         return switch (self.desc(ty)) {

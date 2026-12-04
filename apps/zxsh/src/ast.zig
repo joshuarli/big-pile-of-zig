@@ -202,6 +202,11 @@ pub const PipelineStage = enum {
 pub const AggregateStage = enum { sum, min, max, first };
 pub const ReduceMode = enum { sum, min, max };
 
+/// A mode a `configured` reduce-by may run. A `literal` mode was written
+/// `true` and is checked against the value type; a `dynamic` one is selected
+/// by a Bool expression and checked when it runs.
+pub const ReduceCandidate = struct { mode: ReduceMode, selection: enum { literal, dynamic } };
+
 pub const ReduceOption = enum {
     sum,
     min,
@@ -222,7 +227,7 @@ pub const ReduceOptions = union(enum) {
     fixed: struct { mode: ReduceMode, jobs: ?*Expr },
     configured: struct {
         arguments: []const ReduceArgument,
-        possible_modes: []const ReduceMode,
+        possible_modes: []const ReduceCandidate,
     },
     invalid_literal: ?*Expr,
 };

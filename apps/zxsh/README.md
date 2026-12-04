@@ -350,7 +350,8 @@ and 8,192 items) and nothing is live at the end.
 - Unions: `Union[...]` of two or more supported scalar members, in
   written order (unions with the same members are interchangeable), and
   `value is T` tests, which narrow to the member where they pass and to the
-  remaining members where they fail. SQLite query cells use an optional union
+  remaining members where they fail. A value `if` whose result is a
+  union checks each branch against the union. SQLite query cells use an optional union
   of `Int`, `Float`, `Str` and `Bytes`; unions with list or record members are
   not implemented.
 - Optionals: `null`, `T?`, `??` (lazy, right-associative), and narrowing as
@@ -742,7 +743,11 @@ given positive size. `json.lines()` and `json.stream()` decode
 newline-delimited JSON into `List[Any]`. These adapters begin a
 structured pipeline. `json.get(value, path)` reads record or map
 fields by Str key and list items by Int index. It returns a Result
-containing the value or a path error.
+containing the value or a path error. `json.encode(value, pretty: false)`
+returns a `Result[Str]`. It encodes compatible scalars, lists, sets and
+objects; object keys are sorted, and `pretty: true` adds two-space
+indentation. Unsupported dynamic values and non-finite floats return a
+codec error.
 The `table.print` stage renders lists of records. It accepts an optional
 `columns` list, leaves missing fields blank, and wraps cells to fit
 the terminal width. It evaluates the source before its options.
@@ -862,7 +867,11 @@ before pulling a live source. Exactly one reduction mode must be enabled,
 and `jobs:` must be positive. The standalone stage does its reductions
 in input order. Sum adds Int and Float values and merges same-shape
 records, including concatenating List fields. Min and max select by the
-extrema ordering and keep the first value on ties. Use `groups[key]` to
+extrema ordering and keep the first value on ties. A mode written `true`
+requires the value type to support it. A mode selected by a Bool
+expression is checked as values arrive, so an unselected mode accepts any
+value type and a selected one fails at run time with the sum or extrema
+error. An inferred parameter can supply the source List. Use `groups[key]` to
 read a group directly or `groups.get(key)` for a Result. A failed callback
 or checked integer overflow runs active producer cleanup.
 A producer can propagate a `Result[Unit, Family]` with `?` when every

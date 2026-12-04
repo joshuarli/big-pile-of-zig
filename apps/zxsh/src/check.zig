@@ -211,6 +211,7 @@ pub const Builtin = enum {
     nonempty_last,
     record_get,
     json_get,
+    json_encode,
     error_fail,
     str_parse_int,
     str_parse_uint,
@@ -440,6 +441,7 @@ const ProjectionRequirement = struct {
         text_slice,
         loop_item,
         extrema_source,
+        reduce_source,
         shape_source,
         integer_arithmetic: struct {
             operation: enum { multiply, divide, remainder },
@@ -6111,7 +6113,7 @@ const Checker = struct {
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
                     if (stmt.kind.expr.kind == .paren and kind == .name) break :blk try self.checkOperand(stmt.kind.expr);
-                    const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and self.facts.table.view().isOptional(ret)) or
+                    const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
                     if (self.closedReturnItem(stmt.kind.expr, ret)) |item| break :blk try self.checkExprExpected(stmt.kind.expr, item);
                     break :blk try self.checkExprExpected(stmt.kind.expr, if (ret == .pure_handle or contextual) ret else null);
@@ -6150,7 +6152,7 @@ const Checker = struct {
                     else => false,
                 };
                 const position: ValuePosition = if (desc == .result or contextual_completion) .proc_completion else .expression;
-                const contextual = contextual_completion or desc == .typed_result or ret.isScalar() or self.isList(ret) or desc == .map or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret));
+                const contextual = contextual_completion or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret));
                 const ty = try self.ifValueExpected(stmt, position, if (contextual) ret else null);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
@@ -7053,7 +7055,7 @@ const Checker = struct {
                             };
                             break :blk try self.checkExprExpected(v, context);
                         }
-                        const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret))) or
+                        const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret) or self.facts.table.view().isUnion(self.ctx.ret))) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
                         if (self.closedReturnItem(v, self.ctx.ret)) |item| break :blk try self.checkExprExpected(v, item);
                         break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or contextual_branch) self.ctx.ret else null);
@@ -10673,7 +10675,7 @@ const Checker = struct {
                 try self.condition(i.cond, "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.isList(ty) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| try self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -11180,8 +11182,10 @@ const Checker = struct {
         } else blk: {
             const iterable = try self.checkExpr(reduce.source);
             if (iterable == .poison) return .poison;
-            if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
-            break :blk self.itemOf(iterable);
+            if (self.isList(iterable)) break :blk self.itemOf(iterable);
+            if (self.facts.table.desc(iterable) != .variable) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            break :blk (try self.inferProjection(iterable, reduce.source.span, .reduce_source)) orelse
+                return self.unsupportedTypeExpr(expression, "the `|>` operator");
         };
         switch (reduce.options) {
             .fixed => |fixed| if (fixed.jobs) |jobs| try self.checkReduceJobs(jobs),
@@ -11208,10 +11212,9 @@ const Checker = struct {
         if (key == .any) return self.unsupportedTypeExpr(expression, "this reduce-by key type");
         switch (reduce.options) {
             .fixed => |fixed| if (!try self.requireReduceValue(value, fixed.mode, reduce.stage)) return .poison,
-            .configured => |configuration| {
-                for (configuration.possible_modes) |mode| {
-                    if (!try self.requireReduceValue(value, mode, reduce.stage)) return .poison;
-                }
+            .configured => |configuration| for (configuration.possible_modes) |candidate| {
+                if (candidate.selection == .dynamic) continue;
+                if (!try self.requireReduceValue(value, candidate.mode, reduce.stage)) return .poison;
             },
             .invalid_literal => {},
         }
@@ -12500,6 +12503,11 @@ const Checker = struct {
         const saved_receiver = self.optional_record_receiver;
         defer self.optional_record_receiver = saved_receiver;
         if (!propagated and (guardedRecordReceiver(m) != null or guardedBuiltinReceiver(m) != null)) self.optional_record_receiver = m.receiver.id;
+        if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
+            std.mem.eql(u8, m.name, "encode") and self.lookup("json") == null)
+        {
+            return self.checkJsonEncode(e, m);
+        }
         if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
             std.mem.eql(u8, m.name, "get") and self.lookup("json") == null)
         {
@@ -17794,6 +17802,46 @@ const Checker = struct {
         return ty;
     }
 
+    fn checkJsonEncode(self: *Checker, e: *const ast.Expr, m: @FieldType(ast.Expr.Kind, "method")) error{OutOfMemory}!Type {
+        const count = m.args.len + m.named.len;
+        if (count < 1 or count > 2) {
+            const message = "incorrect standard API arity";
+            try self.err("check.arity", message, e.span, message);
+            return .poison;
+        }
+        const plan = try self.arena.alloc(ArgSource, count);
+        var positional: u32 = 0;
+        var named: u32 = 0;
+        for (plan, 0..) |*source, slot| {
+            const use_named = named < m.named.len and (positional == m.args.len or m.named[named].span.start < m.args[positional].span.start);
+            const arg = if (use_named) m.named[named].value else m.args[positional];
+            const span = if (use_named) m.named[named].span else arg.span;
+            if (use_named) {
+                const expected = if (slot == 0) "value" else "pretty";
+                if (!std.mem.eql(u8, m.named[named].name, expected)) {
+                    const message = "unexpected named parameter";
+                    try self.err("check.named-arg", message, span, message);
+                }
+                source.* = .{ .named = named };
+                named += 1;
+            } else {
+                source.* = .{ .positional = positional };
+                positional += 1;
+            }
+            if (slot == 0) {
+                const input = try self.checkExpr(arg);
+                if (self.facts.table.isOpen(input)) return self.unsupportedTypeExpr(e, "json.encode with an unresolved input type");
+                if (!self.facts.table.view().isJsonCompatible(input)) {
+                    const message = "value is not JSON-compatible; convert Path, Bytes, Status, Result, and errors explicitly";
+                    try self.err("check.json-compatible", message, span, message);
+                }
+            } else try self.checkArgAsAt(arg, .bool, span);
+        }
+        try self.facts.call_plans.put(self.arena, e.id, plan);
+        self.facts.builtins[e.id] = .json_encode;
+        return self.facts.table.result(self.arena, .str);
+    }
+
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
         _ = try self.checkArgType(arg, want, .expression);
     }
@@ -19157,7 +19205,7 @@ const Checker = struct {
             const same_slice = selection == .slice and requirement.selection == .text_slice;
             if (requirement.types.receiver != receiver or (std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection) and !same_slice)) continue;
             switch (selection) {
-                .present_payload, .guarded_optional, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .map_key_list => return requirement.types.field_type,
+                .present_payload, .guarded_optional, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .map_key_list => return requirement.types.field_type,
                 .guarded_field => |field| if (std.mem.eql(u8, field, requirement.selection.guarded_field)) return requirement.types.field_type,
                 .guarded_result_field => |field| if (std.mem.eql(u8, field.name, requirement.selection.guarded_result_field.name) and field.failure == requirement.selection.guarded_result_field.failure) return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
@@ -19473,6 +19521,7 @@ const Checker = struct {
                         .slice, .text_slice => "a slice with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
+                        .reduce_source => "a reduce-by stage with an unbound source",
                         .shape_source => "a shape stage with an unbound source",
                         .integer_arithmetic => |arithmetic| switch (arithmetic.operation) {
                             .multiply => "multiplication with an unbound operand",
@@ -19539,7 +19588,7 @@ const Checker = struct {
                     break :blk .{ .application = call.span };
                 },
                 .guarded_field, .guarded_result_field => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
-                .guarded_optional, .fallback_value, .binary_arithmetic, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
+                .guarded_optional, .fallback_value, .binary_arithmetic, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -20111,6 +20160,15 @@ const Checker = struct {
         }
         if (requirement.selection == .loop_item and receiver == .bytes) {
             try self.unifyTypes(expected, .int, at);
+            return true;
+        }
+        if (requirement.selection == .reduce_source) {
+            const descriptor = self.facts.table.desc(receiver);
+            if (descriptor != .list) {
+                try self.unsupported(at, "the `|>` operator");
+                return false;
+            }
+            try self.unifyTypes(expected, descriptor.list, at);
             return true;
         }
         if (requirement.selection == .loop_item or requirement.selection == .extrema_source) {

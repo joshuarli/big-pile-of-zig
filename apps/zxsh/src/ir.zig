@@ -343,6 +343,7 @@ pub const Op = enum(u8) {
     text_lines,
     json_lines,
     json_get,
+    json_encode,
     pipeline_list,
     observer_propagate,
     is_result_error_variant,
@@ -361,7 +362,29 @@ pub const Op = enum(u8) {
     test_ne,
 };
 
-pub const ReduceOp = enum(u32) { sum, min, max };
+/// A reduce-by fold. The `dynamic_` operations fold values whose type the
+/// checker did not require to support the mode, because a Bool expression
+/// selects the mode: the machine validates each value as it folds.
+pub const ReduceOp = enum(u32) {
+    sum,
+    min,
+    max,
+    dynamic_sum,
+    dynamic_min,
+    dynamic_max,
+
+    pub fn isSum(self: ReduceOp) bool {
+        return self == .sum or self == .dynamic_sum;
+    }
+
+    pub fn isMaximum(self: ReduceOp) bool {
+        return self == .max or self == .dynamic_max;
+    }
+
+    pub fn isDynamic(self: ReduceOp) bool {
+        return @intFromEnum(self) >= @intFromEnum(ReduceOp.dynamic_sum);
+    }
+};
 
 pub const call_observe_result: u32 = 0;
 /// The unsigned argument check reports at the enclosing call's use site.

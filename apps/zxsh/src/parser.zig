@@ -2710,7 +2710,7 @@ const Parser = struct {
         if (args.positional.len != 0 or args.named.len > 4) return self.unsupported(pipe, "the `|>` operator");
         var seen: std.EnumSet(ast.ReduceOption) = .empty;
         var configured: [4]ast.ReduceArgument = undefined;
-        var modes: [3]ast.ReduceMode = undefined;
+        var modes: [3]ast.ReduceCandidate = undefined;
         var mode_count: usize = 0;
         var dynamic_mode = false;
         var jobs: ?*ast.Expr = null;
@@ -2727,16 +2727,16 @@ const Parser = struct {
             if (flag.kind == .boolean) {
                 if (!flag.kind.boolean) continue;
             } else dynamic_mode = true;
-            modes[mode_count] = mode;
+            modes[mode_count] = .{ .mode = mode, .selection = if (flag.kind == .boolean) .literal else .dynamic };
             mode_count += 1;
         }
         const options: ast.ReduceOptions = if (dynamic_mode)
             .{ .configured = .{
                 .arguments = try self.arena.dupe(ast.ReduceArgument, configured[0..args.named.len]),
-                .possible_modes = try self.arena.dupe(ast.ReduceMode, modes[0..mode_count]),
+                .possible_modes = try self.arena.dupe(ast.ReduceCandidate, modes[0..mode_count]),
             } }
         else if (mode_count == 1)
-            .{ .fixed = .{ .mode = modes[0], .jobs = jobs } }
+            .{ .fixed = .{ .mode = modes[0].mode, .jobs = jobs } }
         else
             .{ .invalid_literal = jobs };
         var end = stage;

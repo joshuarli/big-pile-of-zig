@@ -222,6 +222,7 @@ tests/xsh/frame-apply-oracles.xsh::test_frame_apply_bytes_concat_keeps_element_o
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_empty_map
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_enum_tag_value
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_function_reference_value
+tests/xsh/frame-apply-oracles.xsh::test_frame_apply_json_encode_keeps_errors_lazy
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_preserves_type_errors
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_value
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_slice_evaluates_receiver_and_bounds_in_order
@@ -731,10 +732,13 @@ tests/xsh/narrowing-loop-back-edges.xsh::test_a_retry_with_delays_ends_a_narrowi
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
 tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes
+tests/xsh/numeric-aggregate-regressions.xsh::dynamic_extrema_reject_mixed_scalar_kinds
+tests/xsh/numeric-aggregate-regressions.xsh::dynamic_keyed_modes_validate_only_selected_extrema
 tests/xsh/numeric-aggregate-regressions.xsh::extrema_reject_unordered_items
 tests/xsh/numeric-aggregate-regressions.xsh::finite_extrema_compare_values
 tests/xsh/numeric-aggregate-regressions.xsh::fused_keyed_extrema_order_whole_records
 tests/xsh/numeric-aggregate-regressions.xsh::live_and_fused_overflow
+tests/xsh/numeric-aggregate-regressions.xsh::nan_extrema_close_nested_producers_in_delegation_order
 tests/xsh/numeric-aggregate-regressions.xsh::nan_extrema_fail_and_close_live_sources
 tests/xsh/numeric-aggregate-regressions.xsh::ordered_extrema_keep_first_ties_and_compare_records
 tests/xsh/numeric-aggregate-regressions.xsh::overflow_closes_a_live_source
