@@ -2604,6 +2604,70 @@ test "retry return transfers a value after cleanup" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "retry catches stream failures and preserves return cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc mark(message: Str) [] { print $message }
+        \\stream rows() [error] -> Stream[Int] {
+        \\  defer mark("source cleanup")
+        \\  yield 1
+        \\  yield 2
+        \\}
+        \\proc choose() [error] -> Int {
+        \\  retry [] {
+        \\    rows() |> each { |number|
+        \\      let selected = if true { defer mark("branch cleanup"); return 7 } else { 0 }
+        \\      let _ = selected
+        \\    }
+        \\  }
+        \\  0
+        \\}
+        \\print ${choose()}
+        \\
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("branch cleanup\nsource cleanup\n7\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const program = try zxsh.prepare(state.allocator(), "retry-stream.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+
+    const failure_source =
+        \\stream rows(text: Str) [error] -> Stream[Int] { let parsed = text.parse_int()?; yield parsed }
+        \\let failed = retry [] { ctx "phase" { rows("bad") |> each { |n| let _ = n }; 5 } }
+        \\match failed { Ok(value) => print "unexpected"; Err(error) => print $error.message }
+        \\var attempts = 0
+        \\let result = retry [0ms] {
+        \\  attempts += 1
+        \\  let input = if attempts == 1 { "bad" } else { "1" }
+        \\  rows(input) |> each { |n| let _ = n }
+        \\  attempts
+        \\}
+        \\print ${result?} ${attempts}
+        \\
+    ;
+    const failed = try runCounted(state.allocator(), failure_source, &.{});
+    try testing.expectEqual(@as(u8, 0), failed.status);
+    try testing.expectEqualStrings("invalid integer `bad` (ctx: phase)\n2 2\n", failed.stdout);
+    try testing.expectEqual(@as(u64, 0), failed.stats.live_bytes);
+    const failure_program = try zxsh.prepare(state.allocator(), "retry-stream-failure.xsh", failure_source, .run);
+    try testing.expect(failure_program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ failure_program, 0 });
+
+    const typed = "stream rows() [error] -> Stream[Int] { let value = \"bad\".parse_int()?; yield value }\nlet result: Result[Int, Str] = retry [] { rows() |> each { |n| let _ = n }; 5 }\n";
+    switch (try zxsh.prepare(state.allocator(), "typed-retry.xsh", typed, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+    }
+    const fallible_cleanup = "proc bad() [error] -> Result[Unit] { let value = \"bad\".parse_int()?; Ok() }\nproc choose() [error] -> Int { let result = retry [] { defer bad(); 1 }; 0 }\n";
+    switch (try zxsh.prepare(state.allocator(), "retry-cleanup.xsh", fallible_cleanup, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+    }
+}
+
 test "value loops preserve break values and cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

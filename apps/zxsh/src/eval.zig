@@ -2797,6 +2797,13 @@ const Machine = struct {
         return self.stack.items[frame.base..][0..self.p.functions[frame.func].slots.len];
     }
 
+    fn catchesImplicitFailure(self: *const Machine, frame: Frame, recovery: Recovery) bool {
+        if (!recovery.retry) return true;
+        const function = self.p.functions[frame.func];
+        const ty = self.p.slot_types[function.slots.start + recovery.slot];
+        return self.p.types[@intFromEnum(ty)] == .result;
+    }
+
     fn fail(self: *Machine, failure: Failure) error{Failed} {
         self.failure = failure;
         return error.Failed;
@@ -3380,7 +3387,7 @@ const Machine = struct {
         const recovery: ?usize = recovery: {
             while (frames.next()) |frame| {
                 if (frame.recovery) |scope| {
-                    if (!scope.retry) break :recovery scope.cleanup_base;
+                    if (self.catchesImplicitFailure(frame, scope)) break :recovery scope.cleanup_base;
                 }
             }
             break :recovery null;
@@ -3556,7 +3563,7 @@ const Machine = struct {
             // escapes the action. A try already being unwound cannot.
             for (self.frames.items[action.owner..], action.owner..) |frame, index| {
                 if (failure.recoverable != null) if (frame.recovery) |recovery| {
-                    if (!recovery.retry and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
+                    if (self.catchesImplicitFailure(frame, recovery) and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
                 };
                 if (failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
             }
@@ -3570,7 +3577,7 @@ const Machine = struct {
     fn routeFailure(self: *Machine, failure: CleanupFailure) Error!void {
         const frame = self.frames.items[self.frames.items.len - 1];
         if (frame.recovery) |recovery| {
-            if (!recovery.retry and failure.recoverable != null) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
+            if (self.catchesImplicitFailure(frame, recovery) and failure.recoverable != null) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
         }
         if (frame.observes_result) {
             if (failure.observed_error) |observed| {

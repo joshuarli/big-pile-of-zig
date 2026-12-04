@@ -1048,7 +1048,7 @@ const InferredReturnCandidate = struct {
 };
 
 const RetryReturn = struct { record: ?Type, optional: ?Type };
-const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null };
+const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false };
 const ValueLoop = struct { ty: ?Type = null };
 
 const ExcludedEffect = struct { effect: ast.Effect, head: Span };
@@ -5933,7 +5933,8 @@ const Checker = struct {
                         const info = self.facts.funcs[target];
                         break :blk info.decl.ret != null and info.ret == .unit;
                     } else false else false;
-                    if (!unit_default_call) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+                    const unit_retry_call = if (self.ctx.retry_attempt != null) if (self.callableTarget(call.callee)) |target| self.nonFailingUnitProc(target) else false else false;
+                    if (!unit_default_call and !unit_retry_call) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
                 }
                 const saved_proofs = try self.saveProofState();
                 self.invalidateMutableProofs();
@@ -12413,6 +12414,9 @@ const Checker = struct {
             }
         }
         const result_kind = self.facts.table.desc(item);
+        if (attempt.implicit_stream_failure and (result_kind == .typed_result or (want != null and want.? == .typed_result) or (attempt.failure != null and attempt.failure.? != .any))) {
+            return self.unsupportedTypeExpr(expr, "implicit stream failure in a retry with a typed failure");
+        }
         // A Result tail already carries its own error type. Every explicit
         // propagation in this attempt must use that same error representation.
         if (result_kind == .result or result_kind == .typed_result) {
@@ -13825,6 +13829,9 @@ const Checker = struct {
 
     fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate, value_pipeline, delegate }) error{OutOfMemory}!?ForStream {
         var info = self.facts.funcs[index];
+        if (self.ctx.retry_attempt) |attempt| {
+            if (info.declared == null or info.declared.?.contains(.@"error")) attempt.implicit_stream_failure = true;
+        }
         for (self.diags.items.items) |diagnostic| {
             if (std.mem.eql(u8, diagnostic.code, "check.defer-control-flow") and diagnostic.span.start >= info.decl.span.start and diagnostic.span.end <= info.decl.span.end) return null;
         }
@@ -13938,6 +13945,9 @@ const Checker = struct {
                     return .poison;
                 }
                 try self.redundantParens(iterable, .none);
+                if (self.ctx.retry_attempt) |attempt| {
+                    if (binding.stream_may_fail) attempt.implicit_stream_failure = true;
+                }
                 if (self.ctx.func) |function| {
                     if (binding.stream_may_fail or binding.ref.local < self.facts.funcs[function].params.len) {
                         try self.requireEffect(.@"error", iterable.span, "`?` requires the `error` effect");
@@ -15724,9 +15734,16 @@ const Checker = struct {
         try self.facts.callback_parameter_arguments.put(self.arena, unparen(argument).id, {});
     }
 
+    fn nonFailingUnitProc(self: *const Checker, index: u32) bool {
+        const info = self.facts.funcs[index];
+        const declared = info.declared orelse return false;
+        return info.ret == .unit and !declared.contains(.@"error");
+    }
+
     fn noteProcCall(self: *Checker, e: *const ast.Expr, index: u32, ret: Type) error{OutOfMemory}!void {
         self.invalidateMutableFacts(.globals);
-        if (ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+        const unit_retry_defer = self.ctx.retry_attempt != null and self.ctx.in_defer and self.nonFailingUnitProc(index);
+        if (ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id and !unit_retry_defer) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
         var handles_error = if (self.ctx.direct_recovery) |propagation| propagation.kind.@"try" == e else false;
         if (self.ctx.retry_attempt != null) {
             const desc = self.facts.table.desc(ret);
