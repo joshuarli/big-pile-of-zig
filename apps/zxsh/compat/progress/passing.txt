@@ -923,6 +923,7 @@ tests/xsh/stdlib/map.xsh::test_map_literals_failure_stops_before_value_and_later
 tests/xsh/stdlib/map.xsh::test_map_literals_reject_wrong_key_context_bad_spreads_and_incompatible_values
 tests/xsh/stdlib/map.xsh::test_map_module_and_methods
 tests/xsh/stdlib/map.xsh::test_map_updates_preserve_older_values_and_nested_lists
+tests/xsh/stdlib/map.xsh::test_map_writes_through_a_missing_key_report_map_missing
 tests/xsh/stdlib/method_effects.xsh::test_env_path_methods_require_the_env_effect
 tests/xsh/stdlib/method_effects.xsh::test_filesystem_path_methods_require_the_fs_effect
 tests/xsh/stdlib/random.xsh::test_random_bytes

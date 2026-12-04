@@ -807,7 +807,7 @@ tests/xsh/lint2-records.xsh	4	`cd` scopes	`run`	statement modifiers	this regex p
 tests/xsh/lint2-recovery.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-statements.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-values.xsh	2	`cd` scopes	`run`
-tests/xsh/list-assignment.xsh	2	a Unit value used as data	compound map assignment
+tests/xsh/list-assignment.xsh	1	a Unit value used as data
 tests/xsh/list-inference-proof.xsh	0
 tests/xsh/list-pattern.xsh	4	ERR parse.expected-token	`match`	this list pattern binding	this list pattern element
 tests/xsh/list-splice-proof.xsh	0
@@ -969,7 +969,7 @@ tests/xsh/stdlib/linux_partitions.xsh	4	`bytes.zero`	`linux.partition_table`	`li
 tests/xsh/stdlib/linux_sampling.xsh	8	`fs.stat`	`linux.open_files`	`linux.sample`	`linux.sample` with named arguments	`process.current_pid`	`process.list`	`system.uname`	this method
 tests/xsh/stdlib/linux_storage.xsh	30	`bytes.zero`	`json.encode_lines`	`linux.ata_identify`	`linux.ata_identify` with named arguments	`linux.ata_smart_disable`	`linux.ata_smart_enable`	`linux.ata_smart_read_data`	`linux.ata_smart_read_log` with named arguments	`linux.ata_smart_read_thresholds`	`linux.ata_smart_start_self_test`	`linux.ata_smart_status`	`linux.nvme_admin_command` with named arguments	`linux.nvme_admin`	`linux.nvme_admin` with named arguments	`linux.nvme_get_feature`	`linux.nvme_get_feature` with named arguments	`linux.nvme_identify_controller`	`linux.nvme_identify_namespace`	`linux.nvme_log_page`	`linux.nvme_log_page` with named arguments	`linux.nvme_namespace_id`	`linux.nvme_set_feature`	`linux.nvme_set_feature` with named arguments	`linux.sg_io_command`	`linux.sg_io`	`linux.storage_candidates` with named arguments	`system.uname`	`test.linux_fake`	`unix.close_fd`	`unix.open_fd`
 tests/xsh/stdlib/locale.xsh	3	`system.locale_numeric_info`	`system.locale_time_info`	`system.uname`
-tests/xsh/stdlib/map.xsh	1	test: compound map assignment
+tests/xsh/stdlib/map.xsh	0
 tests/xsh/stdlib/method_effects.xsh	0
 tests/xsh/stdlib/methods.xsh	3	`run`	assignment whose target type could not be checked	the `as` operator
 tests/xsh/stdlib/mime.xsh	4	`mime.lookup_ext`	`mime.lookup_path`	`mime.parse`	this type
@@ -1056,7 +1056,7 @@ tests/xsh/typing-generic-body.xsh	5	test: `hash.sha256`	test: a var store involv
 tests/xsh/typing-generic-comprehensions.xsh	0
 tests/xsh/typing-higher-order-contracts.xsh	4	test: a callback parameter used as data	test: a function used as a value	test: an argument whose callable target is not statically known	test: calling a local value
 tests/xsh/typing-imported-pure.xsh	17	test: ERR check.local-inference	test: ERR check.type-mismatch	test: ERR check.unknown-module	test: ERR check.unresolved-name	test: `!=` on an inferred type	test: `Err`	test: `json.decode`	test: `json.encode`	test: `json.encode` with named arguments	test: `json.remove`	test: `json.set`	test: `not in` on an inferred type	test: a non-scalar schema argument	test: a record field of this type	test: a var store involving an inferred type	test: this json.get call	test: this schema argument
-tests/xsh/uint-mutation.xsh	2	ERR check.type-mismatch	compound map assignment
+tests/xsh/uint-mutation.xsh	1	an Int literal as a UInt map value
 tests/xsh/union-types.xsh	6	`match`	`run`	assignment whose target type could not be checked	statement modifiers	this `if let` pattern	this `is` pattern
 tests/xsh/unix-spawn-ownership.xsh	1	`system.uname`
 tests/xsh/value-blocks.xsh	0
