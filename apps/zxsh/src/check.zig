@@ -16503,14 +16503,14 @@ const Checker = struct {
     fn checkCallbackArgument(self: *Checker, arg: *const ast.Expr, want: Type, info: FuncInfo, position: usize) error{OutOfMemory}!bool {
         const scheme = info.scheme orelse return false;
         const source = unparen(arg);
-        if (self.ctx.in_default or self.ctx.in_recovery or self.ctx.in_defer or source.kind != .name) return false;
+        if (self.ctx.in_default or self.ctx.in_recovery or self.ctx.in_defer or (source.kind != .name and source.kind != .field)) return false;
         const callback = for (info.callProjections()) |requirement| {
             if (requirement.selection == .callback and self.solver.resolve(requirement.types.receiver) == self.solver.resolve(scheme.params[position])) break true;
         } else false;
         if (!callback) return false;
         if (self.ctx.func) |function| {
             const owner = &self.facts.funcs[function];
-            if (owner.signature == .active) {
+            if (owner.signature == .active and source.kind == .name) {
                 if (self.lookup(source.kind.name)) |binding| {
                     if (binding.ref == .local and binding.ref.local < owner.params.len and
                         self.facts.table.desc(self.solver.resolve(binding.ty)) == .variable)
