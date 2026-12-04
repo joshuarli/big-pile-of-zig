@@ -1349,7 +1349,9 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .contains => {
             const haystack = s.typeOf(inst.c) orelse return "bad contains";
             if (!s.is(inst.a, .bool)) return "bad contains";
-            if (haystack == .str) {
+            if (haystack == .env_path_list) {
+                if (!s.flows(inst.b, .path)) return "contains of a non-Path in env.PATH";
+            } else if (haystack == .str) {
                 if (!s.is(inst.b, .str)) return "contains of a non-Str in a Str";
             } else if (haystack == .erased_record or s.table().isRecord(haystack)) {
                 if (!s.is(inst.b, .str)) return "contains of a non-Str key in a Record";

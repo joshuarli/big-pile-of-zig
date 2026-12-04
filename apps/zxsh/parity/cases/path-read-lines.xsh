@@ -1,4 +1,4 @@
-let source = p".work/tmp/zxsh-read-lines-case"
+let source = p"tmp/zxsh-read-lines-case"
 source.write("one\r\ntwo\nthree\r")
 assert source.read_lines()? == ["one", "two", "three\r"]
 source.write("")

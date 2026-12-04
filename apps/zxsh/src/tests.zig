@@ -6945,3 +6945,14 @@ test "file line streams release allocations on failure" {
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+test "the verifier rejects an invalid environment path membership needle" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let needle = 1\nlet _ = p\"/test\" in env.PATH\n");
+    var changed = try Mutable.init(arena, program);
+    const contains = changed.find(0, .contains);
+    changed.code[contains].b = changed.code[changed.find(0, .const_int)].a;
+    try expectRejected(arena, changed.program(), "contains of a non-Path in env.PATH");
+}
