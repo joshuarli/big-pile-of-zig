@@ -2225,3 +2225,8 @@ local/guarded-inferred-parent-invalid	local:cases/guarded-inferred-parent-invali
 local/fresh-result-context-expectations	local:cases/fresh-result-context-expectations.xsh	[]
 local/fresh-result-context-branch-invalid	local:cases/fresh-result-context-branch-invalid.xsh	[]
 local/record-keys	local:cases/record-keys.xsh	[]
+local/scalar-match-guarded-bindings	local:cases/scalar-match-guarded-bindings.xsh	[]
+local/scalar-match-guarded-incomplete	local:cases/scalar-match-guarded-incomplete.xsh	[]
+local/scalar-match-binding-constant	local:cases/scalar-match-binding-constant.xsh	[]
+local/scalar-match-guarded-invalid	local:cases/scalar-match-guarded-invalid.xsh	[]
+local/scalar-match-guarded-pure-effect	local:cases/scalar-match-guarded-pure-effect.xsh	[]

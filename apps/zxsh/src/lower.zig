@@ -4843,7 +4843,7 @@ const Lowerer = struct {
         const subject = try self.expr(match.subject);
         const skips = try self.arena.alloc(u32, match.arms.len);
         var emitted_skips: usize = 0;
-        for (match.arms, 0..) |arm, index| {
+        for (match.arms, 0..) |*arm, index| {
             const needs_test = !arm.wildcard and arm.pattern != null and (dst == ir.none or index + 1 < match.arms.len);
             const branch: ?u32 = if (needs_test) test_patterns: {
                 const tests = try self.arena.alloc(u32, arm.alternatives.len + 1);
@@ -4858,6 +4858,13 @@ const Lowerer = struct {
                 for (tests) |test_at| self.body.items[test_at].b = self.here();
                 break :test_patterns skip;
             } else null;
+            if (self.facts.scalar_match_bindings.get(arm)) |ref| try self.write(ref, subject);
+            const guard_branch: ?u32 = if (arm.guard) |guard| blk: {
+                const cond = try self.expr(guard);
+                const at = self.here();
+                try self.emit(.{ .op = .branch, .a = cond, .b = at + 1 });
+                break :blk at;
+            } else null;
             if (arm.value.kind == .block and (self.facts.types[arm.value.id] == .poison or blockReturns(arm.value.kind.block))) {
                 try self.block(arm.value.kind.block);
             } else {
@@ -4871,13 +4878,14 @@ const Lowerer = struct {
                     }
                     try self.copyIfValue(dst, value);
                 }
-                if (branch != null or (arm.wildcard and index + 1 < match.arms.len)) {
+                if (branch != null or guard_branch != null or (index + 1 < match.arms.len)) {
                     skips[emitted_skips] = self.here();
                     emitted_skips += 1;
                     try self.emit(.{ .op = .jump });
                 }
             }
             if (branch) |at| self.patchTarget(at, self.here());
+            if (guard_branch) |at| self.body.items[at].c = self.here();
         }
         for (skips[0..emitted_skips]) |skip| self.patchTarget(skip, self.here());
         return dst;
