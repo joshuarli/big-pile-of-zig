@@ -3625,6 +3625,12 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .env_path_value, .a = dst });
                     return dst;
                 }
+                if (self.facts.enum_constructors.get(e.id)) |ordinal| {
+                    const result = try self.temp(self.typeOf(e));
+                    try self.ints.append(self.arena, ordinal);
+                    try self.emit(.{ .op = .const_int, .a = result, .b = @intCast(self.ints.items.len - 1) });
+                    return result;
+                }
                 if (self.facts.builtins[e.id] == .module_member) {
                     const value = try self.read(self.facts.refs[e.id], e.span);
                     const ty = self.typeOf(e);
@@ -3735,6 +3741,13 @@ const Lowerer = struct {
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(&.{}) });
                     return dst;
+                }
+                if (self.facts.enum_constructors.get(e.id)) |ordinal| {
+                    const args = try self.arena.alloc(u32, m.args.len);
+                    for (m.args, args) |arg, *slot| slot.* = try self.expr(arg);
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .enum_new, .a = result, .b = ordinal, .c = try self.list(args) });
+                    return result;
                 }
                 if (self.facts.builtins[e.id] == .indexed_closed_call) {
                     const receiver = try self.expr(m.receiver);
@@ -5154,8 +5167,8 @@ const Lowerer = struct {
                 for (tests, 0..) |*test_at, pattern_index| {
                     const pattern = if (variant != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
                     const ordinal = variant orelse if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null;
-                    if (ordinal != null and pattern != null and pattern.?.kind == .call) {
-                        const args = pattern.?.kind.call.args;
+                    if (ordinal != null and pattern != null and (pattern.?.kind == .call or pattern.?.kind == .method)) {
+                        const args = if (pattern.?.kind == .call) pattern.?.kind.call.args else pattern.?.kind.method.args;
                         const failures = try self.arena.alloc(u32, args.len + 1);
                         var failure_count: usize = 0;
                         const tag_matches = try self.temp(.bool);
@@ -5165,7 +5178,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .branch, .a = tag_matches, .b = self.here() + 1 });
                         const enumeration = self.facts.table.desc(self.typeOf(match.subject)).enumeration;
                         for (args, 0..) |arg, field_index| {
-                            if (arg.kind == .name and std.mem.eql(u8, arg.kind.name, "_")) continue;
+                            if (arg.kind == .name) continue;
                             const field = try self.temp(enumeration.payloads.?[ordinal.?][field_index]);
                             try self.emit(.{ .op = .enum_field, .a = field, .b = subject, .c = ordinal.?, .d = @intCast(field_index) });
                             const equal = try self.compare(.eq, field, try self.expr(arg), arg.span);
@@ -5194,6 +5207,15 @@ const Lowerer = struct {
                 break :test_patterns skip;
             } else null;
             if (self.facts.scalar_match_bindings.get(arm)) |ref| try self.write(ref, subject);
+            if (self.facts.scalar_pattern_bindings.get(arm)) |bindings| {
+                const ordinal = self.facts.scalar_pattern_variants.get(arm.pattern.?).?;
+                const enumeration = self.facts.table.desc(self.typeOf(match.subject)).enumeration;
+                for (bindings) |binding| {
+                    const field = try self.temp(enumeration.payloads.?[ordinal][binding.field]);
+                    try self.emit(.{ .op = .enum_field, .a = field, .b = subject, .c = ordinal, .d = binding.field });
+                    try self.write(binding.ref, field);
+                }
+            }
             const guard_branch: ?u32 = if (arm.guard) |guard| blk: {
                 const cond = try self.expr(guard);
                 const at = self.here();
