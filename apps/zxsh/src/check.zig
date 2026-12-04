@@ -6140,15 +6140,14 @@ const Checker = struct {
         const enum_desc = self.facts.table.desc(subject);
         const covered = try self.arena.alloc(bool, if (enum_desc == .enumeration) enum_desc.enumeration.variants.len else 0);
         @memset(covered, false);
-        var refutable_payload: ?Span = null;
         var joined: Type = .poison;
         for (match.arms) |*arm| {
             try self.pushScope();
             defer self.popScope();
             var guarded_patterns: [2]bool = @splat(false);
             const coverage = if (arm.guard == null) &bool_patterns else &guarded_patterns;
-            if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, pattern, coverage, covered, arm.guard == null, &refutable_payload);
-            for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, pattern, coverage, covered, arm.guard == null, &refutable_payload);
+            if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, pattern, coverage, covered, arm.guard == null);
+            for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, pattern, coverage, covered, arm.guard == null);
             var enum_variant: ?u32 = null;
             if (arm.binding) |binding| {
                 if (enum_desc == .enumeration) {
@@ -6203,22 +6202,14 @@ const Checker = struct {
                 try self.diags.add(.{ .code = if (statement) "check.non-exhaustive-match" else "check.match-value-exhaustive", .message = message, .span = match.subject.span, .label = if (statement) "not every variant of this enum is handled" else message, .note = if (statement) "handle each missing variant, or end the match with `else =>` as the deliberate catch-all" else null });
                 return .poison;
             }
-            if (refutable_payload) |span| {
-                try self.unsupported(span, "this enum payload pattern");
-                return .poison;
-            }
             if (!statement) return expected orelse joined;
-        }
-        if (refutable_payload) |span| {
-            try self.unsupported(span, "this enum payload pattern");
-            return .poison;
         }
         if (statement) return .unit;
         if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression.span);
         return expected orelse joined;
     }
 
-    fn checkScalarPattern(self: *Checker, subject: *Type, pattern: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool, refutable: *?Span) error{OutOfMemory}!void {
+    fn checkScalarPattern(self: *Checker, subject: *Type, pattern: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
         const descriptor = self.facts.table.desc(subject.*);
         if (descriptor == .enumeration) {
             const name: []const u8 = switch (pattern.kind) {
@@ -6241,7 +6232,6 @@ const Checker = struct {
                     if (arg.kind != .int and arg.kind != .string and arg.kind != .boolean) return self.unsupported(arg.span, "this enum payload pattern");
                     try self.mismatch(arg.span, expected, try self.checkExpr(arg));
                     total = false;
-                    refutable.* = arg.span;
                 }
             } else if (payload_count != 0) return self.unsupported(pattern.span, "this enum payload pattern");
             try self.facts.scalar_pattern_variants.put(self.arena, pattern, @intCast(ordinal));

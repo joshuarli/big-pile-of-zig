@@ -4120,6 +4120,11 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .tag = .{ .declaration = self.p.slot_types[f.slots.start + inst.a], .ordinal = @intCast(inst.b), .payload = payload } });
                 },
                 .enum_is => self.store(&s[inst.a], .{ .boolean = s[inst.b].tag.ordinal == inst.c }),
+                .enum_field => {
+                    const value = s[inst.b].tag;
+                    if (value.ordinal != inst.c or value.payload == null) return self.fail(.{ .rendered = "zxsh internal error: enum field projection used the wrong variant\n" });
+                    self.store(&s[inst.a], share(value.payload.?.items.items[inst.d]));
+                },
                 .const_int => {
                     const ty = self.p.slot_types[f.slots.start + inst.a];
                     const view: ir.types.View = .{ .descs = self.p.types };
