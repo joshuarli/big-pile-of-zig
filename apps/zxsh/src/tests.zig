@@ -2444,6 +2444,20 @@ test "other shared error payload fields are not exposed as family fields" {
     }
 }
 
+test "non-text message payloads do not become error family messages" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error F = A(message: Int) | B(message: Int)
+        \\pure read(value: F) -> Int { value.message }
+        \\
+    ;
+    switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+    }
+}
+
 test "pattern tests do not introduce bindings" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
