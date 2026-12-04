@@ -415,6 +415,8 @@ pub const ScalarMatchArm = struct {
     pattern: ?*Expr,
     alternatives: []const *Expr = &.{},
     wildcard: bool = false,
+    binding: ?ErrorBinding = null,
+    guard: ?*Expr = null,
     value: *Expr,
 };
 
