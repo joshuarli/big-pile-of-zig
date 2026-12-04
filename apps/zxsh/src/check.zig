@@ -986,6 +986,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     @memset(c.facts.error_variants, std.math.maxInt(u32));
     c.solver = .{ .arena = arena, .table = &c.facts.table };
     try c.run(modules, order);
+    c.refuseMismatchesAfterEarlyFixes();
     if (c.collection_method_without_contract and !c.producer_contracts_required and !diags.has()) {
         try c.compactGroundFailure();
     }
@@ -1247,7 +1248,7 @@ const Checker = struct {
     expression_depth: u32 = 0,
     return_expression: ?struct { id: u32, expected: Type } = null,
     integer_accumulator_operand: ?u32 = null,
-    fallback_fixed_payloads: std.ArrayList(Span) = .empty,
+    early_fixed_bodies: std.ArrayList(Span) = .empty,
     empty_map_expected: ?struct { id: u32, ty: Type } = null,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
@@ -5286,9 +5287,6 @@ const Checker = struct {
 
     fn reportInferenceConflict(self: *Checker, conflict: infer.Conflict, span: Span) error{OutOfMemory}!void {
         try self.inference_conflicts.append(self.arena, span);
-        for (self.fallback_fixed_payloads.items) |fixed| {
-            if (std.meta.eql(fixed, conflict.established)) return self.unsupported(span, "a later store disagreeing with a `??` default on an inferred local");
-        }
         const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(conflict.expected), try self.typeName(conflict.found) });
         const secondary = try self.arena.dupe(diag.Secondary, &.{
             .{ .span = conflict.origin, .label = "type inference started here" },
@@ -12701,7 +12699,11 @@ const Checker = struct {
     }
 
     fn checkSetElement(self: *Checker, argument: *const ast.Expr, item: Type) error{OutOfMemory}!void {
-        if (self.facts.table.desc(item) != .variable) return self.checkConvertedArgument(argument, item, .expression);
+        if (self.facts.table.desc(item) != .variable) {
+            try self.checkConvertedArgument(argument, item, .expression);
+            if (item == .int and self.facts.types[argument.id] == .uint) try self.unsupported(argument.span, "a UInt element in a Set[Int] update");
+            return;
+        }
         const found = try self.checkExpr(argument);
         if (found == .poison) return;
         if (!self.facts.table.isOpen(found) and !found.isSetItem()) return self.rejectSetElement(found, argument.span);
@@ -14727,7 +14729,10 @@ const Checker = struct {
                 }
             }
         }
-        if (b.op == .mul and self.integer_accumulator_operand == e.id) {
+        if (b.op == .mul and self.integer_accumulator_operand == e.id and
+            ((self.facts.table.desc(lhs) == .variable and rhs == .int) or (self.facts.table.desc(rhs) == .variable and lhs == .int)) and
+            try self.noteEarlyFix())
+        {
             if (self.facts.table.desc(lhs) == .variable and rhs == .int) {
                 try self.unifyTypes(rhs, lhs, b.lhs.span);
                 lhs = .int;
@@ -15077,6 +15082,26 @@ const Checker = struct {
         }
     }
 
+    fn noteEarlyFix(self: *Checker) error{OutOfMemory}!bool {
+        const function = self.ctx.func orelse return false;
+        try self.early_fixed_bodies.append(self.arena, self.facts.funcs[function].decl.body.span);
+        return true;
+    }
+
+    fn refuseMismatchesAfterEarlyFixes(self: *Checker) void {
+        for (self.diags.items.items) |*diagnostic| {
+            if (!std.mem.eql(u8, diagnostic.code, "check.type-mismatch")) continue;
+            for (self.early_fixed_bodies.items) |body| {
+                if (diagnostic.span.start < body.start or diagnostic.span.end > body.end) continue;
+                diagnostic.code = "zxsh.unsupported";
+                diagnostic.message = "a type disagreeing with an early requirement on an inferred local is not supported by zxsh yet";
+                diagnostic.label = "unsupported";
+                diagnostic.secondary = &.{};
+                break;
+            }
+        }
+    }
+
     fn solveNullableFallback(self: *Checker, value: *const ast.Expr, default: Type, span: Span) error{OutOfMemory}!bool {
         const source = unparen(value);
         if (source.kind != .name) return false;
@@ -15087,7 +15112,7 @@ const Checker = struct {
             .int, .str, .bool, .float, .duration, .bytes => {},
             else => return false,
         }
-        try self.fallback_fixed_payloads.append(self.arena, span);
+        if (!try self.noteEarlyFix()) return false;
         try self.unifyTypes(payload, default, span);
         return true;
     }
