@@ -7,6 +7,55 @@ const process = @import("process");
 
 const testing = std.testing;
 
+test "annotated Unit bindings preserve globals and verifier checks" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\pure noop(value) { }
+        \\let first: Unit = noop(1)
+        \\let second: Unit = noop("text")
+        \\let boxed: Any = noop(1)
+        \\proc inspect() { let seen: Unit = first }
+        \\inspect()
+        \\
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const before = try runCounted(arena,
+        \\inspect()
+        \\let later: Unit = noop(1)
+        \\pure noop(value) { }
+        \\proc inspect() { let seen: Unit = later }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), before.status);
+    try testing.expect(std.mem.indexOf(u8, before.stderr, "unknown captured name `later`") != null);
+
+    const program = try prepared(arena, source);
+    const globals = try arena.dupe(ir.Type, program.global_types);
+    globals[1] = @enumFromInt(0x7fffffff);
+    var invalid_type = program;
+    invalid_type.global_types = globals;
+    try expectRejected(arena, invalid_type, "global type outside the type table");
+    const instructions = try arena.dupe(ir.Inst, program.code);
+    var integer: ?u32 = null;
+    var changed = false;
+    for (instructions) |*instruction| {
+        if (instruction.op == .const_int and integer == null) integer = instruction.a;
+        if (instruction.op == .store_global and instruction.a == 1) {
+            instruction.b = integer orelse return error.TestUnexpectedResult;
+            changed = true;
+            break;
+        }
+    }
+    try testing.expect(changed);
+    var invalid_store = program;
+    invalid_store.code = instructions;
+    try expectRejected(arena, invalid_store, "bad store_global");
+}
+
 test "inferred fallback preserves outer optional and Result distinctions" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
