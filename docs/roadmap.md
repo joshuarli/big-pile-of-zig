@@ -3,7 +3,7 @@
 ## Status
 
 Active at zxsh Z2 with one concurrent Z3 consumer, unchanged `core/echo.xsh`. The vacation cleanup removed `.work/` on 2026-12-03 after release `26d3bf7a` was pushed to `main`.
-The release passed 246 app tests, 2,143 selected parity cases, 53 comparison controls, repository check and lint, and the fresh and relocated Z0 export gates. That release measured XSH `3b22d0a44`: 738 native tests matched and a sweep of 1,557 files recorded zero divergences and six documented unmeasured files. The current target is `389b6ab57`: 745 native tests match with zero losses or differences, Z2 matches 517/861 tests and 71/134 files, and the frontier records 3,246 gaps.
+The release passed 246 app tests, 2,143 selected parity cases, 53 comparison controls, repository check and lint, and the fresh and relocated Z0 export gates. That release measured XSH `3b22d0a44`: 738 native tests matched and a sweep of 1,557 files recorded zero divergences and six documented unmeasured files. The current target is `389b6ab57`: 745 native tests match with zero losses or differences, Z2 matches 517/859 tests and 71/132 files, and the frontier records 3,246 gaps.
 At the current target the committed macOS inventory and native passing IDs give these counts:
 
 | Original test bodies | Reference passes | Matching passes |
@@ -610,6 +610,8 @@ test calls `test.run_xsht_trace` at line 34. The pinned harness starts
 `xsht trace --raw`; the test checks two module calls and two result events.
 Both original test IDs remain in the global inventory. Selected parity
 exercises the projection script and the leading-operator script in Z2.
+
+At pin `389b6ab57`, the owner assigned two additional files to Z3 after checking the scripts each native test loads. `tests/xsh/guarded-row-null-input.xsh` runs `tests/fixtures/runtime/guarded-row-null-input.xsh`, which sets `LD_PRELOAD` in a scoped `env` block and checks restoration. `tests/xsh/resource-scope-failure-tail.xsh` loads `tests/fixtures/runtime/resource-scope-failure-tail-runtime.xsh`, which uses `tempdir`, `fs.lock` and `fs.unlock` to verify the lock has already been released after failure and cleanup. The move takes Z2 from 134 files and 861 IDs to 132 files and 859 IDs. Both original IDs remain in the global native inventory and belong in the Z3 proposal.
 
 Work comes from the slice table, in order. Parent tickets are never picked
 directly: after each slice, close every parent whose acceptance now holds.

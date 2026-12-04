@@ -80,7 +80,6 @@ tests/xsh/generic-record-field-guards.xsh
 tests/xsh/guarded-correspondence.xsh
 tests/xsh/guarded-opaque-records.xsh
 tests/xsh/guarded-requirements.xsh
-tests/xsh/guarded-row-null-input.xsh
 tests/xsh/handled-error-tracebacks.xsh
 tests/xsh/implicit-result-return.xsh
 tests/xsh/inferred-compound-list-append.xsh
@@ -110,7 +109,6 @@ tests/xsh/record-field-arithmetic.xsh
 tests/xsh/record-list-conditionals.xsh
 tests/xsh/record-update.xsh
 tests/xsh/record_binding.xsh
-tests/xsh/resource-scope-failure-tail.xsh
 tests/xsh/resource-scope-return.xsh
 tests/xsh/retry-no-completion.xsh
 tests/xsh/scalar-iteration.xsh
