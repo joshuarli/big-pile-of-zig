@@ -2388,3 +2388,4 @@ local/worker-recovery-propagated-single	local:cases/worker-recovery-propagated-s
 local/worker-recovery-unit	local:cases/worker-recovery-unit.xsh	[]
 local/worker-recovery-dynamic-jobs	local:cases/worker-recovery-dynamic-jobs.xsh	[]
 local/worker-recovery-broad	local:cases/worker-recovery-broad.xsh	[]
+local/generic-comprehension-map-values	local:cases/generic-comprehension-map-values.xsh	[]

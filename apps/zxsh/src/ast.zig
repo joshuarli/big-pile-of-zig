@@ -583,7 +583,7 @@ pub const Stmt = struct {
             failure_binding: ?ErrorBinding = null,
         },
         @"while": While,
-        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false },
+        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: bool = false },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
         @"return": ?*Expr,
         @"fail": *Expr,

@@ -835,6 +835,19 @@ fn mapKeyLess(_: void, lhs: Slot, rhs: Slot) bool {
     return orderValues(lhs, rhs) == .lt;
 }
 
+// The caller frees the returned indices with heap; entries remain borrowed.
+fn sortedMapIndices(heap: std.mem.Allocator, entries: []const Slot) error{OutOfMemory}![]usize {
+    const indices = try heap.alloc(usize, entries.len / 2);
+    for (indices, 0..) |*index, i| index.* = i;
+    const Sort = struct {
+        fn less(items: []const Slot, a: usize, b: usize) bool {
+            return mapKeyLess({}, items[a * 2], items[b * 2]);
+        }
+    };
+    std.mem.sort(usize, indices, entries, Sort.less);
+    return indices;
+}
+
 fn sortKeyLess(descending: bool, lhs: Slot, rhs: Slot) bool {
     const ordering = sortKeyOrder(lhs, rhs);
     return if (descending) ordering == .gt else ordering == .lt;
@@ -5771,6 +5784,18 @@ const Machine = struct {
                     }
                     std.mem.sort(Slot, keys.items.items, {}, mapKeyLess);
                     self.store(&s[inst.a], .{ .list = keys });
+                },
+                .map_values => {
+                    const entries = s[inst.b].map.items.items;
+                    const indices = try sortedMapIndices(self.heap, entries);
+                    defer self.heap.free(indices);
+                    const values = try self.newList(&.{}, indices.len);
+                    for (indices) |index| values.items.appendAssumeCapacity(share(entries[index * 2 + 1]));
+                    self.store(&s[inst.a], .{ .list = values });
+                },
+                .list_nonempty => {
+                    if (s[inst.b].list.items.items.len == 0) return self.fail(.{ .runtime_error = .{ .kind = "invalid-nonempty", .message = "expected a nonempty list", .span = inst.span } });
+                    self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .list_get, .list_get_try => {
                     const items = s[inst.b].list.items.items;

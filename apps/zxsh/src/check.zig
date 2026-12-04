@@ -195,6 +195,9 @@ pub const Builtin = enum {
     map_get,
     map_len,
     map_keys,
+    map_values,
+    nonempty_first,
+    nonempty_last,
     record_get,
     json_get,
     error_fail,
@@ -10129,6 +10132,15 @@ const Checker = struct {
             return .poison;
         };
         for (scope.empty_splices.items) |empty| self.facts.types[empty.id] = list;
+        if (body.comprehension and body.stmts.len == 1 and body.stmts[0].kind == .@"for") {
+            const iteration = body.stmts[0].kind.@"for";
+            if (iteration.body.stmts.len == 1 and iteration.body.stmts[0].kind == .yield and
+                !iteration.body.stmts[0].kind.yield.splice and unparen(iteration.body.stmts[0].kind.yield.value).kind == .name and
+                self.facts.table.desc(self.facts.types[iteration.iterable.id]) == .nonempty)
+            {
+                return self.facts.table.nonempty(self.arena, resolved);
+            }
+        }
         return list;
     }
 
@@ -11139,6 +11151,10 @@ const Checker = struct {
             }
             return self.unsupportedTypeExpr(e, "method `get` on an inferred type");
         }
+        if (m.args.len == 0 and m.named.len == 0 and !propagated and std.mem.eql(u8, m.name, "values") and self.facts.table.desc(receiver) == .map) {
+            self.facts.builtins[e.id] = .map_values;
+            return self.facts.table.list(self.arena, self.facts.table.desc(receiver).map.value);
+        }
         if (m.args.len == 0 and m.named.len == 0 and !propagated and std.mem.eql(u8, m.name, "keys")) {
             if (self.facts.table.view().keysItem(receiver)) |item| {
                 self.facts.builtins[e.id] = .map_keys;
@@ -11394,6 +11410,12 @@ const Checker = struct {
             return .int;
         }
         if (self.facts.table.desc(receiver) == .set and isSetMethod(m.name)) return self.setMethodType(e, m, receiver);
+        if (self.facts.table.desc(receiver) == .nonempty and m.args.len == 0 and m.named.len == 0 and !propagated and
+            (std.mem.eql(u8, m.name, "first") or std.mem.eql(u8, m.name, "last")))
+        {
+            self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "first")) .nonempty_first else .nonempty_last;
+            return self.itemOf(receiver);
+        }
         if (self.isList(receiver)) {
             if (std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
             if (std.mem.eql(u8, m.name, "push") and !propagated and m.args.len == 1) {
@@ -14233,7 +14255,10 @@ const Checker = struct {
                 return .poison;
             }
         }
-        if (self.facts.table.isOpen(ty)) {
+        if (stmt != null and stmt.?.kind.@"for".comprehension and ty != .poison and !self.facts.table.isOpen(ty)) {
+            const message = "comprehension iterates over List, Stream, Set, Map, Str, or Bytes values";
+            try self.err("check.listcomp-iterator", message, iterable.span, message);
+        } else if (self.facts.table.isOpen(ty)) {
             try self.unsupported(iterable.span, "iteration over an inferred type");
         } else if (ty != .poison) try self.unsupported(iterable.span, "iterating this value");
         return .poison;
