@@ -2220,3 +2220,5 @@ local/indexed-closed-callable-effect	local:cases/indexed-closed-callables/effect
 local/indexed-closed-callable-out-of-range	local:cases/indexed-closed-callables/out-of-range.xsh	[]
 local/guarded-slice-bounds	local:cases/guarded-slice-bounds.xsh	[]
 local/nested-list-comprehensions	local:cases/nested-list-comprehensions.xsh	[]
+local/guarded-inferred-parent	local:cases/guarded-inferred-parent.xsh	[]
+local/guarded-inferred-parent-invalid	local:cases/guarded-inferred-parent-invalid.xsh	[]

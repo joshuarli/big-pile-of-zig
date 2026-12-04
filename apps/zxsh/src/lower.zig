@@ -2779,7 +2779,11 @@ const Lowerer = struct {
 
     fn foldedNullGuard(self: *Lowerer, condition: *const ast.Expr) ?bool {
         const comparison = self.facts.null_guard_tests.get(condition.id) orelse return null;
-        return if (self.typeOf(comparison.subject) == .null) !comparison.present_outcome else null;
+        const subject = self.typeOf(comparison.subject);
+        if (subject == .null) return !comparison.present_outcome;
+        const view = self.facts.table.view();
+        if (!view.isOptional(subject) and !view.isUnion(subject) and subject != .any) return comparison.present_outcome;
+        return null;
     }
 
     fn ifStmt(self: *Lowerer, cond_expr: *const ast.Expr, then: *const ast.Block, otherwise: ?ast.Else) Error!void {
@@ -4020,8 +4024,16 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (method_builtin == .path_parent or method_builtin == .path_normalize) {
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = if (method_builtin == .path_parent) .path_parent else .path_normalize, .a = dst, .b = receiver });
+                    const guarded = self.facts.guarded_inferred_methods.contains(e.id);
+                    const view = self.facts.table.view();
+                    const present = if (guarded) view.present(self.slots.items[receiver]) else self.slots.items[receiver];
+                    const input = if (present != self.slots.items[receiver]) blk: {
+                        const slot = try self.temp(present);
+                        try self.emit(.{ .op = .unwrap, .a = slot, .b = receiver, .span = try self.span(m.receiver.span) });
+                        break :blk slot;
+                    } else receiver;
+                    const dst = try self.temp(if (guarded) present else self.typeOf(e));
+                    try self.emit(.{ .op = if (method_builtin == .path_parent) .path_parent else .path_normalize, .a = dst, .b = input });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_name or self.facts.builtins[e.id] == .path_basename) {
