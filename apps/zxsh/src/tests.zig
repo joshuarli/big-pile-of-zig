@@ -8013,3 +8013,25 @@ test "assertion diagnostics bound record field rendering" {
     try testing.expect(err.written().len < 4096);
     try testing.expect(std.mem.indexOf(u8, err.written(), "aaaaaaaaaa") != null);
 }
+
+test "generic integer indexing specializes lists and maps with checked keys" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\pure first(items, marker) -> Int { let _ = marker; items[0] }
+        \\assert first([7], "list") == 7
+        \\assert first({[0]: 9}, false) == 9
+    );
+    const status, _ = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 0), status);
+    var modified = try Mutable.init(arena, program);
+    const operation = search: for (modified.functions) |function| {
+        const code = function.code;
+        for (modified.code[code.start..code.end()], code.start..) |inst, i| {
+            if (inst.op == .map_index) break :search i;
+        }
+    } else return error.TestUnexpectedResult;
+    modified.code[operation].c = 1;
+    try expectRejected(arena, modified.program(), "bad map lookup");
+}
