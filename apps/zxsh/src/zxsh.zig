@@ -28,7 +28,7 @@ pub const Options = struct {
     stdout_file: ?std.Io.File = null,
     stdin_closed: bool = false,
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
-    preparation_observation: ?[]const u8 = null,
+    preparation_observation: ?std.Io.File = null,
 };
 
 pub const Prepared = union(enum) {
@@ -160,14 +160,13 @@ pub fn runScript(options: Options) !u8 {
     };
     switch (prepared) {
         .rejected => |r| {
-            if (options.preparation_observation) |path| {
+            if (options.preparation_observation) |file| {
+                defer file.close(options.io);
                 const unsupported = for (r.diagnostics) |entry| {
                     if (!std.mem.eql(u8, entry.code, "zxsh.unsupported")) break false;
                 } else r.diagnostics.len != 0;
                 if (unsupported) {
-                    const file = try std.Io.Dir.cwd().createFile(options.io, path, .{});
-                    defer file.close(options.io);
-                    try file.writeStreamingAll(options.io, "unsupported\n");
+                    try file.writePositionalAll(options.io, "unsupported\n", 0);
                 }
             }
             try diag.renderAll(w, r.source, r.diagnostics);
@@ -175,7 +174,7 @@ pub fn runScript(options: Options) !u8 {
             return 2;
         },
         .program => |p| {
-            if (options.preparation_observation) |path| try std.Io.Dir.cwd().deleteFile(options.io, path);
+            if (options.preparation_observation) |file| file.close(options.io);
             const types: ir.types.View = .{ .descs = p.ir.types };
             if (types.item(p.ir.global_types[0]) != .bytes) {
                 for (options.args, options.arg_number_start..) |arg, number| {

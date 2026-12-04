@@ -51,6 +51,31 @@ test "spawn reports exit status and captured streams" {
     try testing.expectEqualStrings("err", output.stderr);
 }
 
+test "spawn inherits an explicitly selected file without changing parent flags" {
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try tmp.dir.createFile(io, "observation", .{ .read = true });
+    defer file.close(io);
+    const initial = c.fcntl(file.handle, c.F.GETFD);
+    try testing.expect(initial >= 0);
+    try testing.expect(c.fcntl(file.handle, c.F.SETFD, initial | c.FD_CLOEXEC) >= 0);
+    var number: [16]u8 = undefined;
+    const fd = try std.fmt.bufPrint(&number, "{d}", .{file.handle});
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "eval \"printf child >&$1\"", "sh", fd },
+        .inherited_file = file,
+    });
+    defer child.deinit(io);
+    var output = try child.output(testing.allocator, io, .{ .timeout = timeout(2000) });
+    defer output.deinit(testing.allocator);
+    try testing.expectEqual(@as(u32, 0), output.term.exited);
+    try testing.expect(c.fcntl(file.handle, c.F.GETFD) & c.FD_CLOEXEC != 0);
+    var buffer: [5]u8 = undefined;
+    try testing.expectEqual(@as(usize, 5), try file.readPositionalAll(io, &buffer, 0));
+    try testing.expectEqualStrings("child", &buffer);
+}
+
 test "spawn resolves a bare program on PATH and honours cwd" {
     const io = testing.io;
     var child = try process.Child.spawn(testing.allocator, io, .{

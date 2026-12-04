@@ -6,6 +6,63 @@ const testing = std.testing;
 
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
 
+test "ordinary zxsh ignores observation variable paths without touching files" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const io = testing.io;
+    const root = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsh, arena);
+    try tmp.dir.writeFile(io, .{ .sub_path = "script.xsh", .data = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "ordinary", .data = "zxsh-test-preparation-v1\n0" });
+    const fifo = try std.fmt.allocPrintSentinel(arena, "{s}/fifo", .{root}, 0);
+    try testing.expectEqual(@as(c_int, 0), mkfifo(fifo, 0o600));
+    for ([_][]const u8{ "ordinary", "fifo" }) |name| {
+        const path = try std.fs.path.join(arena, &.{ root, name });
+        var env: std.process.Environ.Map = .init(arena);
+        try env.put("ZXSH_TEST_PREPARATION_OBSERVATION", path);
+        var child = try process.Child.spawn(arena, io, .{
+            .argv = &.{ candidate, "script.xsh" }, .cwd = root, .environ_map = &env,
+            .stdin = .ignore,
+        });
+        defer child.deinit(io);
+        var output = try child.output(arena, io, .{ .max_bytes = 4096, .timeout = .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } } });
+        defer output.deinit(arena);
+        try testing.expect(!output.timed_out);
+        try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
+        try testing.expectEqualStrings(try std.fmt.allocPrint(arena, "{s}\n", .{path}), output.stdout);
+        try testing.expectEqualStrings("", output.stderr);
+    }
+    const fd = std.c.open(fifo, .{ .ACCMODE = .RDWR, .NONBLOCK = true });
+    try testing.expect(fd >= 3);
+    const pipe: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
+    defer pipe.close(io);
+    const bytes = "zxsh-test-preparation-v1\n0";
+    try testing.expectEqual(@as(isize, bytes.len), std.c.write(fd, bytes.ptr, bytes.len));
+    const fd_value = try std.fmt.allocPrint(arena, "fd:{d}", .{fd});
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("ZXSH_TEST_PREPARATION_OBSERVATION", fd_value);
+    var child = try process.Child.spawn(arena, io, .{
+        .argv = &.{ candidate, "script.xsh" }, .cwd = root, .environ_map = &env,
+        .stdin = .ignore, .inherited_file = pipe,
+    });
+    defer child.deinit(io);
+    var output = try child.output(arena, io, .{ .max_bytes = 4096, .timeout = .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } } });
+    defer output.deinit(arena);
+    try testing.expect(!output.timed_out);
+    try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
+    try testing.expectEqualStrings(try std.fmt.allocPrint(arena, "{s}\n", .{fd_value}), output.stdout);
+    var unread: [64]u8 = undefined;
+    const count = std.c.read(fd, &unread, unread.len);
+    try testing.expectEqual(@as(isize, bytes.len), count);
+    try testing.expectEqualStrings(bytes, unread[0..@intCast(count)]);
+    const saved = try tmp.dir.readFileAlloc(io, "ordinary", arena, .limited(64));
+    try testing.expectEqualStrings("zxsh-test-preparation-v1\n0", saved);
+    try testing.expectEqual(.named_pipe, (try tmp.dir.statFile(io, "fifo", .{})).kind);
+}
+
 test "zxsht continues after a cooperative native timeout" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
