@@ -6743,3 +6743,14 @@ test "recursive producers with stream parameters are refused before execution" {
     ;
     try testing.expect((try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run)) == .rejected);
 }
+
+test "unresolved fresh Result holes are rejected before lowering" {
+    for ([_][]const u8{
+        "pure keep(value) { value }\nlet item = keep(Err(\"x\"))\nprint \"not reached\"\n",
+        "let item = Err(\"x\")\nprint \"not reached\"\n",
+    }) |source| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        try testing.expect((try zxsh.prepare(arena_state.allocator(), "result.xsh", source, .run)) == .rejected);
+    }
+}
