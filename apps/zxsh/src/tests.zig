@@ -2374,6 +2374,29 @@ test "target typed enum payloads preserve their arguments" {
     try testing.expectEqualStrings("true\nfalse\n", ran.stdout);
 }
 
+test "partial Result variant match executes matching arms and fails on another variant" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error FetchError = Usage | Offline : Timeout
+        \\pure fetch(step: Int) -> Result[Int, FetchError] {
+        \\  return Err(.Usage()) when step == 0
+        \\  return Err(.Offline()) when step == 1
+        \\  Ok(step)
+        \\}
+        \\for step in [2, 0, 1] {
+        \\  match fetch(step) {
+        \\    Ok(value) => print $value
+        \\    Err(.Usage) => print "usage"
+        \\  }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("2\nusage\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "match-no-arm") != null);
+}
+
 test "prepared enum payload constants retain their values" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
