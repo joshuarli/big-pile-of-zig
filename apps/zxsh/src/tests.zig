@@ -2901,6 +2901,43 @@ test "dynamic enum tests refuse nested nominal payloads before lowering" {
     }
 }
 
+test "facet matches on proven scalar Any values fall through" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure text() -> Any { "plain" }
+        \\let value = text()
+        \\let alias = value
+        \\let out = match alias { is NotFound => 1, else => 2 }
+        \\assert out == 2
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    const sources = [_][]const u8{
+        "error E = A : NotFound\npure error_value() -> Any { E.A() }\nlet x = error_value()\nlet _ = match x { is NotFound => 1, else => 0 }\n",
+        "error E = A : NotFound\npure error_result() -> Any { Err(E.A()) }\nlet x = error_result()\nlet _ = match x { is NotFound => 1, else => 0 }\n",
+    };
+    for (sources) |source| switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+    };
+}
+
+test "capitalized patterns on Any are not treated as catch-all bindings" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\enum E { A, B }
+        \\pure decode(value: Any) -> Bool { match value { A => true, else => false } }
+        \\assert !decode(3)
+        \\
+    ;
+    switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+    }
+}
+
 test "target typed enum payloads preserve their arguments" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
