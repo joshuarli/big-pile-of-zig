@@ -2,7 +2,7 @@
 
 ## Status
 
-Z2 remains open. At BPOZ `d87cdc80` and XSH `389b6ab57`, the native comparison matched 793 original test IDs. Against the revised Z2 set, the committed matches cover 547 of 856 IDs and 82 of 130 complete files. All 745 previously matching IDs still pass.
+Z2 remains open. At BPOZ `bda619cd` and XSH `389b6ab57`, the macOS native comparison matched 898 original test IDs, retaining all 793 earlier matches. The explicit Z2 gate matched 640 of 856 IDs and 96 of 130 complete files. Closure requires another 216 IDs and 34 complete files.
 
 The bounded Z3 echo lane runs unchanged `core/echo.xsh` with its complete `core/lib/gnu.xsh` import. Its ten native tests pass on macOS arm64 and Linux arm64. Ten paired output checks cover ordinary output, GNU write and flush failures, closed stdout and a broken pipe. The full Z3 proposal and independent milestone review remain due at Z2 closure.
 
@@ -10,17 +10,17 @@ At the current target the committed macOS inventory and native passing IDs give 
 
 | Original test bodies | Reference passes | Matching passes |
 | --- | ---: | ---: |
-| Language/runtime outside stdlib | 3,942 | 766 |
-| Standard library | 980 | 9 |
+| Language/runtime outside stdlib | 3,942 | 862 |
+| Standard library | 980 | 18 |
 | Core command suites | 9,214 | 17 |
 | Development tooling | 254 | 1 |
 | Showcases | 85 | 0 |
 
-The core total comprises ten echo tests, two each from the true and false suites, and three btop-loop helper tests. The tooling match exercises the stage runner. `zxsht` implements portions of `test` and `check`. Feature-enabled interactive `xshi` remains open. The selected suite contains 2,142 local witnesses and 82 invocations of unchanged target files.
+The core total comprises ten echo tests, two each from the true and false suites, and three btop-loop helper tests. The tooling match exercises the stage runner. `zxsht` implements portions of `test` and `check`. Feature-enabled interactive `xshi` remains open. The selected suite contains 2,258 local witnesses and 85 invocations of unchanged target files.
 
-On native macOS arm64, the app suite, repository check and lint, and the fresh and relocated Z0 gates passed. The release parity gate passed all 57 controls and 2,224 selected pairs. Across 1,565 sweep inputs it recorded 143 executed matches, 53 matching rejections, 189 native files run as scripts, 1,174 explicit refusals, six unmeasured inputs and zero divergences.
+At the earlier release `d87cdc80` on native macOS arm64, the app suite, repository check and lint, and the fresh and relocated Z0 gates passed. The release parity gate passed all 57 controls and 2,224 selected pairs. Across 1,565 sweep inputs it recorded 143 executed matches, 53 matching rejections, 189 native files run as scripts, 1,174 explicit refusals, six unmeasured inputs and zero divergences.
 
-The native Linux arm64 reference passed all 1,257 IDs whose bodies the candidate finished. The candidate matched 793 and encountered an unsupported nested program in 464. The Linux sweep observed a difference in the order of concurrent tar warnings in `07-backup.xsh`; comparing pinned Rust against itself reproduced it. The [platform verification record](../apps/zxsh/README.md#verification) gives commands and execution classes.
+At `bda619cd`, the native Linux arm64 reference passed all 1,325 IDs in files the candidate executed. The candidate matched 898 and encountered an unsupported nested program in 427. All 2,343 selected pairs, 57 comparison controls and ten checked-output probes matched. The Linux sweep observed a difference in the order of concurrent tar warnings in `07-backup.xsh`; comparing pinned Rust against itself reproduced it. The [platform verification record](../apps/zxsh/README.md#verification) gives commands and execution classes.
 
 The release includes inferred stream reassignment, typed set operations, nominal assertion recovery across procedure calls and empty-list membership with effectful operands. An assertion in deferred cleanup inside a recovery block still requires support for secondary errors. The traced module-call witness belongs to Z5 as described in [Closing sets](#closing-sets).
 On native macOS, run `todo list --json`, then `git fetch origin`. A fresh host needs the pinned reference repository: `mkdir -p ~/repos/laputa-systems && git clone https://github.com/laputa-systems/xsh.git ~/repos/laputa-systems/xsh`. Verify the pin with `git -C ~/repos/laputa-systems/xsh cat-file -e '389b6ab570f1ac8dd39645d4c909af0413895908^{commit}'`. From this repository, run `./zig version`, `(cd apps/zxsh && ../../zig build)`, then `PATH="$HOME/.local/bin:$PATH" ./zig build zxsh-parity`. The launcher restores Zig and the parity gate rebuilds the pinned oracle.
