@@ -5105,7 +5105,7 @@ const Machine = struct {
                 },
                 .exit => return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } },
                 .halt => return .{ .halt = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) },
-                .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
+                .list_len => s[inst.a] = .{ .int = @intCast((switch (s[inst.b]) { .list, .set => |items| items, else => unreachable }).items.items.len) },
                 .worker_count => if (s[inst.a].int <= 0) return self.fail(.{ .stream_jobs = inst.span }),
                 .par_map => switch (try self.mapInWorkers(s, inst)) {
                     .list => |list| self.store(&s[inst.a], .{ .list = list }),
@@ -5505,6 +5505,11 @@ const Machine = struct {
                 .extrema_choose => self.store(&s[inst.a], share(try self.selectExtrema(s[inst.b], s[inst.c], inst.d != 0, inst.span))),
                 .empty_stream => self.store(&s[inst.a], try self.emptyStreamResult()),
                 .set_empty => self.store(&s[inst.a], .{ .set = try self.newList(&.{}, 0) }),
+                .set_add, .set_remove => {
+                    const result = try self.combineSets(if (inst.op == .set_add) .set_union else .set_difference, s[inst.b].set.items.items, &.{s[inst.c]});
+                    self.store(&s[inst.a], .{ .set = result });
+                },
+                .set_to_list => self.store(&s[inst.a], .{ .list = try self.newList(&.{s[inst.b].set.items.items}, 0) }),
                 .set_union, .set_intersect, .set_difference => {
                     const result = try self.combineSets(inst.op, s[inst.b].set.items.items, s[inst.c].set.items.items);
                     self.store(&s[inst.a], .{ .set = result });

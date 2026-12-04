@@ -5720,3 +5720,23 @@ test "the verifier rejects host calls without complete failure spans" {
         try expectRejected(arena, changed.program(), "bad process.script_path result");
     }
 }
+
+test "the verifier rejects set updates with a mismatched item" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let values = set.from([\"a\"])\nlet number = 1\nlet added = values.add(\"b\")\n");
+    var forged = try Mutable.init(arena, program);
+    forged.code[forged.find(0, .set_add)].c = forged.code[forged.find(0, .const_int)].a;
+    try expectRejected(arena, forged.program(), "bad set update");
+
+    const conversion = try prepared(arena, "let values = set.from([\"a\"])\nlet full: NonEmpty[Str] = [\"b\"]\nlet list = values.to_list()\n");
+    var forged_list = try Mutable.init(arena, conversion);
+    const output = forged_list.code[forged_list.find(0, .set_to_list)].a + forged_list.functions[0].slots.start;
+    const view: ir.types.View = .{ .descs = conversion.types };
+    const nonempty = for (conversion.slot_types) |ty| {
+        if (view.desc(ty) == .nonempty) break ty;
+    } else return error.TestUnexpectedResult;
+    forged_list.slot_types[output] = nonempty;
+    try expectRejected(arena, forged_list.program(), "an operation cannot establish a NonEmpty value");
+}

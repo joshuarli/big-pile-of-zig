@@ -186,6 +186,9 @@ pub const Builtin = enum {
     str_parse_int,
     str_parse_uint,
     list_len,
+    set_add,
+    set_remove,
+    set_to_list,
     list_join,
     list_push,
     list_extend,
@@ -9577,6 +9580,7 @@ const Checker = struct {
                 try self.err("check.named-arg", message, m.named[0].span, message);
                 return .poison;
             }
+            if (self.facts.table.desc(receiver) == .set and isSetMethod(m.name)) return self.setMethodType(e, m, receiver);
             if (self.isList(receiver) and !self.facts.table.isOpen(receiver) and !propagated and std.mem.eql(u8, m.name, "push") and
                 m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "item"))
             {
@@ -10001,6 +10005,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .map_len;
             return .int;
         }
+        if (self.facts.table.desc(receiver) == .set and isSetMethod(m.name)) return self.setMethodType(e, m, receiver);
         if (self.isList(receiver)) {
             if (std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
             if (std.mem.eql(u8, m.name, "push") and !propagated and m.args.len == 1) {
@@ -10115,6 +10120,51 @@ const Checker = struct {
         }
         self.facts.builtins[e.id] = ReceiverMethod.find.builtin();
         return self.facts.table.optional(self.arena, .int);
+    }
+
+    fn isSetMethod(name: []const u8) bool {
+        return std.mem.eql(u8, name, "len") or std.mem.eql(u8, name, "is_empty") or std.mem.eql(u8, name, "add") or std.mem.eql(u8, name, "remove") or std.mem.eql(u8, name, "to_list");
+    }
+
+    fn setMethodType(self: *Checker, expression: *const ast.Expr, method: anytype, receiver: Type) error{OutOfMemory}!Type {
+        const updates = std.mem.eql(u8, method.name, "add") or std.mem.eql(u8, method.name, "remove");
+        const item = self.facts.table.desc(receiver).set;
+        var argument: ?*const ast.Expr = null;
+        var invalid = false;
+        for (method.args, 0..) |arg, i| {
+            if (updates and i == 0) {
+                argument = arg;
+                try self.checkConvertedArgument(arg, item, .expression);
+            } else {
+                _ = try self.checkExpr(arg);
+                try self.err("check.arity", "too many positional arguments", arg.span, "too many positional arguments");
+                invalid = true;
+            }
+        }
+        for (method.named) |arg| {
+            if (!updates or !std.mem.eql(u8, arg.name, "item")) {
+                _ = try self.checkExpr(arg.value);
+                const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
+                try self.err(if (updates) "check.named-arg" else "check.arity", message, arg.span, message);
+                invalid = true;
+            } else if (argument != null) {
+                _ = try self.checkExpr(arg.value);
+                try self.err("check.arity", "parameter `item` supplied more than once", arg.span, "parameter `item` supplied more than once");
+                invalid = true;
+            } else {
+                argument = arg.value;
+                try self.checkConvertedArgument(arg.value, item, .expression);
+            }
+        }
+        if (updates and argument == null and !invalid) {
+            try self.err("check.arity", "missing required parameter `item`", expression.span, "missing required parameter `item`");
+            return .poison;
+        }
+        if (invalid) return .poison;
+        self.facts.builtins[expression.id] = if (std.mem.eql(u8, method.name, "add")) .set_add else if (std.mem.eql(u8, method.name, "remove")) .set_remove else if (std.mem.eql(u8, method.name, "to_list")) .set_to_list else if (std.mem.eql(u8, method.name, "is_empty")) .list_is_empty else .list_len;
+        if (updates) return receiver;
+        if (std.mem.eql(u8, method.name, "to_list")) return self.facts.table.list(self.arena, item);
+        return if (std.mem.eql(u8, method.name, "is_empty")) .bool else .int;
     }
 
     fn listPushType(self: *Checker, expression: *const ast.Expr, argument: *const ast.Expr, receiver: Type) error{OutOfMemory}!Type {
@@ -11238,6 +11288,11 @@ const Checker = struct {
         }
         const ty = try self.methodType(inner, inner.kind.method, true, expected);
         self.facts.types[inner.id] = ty;
+        if (ty != .poison and isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) {
+            const message = "`?` can be applied only to Result values";
+            try self.err("check.try-result", message, e.span, message);
+            return .poison;
+        }
         if (self.facts.builtins[inner.id] == .module_load or self.facts.builtins[inner.id] == .module_check) {
             return self.checkPropagationType(ty, e.span);
         }
