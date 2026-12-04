@@ -5435,7 +5435,7 @@ const Checker = struct {
                     }
                     continue;
                 }
-                const candidate = if (ty != ret) switch (self.facts.table.desc(ret)) {
+                const candidate = if (!self.isResultType(ty)) switch (self.facts.table.desc(ret)) {
                     .result => |item| item,
                     .typed_result => |result| result.item,
                     else => ret,
@@ -5532,6 +5532,13 @@ const Checker = struct {
             try self.checkStmt(stmt);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
         }
+    }
+
+    fn isResultType(self: *Checker, ty: Type) bool {
+        return switch (self.facts.table.desc(ty)) {
+            .result, .typed_result => true,
+            else => false,
+        };
     }
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
@@ -6295,7 +6302,7 @@ const Checker = struct {
                     if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(ty, stmt.span, true);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
-                    const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and ty != self.ctx.ret) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
+                    const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and !self.isResultType(ty)) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const actual = try self.pathLiteralAs(v, ty, candidate);
                     const expected = if (candidate != self.ctx.ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate)) self.ctx.ret else candidate;
                     if (self.facts.table.isOpen(actual)) {
