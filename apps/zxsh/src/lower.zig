@@ -3547,7 +3547,17 @@ const Lowerer = struct {
             .is_type => |x| {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
-                if (self.facts.tested_error_variants.get(e.id)) |variant| {
+                if (self.facts.tested_error_facets.get(e.id)) |variants| {
+                    try self.emit(.{ .op = .const_bool, .a = dst, .b = 0 });
+                    for (variants) |variant| {
+                        const matches = try self.temp(.bool);
+                        try self.emit(.{ .op = .is_error_variant, .a = matches, .b = value, .c = variant });
+                        const branch = self.here();
+                        try self.emit(.{ .op = .branch, .a = matches, .b = branch + 1 });
+                        try self.emit(.{ .op = .const_bool, .a = dst, .b = 1 });
+                        self.body.items[branch].c = self.here();
+                    }
+                } else if (self.facts.tested_error_variants.get(e.id)) |variant| {
                     try self.emit(.{ .op = .is_result_error_variant, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]), .d = variant });
                 } else try self.emit(.{ .op = .is_type, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]) });
                 return dst;
@@ -4998,12 +5008,13 @@ const Lowerer = struct {
         var emitted_skips: usize = 0;
         for (match.arms, 0..) |*arm, index| {
             const variant = self.facts.scalar_match_variants.get(arm);
-            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null) and (dst == ir.none or index + 1 < match.arms.len);
+            const facets = self.facts.scalar_error_facets.get(arm);
+            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null) and (dst == ir.none or index + 1 < match.arms.len);
             const branch: ?u32 = if (needs_test) test_patterns: {
-                const tests = try self.arena.alloc(u32, arm.alternatives.len + 1);
+                const tests = try self.arena.alloc(u32, if (facets) |items| items.len else arm.alternatives.len + 1);
                 for (tests, 0..) |*test_at, pattern_index| {
-                    const pattern = if (variant != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
-                    const error_variant = if (pattern) |value| self.facts.scalar_error_variants.get(value) else null;
+                    const pattern = if (variant != null or facets != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
+                    const error_variant = if (facets) |items| items[pattern_index] else if (pattern) |value| self.facts.scalar_error_variants.get(value) else null;
                     const ordinal = variant orelse (if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null) orelse error_variant;
                     if (ordinal != null and pattern != null and (pattern.?.kind == .call or pattern.?.kind == .method)) {
                         const args = if (pattern.?.kind == .call) pattern.?.kind.call.args else pattern.?.kind.method.args;
@@ -5084,7 +5095,7 @@ const Lowerer = struct {
         }
         if (dst == ir.none) {
             const catches_all = for (match.arms) |*arm| {
-                if (arm.guard == null and (arm.wildcard or (arm.pattern == null and self.facts.scalar_match_variants.get(arm) == null))) break true;
+                if (arm.guard == null and (arm.wildcard or (arm.pattern == null and arm.facet == null and self.facts.scalar_match_variants.get(arm) == null))) break true;
             } else false;
             if (!catches_all) try self.emit(.{ .op = .match_no_arm, .span = try self.span(expression.span) });
         }

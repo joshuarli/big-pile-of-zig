@@ -736,6 +736,7 @@ pub const Facts = struct {
     /// The member each `is` test checks for.
     tested: []Type,
     tested_error_variants: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    tested_error_facets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     /// How each call with named or defaulted arguments fills its
     /// parameters, by call expression id.
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
@@ -806,6 +807,7 @@ pub const Facts = struct {
     scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
+    scalar_error_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const u32) = .empty,
     scalar_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const ScalarPatternBinding) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
@@ -6178,6 +6180,16 @@ const Checker = struct {
                 if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
                 for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
             }
+            if (arm.facet) |facet_span| {
+                if (enum_desc != .error_family) return self.unsupportedTypeExpr(expression, "this match facet");
+                const name = self.source.slice(facet_span);
+                const variants = try self.errorFacetVariants(enum_desc.error_family, name);
+                if (variants.len == 0) return self.unsupportedTypeExpr(expression, "this match facet");
+                if (arm.guard == null) {
+                    for (variants) |index| covered[index] = true;
+                }
+                try self.facts.scalar_error_facets.put(self.arena, arm, variants);
+            }
             var enum_variant: ?u32 = null;
             if (arm.binding) |binding| {
                 if (enum_desc == .enumeration) {
@@ -6200,7 +6212,7 @@ const Checker = struct {
                     try self.facts.scalar_match_bindings.put(self.arena, arm, ref);
                 }
             }
-            if (arm.guard == null and (arm.wildcard or (arm.pattern == null and enum_variant == null))) has_else = true;
+            if (arm.guard == null and (arm.wildcard or (arm.pattern == null and enum_variant == null and arm.facet == null))) has_else = true;
             if (arm.guard) |guard| try self.checkArgAs(guard, .bool);
 
             const actual = try self.checkScalarMatchArm(arm.value, expected, success, statement);
@@ -6249,6 +6261,18 @@ const Checker = struct {
         const index = self.module_types[self.module].get(pattern.kind.field.target.kind.name) orelse return null;
         const ty = try self.resolveDecl(index, pattern.span);
         return if (self.facts.table.desc(ty) == .error_family) ty else null;
+    }
+
+    fn errorFacetVariants(self: *Checker, family: types.ErrorFamily, name: []const u8) error{OutOfMemory}![]const u32 {
+        var variants: std.ArrayList(u32) = .empty;
+        for (family.variants, 0..) |variant, index| {
+            for (variant.facets) |facet| {
+                if (!std.mem.eql(u8, name, facet)) continue;
+                try variants.append(self.arena, @intCast(index));
+                break;
+            }
+        }
+        return variants.toOwnedSlice(self.arena);
     }
 
     fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, pattern: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
@@ -8281,6 +8305,14 @@ const Checker = struct {
             },
             .is_type => |x| {
                 const value = try self.checkExpr(x.value);
+                const value_desc = self.facts.table.desc(value);
+                if (value_desc == .error_family and x.error_variant == null and x.ty.module == null) {
+                    const variants = try self.errorFacetVariants(value_desc.error_family, x.ty.name);
+                    if (variants.len != 0) {
+                        try self.facts.tested_error_facets.put(self.arena, e.id, variants);
+                        return .bool;
+                    }
+                }
                 const bare_variant = if (x.error_variant == null and self.facts.table.desc(value) == .failure and x.ty.module != null)
                     x.ty.name
                 else

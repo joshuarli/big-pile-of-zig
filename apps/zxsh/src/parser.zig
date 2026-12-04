@@ -1127,11 +1127,17 @@ const Parser = struct {
             var patterns: std.ArrayList(*ast.Expr) = .empty;
             var wildcard = false;
             var binding: ?ast.ErrorBinding = null;
+            var facet: ?Span = null;
             const current_else = self.isIdent("else");
             if (self.isIdent("else")) {
                 self.advance();
                 saw_else = true;
                 wildcard = true;
+            } else if (self.isIdent("is")) {
+                self.advance();
+                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match facet");
+                facet = self.tok.span;
+                self.advance();
             } else if (self.tok.tag == .ident and !eqlAny(self.text(self.tok.span), &.{ "true", "false", "null", "_" }) and blk: {
                 var probe = self.lex;
                 const next = probe.next().tag;
@@ -1169,7 +1175,7 @@ const Parser = struct {
             } else null;
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
-            try arms.append(self.arena, .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .guard = guard, .value = try self.parseMatchArm(context) });
+            try arms.append(self.arena, .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .facet = facet, .guard = guard, .value = try self.parseMatchArm(context) });
             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
             self.skipTerminators();
         }
