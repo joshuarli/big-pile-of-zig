@@ -368,6 +368,8 @@ pub const FuncInfo = struct {
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
     empty_return_item: ?Type = null,
     empty_return_map: ?Type = null,
+    dynamic_push_items: std.ArrayList(Type) = .empty,
+    dynamic_push_projections: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     empty_list_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     guard_requirements: std.ArrayList(GuardRequirement) = .empty,
@@ -2990,6 +2992,12 @@ const Checker = struct {
             try self.diags.add(.{ .code = "check.dynamic-boundary", .message = message, .span = span, .label = message, .help = try self.diags.fmt("validate the dynamic value as {s} -> .require()?", .{name}) });
             return;
         }
+        if (view.isList(expected) and view.isList(found) and view.isRecord(view.item(expected)) and
+            (view.item(found) == .any or (view.isRecord(view.item(found)) and containsAny(self.facts.table, view.item(found), 0)))) {
+            const actual = if (view.item(found) == .any) "Any" else "Record";
+            const message = try self.diags.fmt("unchecked List[{s}] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern", .{actual});
+            return self.err("check.dynamic-boundary", message, span, message);
+        }
         if (view.isRecord(expected) and view.isRecord(found) and containsAny(self.facts.table, found, 0)) {
             const message = "unchecked Record cannot establish Record; validate with `.require(Type)` or use a checked type pattern";
             return self.err("check.dynamic-boundary", message, span, message);
@@ -5030,6 +5038,19 @@ const Checker = struct {
     }
 
     fn checkEmptyListInitializers(self: *Checker, info: *FuncInfo, projections: []const infer.Solver.Projection) error{OutOfMemory}!void {
+        for (info.dynamic_push_items.items) |item| {
+            const resolved = try self.solver.substitute(item, &.{}, &.{});
+            if (!self.facts.table.isOpen(resolved) and resolved != .any and !self.diags.has()) try self.compactGroundFailure();
+        }
+        for (info.dynamic_push_projections.items) |selection| {
+            const resolved = try self.solver.substitute(selection.item, &.{}, &.{});
+            if (self.facts.table.isOpen(resolved)) {
+                try self.unsupported(selection.span, "field access on an unresolved list item");
+            } else if (resolved == .any) {
+                const message = "unchecked Any used as a field receiver must be validated; validate with `.require(Type)` or use a checked type pattern";
+                try self.err("check.dynamic-boundary", message, selection.span, message);
+            }
+        }
         if (info.empty_list_initializers.items.len == 0) return;
         var anchored: std.ArrayList(Type) = .empty;
         for (info.params) |parameter| try self.solver.collect(parameter, &anchored);
@@ -5973,6 +5994,14 @@ const Checker = struct {
                     const updated = unparen(a.value);
                     if (a.op == .set and binding.ref == .local and updated.kind == .record_spread and value_ty == binding.ty and updated.kind.record_spread.len != 0 and updated.kind.record_spread[0] == .spread) {
                         const source = unparen(updated.kind.record_spread[0].spread.value);
+                        if (source.kind == .name and std.meta.eql(self.facts.refs[source.id], binding.ref)) {
+                            self.invalidate(binding.ref);
+                            try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                            return;
+                        }
+                    }
+                    if (a.op == .set and updated.kind == .method and value_ty == binding.ty and self.facts.inferred_methods.get(updated.id) == .list_push) {
+                        const source = unparen(updated.kind.method.receiver);
                         if (source.kind == .name and std.meta.eql(self.facts.refs[source.id], binding.ref)) {
                             self.invalidate(binding.ref);
                             try self.facts.bindings.put(self.arena, stmt, binding.ref);
@@ -8867,6 +8896,13 @@ const Checker = struct {
                             return ty;
                         }
                     }
+                    if (self.ctx.func) |function| {
+                        const info = &self.facts.funcs[function];
+                        if (std.mem.indexOfScalar(Type, info.dynamic_push_items.items, target) != null) {
+                            try info.dynamic_push_projections.append(self.arena, .{ .item = target, .span = f.target.span });
+                            return self.solver.fresh(e.span);
+                        }
+                    }
                     try self.unsupported(f.target.span, "field access on an inferred type");
                     return .poison;
                 }
@@ -11449,10 +11485,22 @@ const Checker = struct {
                 }
             }
         }
-        if (self.isList(receiver) and self.facts.table.isOpen(receiver) and std.mem.eql(u8, m.name, "extend") and m.args.len == 1 and m.named.len == 0 and !propagated) {
-            try self.checkConvertedArgument(m.args[0], receiver, .expression);
-            try self.facts.inferred_methods.put(self.arena, e.id, .list_extend);
-            return receiver;
+        if (self.isList(receiver) and self.facts.table.isOpen(receiver) and m.args.len == 1 and m.named.len == 0 and !propagated) {
+            const push = std.mem.eql(u8, m.name, "push");
+            if (push or std.mem.eql(u8, m.name, "extend")) {
+                if (push) {
+                    const item = self.itemOf(receiver);
+                    const actual = try self.checkExpr(m.args[0]);
+                    const open_initializer = if (self.ctx.func) |function| for (self.facts.funcs[function].empty_list_initializers.items) |initializer| {
+                        if (initializer.item == item) break true;
+                    } else false else false;
+                    if (open_initializer and actual == .any) {
+                        try self.facts.funcs[self.ctx.func.?].dynamic_push_items.append(self.arena, item);
+                    } else try self.unifyTypes(item, actual, m.args[0].span);
+                } else try self.checkConvertedArgument(m.args[0], receiver, .expression);
+                try self.facts.inferred_methods.put(self.arena, e.id, if (push) .list_push else .list_extend);
+                return receiver;
+            }
         }
         if (self.facts.table.isOpen(receiver) and !(self.isList(receiver) and std.mem.eql(u8, m.name, "len") and m.args.len == 0 and m.named.len == 0 and !propagated)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
