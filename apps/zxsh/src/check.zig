@@ -3233,7 +3233,7 @@ const Checker = struct {
     }
 
     fn recoveryBlockCallsProc(self: *Checker, block: *const ast.Block) bool {
-        return self.recoveryBlockCallsProcDepth(block, 0);
+        return self.recoveryBlockCallsProcDepth(block, 0, false);
     }
 
     fn recoveryFoldCallsProc(self: *Checker, block: *const ast.Block) bool {
@@ -3247,14 +3247,14 @@ const Checker = struct {
         return false;
     }
 
-    fn recoveryBlockCallsProcDepth(self: *Checker, block: *const ast.Block, depth: usize) bool {
+    fn recoveryBlockCallsProcDepth(self: *Checker, block: *const ast.Block, depth: usize, allow_sources: bool) bool {
         std.debug.assert(depth <= 64);
         if (depth == 64) return true;
         for (block.stmts) |stmt| switch (stmt.kind) {
             .expr => |value| if (self.callsProc(value)) return true,
             .let => |binding| if (self.callsProc(binding.value)) return true,
             .yield => |item| if (self.callsProc(item.value)) return true,
-            .@"for" => |loop| if (self.callsProc(loop.iterable) or self.recoveryBlockCallsProcDepth(loop.body, depth + 1)) return true,
+            .@"for" => |loop| if ((!allow_sources and self.callsProc(loop.iterable)) or self.recoveryBlockCallsProcDepth(loop.body, depth + 1, allow_sources)) return true,
             else => return true,
         };
         return false;
@@ -5156,8 +5156,9 @@ const Checker = struct {
         if (self.ctx.in_recovery) switch (stmt.kind) {
             .let, .assign, .assert, .expr => {},
             .deferred => {},
-            .command => if (!self.ctx.in_defer) return self.unsupported(stmt.span, "this statement in a try block"),
-            .@"for", .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
+            .command => |command| if (!self.ctx.in_defer and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
+            .@"for" => {},
+            .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
             else => return self.unsupported(stmt.span, "this statement in a try block"),
         };
         try self.checkStmtInner(stmt);
@@ -7387,6 +7388,7 @@ const Checker = struct {
     fn eagerRecoveryExpr(self: *Checker, e: *const ast.Expr) bool {
         return switch (e.kind) {
             .call, .@"try", .index, .field, .paren => true,
+            .collect => |body| !self.recoveryBlockCallsProcDepth(body, 0, true),
             .binary => |b| e.isEmptyListMembership() or (b.op.isSetSymbol() and
                 (self.eagerRecoveryExpr(b.lhs) or !self.callsProc(b.lhs)) and
                 (self.eagerRecoveryExpr(b.rhs) or !self.callsProc(b.rhs))),
@@ -13319,7 +13321,15 @@ const Checker = struct {
                 else => ty,
             };
             if (scalar == .bytes or scalar == .str) {
-                if (scalar != ty) try self.requirePropagation(iterable.span);
+                if (scalar != ty) {
+                    if (self.ctx.in_recovery) {
+                        switch (self.facts.table.desc(ty)) {
+                            .typed_result => |result| self.noteRecoveryFailure(result.failure),
+                            .result => self.ctx.recovery_broad = true,
+                            else => unreachable,
+                        }
+                    } else try self.requirePropagation(iterable.span);
+                }
                 return if (scalar == .bytes) .int else .str;
             }
         }

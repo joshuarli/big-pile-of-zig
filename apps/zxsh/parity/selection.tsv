@@ -2269,3 +2269,4 @@ local/nonempty-splice-generic-invalid	local:cases/nonempty-splice-generic-invali
 local/nonempty-splice-unproven	local:cases/nonempty-splice-unproven.xsh	[]
 local/record-spread-context-overwritten-invalid	local:cases/record-spread-context-overwritten-invalid.xsh	[]
 local/record-spread-context	local:cases/record-spread-context.xsh	[]
+local/scalar-recovery	local:cases/scalar-recovery.xsh	[]
