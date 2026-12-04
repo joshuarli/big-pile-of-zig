@@ -13504,7 +13504,7 @@ const Checker = struct {
                 return .bool;
             },
             .eq, .ne => {
-                if (view.resultPathEquality(lhs, rhs)) return .bool;
+                if (view.resultPathEquality(lhs, rhs) or view.resultOptionalTextEquality(lhs, rhs)) return .bool;
                 if (view.moduleCallableEquality(lhs, rhs)) return .bool;
                 if (((lhs == .any and view.containsTypedError(rhs)) or (rhs == .any and view.containsTypedError(lhs))) and view.supportsTypedErrorEquality(lhs) and view.supportsTypedErrorEquality(rhs)) return .bool;
                 if (view.isRecord(lhs) and view.isRecord(rhs) and lhs != rhs) {
@@ -13999,18 +13999,21 @@ const Checker = struct {
         const wanted_desc = self.facts.table.desc(wanted);
         const fresh_text_failure = freshTextErr(e) or if (std.mem.eql(u8, call.callee, "Err") and call.args.len == 1 and call.named.len == 0) text: {
             const argument = unparen(call.args[0]);
+            if (argument.kind == .field) break :text true;
             if (!std.mem.eql(u8, call.callee, "Err") or argument.kind != .name) break :text false;
             const binding = self.lookup(argument.kind.name) orelse break :text false;
-            break :text self.narrowed(binding) == .str;
+            const ty = self.narrowed(binding);
+            break :text ty == .str or self.facts.table.isOpen(ty) or (self.facts.table.view().isOptional(ty) and self.facts.table.view().present(ty) == .str);
         } else false;
         if (fresh_text_failure and result_expected != null and wanted_desc == .variable) {
             const payload = try self.checkExpr(call.args[0]);
-            if (payload == .str) {
+            if (payload == .str or self.facts.table.isOpen(payload) or (self.facts.table.view().isOptional(payload) and self.facts.table.view().present(payload) == .str)) {
                 const item = try self.solver.fresh(e.span);
                 try self.equality_result_holes.put(self.arena, item, {});
                 try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
                 return self.facts.table.typedResult(self.arena, item, payload);
             }
+            return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
         }
         if (std.mem.eql(u8, call.callee, "Err") and call.args.len == 1 and call.named.len == 1 and std.mem.eql(u8, call.named[0].name, "cause")) {
             if (wanted_desc != .result and wanted_desc != .typed_result) return self.unsupportedTypeExpr(e, "`Err` with cause without a result type");
@@ -15052,9 +15055,11 @@ const Checker = struct {
     fn resolveEqualityResultHole(self: *Checker, source: Type, target: Type, at: Span) error{OutOfMemory}!void {
         const a = self.facts.table.desc(source);
         const b = self.facts.table.desc(target);
-        if (a != .typed_result or b != .typed_result or a.typed_result.failure != b.typed_result.failure) return;
+        if (a != .typed_result or b != .typed_result) return;
+        if (a.typed_result.failure != b.typed_result.failure and !self.facts.table.isOpen(a.typed_result.failure) and
+            !(self.facts.table.view().present(a.typed_result.failure) == .str and self.facts.table.view().present(b.typed_result.failure) == .str)) return;
         const item = self.solver.resolve(a.typed_result.item);
-        if (!self.equality_result_holes.contains(item) or self.facts.table.isOpen(b.typed_result.item)) return;
+        if (!self.equality_result_holes.contains(item) or self.facts.table.isOpen(b.typed_result.item) or containsAny(self.facts.table, b.typed_result.item, 0)) return;
         try self.unifyTypes(item, b.typed_result.item, at);
     }
 
@@ -17632,7 +17637,7 @@ fn equalitySelection(table: types.Table, left: Type, right: Type) bool {
     if (table.isOpen(left) or table.isOpen(right) or left == .poison or right == .poison or containsAny(table, left, 0) or containsAny(table, right, 0)) return false;
     if (!view.supportsTypedErrorEquality(left) or !view.supportsTypedErrorEquality(right)) return false;
     if (left == .regex or right == .regex) return false;
-    return table.assignable(left, right) or table.assignable(right, left) or view.recordNumericEquality(left, right) or view.resultPathEquality(left, right);
+    return table.assignable(left, right) or table.assignable(right, left) or view.recordNumericEquality(left, right) or view.resultPathEquality(left, right) or view.resultOptionalTextEquality(left, right);
 }
 
 fn orderingOperand(ty: Type) bool {
