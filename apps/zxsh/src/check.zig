@@ -171,6 +171,7 @@ pub const Builtin = enum {
     indexed_closed_call,
     bytes_from_text,
     bytes_from_ints,
+    bytes_unpack_be,
     bytes_utf8,
     process_command,
     process_run,
@@ -11061,6 +11062,22 @@ const Checker = struct {
             try self.checkArgAs(argument, try self.facts.table.list(self.arena, .int));
             self.facts.builtins[e.id] = .bytes_from_ints;
             return self.facts.table.result(self.arena, .bytes);
+        }
+        if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "unpack_be")) {
+            var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
+            const params = [_]ast.Param{
+                .{ .name = "data", .span = e.span, .ty = null },
+                .{ .name = "width", .span = e.span, .ty = null },
+                .{ .name = "offset", .span = e.span, .ty = null, .default = &omitted },
+            };
+            const before = self.diags.items.items.len;
+            _ = try self.bindNamedArguments(e, &params, &.{ .bytes, .int, .uint }, .runtime, m.args, m.named);
+            for (self.diags.items.items[before..]) |*diagnostic| {
+                if (std.mem.eql(u8, diagnostic.code, "check.named-arg") and std.mem.startsWith(u8, diagnostic.message, "missing required parameter")) diagnostic.code = "check.arity";
+            }
+            if (self.diags.items.items.len != before) return .poison;
+            self.facts.builtins[e.id] = .bytes_unpack_be;
+            return self.facts.table.result(self.arena, .int);
         }
         if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "from_text") and m.args.len == 1 and m.named.len == 0 and !propagated) {
             try self.checkArgAs(m.args[0], .str);

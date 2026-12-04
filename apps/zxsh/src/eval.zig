@@ -4168,6 +4168,24 @@ const Machine = struct {
                     };
                     self.store(&s[inst.a], value);
                 },
+                .bytes_unpack_be => {
+                    const bytes = s[inst.b].bytes.bytes;
+                    const width = s[inst.c].int;
+                    const offset = if (inst.d == ir.none) 0 else s[inst.d].int;
+                    const value: Slot = unpack: {
+                        if (offset < 0) break :unpack try self.failureValue("offset cannot be negative", "bytes-unpack", inst.span);
+                        if (width != 1 and width != 2 and width != 4 and width != 8) break :unpack try self.failureValue("width must be 1, 2, 4, or 8", "bytes-unpack", inst.span);
+                        const start: usize = @intCast(offset);
+                        const count: usize = @intCast(width);
+                        if (start > bytes.len or count > bytes.len - start) break :unpack try self.failureValue("requested integer extends past end of byte data", "bytes-unpack", inst.span);
+                        var number: u64 = 0;
+                        for (bytes[start..][0..count]) |byte| number = (number << 8) | byte;
+                        break :unpack try self.successValue(.{ .int = @bitCast(number) });
+                    };
+                    // XSH locates an unpack failure at the `?` that propagates it.
+                    if (value == .result_fail) value.result_fail.origin = null;
+                    self.store(&s[inst.a], value);
+                },
                 .bytes_utf8 => {
                     const bytes = s[inst.b].bytes.bytes;
                     if (!std.unicode.utf8ValidateSlice(bytes)) {

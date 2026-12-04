@@ -2230,3 +2230,8 @@ local/scalar-match-binding-constant	local:cases/scalar-match-binding-constant.xs
 local/scalar-match-guarded-invalid	local:cases/scalar-match-guarded-invalid.xsh	[]
 local/scalar-match-guarded-pure-effect	local:cases/scalar-match-guarded-pure-effect.xsh	[]
 local/typed-unit-result-branches	local:cases/typed-unit-result-branches.xsh	[]
+local/bytes-unpack-be	local:cases/bytes-unpack-be.xsh	[]
+local/bytes-unpack-be-propagate	local:cases/bytes-unpack-be-propagate.xsh	[]
+xsh/frontend-indexed/indexed-execution	xsh:tests/fixtures/frontend-indexed/indexed-execution.xsh	[]
+local/bytes-unpack-be-delayed	local:cases/bytes-unpack-be-delayed.xsh	[]
+local/bytes-unpack-be-arity	local:cases/bytes-unpack-be-arity.xsh	[]

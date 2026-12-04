@@ -6265,3 +6265,31 @@ test "verifier rejects a forged callable list schema" {
     changed.code[changed.find(0, .any_require)].a = list;
     try expectRejected(arena, changed.program(), "bad Any requirement");
 }
+
+test "the verifier rejects invalid bytes unpack operands" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let result = bytes.unpack_be(b\"a\", 1, 0)\nlet later = 4\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const unpack = m.find(0, .bytes_unpack_be);
+        m.code[unpack].b = m.code[unpack].c;
+        try expectRejected(arena, m.program(), "bad bytes.unpack_be");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const unpack = m.find(0, .bytes_unpack_be);
+        m.code[unpack].d = m.code[unpack].b;
+        try expectRejected(arena, m.program(), "bad bytes.unpack_be");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const unpack = m.find(0, .bytes_unpack_be);
+        const later = for (m.code[unpack + 1 ..]) |instruction| {
+            if (instruction.op == .const_int) break instruction.a;
+        } else return error.TestUnexpectedResult;
+        m.code[unpack].d = later;
+        try expectRejected(arena, m.program(), "read before it is written");
+    }
+}
