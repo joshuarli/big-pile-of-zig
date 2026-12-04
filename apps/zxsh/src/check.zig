@@ -14415,6 +14415,15 @@ const Checker = struct {
                     if (operand.kind == .call) continue;
                     if (operand.kind == .@"try" and operand.kind.@"try".kind == .call) continue;
                 }
+                if (!yielded.splice and operand.kind == .call and self.facts.calls[operand.id] != no_call) {
+                    const call = operand.kind.call;
+                    const simple_args = for (call.args) |argument| {
+                        if (!streamSimpleExpr(argument, 0)) break false;
+                    } else for (call.named) |argument| {
+                        if (!streamSimpleExpr(argument.value, 0)) break false;
+                    } else true;
+                    if (simple_args) continue;
+                }
                 if (!streamSimpleExpr(yielded.value, 0)) {
                     try self.unsupported(part.span, "this stream yield");
                     return false;
@@ -14588,7 +14597,7 @@ const Checker = struct {
             const signature = try self.instantiateCallable(iterable, index, info, declared_item);
             break :blk .{ signature.params, signature.ret };
         };
-        _ = try self.bindNamedArguments(iterable, info.decl.params, parameters, .stream, call.args, call.named);
+        _ = try self.bindNamedArguments(iterable, info.decl.params, parameters, .{ .stream = info }, call.args, call.named);
         const plan = self.facts.call_plans.get(iterable.id) orelse return null;
         const limit = if (limited) source.kind.take_stream.limit else null;
         if (limit) |count| try self.checkArgAs(count, .int);
@@ -14602,7 +14611,7 @@ const Checker = struct {
         }
         const cursor = try self.facts.table.stream(self.arena, item);
         const next = try self.facts.table.optional(self.arena, item);
-        if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span } });
+        if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span, .expression = iterable.id, .source = iterable } });
         return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .named = call.named, .plan = plan, .application = if (info.scheme != null or (provisional and consumer == .delegate)) iterable.id else null, .limit = limit };
     }
 
@@ -18353,7 +18362,7 @@ const Checker = struct {
         e: *const ast.Expr,
         params: []const ast.Param,
         types_wanted: []const Type,
-        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, stream },
+        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, stream: FuncInfo },
         args: []const *ast.Expr,
         named: []const ast.NamedArg,
     ) error{OutOfMemory}!enum { checked, invalid } {
@@ -18441,6 +18450,10 @@ const Checker = struct {
                 };
                 plan[index] = .{ .positional = @intCast(pi) };
                 filled[index] = true;
+                if (defaults == .stream and try self.checkCallbackArgument(args[pi], types_wanted[index], defaults.stream, index)) {
+                    pi += 1;
+                    continue;
+                }
                 if (defaults == .runtime) {
                     try self.checkUintArgAs(args[pi], types_wanted[index]);
                 } else if (!try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span)) {
@@ -18470,6 +18483,10 @@ const Checker = struct {
             }
             plan[index] = .{ .named = @intCast(ni) };
             filled[index] = true;
+            if (defaults == .stream and try self.checkCallbackArgument(arg.value, types_wanted[index], defaults.stream, index)) {
+                ni += 1;
+                continue;
+            }
             const diagnostics_start = self.diags.items.items.len;
             if (defaults == .runtime) {
                 try self.checkUintArgAs(arg.value, types_wanted[index]);
