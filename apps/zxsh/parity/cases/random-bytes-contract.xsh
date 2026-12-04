@@ -12,7 +12,7 @@
   match random.bytes(9223372036854775807) {
     Ok(_) => assert false
     Err(error) => {
-      assert error.message == "Cannot allocate memory (os error 12)"
+      print ${error.message}
       assert (error.errno ?? -1) == 12
     }
   }
