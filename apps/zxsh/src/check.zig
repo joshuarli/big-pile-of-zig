@@ -1035,6 +1035,7 @@ const InferredReturnCandidate = struct {
 
 const RetryReturn = struct { record: ?Type, optional: ?Type };
 const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null };
+const ValueLoop = struct { ty: ?Type = null };
 
 const ExcludedEffect = struct { effect: ast.Effect, head: Span };
 const ExcludedCall = struct { call: ?@FieldType(EffectSite, "call") = null, effects: EffectSet = .empty, name: []const u8 = "", span: Span, bounds: []const ExcludedEffect };
@@ -1044,6 +1045,7 @@ const Context = struct {
     /// Inside a `test` body, where the `test` module's control helpers work.
     in_test: bool = false,
     excluded: []const ExcludedEffect = &.{},
+    value_loop: ?*ValueLoop = null,
     func: ?u32,
     ret: Type,
     inferred_ret: bool = false,
@@ -3259,6 +3261,7 @@ const Checker = struct {
             .@"for" => |f| &.{f.iterable},
             .@"with" => |w| &.{w.value},
             .@"return" => |v| &.{v},
+            .break_value => |v| &.{v},
             .@"fail" => |v| &.{v},
             .yield => |item| &.{item.value},
             .assert => |a| &.{ a.cond, a.message },
@@ -3301,7 +3304,7 @@ const Checker = struct {
             .paren, .@"try", .path_conversion, .text_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
-            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
+            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop => true,
             .fold_pipeline => |fold| !self.ctx.in_recovery or self.callsProc(fold.source) or self.callsProc(fold.initial) or self.recoveryFoldCallsProc(fold.body),
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
@@ -5422,7 +5425,7 @@ const Checker = struct {
             };
         }
         if (self.ctx.parallel_worker) switch (stmt.kind) {
-            .@"fail", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
+            .@"fail", .@"break", .break_value, .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
             else => {},
         };
         if (self.ctx.retry_attempt != null) switch (stmt.kind) {
@@ -5438,7 +5441,7 @@ const Checker = struct {
                     self.ctx.retry_attempt.?.returning = .{ .record = record, .optional = try self.facts.table.optional(self.arena, record) };
                 }
             },
-            .@"fail", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
+            .@"fail", .@"break", .break_value, .@"continue", .exit => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
@@ -5934,6 +5937,9 @@ const Checker = struct {
                 try self.condition(w.cond, "check.while-condition");
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
+                const saved_loop = self.ctx.value_loop;
+                self.ctx.value_loop = null;
+                defer self.ctx.value_loop = saved_loop;
                 try self.checkBlockAssuming(w.body, w.cond, true, .other);
             },
             .@"with" => |w| {
@@ -5949,6 +5955,9 @@ const Checker = struct {
                 try self.checkBlock(w.body);
             },
             .@"for" => |f| {
+                const saved_loop = self.ctx.value_loop;
+                self.ctx.value_loop = null;
+                defer self.ctx.value_loop = saved_loop;
                 const empty_pipeline = f.pipeline and unparen(f.iterable).kind == .list and unparen(f.iterable).kind.list.len == 0;
                 const item = if (empty_pipeline) blk: {
                     const inferred = try self.solver.fresh(f.iterable.span);
@@ -6159,11 +6168,19 @@ const Checker = struct {
                 f.span.join(f.body.span),
                 "declarations are allowed only at the top level of a script or module",
             ),
+            .break_value => |value| {
+                if (self.ctx.in_defer) return self.unsupported(stmt.span, "control flow in a defer block");
+                const loop = self.ctx.value_loop orelse return self.unsupported(stmt.span, "a break value outside a value loop");
+                const ty = try self.checkValueExpression(value, .expression);
+                if (loop.ty) |expected| try self.unifyTypes(expected, ty, value.span) else loop.ty = ty;
+            },
             .@"break", .@"continue" => if (self.ctx.in_defer) try self.unsupported(stmt.span, "control flow in a defer block") else if (self.ctx.loops == 0) {
                 if (self.ctx.in_pipeline) {
                     const message = "loop control is valid only inside a loop in this callback";
                     try self.err("check.loop-control", message, stmt.span, message);
                 } else try self.unsupported(stmt.span, "`break` or `continue` outside a loop");
+            } else if (stmt.kind == .@"break") if (self.ctx.value_loop) |loop| {
+                if (loop.ty) |expected| try self.unifyTypes(expected, .unit, stmt.span) else loop.ty = .unit;
             },
             .use, .type_decl => try self.err(
                 "check.nested-declaration",
@@ -7200,7 +7217,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
                 if (try self.enumConstructor(call.callee, e.span)) |constructor| {
@@ -8655,6 +8672,23 @@ const Checker = struct {
                 const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
                 return self.blockValue(b, if (completion) .proc_completion else .expression);
             },
+            .value_loop => |body| {
+                var loop: ValueLoop = .{};
+                const saved = self.ctx.value_loop;
+                self.ctx.value_loop = &loop;
+                self.ctx.loops += 1;
+                defer {
+                    self.ctx.loops -= 1;
+                    self.ctx.value_loop = saved;
+                }
+                try self.invalidateForLoop(body);
+                try self.checkBlock(body);
+                if (loop.ty) |ty| {
+                    if (self.facts.table.isOpen(ty)) return self.unsupportedTypeExpr(e, "a value loop with an inferred break type");
+                    return ty;
+                }
+                return self.unsupportedTypeExpr(e, "a value loop without a break value");
+            },
             .take_stream => |take| {
                 const input = unparen(take.source);
                 const lazy = switch (input.kind) {
@@ -9103,6 +9137,9 @@ const Checker = struct {
         const outer_loops = self.ctx.loops;
         self.ctx.loops = 0;
         defer self.ctx.loops = outer_loops;
+        const outer_value_loop = self.ctx.value_loop;
+        self.ctx.value_loop = null;
+        defer self.ctx.value_loop = outer_value_loop;
         return self.blockValueExpected(body, .expression, expected);
     }
 
@@ -17791,7 +17828,7 @@ fn alwaysReturns(stmt: *const ast.Stmt) bool {
 fn diverges(block: *const ast.Block) bool {
     for (block.stmts) |stmt| {
         if (alwaysReturns(stmt)) return true;
-        if (stmt.kind == .@"break" or stmt.kind == .@"continue") return true;
+        if (stmt.kind == .@"break" or stmt.kind == .break_value or stmt.kind == .@"continue") return true;
     }
     return false;
 }

@@ -208,7 +208,7 @@ fn blockReturns(block: *const ast.Block) bool {
 fn blockTransfers(block: *const ast.Block) bool {
     if (blockReturns(block)) return true;
     for (block.stmts) |stmt| {
-        if (stmt.kind == .@"break" or stmt.kind == .@"continue") return true;
+        if (stmt.kind == .@"break" or stmt.kind == .break_value or stmt.kind == .@"continue") return true;
     }
     return false;
 }
@@ -244,6 +244,7 @@ const Loop = struct {
     breaks: std.ArrayList(u32) = .empty,
     continue_target: u32,
     cleanup_depth: u32,
+    value_slot: u32 = ir.none,
     /// `continue` in a `for` loop jumps to the counter increment, which is
     /// emitted after the body; its jumps are patched then.
     continues: std.ArrayList(u32) = .empty,
@@ -2845,6 +2846,14 @@ const Lowerer = struct {
                 try loop.breaks.append(self.arena, self.here());
                 try self.emit(.{ .op = .jump });
             },
+            .break_value => |value| {
+                const slot = try self.expr(value);
+                const loop = &self.loops.items[self.loops.items.len - 1];
+                if (loop.value_slot != ir.none) try self.copyInto(loop.value_slot, slot);
+                for (loop.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+                try loop.breaks.append(self.arena, self.here());
+                try self.emit(.{ .op = .jump });
+            },
             .@"continue" => {
                 const loop = &self.loops.items[self.loops.items.len - 1];
                 for (loop.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
@@ -4326,6 +4335,18 @@ const Lowerer = struct {
                 return dst;
             },
             .block => |b| return self.blockValue(b),
+            .value_loop => |body| {
+                const ty = self.typeOf(e);
+                const result = if (ty == .unit) ir.none else try self.temp(ty);
+                const top = self.here();
+                try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth, .value_slot = result });
+                try self.block(body);
+                try self.emit(.{ .op = .jump, .a = top });
+                const loop = self.loops.pop().?;
+                for (loop.breaks.items) |at| self.patchTarget(at, self.here());
+                for (loop.continues.items) |at| self.patchTarget(at, top);
+                return result;
+            },
             .error_context => |scope| return self.blockValueWithLabel(scope.body, try self.expr(scope.label)),
             .retry_delays => |retry| return self.retryDelays(e, retry.delays, retry.body),
             .recovery => |b| {
