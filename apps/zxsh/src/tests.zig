@@ -1774,6 +1774,21 @@ test "a dynamic cli descriptor in GNU mode stops as unsupported" {
     try testing.expect(std.mem.indexOf(u8, ran.stderr, "cli GNU mode is not supported by zxsh yet") != null);
 }
 
+test "cli calls release their records and failures on allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\const schema = {tag: "List[Str]", name: {kind: "Str", default: "x"}}
+        \\let full = cli.parse_full(["--tag", "a", "--tag", "b"], schema)?
+        \\assert full.values.tag == ["a", "b"]
+        \\let failed = cli.parse(["--nope"], schema)
+        \\test.error_kind(failed, "cli-parse")
+        \\
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "entry stream captures are refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
