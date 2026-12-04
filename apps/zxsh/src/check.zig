@@ -10024,7 +10024,7 @@ const Checker = struct {
         self.ctx.collect = &scope;
         defer self.ctx.collect = outer;
         try self.checkBlock(body);
-        if (scope.expected == null) try self.missing_collection_contracts.put(self.arena, e.id, {});
+        if (scope.expected == null and !body.comprehension) try self.missing_collection_contracts.put(self.arena, e.id, {});
         const item = scope.expected orelse scope.item orelse {
             if (scope.empty_splices.items.len != 0) {
                 try self.unsupported(e.span, "a collect block with only untyped empty list splices");

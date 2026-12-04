@@ -3670,6 +3670,7 @@ const Parser = struct {
             body.* = .{ .span = open.join(close), .stmts = try self.arena.dupe(*ast.Stmt, &.{stmt}) };
             inner = body;
         }
+        inner.comprehension = true;
         return self.newExpr(open.join(close), .{ .collect = inner });
     }
 
