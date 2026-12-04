@@ -459,7 +459,7 @@ const PipelineKeyDomain = enum { sort, count };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
-    kind: enum { equality, ordering, integer_add, generic_add, recursive_add, subtract, uint_div },
+    kind: enum { equality, ordering, integer_add, generic_add, recursive_add, subtract, uint_div, membership },
     left: Type,
     right: Type,
 };
@@ -14425,6 +14425,13 @@ const Checker = struct {
             }
         }
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
+            if (b.op.isMembership()) if (self.ctx.func) |function| {
+                const info = &self.facts.funcs[function];
+                if (info.signature == .active) {
+                    try info.operator_requirements.append(self.arena, .{ .binary = .{ .kind = .membership, .left = lhs, .right = rhs } });
+                    return .bool;
+                }
+            };
             if (b.op.isEquality() and (lhs == .null or rhs == .null)) return .bool;
             if (b.op == .fallback and self.facts.table.desc(lhs) == .variable) {
                 const constructor = unparen(b.rhs);
@@ -18716,6 +18723,32 @@ const Checker = struct {
         return false;
     }
 
+    fn checkMembershipRequirement(self: *Checker, needle: Type, container: Type, at: Span) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        const desc = view.desc(container);
+        const expected: ?Type = if (container == .str or container == .erased_record or view.isRecord(container)) .str else if (container == .bytes) .bytes else if (container == .env_path_list) .path else switch (desc) {
+            .list, .nonempty, .set => |item| item,
+            .map => |map| map.key,
+            else => null,
+        };
+        if (container == .path or container == .rel_path) {
+            if (needle == .str or needle == .path or needle == .rel_path) return true;
+        } else if (expected) |ty| {
+            if ((ty == .uint and needle == .int and desc == .map) or
+                (desc == .set and view.setMembershipFits(needle, ty)) or view.assignable(needle, ty)) return true;
+            const message = try self.diags.fmt("callable application requirement failed: operation requires {s}, found {s}", .{ try self.typeName(ty), try self.typeName(needle) });
+            try self.err("check.operator-type", message, at, message);
+            return false;
+        } else {
+            const message = try self.diags.fmt("callable application requirement failed: membership is not defined for {s} in {s}", .{ try self.typeName(needle), try self.typeName(container) });
+            try self.err("check.membership-type", message, at, message);
+            return false;
+        }
+        const message = try self.diags.fmt("callable application requirement failed: membership is not defined for {s} in {s}", .{ try self.typeName(needle), try self.typeName(container) });
+        try self.err("check.membership-type", message, at, message);
+        return false;
+    }
+
     fn checkBinaryRequirement(self: *Checker, requirement: BinaryRequirement, at: Span) error{OutOfMemory}!bool {
         const left = requirement.left;
         const right = requirement.right;
@@ -18723,7 +18756,9 @@ const Checker = struct {
             try self.unsupported(at, "inferred addition with UInt operands");
             return false;
         }
+        if (requirement.kind == .membership) return self.checkMembershipRequirement(left, right, at);
         const valid = switch (requirement.kind) {
+            .membership => unreachable,
             .integer_add => (left == .int or left == .uint) and (right == .int or right == .uint),
             .generic_add => left == right and (left == .int or left == .float or left == .str or left == .duration or self.facts.table.isList(left)),
             .uint_div => ((left == .int or left == .uint) and (right == .int or right == .uint)) or
@@ -18735,6 +18770,7 @@ const Checker = struct {
         };
         if (valid) return true;
         const message = switch (requirement.kind) {
+            .membership => unreachable,
             .ordering => try self.diags.fmt("callable application requirement failed: OrderingOperand does not support {s}", .{try self.typeName(left)}),
             .uint_div => if (left == .duration)
                 try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(left)})
