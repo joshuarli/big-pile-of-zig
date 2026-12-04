@@ -2303,6 +2303,20 @@ test "UInt error payloads convert checked integers and reject negatives" {
     try expectRefusedSource(arena_state.allocator(), "error F = Rejected(code: UInt)\nproc make() -> Result[Unit, F] { Err(F.Rejected(3)) }\nmatch make() { Err(F.Rejected {code: 3}) => print \"three\"; else => print \"other\" }\n");
 }
 
+test "constructor contexts add no diagnostics for an unknown schema argument" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const plain = try zxsh.prepare(state.allocator(), "unknown-argument.xsh", "type Box[T] = {value: T}\nlet a: Box[Nope] = 1\n", .run);
+    for ([_][]const u8{
+        "type Box[T] = {value: T}\nlet a: Box[Nope] = {value: 1}\n",
+        "type Box[T] = {value: T}\nlet a: Box[Nope] = Box(value: 1)\nlet b = a\n",
+    }) |source| {
+        const result = try zxsh.prepare(state.allocator(), "unknown-argument.xsh", source, .run);
+        try testing.expectEqual(plain.rejected.diagnostics.len, result.rejected.diagnostics.len);
+        for (result.rejected.diagnostics) |diagnostic| try testing.expectEqualStrings("check.unknown-type", diagnostic.code);
+    }
+}
+
 test "declared schema slots ground nested and receiver constructors" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

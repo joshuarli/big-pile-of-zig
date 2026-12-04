@@ -4067,6 +4067,8 @@ const Checker = struct {
         self.module = context.module;
         self.type_parameters = context.parameters;
         self.type_arguments = arguments;
+        const reported = self.diags.items.items.len;
+        defer self.diags.items.shrinkRetainingCapacity(reported);
         return self.resolveType(syntax);
     }
 
