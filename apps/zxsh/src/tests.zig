@@ -1032,6 +1032,42 @@ test "the verifier requires a lexical recovery for a recoverable unsigned key" {
     try expectRejected(arena, mutated.program(), "bad");
 }
 
+test "annotated empty collections reach a generic length" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure measure(items) { items.len() }
+        \\let counts: Map[Str, Int] = map.empty()
+        \\let names: Set[Str] = set.empty()
+        \\print ${measure(counts)} ${measure(names)} ${measure(set.from(["a"]))}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("0 0 1\n", ran.stdout);
+    try expectFirstCode(state.allocator(), "pure measure(items) { items.len() }\nlet v = measure(1)\n", "check.callable-mismatch");
+}
+
+test "block expressions in a try block assign in source order" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure ordered(container) {
+        \\  var visits = 0
+        \\  let result = try {
+        \\    let key = { visits += 1; -1 }
+        \\    key in { visits += 10; container }
+        \\  }
+        \\  match result { Ok(_) => visits; Err(_) => visits + 100 }
+        \\}
+        \\let signed: Map[Int, Int] = {[0]: 3}
+        \\let unsigned: Map[UInt, Int] = {[0]: 7}
+        \\print ${ordered(unsigned)} ${ordered(signed)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("101 11\n", ran.stdout);
+}
+
 test "module handles retain their verified contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

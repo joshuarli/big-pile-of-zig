@@ -509,7 +509,7 @@ const ReceiverMethod = enum {
             .find => receiver == .str,
             .byte_len => receiver == .str,
             .len => receiver == .bytes or switch (table.desc(receiver)) {
-                .list, .nonempty, .map => true,
+                .list, .nonempty, .map, .set => true,
                 else => false,
             },
             .is_empty => receiver == .str or receiver == .bytes or switch (table.desc(receiver)) {
@@ -3494,8 +3494,9 @@ const Checker = struct {
             .if_expr => |branch| self.callsProc(branch.cond) or self.recoveryBlockCallsProc(branch.then) or self.recoveryBlockCallsProc(branch.otherwise),
             .collect => |body| self.recoveryBlockCallsProc(body),
             .map_collect => |rows| self.callsProc(rows),
+            .block => |body| self.recoveryBlockCallsProc(body),
             // Other block forms retain the conservative answer.
-            .if_let_expr, .block, .error_context, .recovery, .retry_delays => true,
+            .if_let_expr, .error_context, .recovery, .retry_delays => true,
             .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
@@ -3521,6 +3522,7 @@ const Checker = struct {
         for (block.stmts) |stmt| switch (stmt.kind) {
             .expr => |value| if (self.callsProc(value)) return true,
             .let => |binding| if (self.callsProc(binding.value)) return true,
+            .assign => |assignment| if ((assignment.target != null and self.callsProc(assignment.target.?)) or self.callsProc(assignment.value)) return true,
             .yield => |item| if (self.callsProc(item.value)) return true,
             .@"for" => |loop| if ((!allow_sources and self.callsProc(loop.iterable)) or self.recoveryBlockCallsProcDepth(loop.body, depth + 1, allow_sources)) return true,
             else => return true,
@@ -5981,7 +5983,7 @@ const Checker = struct {
                     break :blk self.facts.table.view().isRecord(wanted) or self.facts.table.desc(wanted) == .map;
                 } else false;
                 const context_value = pure_context or context_call or result_context or record_spread_context or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
-                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value);
+                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
                 var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
                 if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
                     early = self.ctx.sorted_initializer.?.list;
@@ -13515,6 +13517,16 @@ const Checker = struct {
         return .poison;
     }
 
+    fn rewrappedFailure(self: *Checker, argument: *const ast.Expr) bool {
+        const value = unparen(argument);
+        if (value.kind != .call or !std.mem.eql(u8, value.kind.call.callee, "Err")) return false;
+        const call = value.kind.call;
+        if (call.args.len != 1 or call.named.len != 0 or call.args[0].kind != .name) return false;
+        const binding = self.lookup(call.args[0].kind.name) orelse return false;
+        const desc = self.facts.table.desc(binding.ty);
+        return desc == .failure or desc == .error_family;
+    }
+
     fn testAssertionType(self: *Checker, e: *const ast.Expr, m: anytype, builtin: Builtin) error{OutOfMemory}!Type {
         const names: [3][]const u8 = if (builtin == .test_error_kind) .{ "value", "kind", "message" } else .{ "left", "right", "message" };
         var values: [3]?*const ast.Expr = @splat(null);
@@ -13546,7 +13558,9 @@ const Checker = struct {
                 invalid = true;
             } else {
                 values[index] = arg;
-                if (index == 0 or (index == 1 and builtin != .test_error_kind)) _ = try self.checkExpr(arg) else try self.checkArgAs(arg, .str);
+                if (index == 0 and builtin == .test_error_kind and self.rewrappedFailure(arg)) {
+                    _ = try self.checkExprExpected(arg, try self.facts.table.result(self.arena, .unit));
+                } else if (index == 0 or (index == 1 and builtin != .test_error_kind)) _ = try self.checkExpr(arg) else try self.checkArgAs(arg, .str);
             }
             if (positional) pi += 1 else ni += 1;
         }
@@ -20198,6 +20212,11 @@ fn setConstructor(expression: *const ast.Expr) ?SetConstructor {
     if (std.mem.eql(u8, method.name, "empty") and method.args.len == 0) return .empty;
     if (std.mem.eql(u8, method.name, "from") and method.args.len == 1) return .from;
     return null;
+}
+
+fn emptyMapValue(e: *const ast.Expr) bool {
+    const value = unparen(e);
+    return value.kind == .method and isEmptyMapCall(value.kind.method);
 }
 
 fn isEmptyMapCall(method: anytype) bool {
