@@ -4078,7 +4078,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .fs_cwd, .a = dst });
                     return dst;
                 }
-                if (self.facts.builtins[e.id] == .set_empty) {
+                if ((self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id]) == .set_empty) {
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .set_empty, .a = dst });
                     return dst;

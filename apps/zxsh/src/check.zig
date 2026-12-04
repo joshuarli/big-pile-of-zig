@@ -1056,7 +1056,6 @@ const Binding = struct {
     false_proofs: []Narrowing = &.{},
     exported: bool = false,
     missing_collection_contract: bool = false,
-    empty_set_diagnostic: ?usize = null,
     unproduced_pipeline_list: bool = false,
     nonempty_list: bool = false,
     nonempty_from_mutable: bool = false,
@@ -1340,6 +1339,8 @@ const Checker = struct {
     validated_types: usize = types.first_compound,
     expression_depth: u32 = 0,
     return_expression: ?struct { id: u32, expected: Type } = null,
+    integer_accumulator_operand: ?u32 = null,
+    fallback_fixed_payloads: std.ArrayList(Span) = .empty,
     empty_map_expected: ?struct { id: u32, ty: Type } = null,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
@@ -5619,10 +5620,21 @@ const Checker = struct {
             }
             remaining.clearRetainingCapacity();
             try self.solver.collect(initializer.item, &remaining);
+            if (self.facts.table.desc(initializer.item) == .set) {
+                const element = self.solver.resolve(self.facts.table.desc(initializer.item).set);
+                const related = for (remaining.items) |variable| {
+                    if (std.mem.indexOfScalar(Type, anchored.items, variable) != null) break true;
+                } else false;
+                if (related or (!self.facts.table.isOpen(element) and element != .poison and !element.isSetItem())) {
+                    try self.unsupported(initializer.span, "inferring this set element type");
+                    info.ret = .poison;
+                    continue;
+                }
+            }
             for (remaining.items) |variable| {
                 if (std.mem.indexOfScalar(Type, anchored.items, variable) != null or
                     std.mem.indexOfScalar(Type, deferred.items, variable) != null) continue;
-                if (info.decl.kind == .@"test") {
+                if (info.decl.kind == .@"test" and self.facts.table.desc(initializer.item) != .set) {
                     const origin = self.solver.variables.items[self.facts.table.desc(variable).variable].origin;
                     try self.diags.add(.{
                         .code = "check.local-inference",
@@ -5643,6 +5655,16 @@ const Checker = struct {
         }
     }
 
+    fn localAlreadyRead(self: *const Checker, ref: Ref) bool {
+        const function = self.ctx.func orelse return true;
+        if (ref != .local) return true;
+        for (self.facts.funcs[function].expressions.items) |id| switch (self.facts.refs[id]) {
+            .local => |slot| if (slot == ref.local) return true,
+            else => {},
+        };
+        return false;
+    }
+
     fn unifyTypes(self: *Checker, expected: Type, found: Type, span: Span) error{OutOfMemory}!void {
         const result = try self.solver.unify(expected, found, span);
         if (result == .conflict) try self.reportInferenceConflict(result.conflict, span);
@@ -5652,6 +5674,9 @@ const Checker = struct {
         try self.inference_conflicts.append(self.arena, span);
         if (holdsFunction(self.facts.table, conflict.expected, .declaration) or holdsFunction(self.facts.table, conflict.found, .declaration)) {
             return self.unsupported(span, "a function value where another type is expected");
+        }
+        for (self.fallback_fixed_payloads.items) |fixed| {
+            if (std.meta.eql(fixed, conflict.established)) return self.unsupported(span, "a later store disagreeing with a `??` default on an inferred local");
         }
         const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(conflict.expected), try self.typeName(conflict.found) });
         const secondary = try self.arena.dupe(diag.Secondary, &.{
@@ -6367,6 +6392,7 @@ const Checker = struct {
                 } else false;
                 const context_value = pure_context or context_call or result_context or record_spread_context or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value);
+                var empty_set = false;
                 var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
                 if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
                     early = self.ctx.sorted_initializer.?.list;
@@ -6381,6 +6407,13 @@ const Checker = struct {
                             early = try self.listOf(item);
                         }
                     }
+                } else if (l.ty == null and l.name != null and l.mutable and setConstructor(l.value) == .empty and self.lookup("set") == null and !self.module_types[self.module].contains("set")) {
+                    if (self.ctx.func) |function| if (!self.ctx.in_default) {
+                        const set = try self.facts.table.set(self.arena, try self.solver.fresh(l.value.span));
+                        try self.facts.funcs[function].empty_collection_initializers.append(self.arena, .{ .item = set, .span = l.value.span });
+                        early = set;
+                        empty_set = true;
+                    };
                 }
                 if (l.ty == null and l.name != null and l.value.kind == .method and isEmptyMapCall(l.value.kind.method) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
                     if (self.ctx.func) |function| {
@@ -6396,7 +6429,7 @@ const Checker = struct {
                 }
                 if (l.ty) |annotation| try self.provideSchemaContext(l.value, try self.annotationContext(annotation, self.module));
                 if (l.ty == null and early == null) early = try self.selectedCallable(l.value);
-                self.list_expected = if (context_value) null else early;
+                self.list_expected = if (context_value and !empty_set) null else early;
                 if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = early;
                 const diagnostics_start = self.diags.items.items.len;
                 const inference_start = self.inference_conflicts.items.len;
@@ -6524,10 +6557,6 @@ const Checker = struct {
                         try self.factsOf(l.value, true, &proofs);
                         try self.factsOf(l.value, false, &false_proofs);
                     }
-                    const empty_set_diagnostic = if (l.ty == null and ty == .poison)
-                        self.emptySetDiagnostic(l.value, l.mutable, diagnostics_start)
-                    else
-                        null;
                     const ref = try self.declare(name, ty, l.mutable, stmt.span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
@@ -6536,7 +6565,6 @@ const Checker = struct {
                     binding.unit_data = ty == .unit and l.ty != null;
                     binding.known_nonerror_scalar = !l.mutable and self.knownNonerrorScalar(l.value);
                     binding.unknown = l.ty == null and self.unknown_expressions.contains(unparen(l.value).id);
-                    binding.empty_set_diagnostic = empty_set_diagnostic;
                     binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
                     binding.nonempty_list = nonempty_list;
                     if (self.facts.table.desc(ty) == .nonempty and unparen(l.value).kind == .name) {
@@ -6604,6 +6632,9 @@ const Checker = struct {
                     const kind = unparen(a.value).kind;
                     if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and self.isList(ty)) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
                 }
+                const saved_accumulator_operand = self.integer_accumulator_operand;
+                defer self.integer_accumulator_operand = saved_accumulator_operand;
+                if (a.op != .set and target_type == .int) self.integer_accumulator_operand = unparen(a.value).id;
                 var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
                     const declared = target_type.?;
                     const resolved = try self.solver.substitute(declared, &.{}, &.{});
@@ -6631,7 +6662,10 @@ const Checker = struct {
                     if (value_ty != .null) {
                         const value = self.facts.table.view().present(value_ty);
                         if (value == .unit or self.facts.table.isOpen(value)) return self.unsupported(a.value.span, "this inferred nullable assignment");
-                        if (self.solver.resolve(payload) == .rel_path and value == .path) return self.unsupported(a.value.span, "widening an inferred relative path");
+                        if (self.solver.resolve(payload) == .rel_path and value == .path) {
+                            if (self.localAlreadyRead(binding.ref)) return self.unsupported(a.value.span, "widening an inferred relative path after it was read");
+                            self.solver.widen(payload, .path);
+                        }
                         if (!(self.solver.resolve(payload) == .path and value == .rel_path)) {
                             const reported = self.diags.items.items.len;
                             try self.unifyTypes(payload, value, a.value.span);
@@ -6687,7 +6721,8 @@ const Checker = struct {
                         const info = &self.facts.funcs[function];
                         break :item info.signature == .active and self.sameIndexedLoopItem(info, binding.ty, value_ty);
                     } else false;
-                    if (!list_append and !same_item) {
+                    const set_replacement = a.op == .set and binding.ref == .local and self.facts.table.desc(binding.ty) == .set and self.facts.table.desc(value_ty) == .set;
+                    if (!list_append and !same_item and !set_replacement) {
                         self.invalidate(binding.ref);
                         return self.unsupported(stmt.span, "a var store involving an inferred type");
                     }
@@ -12757,9 +12792,6 @@ const Checker = struct {
             try self.unknown_expressions.put(self.arena, e.id, {});
             return .poison;
         }
-        if (receiver == .poison and (std.mem.eql(u8, m.name, "add") or std.mem.eql(u8, m.name, "remove"))) {
-            self.refuseMutableEmptySetInference(m.receiver);
-        }
         if (m.pipeline_count and !self.isList(receiver)) {
             if (receiver == .poison) return .poison;
             if (self.facts.table.isOpen(receiver) or self.facts.table.desc(receiver) == .stream) return self.unsupportedTypeExpr(e, "pipeline count on this input");
@@ -12908,6 +12940,7 @@ const Checker = struct {
                 }
             }
         }
+        if (!propagated and self.facts.table.isOpen(receiver) and self.facts.table.desc(receiver) == .set and isSetMethod(m.name)) return self.setMethodType(e, m, receiver);
         if (self.facts.table.isOpen(receiver) and !((self.isList(receiver) or self.facts.table.desc(receiver) == .map) and std.mem.eql(u8, m.name, "len") and m.args.len == 0 and m.named.len == 0 and !propagated)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -13326,13 +13359,13 @@ const Checker = struct {
 
     fn setMethodType(self: *Checker, expression: *const ast.Expr, method: anytype, receiver: Type) error{OutOfMemory}!Type {
         const updates = std.mem.eql(u8, method.name, "add") or std.mem.eql(u8, method.name, "remove");
-        const item = self.facts.table.desc(receiver).set;
+        const item = self.solver.resolve(self.facts.table.desc(receiver).set);
         var argument: ?*const ast.Expr = null;
         var invalid = false;
         for (method.args, 0..) |arg, i| {
             if (updates and i == 0) {
                 argument = arg;
-                try self.checkConvertedArgument(arg, item, .expression);
+                try self.checkSetElement(arg, item);
             } else {
                 _ = try self.checkExpr(arg);
                 try self.err("check.arity", "too many positional arguments", arg.span, "too many positional arguments");
@@ -13351,7 +13384,7 @@ const Checker = struct {
                 invalid = true;
             } else {
                 argument = arg.value;
-                try self.checkConvertedArgument(arg.value, item, .expression);
+                try self.checkSetElement(arg.value, item);
             }
         }
         if (updates and argument == null and !invalid) {
@@ -13359,10 +13392,29 @@ const Checker = struct {
             return .poison;
         }
         if (invalid) return .poison;
-        self.facts.builtins[expression.id] = if (std.mem.eql(u8, method.name, "add")) .set_add else if (std.mem.eql(u8, method.name, "remove")) .set_remove else if (std.mem.eql(u8, method.name, "to_list")) .set_to_list else if (std.mem.eql(u8, method.name, "is_empty")) .list_is_empty else .list_len;
-        if (updates) return receiver;
-        if (std.mem.eql(u8, method.name, "to_list")) return self.facts.table.list(self.arena, item);
-        return if (std.mem.eql(u8, method.name, "is_empty")) .bool else .int;
+        const builtin: Builtin = if (std.mem.eql(u8, method.name, "add")) .set_add else if (std.mem.eql(u8, method.name, "remove")) .set_remove else if (std.mem.eql(u8, method.name, "to_list")) .set_to_list else if (std.mem.eql(u8, method.name, "is_empty")) .list_is_empty else .list_len;
+        const output: Type = if (updates)
+            receiver
+        else if (builtin == .set_to_list)
+            try self.facts.table.list(self.arena, item)
+        else if (builtin == .list_is_empty) .bool else .int;
+        const resolved = try self.solver.substitute(output, &.{}, &.{});
+        try self.recordSetBuiltin(expression.id, builtin, resolved);
+        return resolved;
+    }
+
+    fn recordSetBuiltin(self: *Checker, expression: u32, builtin: Builtin, output: Type) error{OutOfMemory}!void {
+        if (self.facts.table.isOpen(output)) {
+            try self.facts.inferred_methods.put(self.arena, expression, builtin);
+        } else self.facts.builtins[expression] = builtin;
+    }
+
+    fn checkSetElement(self: *Checker, argument: *const ast.Expr, item: Type) error{OutOfMemory}!void {
+        if (self.facts.table.desc(item) != .variable) return self.checkConvertedArgument(argument, item, .expression);
+        const found = try self.checkExpr(argument);
+        if (found == .poison) return;
+        if (!self.facts.table.isOpen(found) and !found.isSetItem()) return self.rejectSetElement(found, argument.span);
+        try self.unifyTypes(item, found, argument.span);
     }
 
     fn listPushType(self: *Checker, expression: *const ast.Expr, argument: *const ast.Expr, receiver: Type) error{OutOfMemory}!Type {
@@ -14136,8 +14188,9 @@ const Checker = struct {
                     });
                     return .poison;
                 };
-                self.facts.builtins[e.id] = .set_empty;
-                return self.facts.table.set(self.arena, item);
+                const empty = try self.facts.table.set(self.arena, item);
+                try self.recordSetBuiltin(e.id, .set_empty, empty);
+                return empty;
             }
             const argument = unparen(m.args[0]);
             if (expected) |item| {
@@ -14152,7 +14205,9 @@ const Checker = struct {
             }
             const item = self.itemOf(input);
             if (expected) |want| {
-                if (item != want) {
+                if (self.facts.table.isOpen(want)) {
+                    try self.unifyTypes(want, item, argument.span);
+                } else if (item != want) {
                     try self.mismatch(argument.span, (try self.listOf(want)).?, input);
                     return .poison;
                 }
@@ -15502,33 +15557,6 @@ const Checker = struct {
         };
     }
 
-    fn emptySetDiagnostic(self: *Checker, expression: *const ast.Expr, mutable: bool, diagnostics_start: usize) ?usize {
-        const source = unparen(expression);
-        if (source.kind == .name) {
-            const binding = self.lookup(source.kind.name) orelse return null;
-            return binding.empty_set_diagnostic;
-        }
-        if (!mutable or self.ctx.func == null or setConstructor(source) != .empty) return null;
-        for (self.diags.items.items[diagnostics_start..], diagnostics_start..) |diagnostic, index| {
-            if (diagnostic.span.start == source.span.start and diagnostic.span.end == source.span.end and
-                std.mem.eql(u8, diagnostic.code, "check.local-inference")) return index;
-        }
-        return null;
-    }
-
-    fn refuseMutableEmptySetInference(self: *Checker, expression: *const ast.Expr) void {
-        const source = unparen(expression);
-        if (source.kind != .name) return;
-        const binding = self.lookup(source.kind.name) orelse return;
-        const index = binding.empty_set_diagnostic orelse return;
-        const diagnostic = &self.diags.items.items[index];
-        // A Set update can supply the absent type. Keep the ordinary missing
-        // context diagnostic for bindings whose uses never supply that type.
-        diagnostic.code = "zxsh.unsupported";
-        diagnostic.message = "inferring the element type of a mutable empty set is not supported by zxsh yet";
-        diagnostic.label = "unsupported";
-    }
-
     fn setContext(self: *Checker, expected: ?Type) ?Type {
         const want = expected orelse return null;
         const view = self.facts.table.view();
@@ -15689,7 +15717,11 @@ const Checker = struct {
         }
         lhs = try self.solver.substitute(lhs, &.{}, &.{});
         rhs = try self.solver.substitute(rhs, &.{}, &.{});
+        if (b.op.isMembership()) rhs = try self.solveMembershipElement(b.lhs, lhs, rhs);
         if (b.op.isSetSymbol() or (b.op == .sub and self.facts.table.desc(lhs) == .set)) {
+            if ((self.facts.table.desc(lhs) == .set and self.facts.table.isOpen(lhs)) or (self.facts.table.desc(rhs) == .set and self.facts.table.isOpen(rhs))) {
+                return self.unsupportedTypeExpr(e, try self.diags.fmt("`{s}` on an inferred type", .{b.op.text()}));
+            }
             const left_is_set = self.facts.table.desc(lhs) == .set;
             if (!left_is_set) {
                 try self.rejectSetOperand(b.op, lhs, b.lhs.span, true);
@@ -15713,6 +15745,18 @@ const Checker = struct {
                 }
             }
         }
+        if (b.op == .mul and self.integer_accumulator_operand == e.id) {
+            if (self.facts.table.desc(lhs) == .variable and rhs == .int) {
+                try self.unifyTypes(rhs, lhs, b.lhs.span);
+                lhs = .int;
+                self.facts.types[b.lhs.id] = .int;
+            } else if (self.facts.table.desc(rhs) == .variable and lhs == .int) {
+                try self.unifyTypes(lhs, rhs, b.rhs.span);
+                rhs = .int;
+                self.facts.types[b.rhs.id] = .int;
+            }
+        }
+        if (b.op == .fallback and try self.solveNullableFallback(b.lhs, rhs, b.rhs.span)) lhs = try self.solver.substitute(lhs, &.{}, &.{});
         if (b.op == .fallback) {
             const result = self.facts.table.desc(lhs);
             if (rhs == .bytes and result == .result and self.facts.table.isOpen(result.result) and
@@ -16049,6 +16093,33 @@ const Checker = struct {
                 return want;
             },
         }
+    }
+
+    fn solveNullableFallback(self: *Checker, value: *const ast.Expr, default: Type, span: Span) error{OutOfMemory}!bool {
+        const source = unparen(value);
+        if (source.kind != .name) return false;
+        const binding = self.lookup(source.kind.name) orelse return false;
+        const payload = binding.inferred_nullable_payload orelse return false;
+        if (self.facts.table.desc(self.solver.resolve(payload)) != .variable) return false;
+        switch (default) {
+            .int, .str, .bool, .float, .duration, .bytes => {},
+            else => return false,
+        }
+        try self.fallback_fixed_payloads.append(self.arena, span);
+        try self.unifyTypes(payload, default, span);
+        return true;
+    }
+
+    fn solveMembershipElement(self: *Checker, needle: *const ast.Expr, found: Type, container: Type) error{OutOfMemory}!Type {
+        const element = switch (self.facts.table.desc(container)) {
+            .list => |item| item,
+            .set => |item| item,
+            else => return container,
+        };
+        if (self.facts.table.desc(element) != .variable or self.facts.table.isOpen(found) or !found.isScalar() or found == .null or found == .unit) return container;
+        if (self.facts.table.desc(container) == .set and !found.isSetItem()) return container;
+        try self.unifyTypes(element, found, needle.span);
+        return self.solver.substitute(container, &.{}, &.{});
     }
 
     fn streamSimpleExpr(expr: *const ast.Expr, depth: usize) bool {
