@@ -2744,10 +2744,9 @@ const Lowerer = struct {
                         self.cleanup_depth += 1;
                         defer self.cleanup_depth -= 1;
                         const stream: check.BoundStream = switch (child) {
-                            .direct => |direct| .{
-                                .slot = try self.openStream(direct.stream, where),
-                                .cursor = direct.stream.cursor,
-                                .next = direct.stream.next,
+                            .direct => |direct| bind: {
+                                const source = instance.stream_sources.get(item.value.id) orelse direct.stream;
+                                break :bind .{ .slot = try self.openStream(source, where), .cursor = source.cursor, .next = source.next };
                             },
                             .bound => |bound| bind: {
                                 try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = where });

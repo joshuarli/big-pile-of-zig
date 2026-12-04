@@ -658,6 +658,8 @@ const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []
 const StreamCursor = struct {
     refs: u32,
     origin: u32,
+    /// Intrusive worklist link, used only once the last reference is released.
+    release_next: ?*StreamCursor = null,
     remaining: ?u64 = null,
     finished: bool = false,
     source: union(enum) {
@@ -1417,6 +1419,40 @@ const Machine = struct {
         }
     }
 
+    fn enqueueReleasedStream(pending: *?*StreamCursor, stream: *StreamCursor) void {
+        stream.refs -= 1;
+        if (stream.refs != 0) return;
+        stream.release_next = pending.*;
+        pending.* = stream;
+    }
+
+    fn releaseStream(self: *Machine, value: *StreamCursor) void {
+        var pending: ?*StreamCursor = null;
+        enqueueReleasedStream(&pending, value);
+        while (pending) |stream| {
+            pending = stream.release_next;
+            switch (stream.source) {
+                .producer => |*producer| {
+                    for (producer.cleanups.items) |cleanup| switch (cleanup) {
+                        .stream => |child| enqueueReleasedStream(&pending, child),
+                        else => self.releaseCleanup(cleanup),
+                    };
+                    producer.cleanups.deinit(self.heap);
+                    for (producer.slots) |slot| switch (slot) {
+                        .stream => |child| enqueueReleasedStream(&pending, child),
+                        else => self.release(slot),
+                    };
+                    self.heap.free(producer.slots);
+                },
+                .file_lines => |lines| {
+                    self.closeFileLines(stream);
+                    self.heap.destroy(lines);
+                },
+            }
+            self.heap.destroy(stream);
+        }
+    }
+
     fn release(self: *Machine, v: Slot) void {
         switch (v) {
             .tag => |tag| if (tag.payload) |payload| self.release(.{ .list = payload }),
@@ -1486,24 +1522,7 @@ const Machine = struct {
                     self.heap.destroy(value);
                 }
             },
-            .stream => |value| {
-                value.refs -= 1;
-                if (value.refs == 0) {
-                    switch (value.source) {
-                        .producer => |*producer| {
-                            for (producer.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
-                            producer.cleanups.deinit(self.heap);
-                            for (producer.slots) |slot| self.release(slot);
-                            self.heap.free(producer.slots);
-                        },
-                        .file_lines => |lines| {
-                            self.closeFileLines(value);
-                            self.heap.destroy(lines);
-                        },
-                    }
-                    self.heap.destroy(value);
-                }
-            },
+            .stream => |value| self.releaseStream(value),
             .result_fail => |failure| if (failure.refs != 0) {
                 failure.refs -= 1;
                 if (failure.refs == 0) {
