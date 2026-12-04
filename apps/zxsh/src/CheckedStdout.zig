@@ -1,8 +1,6 @@
 const std = @import("std");
 const Output = @This();
 
-extern "c" fn strerror(c_int) [*:0]const u8;
-
 allocator: std.mem.Allocator,
 ordinary: *std.Io.Writer,
 absent: bool,
@@ -54,9 +52,4 @@ pub fn flushChecked(self: *Output) ?std.posix.E {
         }
     }
     return null;
-}
-
-pub fn errorMessage(allocator: std.mem.Allocator, errno: std.posix.E) std.mem.Allocator.Error![]const u8 {
-    const number = @intFromEnum(errno);
-    return std.fmt.allocPrint(allocator, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
 }

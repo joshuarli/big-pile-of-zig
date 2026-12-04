@@ -2634,7 +2634,9 @@ const Machine = struct {
     }
 
     fn randomAllocationFailure(self: *Machine, span: u32) Error!Slot {
-        const failure = try self.failureValue("Cannot allocate memory (os error 12)", "random-bytes", span);
+        const message = try osErrorMessage(self.heap, .NOMEM);
+        defer self.heap.free(message);
+        const failure = try self.failureValue(message, "random-bytes", span);
         failure.result_fail.errno = @intFromEnum(std.posix.E.NOMEM);
         return failure;
     }
@@ -5449,7 +5451,7 @@ const Machine = struct {
                     if (self.host.checked_stdout) |output| {
                         if (self.host.out == &output.interface) {
                             if (output.flushChecked()) |errno| {
-                                const message = try @import("CheckedStdout.zig").errorMessage(self.arena, errno);
+                                const message = try osErrorMessage(self.arena, errno);
                                 const failure = try self.failureValue(message, "io-flush-stdout", inst.span);
                                 failure.result_fail.errno = @intFromEnum(errno);
                                 self.store(&s[inst.a], failure);
@@ -6819,7 +6821,8 @@ const Machine = struct {
                 span = adapter.span;
             },
             .shape_capacity => |capacity| {
-                const message = "Cannot allocate memory (os error 12)";
+                const message = try osErrorMessage(self.heap, .NOMEM);
+                defer self.heap.free(message);
                 try self.reportRuntimeError(w, worker, @tagName(capacity.kind), message, capacity.span);
                 span = capacity.span;
             },
@@ -7622,4 +7625,11 @@ fn trimBytes(bytes: []const u8) []const u8 {
         }
     }
     return if (first) |start| bytes[start..last] else bytes[0..0];
+}
+
+extern "c" fn strerror(c_int) [*:0]const u8;
+
+fn osErrorMessage(allocator: std.mem.Allocator, errno: std.posix.E) std.mem.Allocator.Error![]const u8 {
+    const number = @intFromEnum(errno);
+    return std.fmt.allocPrint(allocator, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
 }
