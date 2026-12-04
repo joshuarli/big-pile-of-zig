@@ -322,9 +322,9 @@ pub const Table = struct {
             }
             const index: u32 = @intCast(self.open_descs.items.len);
             std.debug.assert(index < open_bit);
-            try self.open_descs.append(arena, d);
+            try appendViewed(Desc, &self.open_descs, arena, d);
             try self.open_depths.append(arena, @intCast(depth));
-            try self.open_typed_errors.append(arena, typed_error);
+            try appendViewed(bool, &self.open_typed_errors, arena, typed_error);
             return @enumFromInt(open_bit | index);
         }
         for (self.descs.items[predefined.len..], predefined.len..) |existing, i| {
@@ -332,11 +332,20 @@ pub const Table = struct {
         }
         const index: u32 = @intCast(self.descs.items.len);
         std.debug.assert(index < open_bit);
-        try self.descs.append(arena, d);
+        try appendViewed(Desc, &self.descs, arena, d);
         try self.depths.append(arena, @intCast(depth));
-        try self.typed_errors.append(arena, typed_error);
+        try appendViewed(bool, &self.typed_errors, arena, typed_error);
         try self.unit_data.append(arena, self.descriptorUsesUnitData(d));
         return @enumFromInt(index);
+    }
+
+    fn appendViewed(comptime T: type, items: *std.ArrayList(T), arena: std.mem.Allocator, value: T) error{OutOfMemory}!void {
+        if (items.items.len == items.capacity) {
+            var grown: std.ArrayList(T) = try .initCapacity(arena, @max(8, items.capacity * 2));
+            grown.appendSliceAssumeCapacity(items.items);
+            items.* = grown;
+        }
+        items.appendAssumeCapacity(value);
     }
 
     pub fn isOpen(self: Table, t: Type) bool {
@@ -450,8 +459,8 @@ pub const Table = struct {
         return self.intern(arena, .{ .@"union" = try arena.dupe(Type, members) });
     }
 
-    /// A view of the descriptors as they are now. Interning a new type may
-    /// move them, which invalidates the view.
+    /// A view of the types interned so far. It stays valid for those types
+    /// while later ones are interned, and does not cover the later ones.
     pub fn view(self: Table) View {
         return .{ .descs = self.descs.items, .open_descs = self.open_descs.items, .typed_errors = self.typed_errors.items, .open_typed_errors = self.open_typed_errors.items };
     }
