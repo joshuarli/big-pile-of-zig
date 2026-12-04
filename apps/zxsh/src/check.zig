@@ -5991,6 +5991,13 @@ const Checker = struct {
                     }
                 }
                 if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
+                    if (a.op == .set and binding.ref == .local and self.facts.table.view().isOptional(binding.ty) and
+                        try self.recordNullableStore(.{ .destination = binding.ty, .value = value_ty, .span = a.value.span, .kind = .nullable_local }))
+                    {
+                        self.invalidate(binding.ref);
+                        try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                        return;
+                    }
                     const updated = unparen(a.value);
                     if (a.op == .set and binding.ref == .local and updated.kind == .record_spread and value_ty == binding.ty and updated.kind.record_spread.len != 0 and updated.kind.record_spread[0] == .spread) {
                         const source = unparen(updated.kind.record_spread[0].spread.value);
