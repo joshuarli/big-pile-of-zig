@@ -6523,7 +6523,10 @@ const Checker = struct {
         }
         if (result == .value and result.value == .record) {
             if (c.declared) |ty| if (ty != result.value.record.ty) {
-                result = .{ .failed = .{ .span = expr.span, .code = "zxsh.unsupported", .message = "a constant record requiring a type conversion" } };
+                result = if (self.recordHasExtraFields(expr, ty))
+                    .{ .failed = .{ .span = expr.span, .message = "constant value does not match its expected type", .typecheck_reports = true } }
+                else
+                    .{ .failed = .{ .span = expr.span, .code = "zxsh.unsupported", .message = "a constant record requiring a type conversion" } };
             };
         }
         const done = &self.constants.items[index];
@@ -6536,6 +6539,24 @@ const Checker = struct {
             .failed => done.state = before,
         }
         return result;
+    }
+
+    fn recordHasExtraFields(self: *Checker, e: *const ast.Expr, expected: Type) bool {
+        const view = self.facts.table.view();
+        if (e.kind != .record or !view.isRecord(expected)) return false;
+        const fields = e.kind.record;
+        var extra = false;
+        for (fields, 0..) |field, i| {
+            for (fields[0..i]) |earlier| if (std.mem.eql(u8, field.name, earlier.name)) return false;
+            if (view.field(expected, field.name) == null) extra = true;
+        }
+        for (view.desc(expected).record) |required| {
+            const found = for (fields) |field| {
+                if (std.mem.eql(u8, field.name, required.name)) break true;
+            } else false;
+            if (!found) return false;
+        }
+        return extra;
     }
 
     fn constMap(self: *Checker, e: *const ast.Expr, expected: Type, depth: u32) error{OutOfMemory}!ConstResult {
@@ -7069,6 +7090,31 @@ const Checker = struct {
             self.facts.types[l.value.id] = .poison;
             return;
         }
+        if (declared) |want| if (self.recordHasExtraFields(l.value, want)) {
+            const fields = self.facts.table.view().desc(want).record;
+            var actual_fields: std.ArrayList(types.Field) = .empty;
+            var incompatible = false;
+            for (l.value.kind.record) |field| {
+                const actual = blk: {
+                    if (self.facts.table.view().field(want, field.name)) |field_index| {
+                        const found = try self.checkArgType(field.value, fields[field_index].ty, .expression);
+                        if (!self.facts.table.assignable(found, fields[field_index].ty)) incompatible = true;
+                        break :blk found;
+                    }
+                    const found = try self.checkExpr(field.value);
+                    try self.err("check.schema-field", "unknown schema field", field.span, "unknown schema field");
+                    break :blk found;
+                };
+                try actual_fields.append(self.arena, .{ .name = field.name, .ty = actual });
+            }
+            if (incompatible) {
+                const actual = (try self.facts.table.record(self.arena, actual_fields.items)) orelse .poison;
+                const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeNameBeside(want, actual), try self.typeNameBeside(actual, want) });
+                try self.err("check.type-mismatch", "type mismatch", l.value.span, label);
+            }
+            self.facts.types[l.value.id] = .poison;
+            return;
+        };
         if (l.value.kind == .list or l.value.kind == .map or l.value.kind == .record) self.list_expected = declared;
         if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = declared;
         const ty = if (declared != null and self.facts.table.desc(declared.?) == .map and l.value.kind == .record_spread) blk: {
