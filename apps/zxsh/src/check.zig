@@ -5501,7 +5501,7 @@ const Checker = struct {
             }
             const command_unit = stmt.kind == .command and (ret == .any or
                 (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .any));
-            if (last and ret != .unit and !alwaysReturns(stmt) and !command_unit and return_item != .unit) {
+            if (last and ret != .unit and ret != .poison and !alwaysReturns(stmt) and !command_unit and return_item != .unit) {
                 const message = "function can fall through without returning its declared type";
                 try self.err("check.missing-return", message, body.span, message);
             }
@@ -5512,7 +5512,7 @@ const Checker = struct {
                 self.ctx.inferred_type = try self.joinCompletions(self.ctx.inferred_type.?, .unit, body.span);
             }
         }
-        if (body.stmts.len == 0 and ret != .unit and return_item != .unit) {
+        if (body.stmts.len == 0 and ret != .unit and ret != .poison and return_item != .unit) {
             const message = "function can fall through without returning its declared type";
             try self.err("check.missing-return", message, body.span, message);
         }
@@ -14345,6 +14345,17 @@ const Checker = struct {
                         self.facts.types[b.lhs.id] = .path;
                     } else if (!view.assignable(lhs, .path)) {
                         const message = "env.PATH membership requires Path; write a path literal such as p\"/opt/bin\"";
+                        try self.err("check.membership-type", message, lhs_span, message);
+                    }
+                    return .bool;
+                }
+                if (rhs == .bytes) {
+                    try self.mismatch(lhs_span, .bytes, lhs);
+                    return .bool;
+                }
+                if (rhs == .path or rhs == .rel_path) {
+                    if (lhs != .str and lhs != .path and lhs != .rel_path) {
+                        const message = "Path membership requires Str or Path";
                         try self.err("check.membership-type", message, lhs_span, message);
                     }
                     return .bool;

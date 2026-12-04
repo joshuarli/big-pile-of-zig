@@ -5156,6 +5156,8 @@ const Machine = struct {
                 .const_null => self.store(&s[inst.a], .none),
                 .contains => s[inst.a] = .{ .boolean = switch (s[inst.c]) {
                     .str => |haystack| std.mem.indexOf(u8, haystack.bytes, s[inst.b].str.bytes) != null,
+                    .bytes => |haystack| std.mem.indexOf(u8, haystack.bytes, s[inst.b].bytes.bytes) != null,
+                    .path => |haystack| std.mem.indexOf(u8, haystack.bytes, switch (s[inst.b]) { .str => |needle| needle.bytes, .path => |needle| needle.bytes, else => unreachable }) != null,
                     .record => |record| for (record.names) |field| {
                         if (std.mem.eql(u8, field.name, s[inst.b].str.bytes)) break true;
                     } else false,
@@ -6867,7 +6869,11 @@ const Machine = struct {
     fn debug(self: *Machine, arena: std.mem.Allocator, frame: Frame, slot: u32) Error![]const u8 {
         var out: std.Io.Writer.Allocating = .init(arena);
         try writeDebug(&out.writer, self.slotsOf(frame)[slot]);
-        return out.written();
+        const text = out.written();
+        var end = @min(scalarPrefix(text, 256), 1024);
+        if (end == text.len) return text;
+        while (end != 0 and text[end] & 0xc0 == 0x80) : (end -= 1) {}
+        return std.mem.concat(arena, u8, &.{ text[0..end], "…" });
     }
 
     fn printTable(self: *Machine, source: *ListObj, configured: ?*ListObj) Error!void {

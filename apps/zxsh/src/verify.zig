@@ -1427,6 +1427,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (!s.is(inst.a, .bool)) return "bad contains";
             if (haystack == .env_path_list) {
                 if (!s.flows(inst.b, .path)) return "contains of a non-Path in env.PATH";
+            } else if (haystack == .bytes) {
+                if (!s.is(inst.b, .bytes)) return "contains of a non-Bytes in Bytes";
+            } else if (haystack == .path or haystack == .rel_path) {
+                const needle = s.typeOf(inst.b) orelse return "contains without a needle";
+                if (needle != .str and needle != .path and needle != .rel_path) return "contains of a non-Str or non-Path in Path";
             } else if (haystack == .str) {
                 if (!s.is(inst.b, .str)) return "contains of a non-Str in a Str";
             } else if (haystack == .erased_record or s.table().isRecord(haystack)) {
