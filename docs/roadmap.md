@@ -2,7 +2,7 @@
 
 ## Status
 
-Z2 remains open. At BPOZ `d87cdc80` and XSH `389b6ab57`, the native comparison matches 793 original test IDs, including 547 of the 859 Z2 IDs and 82 of its 132 complete files. All 745 previously matching IDs still pass.
+Z2 remains open. At BPOZ `d87cdc80` and XSH `389b6ab57`, the native comparison matched 793 original test IDs. Against the revised Z2 set, the committed matches cover 547 of 856 IDs and 82 of 130 complete files. All 745 previously matching IDs still pass.
 
 The bounded Z3 echo lane runs unchanged `core/echo.xsh` with its complete `core/lib/gnu.xsh` import. Its ten native tests pass on macOS arm64 and Linux arm64. Ten paired output checks cover ordinary output, GNU write and flush failures, closed stdout and a broken pipe. The full Z3 proposal and independent milestone review remain due at Z2 closure.
 
