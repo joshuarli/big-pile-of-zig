@@ -5377,6 +5377,14 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .list = result });
                 },
                 .map_len => s[inst.a] = .{ .int = @intCast(s[inst.b].map.items.items.len / 2) },
+                .record_keys => {
+                    const fields = s[inst.b].record.names;
+                    const keys = try self.newList(&.{}, fields.len);
+                    errdefer self.release(.{ .list = keys });
+                    for (fields) |field| try self.appendString(keys, field.name);
+                    std.mem.sort(Slot, keys.items.items, {}, mapKeyLess);
+                    self.store(&s[inst.a], .{ .list = keys });
+                },
                 .map_keys => {
                     const entries = s[inst.b].map.items.items;
                     const keys = try self.newList(&.{}, entries.len / 2);

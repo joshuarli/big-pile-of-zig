@@ -677,6 +677,14 @@ fn ViewFor(comptime Descriptor: type) type {
         } else true;
     }
 
+    pub fn keysItem(self: Self, receiver: Type) ?Type {
+        if (self.isRecord(receiver) or receiver == .erased_record) return .str;
+        return switch (self.desc(receiver)) {
+            .map => |map| map.key,
+            else => null,
+        };
+    }
+
     pub fn isRecord(self: Self, t: Type) bool {
         return self.desc(t) == .record;
     }

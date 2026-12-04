@@ -3916,7 +3916,8 @@ const Lowerer = struct {
                 }
                 if (method_builtin == .map_keys) {
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .map_keys, .a = dst, .b = receiver });
+                    const op: ir.Op = if (self.facts.table.desc(self.slots.items[receiver]) == .map) .map_keys else .record_keys;
+                    try self.emit(.{ .op = op, .a = dst, .b = receiver });
                     return dst;
                 }
                 if (method_builtin == .str_find) {

@@ -10163,16 +10163,15 @@ const Checker = struct {
             return self.unsupportedTypeExpr(e, "method `get` on an inferred type");
         }
         if (m.args.len == 0 and m.named.len == 0 and !propagated and std.mem.eql(u8, m.name, "keys")) {
-            switch (self.facts.table.desc(receiver)) {
-                .map => |map| {
-                    self.facts.builtins[e.id] = .map_keys;
-                    return self.facts.table.list(self.arena, map.key);
-                },
-                .variable => if (try self.inferProjection(receiver, e.span, .map_key_list)) |key| {
+            if (self.facts.table.view().keysItem(receiver)) |item| {
+                self.facts.builtins[e.id] = .map_keys;
+                return self.facts.table.list(self.arena, item);
+            }
+            if (self.facts.table.desc(receiver) == .variable) {
+                if (try self.inferProjection(receiver, e.span, .map_key_list)) |key| {
                     try self.facts.inferred_methods.put(self.arena, e.id, .map_keys);
                     return self.facts.table.list(self.arena, key);
-                },
-                else => {},
+                }
             }
         }
         if (self.isList(receiver) and self.facts.table.isOpen(receiver) and std.mem.eql(u8, m.name, "extend") and m.args.len == 1 and m.named.len == 0 and !propagated) {
@@ -15428,9 +15427,8 @@ const Checker = struct {
             return false;
         }
         if (requirement.selection == .map_key_list) {
-            const descriptor = self.facts.table.desc(receiver);
-            if (descriptor == .map) {
-                try self.unifyTypes(expected, descriptor.map.key, at);
+            if (self.facts.table.view().keysItem(receiver)) |item| {
+                try self.unifyTypes(expected, item, at);
                 return true;
             }
             const message = try self.diags.fmt("callable application requirement failed: keys has no canonical result for {s}", .{try self.typeName(receiver)});

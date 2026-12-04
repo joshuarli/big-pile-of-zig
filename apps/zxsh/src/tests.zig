@@ -6265,3 +6265,19 @@ test "verifier rejects a forged callable list schema" {
     changed.code[changed.find(0, .any_require)].a = list;
     try expectRejected(arena, changed.program(), "bad Any requirement");
 }
+
+test "record keys require a record input and a string list destination" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let record = {a: 1}\nlet numbers = [2]\nlet keys = record.keys()\n");
+    var changed = try Mutable.init(arena, program);
+    const index = changed.find(0, .record_keys);
+    const instruction = changed.code[index];
+    const numbers = changed.code[changed.find(0, .list_new)].a;
+    changed.code[index].b = numbers;
+    try expectRejected(arena, changed.program(), "bad record_keys");
+    changed.code[index] = instruction;
+    changed.code[index].a = numbers;
+    try expectRejected(arena, changed.program(), "bad record_keys");
+}

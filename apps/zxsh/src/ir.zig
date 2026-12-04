@@ -94,6 +94,7 @@ pub const Op = enum(u8) {
     map_get,
     map_len,
     map_keys,
+    record_keys,
     str_parse_int,
     str_parse_uint,
     path_convert,
