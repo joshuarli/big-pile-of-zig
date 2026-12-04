@@ -315,6 +315,7 @@ const ResultFailureKind = enum {
     module_check,
     schema,
     map_missing,
+    index_out_of_bounds,
     cleanup,
     assertion_failed,
     parse_int,
@@ -338,6 +339,7 @@ const ResultFailureKind = enum {
             .module_check => "module-check",
             .schema => "schema",
             .map_missing => "map-missing",
+            .index_out_of_bounds => "index-out-of-bounds",
             .cleanup => "cleanup",
             .assertion_failed => "AssertionError.Failed",
             .parse_int => "parse-int",
@@ -5450,6 +5452,17 @@ const Machine = struct {
                         return self.propagate("index-out-of-bounds", message, inst.span);
                     }
                     self.store(&s[inst.a], share(items[@intCast(index)]));
+                },
+                .list_get_result => {
+                    const items = s[inst.b].list.items.items;
+                    const index = s[inst.c].int;
+                    if (index < 0 or index >= items.len) {
+                        const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "list index {d} is out of bounds", .{index}));
+                        errdefer self.release(message);
+                        const failure = try self.heap.create(ResultFailure);
+                        failure.* = .{ .detail = .{ .text = message.str }, .kind = .index_out_of_bounds, .origin = inst.span + 1, .refs = 1 };
+                        self.store(&s[inst.a], .{ .result_fail = failure });
+                    } else self.store(&s[inst.a], try self.successValue(share(items[@intCast(index)])));
                 },
                 .list_index => {
                     const items = s[inst.b].list.items.items;
