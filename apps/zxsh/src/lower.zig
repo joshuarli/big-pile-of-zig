@@ -307,7 +307,16 @@ const Lowerer = struct {
         }
     };
 
-    const Recovery = struct { result: u32, retry: bool = false, exits: std.ArrayList(u32) = .empty };
+    const Recovery = struct {
+        result: u32,
+        retry: bool = false,
+        exits: std.ArrayList(u32) = .empty,
+        returns: std.ArrayList(u32) = .empty,
+        return_flag: u32 = ir.none,
+        return_value: u32 = ir.none,
+        return_record: ?ir.Type = null,
+        cleanup_depth: u32 = 0,
+    };
     const DefaultReturn = struct { result: u32, ret: ir.Type, owner: u32, call_span: Span, cleanup_depth: u32, recovery: ?*Recovery = null, exits: std.ArrayList(u32) = .empty };
     const DefaultFrame = struct { parent: u32, instruction: u32, value: *const ast.Expr, ty: ir.Type, owner: ?u32 };
     const FrameCheckTask = union(enum) { expression: *const ast.Expr, complete: u32 };
@@ -2689,6 +2698,18 @@ const Lowerer = struct {
                     slot = result;
                 }
                 if (value) |v| slot = try self.returnUint(slot, v.span);
+                if (self.recovery) |recovery| if (recovery.retry) {
+                    if (recovery.return_record) |record| {
+                        const boxed = try self.temp(record);
+                        try self.emit(.{ .op = .record_new, .a = boxed, .b = try self.list(&.{slot}) });
+                        try self.copyInto(recovery.return_value, boxed);
+                    }
+                    for (recovery.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+                    try self.emit(.{ .op = .const_bool, .a = recovery.return_flag, .b = 1 });
+                    try recovery.returns.append(self.arena, self.here());
+                    try self.emit(.{ .op = .jump });
+                    return;
+                };
                 try self.emit(.{ .op = .ret, .a = slot });
             },
             .yield => |item| {
@@ -4642,10 +4663,27 @@ const Lowerer = struct {
         const cursor = if (has_delays) try self.constInt(0) else ir.none;
         const count = if (has_delays) try self.constInt(@intCast(delay_list.kind.list.len)) else ir.none;
         const result = try self.temp(self.typeOf(e));
+        const returning = self.facts.retry_returns.get(e.id);
+        if (returning != null) {
+            if (self.facts.table.desc(self.typeOf(e)) != .result) {
+                try self.diags.add(.{ .code = "zxsh.unsupported", .message = "return from a retry with a typed failure is not supported by zxsh yet", .span = e.span, .label = "unsupported" });
+                return error.Reported;
+            }
+            const empty = try self.temp(.str);
+            try self.emit(.{ .op = .const_str, .a = empty, .b = try self.string("") });
+            // A return reaches recovery_end without producing an attempt result.
+            // Initialize that slot for the verifier; the return flag bypasses it.
+            try self.emit(.{ .op = .result_fail, .a = result, .b = empty });
+        }
+        const return_flag = if (returning != null) try self.temp(.bool) else ir.none;
+        if (returning != null) try self.emit(.{ .op = .const_bool, .a = return_flag, .b = 0 });
+        const return_value = if (returning) |transfer| if (transfer.optional) |ty| try self.temp(ty) else ir.none else ir.none;
+        if (return_value != ir.none) try self.emit(.{ .op = .const_null, .a = return_value });
+        var returns: std.ArrayList(u32) = .empty;
         const attempt = self.here();
         try self.emit(.{ .op = .recovery_begin, .a = result, .c = ir.retry_recovery, .d = if (self.immediate_retry == e.id) 1 else ir.none });
         {
-            var recovery: Recovery = .{ .result = result, .retry = true };
+            var recovery: Recovery = .{ .result = result, .retry = true, .return_flag = return_flag, .return_value = return_value, .return_record = if (returning) |transfer| transfer.record else null, .cleanup_depth = self.cleanup_depth };
             const outer = self.recovery;
             self.recovery = &recovery;
             defer self.recovery = outer;
@@ -4653,9 +4691,24 @@ const Lowerer = struct {
             if (value != ir.none and self.slots.items[value] == self.slots.items[result]) {
                 try self.copyInto(result, value);
             } else if (!self.facts.noncompleting_retries.contains(e.id)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+            returns = recovery.returns;
         }
         self.body.items[attempt].b = self.here();
+        for (returns.items) |exit| self.patchTarget(exit, self.here());
         try self.emit(.{ .op = .recovery_end });
+        if (returns.items.len != 0) {
+            const branch = self.here();
+            try self.emit(.{ .op = .branch, .a = return_flag, .b = branch + 1 });
+            const value = if (returning.?.record) |record| blk: {
+                const boxed = try self.temp(record);
+                try self.emit(.{ .op = .unwrap, .a = boxed, .b = return_value, .span = try self.span(e.span) });
+                const unboxed = try self.temp(self.current_return);
+                try self.emit(.{ .op = .field_get, .a = unboxed, .b = boxed, .c = 0 });
+                break :blk unboxed;
+            } else ir.none;
+            try self.emit(.{ .op = .ret, .a = value });
+            self.body.items[branch].c = self.here();
+        }
         if (has_delays) {
             const failed = try self.temp(.bool);
             try self.emit(.{ .op = .is_result_fail, .a = failed, .b = result });

@@ -2420,6 +2420,34 @@ test "guarded wildcard match remains subject to exhaustiveness" {
     }
 }
 
+test "retry return transfers a value after cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc choose(flag: Bool) [] -> Int {
+        \\  let result = retry [] {
+        \\    let value = if flag { defer { print "cleanup" }; return 9 } else { 4 }
+        \\    value
+        \\  }
+        \\  3
+        \\}
+        \\proc maybe() [] -> Str? {
+        \\  let result = retry [] { let value = if true { return null } else { 2 }; value }
+        \\  "no"
+        \\}
+        \\print ${choose(true)} ${choose(false)}
+        \\assert maybe() == null
+        \\
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("cleanup\n9 3\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const program = try zxsh.prepare(state.allocator(), "retry-return.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "pipeline value blocks keep local loops and materialized results" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
