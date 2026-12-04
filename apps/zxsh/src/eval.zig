@@ -32,6 +32,44 @@ pub const max_call_depth = 100_000;
 const max_machine_depth = 32;
 
 extern "c" fn sysconf(c_int) c_long;
+extern "c" fn snprintf(?[*]u8, usize, [*:0]const u8, ...) c_int;
+
+fn renderNumber(buffer: ?[*]u8, length: usize, conversion: u8, precision: c_int, value: f64) c_int {
+    const format: [*:0]const u8 = switch (conversion) {
+        'd' => "%.*lld", 'i' => "%.*lli", 'o' => "%.*llo", 'u' => "%.*llu",
+        'x' => "%.*llx", 'X' => "%.*llX", 'g' => "%.*g", 'G' => "%.*G",
+        'e' => "%.*e", 'E' => "%.*E", 'f' => "%.*f", 'F' => "%.*F",
+        else => unreachable,
+    };
+    return switch (conversion) {
+        'd', 'i' => snprintf(buffer, length, format, precision, @as(i64, @intFromFloat(value))),
+        'o', 'u', 'x', 'X' => snprintf(buffer, length, format, precision, @as(u64, @bitCast(@as(i64, @intFromFloat(value))))),
+        else => snprintf(buffer, length, format, precision, value),
+    };
+}
+
+
+fn scalarPosition(bytes: []const u8, value: u21) ?usize {
+    var offset: usize = 0;
+    var position: usize = 0;
+    while (offset < bytes.len) : (position += 1) {
+        const scalar = unicode_text.xsh.scalarAt(bytes, offset);
+        if (scalar.cp == value) return position;
+        offset += scalar.len;
+    }
+    return null;
+}
+
+fn scalarSlice(bytes: []const u8, position: usize) ?[]const u8 {
+    var offset: usize = 0;
+    var current: usize = 0;
+    while (offset < bytes.len) : (current += 1) {
+        const scalar = unicode_text.xsh.scalarAt(bytes, offset);
+        if (current == position) return bytes[offset .. offset + scalar.len];
+        offset += scalar.len;
+    }
+    return null;
+}
 
 fn batchArgvLimit() i64 {
     // _SC_ARG_MAX has different ABI values in Darwin and Linux libc.
@@ -2625,6 +2663,25 @@ const Machine = struct {
         return .{ .result_fail = failure };
     }
 
+    fn formatNumber(self: *Machine, value: f64, conversion: []const u8, precision: i64, span: u32) Error!Slot {
+        const kind = "text-format-number";
+        if (precision < 0 or precision > 1_000_000) return self.failureValue("precision must be between zero and 1000000", kind, span);
+        if (conversion.len != 1 or std.mem.indexOfScalar(u8, "diouxXgGeEfF", conversion[0]) == null) return self.failureValue("unsupported numeric conversion", kind, span);
+        const op = conversion[0];
+        if (std.mem.indexOfScalar(u8, "diouxX", op) != null and (!std.math.isFinite(value) or value < -9223372036854775808.0 or value >= 9223372036854775808.0)) {
+            return self.failureValue("integer conversion requires a finite signed 64-bit value", kind, span);
+        }
+        const digits: c_int = @intCast(precision);
+        const length = renderNumber(null, 0, op, digits, value);
+        if (length < 0 or length > 1_000_000) return self.failureValue("numeric conversion failed or exceeded the output limit", kind, span);
+        const count: usize = @intCast(length);
+        const buffer = try self.heap.alloc(u8, count + 1);
+        defer self.heap.free(buffer);
+        if (renderNumber(buffer.ptr, buffer.len, op, digits, value) != length) return self.failureValue("numeric conversion changed between sizing and rendering", kind, span);
+        if (!std.unicode.utf8ValidateSlice(buffer[0..count])) return self.failureValue("numeric conversion produced invalid UTF-8", kind, span);
+        return self.successValue(try self.ownStr(try self.heap.dupe(u8, buffer[0..count])));
+    }
+
     fn randomBytes(self: *Machine, count: i64, span: u32) Error!Slot {
         if (count < 0) return self.failureValue("count cannot be negative", "random-bytes", span);
         const length = std.math.cast(usize, count) orelse return self.randomAllocationFailure(span);
@@ -4470,6 +4527,97 @@ const Machine = struct {
                         errdefer self.release(chunk);
                         try list.items.append(self.heap, .{ .bytes = chunk.str });
                         start = end;
+                    }
+                    self.store(&s[inst.a], .{ .list = list });
+                },
+                .float_atan2 => s[inst.a] = .{ .float = std.math.atan2(s[inst.b].float, s[inst.c].float) },
+                .float_format_number => {
+                    const args = self.operands(inst.c);
+                    const precision: i64 = if (args[1] == ir.none) 6 else s[args[1]].int;
+                    const value = try self.formatNumber(s[inst.b].float, textBytes(s[args[0]]), precision, inst.span);
+                    if (value == .result_fail) value.result_fail.origin = null;
+                    self.store(&s[inst.a], value);
+                },
+                .str_transform => {
+                    const op: ir.TextTransform = @enumFromInt(inst.d);
+                    const input = textBytes(s[inst.b]);
+                    const args = self.operands(inst.c);
+                    if (op == .count_words) {
+                        var count: i64 = 0;
+                        var in_word = false;
+                        var offset: usize = 0;
+                        while (offset < input.len) {
+                            const scalar = unicode_text.xsh.scalarAt(input, offset);
+                            offset += scalar.len;
+                            if (unicode_text.unicode.isWhiteSpace(scalar.cp)) {
+                                in_word = false;
+                            } else if (!in_word) {
+                                count += 1;
+                                in_word = true;
+                            }
+                        }
+                        s[inst.a] = .{ .int = count };
+                    } else {
+                        var output: std.ArrayList(u8) = .empty;
+                        defer output.deinit(self.heap);
+                        if (op == .reverse) {
+                            var end = input.len;
+                            while (end > 0) {
+                                var start = end - 1;
+                                while (start > 0 and input[start] & 0xc0 == 0x80) : (start -= 1) {}
+                                try output.appendSlice(self.heap, input[start..end]);
+                                end = start;
+                            }
+                        } else {
+                            const first = if (args[0] == ir.none) "" else textBytes(s[args[0]]);
+                            const second = if (op == .translate) textBytes(s[args[1]]) else "";
+                            var offset: usize = 0;
+                            var previous: ?u21 = null;
+                            while (offset < input.len) {
+                                const scalar = unicode_text.xsh.scalarAt(input, offset);
+                                const chunk = input[offset .. offset + scalar.len];
+                                offset += scalar.len;
+                                const position = scalarPosition(first, scalar.cp);
+                                switch (op) {
+                                    .translate => if (position) |index| {
+                                        if (scalarSlice(second, index)) |replacement| try output.appendSlice(self.heap, replacement);
+                                    } else try output.appendSlice(self.heap, chunk),
+                                    .delete => if (position == null) try output.appendSlice(self.heap, chunk),
+                                    .squeeze => if (previous == null or previous.? != scalar.cp or (first.len != 0 and position == null)) {
+                                        try output.appendSlice(self.heap, chunk);
+                                        previous = scalar.cp;
+                                    },
+                                    else => unreachable,
+                                }
+                            }
+                        }
+                        self.store(&s[inst.a], try self.ownStr(try output.toOwnedSlice(self.heap)));
+                    }
+                },
+                .str_fields, .str_wrap => {
+                    const input = textBytes(s[inst.b]);
+                    const width: usize = if (inst.op == .str_wrap) width: {
+                        const value = s[inst.c].int;
+                        if (value <= 0) return self.fail(.{ .runtime_error = .{ .kind = "text-wrap", .message = "width must be positive", .span = inst.span } });
+                        break :width std.math.cast(usize, value) orelse std.math.maxInt(usize);
+                    } else 0;
+                    const list = try self.newList(&.{}, 0);
+                    errdefer self.release(.{ .list = list });
+                    if (inst.op == .str_fields) {
+                        const delimiter = if (inst.c == ir.none) "" else textBytes(s[inst.c]);
+                        const fields = try unicode_text.xsh.fields(self.heap, input, delimiter, .{});
+                        defer self.heap.free(fields);
+                        for (fields) |field| try self.appendString(list, field);
+                    } else {
+                        const lines = unicode_text.xsh.wrap(self.heap, input, width, .{}) catch |err| switch (err) {
+                            error.OutOfMemory => return error.OutOfMemory,
+                            error.NonPositiveWidth => unreachable,
+                        };
+                        defer {
+                            for (lines) |line| self.heap.free(line);
+                            self.heap.free(lines);
+                        }
+                        for (lines) |line| try self.appendString(list, line);
                     }
                     self.store(&s[inst.a], .{ .list = list });
                 },
