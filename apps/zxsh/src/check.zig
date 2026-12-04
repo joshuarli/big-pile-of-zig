@@ -460,6 +460,7 @@ const ReceiverMethod = enum {
     lines,
     find,
     len,
+    is_empty,
     byte_len,
 
     fn builtin(method: ReceiverMethod) Builtin {
@@ -471,6 +472,7 @@ const ReceiverMethod = enum {
             .lines => .str_lines,
             .find => .str_find,
             .len => .list_len,
+            .is_empty => .list_is_empty,
             .byte_len => .str_byte_len,
         };
     }
@@ -481,6 +483,7 @@ const ReceiverMethod = enum {
             .normalize => "PathNormalize",
             .trim, .count_lines, .lines, .find => @tagName(method),
             .len => "Length",
+            .is_empty => "Emptiness",
             .byte_len => "ByteLength",
         };
     }
@@ -495,13 +498,17 @@ const ReceiverMethod = enum {
                 .list, .nonempty, .map => true,
                 else => false,
             },
+            .is_empty => receiver == .str or receiver == .bytes or switch (table.desc(receiver)) {
+                .list, .nonempty, .map, .set => true,
+                else => false,
+            },
         };
     }
 
     fn preservesReceiver(method: ReceiverMethod) bool {
         return switch (method) {
             .parent, .normalize, .trim => true,
-            .count_lines, .lines, .find, .len, .byte_len => false,
+            .count_lines, .lines, .find, .len, .is_empty, .byte_len => false,
         };
     }
 };
@@ -11121,7 +11128,7 @@ const Checker = struct {
         }
         if (m.args.len == 0 and !propagated) {
             if (std.meta.stringToEnum(ReceiverMethod, m.name)) |method| {
-                if (method != .len and method.accepts(receiver, self.facts.table.view())) {
+                if (method != .len and method != .is_empty and method.accepts(receiver, self.facts.table.view())) {
                     self.facts.builtins[e.id] = method.builtin();
                     return if (method == .lines) self.facts.table.list(self.arena, receiver) else if (method.preservesReceiver()) receiver else .int;
                 }
@@ -11150,7 +11157,7 @@ const Checker = struct {
                                 .guarded = guarded,
                             } });
                             try self.facts.inferred_methods.put(self.arena, e.id, method.builtin());
-                            return if (method == .lines) self.facts.table.list(self.arena, receiver) else if (method.preservesReceiver()) receiver else .int;
+                            return if (method == .lines) self.facts.table.list(self.arena, receiver) else if (method.preservesReceiver()) receiver else if (method == .is_empty) .bool else .int;
                         }
                     }
                 }
