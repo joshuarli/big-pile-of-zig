@@ -556,7 +556,8 @@ fn ViewFor(comptime Descriptor: type) type {
                 .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .function_ref or self.descs[@intFromEnum(t)] == .failure or self.descs[@intFromEnum(t)] == .callable or (self.descs[@intFromEnum(t)] == .optional and self.desc(self.descs[@intFromEnum(t)].optional) == .callable)) return "a result of an invalid type",
                 .typed_result => |r| {
                     if (!earlier(r.item, i) or !earlier(r.failure, i) or
-                        (r.failure != .str and self.descs[@intFromEnum(r.failure)] != .error_family)) return "a typed result of invalid types";
+                        (r.failure != .str and self.descs[@intFromEnum(r.failure)] != .error_family and
+                            !(self.descs[@intFromEnum(r.failure)] == .optional and self.descs[@intFromEnum(r.failure)].optional == .str))) return "a typed result of invalid types";
                     if (self.isOpaqueReference(r.item)) return "a typed result of invalid types";
                 },
                 .error_family => |family| {
@@ -925,6 +926,14 @@ fn ViewFor(comptime Descriptor: type) type {
         const rhs = self.desc(right);
         if (lhs != .result or rhs != .result) return false;
         return (lhs.result == .rel_path and rhs.result == .path) or (lhs.result == .path and rhs.result == .rel_path);
+    }
+
+    pub fn resultOptionalTextEquality(self: Self, left: Type, right: Type) bool {
+        const a = self.desc(left);
+        const b = self.desc(right);
+        if (a != .typed_result or b != .typed_result) return false;
+        if (self.present(a.typed_result.failure) != .str or self.present(b.typed_result.failure) != .str) return false;
+        return self.assignable(a.typed_result.item, b.typed_result.item) or self.assignable(b.typed_result.item, a.typed_result.item);
     }
 
     fn recordUintConvertibleAt(self: Self, from: Type, to: Type, depth: usize) bool {

@@ -6922,9 +6922,51 @@ test "unresolved fresh Result holes are rejected before lowering" {
     for ([_][]const u8{
         "pure keep(value) { value }\nlet item = keep(Err(\"x\"))\nprint \"not reached\"\n",
         "let item = Err(\"x\")\nprint \"not reached\"\n",
+        "pure keep(value) { value }\nlet expected: Result[Any, Str] = Err(\"x\")\nprint \"not reached\"\nassert keep(Err(\"x\")) == expected\n",
+        "pure keep(value) { value }\ntype Input = {x: Str?}\nlet input: Input = {x: null}\nlet item = keep(Err(input.x))\nprint \"not reached\"\n",
     }) |source| {
         var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer arena_state.deinit();
         try testing.expect((try zxsh.prepare(arena_state.allocator(), "result.xsh", source, .run)) == .rejected);
     }
+}
+
+test "optional text Result errors retain distinct payloads across allocation failures" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\pure keep(value) { value }
+        \\let expected: Result[Int, Str] = Err("")
+        \\type Input = {x: Str?}
+        \\pure same(value) -> Bool { keep(Err(value.x)) == expected }
+        \\let missing: Input = {x: null}
+        \\let empty: Input = {x: ""}
+        \\assert ! same(missing)
+        \\assert same(empty)
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "result.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "the verifier rejects non-text optional Result error types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "pure keep(value) { value }\nlet expected: Result[Int, Str] = Err(\"\")\ntype Input = {x: Str?}\npure same(value) -> Bool { keep(Err(value.x)) == expected }\nlet missing: Input = {x: null}\nassert ! same(missing)\n";
+    var p = try prepared(arena, source);
+    const descs = try arena.dupe(ir.types.Desc, p.types);
+    var changed = false;
+    for (descs) |*desc| {
+        if (desc.* != .typed_result) continue;
+        const failure = desc.typed_result.failure;
+        if (p.types[@intFromEnum(failure)] != .optional) continue;
+        desc.typed_result.failure = .int;
+        changed = true;
+        break;
+    }
+    try testing.expect(changed);
+    p.types = descs;
+    try expectRejected(arena, p, "a typed result of invalid types");
 }

@@ -656,6 +656,7 @@ const ResultFailure = struct {
     typed: ?*TypedError = null,
     annotations: ?*FailureAnnotations = null,
     typed_string: bool = false,
+    typed_null: bool = false,
     recovered_variant: ?ErrorVariantIdentity = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
     refs: u32 = 0,
@@ -1722,7 +1723,7 @@ const Machine = struct {
         if (annotations) |value| value.refs += 1;
         const path = if (prior.owned_module_path) |value| share(.{ .str = value }).str else null;
         const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
-        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
+        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
         return failure;
     }
 
@@ -5077,7 +5078,7 @@ const Machine = struct {
                 .result_error => {
                     const failure = try self.heap.create(ResultFailure);
                     errdefer self.heap.destroy(failure);
-                    failure.* = if (s[inst.b] == .str) blk: {
+                    failure.* = if (s[inst.b] == .none) .{ .detail = .{ .text = .{ .bytes = "", .obj = null } }, .typed_string = true, .typed_null = true, .refs = 1 } else if (s[inst.b] == .str) blk: {
                         const message = share(s[inst.b]).str;
                         break :blk .{ .detail = .{ .text = message }, .typed_string = true, .refs = 1 };
                     } else try self.typedErrorFailure(s[inst.b].typed_error);
@@ -5088,8 +5089,8 @@ const Machine = struct {
                     const failure = s[inst.b].result_fail;
                     const ty = self.p.slot_types[f.slots.start + inst.a];
                     const view: ir.types.View = .{ .descs = self.p.types };
-                    const value: Slot = if (ty == .str)
-                        .{ .str = failure.detail.text }
+                    const value: Slot = if (view.present(ty) == .str)
+                        if (failure.typed_null) .none else .{ .str = failure.detail.text }
                     else if (view.desc(ty) == .failure)
                         .{ .result_fail = failure }
                     else blk: {
@@ -6164,7 +6165,7 @@ const Machine = struct {
                 .failure => v == .result_fail or v == .typed_error,
                 .typed_result => |result| switch (v) {
                     .result_ok => |success| if (success) |value| self.holds(value.value, result.item) else self.holds(.unit, result.item),
-                    .result_fail => |failure| if (result.failure == .str) failure.typed_string else if (failure.errorVariant()) |variant| variant.family == result.failure else false,
+                    .result_fail => |failure| if (view.present(result.failure) == .str) failure.typed_string and (!failure.typed_null or view.isOptional(result.failure)) else if (failure.errorVariant()) |variant| variant.family == result.failure else false,
                     else => false,
                 },
                 .error_family => v == .typed_error and v.typed_error.family == t,
@@ -7445,7 +7446,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .none, .unit, .function_ref => true,
         .pure_handle => |target| target == b.pure_handle,
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
-        .result_fail => |v| annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
+        .result_fail => |v| v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
         .process_status => |v| std.meta.eql(v, b.process_status),
         .command => |v| v == b.command,
