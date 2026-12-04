@@ -984,13 +984,19 @@ A proc exported from the entry module requires parameter annotations.
   sandbox that cannot read this checkout, with fresh caches, then relocated,
   and runs a script that checks, verifies, runs a command and prints.
 
+### macOS arm64 verification
+
+At BPOZ `bda619cd` and XSH `389b6ab57`, the native arm64 release passed the application suite, repository check and lint, fresh and relocated Z0 gates, 57 comparison controls and 2,343 selected pairs. The separate checked-output suite matched the reference in all ten cases. The full sweep observed 151 executed matches, 58 shared rejections, 195 native files matched as scripts, 1,155 unsupported refusals, zero divergences and six unmeasured files.
+
+The native comparison matched 898 original IDs with zero differences, spurious outcomes or lost passes. The explicit Z2 gate exited 1 with 640 of 856 IDs and 96 of 130 whole files matching. The ten native echo tests are included in the full native comparison. Reproduce the separate milestone gate with `python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht --milestone Z2`.
+
 ### Linux arm64 verification
 
-At BPOZ `d87cdc80` and XSH `389b6ab57`, the Linux arm64 selection matched all 2,224 cases. All 57 comparison controls and all ten checked-output comparisons passed. Both interpreters passed the ten unchanged echo tests. The application and process unit gates passed with a container init process.
+At BPOZ `bda619cd` and XSH `389b6ab57`, the Linux arm64 selection matched all 2,343 cases. All 57 comparison controls and all ten checked-output comparisons passed. Both interpreters passed all ten unchanged echo tests. The application and process unit gates passed with a container init process. The unchanged random and method-effects fixtures passed all four tests.
 
-The Linux native run matched 793 recorded outcomes and classified 15,011 as unsupported. It had no divergent, rejected, missing, extra or spurious outcomes and lost no passing IDs. Its ratchet reported 48 new passing IDs and exited 1. Pinned Linux `xsht` passed all 1,257 test bodies executed by `zxsht`. The candidate passed 793; the other 464 failed on nested unsupported operations. The reference outcomes were reused from the preceding run against the same binary and fixtures.
+The Linux native run matched 898 recorded macOS outcomes and classified 14,906 as unsupported. It reported no divergent, rejected, missing, extra or spurious outcomes and lost no passing IDs. Its ratchet reported 105 new passing IDs and exited 1. Pinned Linux `xsht` passed all 1,325 test bodies reached by `zxsht`. The candidate passed 898; the other 427 failed on nested unsupported operations. The Z2 closing set matched 640 of 856 tests and 96 of 130 files.
 
-The sweep matched 142 executed scripts, 53 shared rejections and 189 native test files run as scripts. It recorded 1,174 unsupported refusals, one divergence, no invalid observations and six unmeasured files. The divergence was `docs/snippets/tour/07-backup.xsh`: concurrent tar processes interleave their diagnostics. The pinned reference compared against itself also differed on that case, so the sweep did not pass.
+The sweep matched 150 executed scripts, 58 shared rejections and 195 native test files run as scripts. It recorded 1,155 unsupported refusals, one divergence, no invalid observations and six unmeasured files. All four divergences found at `890988d7` matched. The remaining divergence was `docs/snippets/tour/07-backup.xsh`, where concurrent GNU tar processes interleave their diagnostics. The pinned Linux reference compared against itself also differed on that case, so the strict sweep did not pass.
 
 Reproduce the Linux run with the XSH test image from `dev/images.lock` at the pin, `oci.17166969.xyz/xsh/test@sha256:8adf5e3ff2ff0891fb6708a5116557317ab24bc53af2773b55bd807b1df75307`. Build Rust `xsh` and `xsht` with Cargo’s locked verification profile for `aarch64-unknown-linux-musl`. Build the paired Zig binaries with `./zig build --build-file apps/zxsh/build.zig -Dtarget=aarch64-linux-musl`.
 
