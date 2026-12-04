@@ -5021,6 +5021,7 @@ const Checker = struct {
             }
         }
         try self.checkEmptyListInitializers(info, projections.items);
+        if (try self.checkUndeterminedRecordOverrides(info)) return;
         const scheme = self.solver.generalize(info.params, info.stream_item orelse info.ret, projections.items) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             error.UnanchoredVariable => {
@@ -5073,6 +5074,44 @@ const Checker = struct {
             if (info.stream_item != null) info.stream_item = scheme.result;
         } else info.ret = scheme.result;
         if (scheme.variables.len != 0) info.scheme = scheme;
+    }
+
+    fn checkUndeterminedRecordOverrides(self: *Checker, info: *FuncInfo) error{OutOfMemory}!bool {
+        if (info.decl.ret != null or info.guarded_requirements.items.len != 0) return false;
+        const body = info.decl.body;
+        if (body.stmts.len != 1) return false;
+        const tail = body.stmts[0];
+        if (tail.kind == .@"if" or tail.kind == .if_let) return false;
+        if (tail.kind == .expr and (unparen(tail.kind.expr).kind == .if_expr or unparen(tail.kind.expr).kind == .if_let_expr)) return false;
+        var parameters: std.ArrayList(Type) = .empty;
+        for (info.params) |parameter| try self.solver.collect(parameter, &parameters);
+        for (info.operator_requirements.items) |requirement| {
+            if (requirement != .store or requirement.store.kind != .record_copy) return false;
+        }
+        for (info.operator_requirements.items) |requirement| {
+            if (requirement != .store or requirement.store.kind != .record_copy) continue;
+            const store = requirement.store;
+            var variables: std.ArrayList(Type) = .empty;
+            try self.solver.collect(store.value, &variables);
+            const undetermined = for (variables.items) |variable| {
+                if (std.mem.indexOfScalar(Type, parameters.items, variable) == null) break true;
+            } else false;
+            if (!undetermined) continue;
+            for (info.callProjections()) |field_projection| {
+                if (field_projection.selection != .field or self.solver.resolve(field_projection.types.field_type) != self.solver.resolve(store.destination)) continue;
+                if (self.solver.resolve(field_projection.types.receiver) != self.solver.resolve(info.ret)) continue;
+                if (tail.kind == .expr and unparen(tail.kind.expr).kind == .record_spread) {
+                    const message = "callable generalization failed: Build(RecoveryType)";
+                    try self.err("check.local-inference", message, body.span, message);
+                } else {
+                    const message = try self.diags.fmt("`{s}` overrides field `{s}` with a type that nothing determines", .{ info.decl.name, field_projection.selection.field.name });
+                    try self.diags.add(.{ .code = "check.local-inference", .message = message, .span = body.span, .label = "the override leaves the field type free", .note = "declare the result type of the procedure so the override is checked against it" });
+                }
+                info.ret = .poison;
+                return true;
+            }
+        }
+        return false;
     }
 
     fn checkEmptyListInitializers(self: *Checker, info: *FuncInfo, projections: []const infer.Solver.Projection) error{OutOfMemory}!void {
