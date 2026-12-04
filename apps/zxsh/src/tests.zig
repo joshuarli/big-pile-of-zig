@@ -2284,6 +2284,25 @@ test "a generic alias cannot silently flatten nested optionals" {
     try expectRefusedSource(arena_state.allocator(), "type Maybe[T] = T?\nlet a: Maybe[Int?] = 4\n");
 }
 
+test "UInt error payloads convert checked integers and reject negatives" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\error Failure = Rejected(message: Str, code: UInt)
+        \\proc make(payload, count: Int) -> Result[Unit, Failure] {
+        \\  let _ = payload
+        \\  Err(Failure.Rejected(code: count, message: "failed"))
+        \\}
+        \\match make(7, 3) { Err(Failure.Rejected {message, code}) => print $message $code; else => print "other" }
+        \\let negative = make("kept", -1)
+        \\print "unreachable"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("failed 3\n", ran.stdout);
+    try expectRefusedSource(arena_state.allocator(), "error F = Rejected(code: UInt)\nproc make() -> Result[Unit, F] { Err(F.Rejected(3)) }\nmatch make() { Err(F.Rejected {code: 3}) => print \"three\"; else => print \"other\" }\n");
+}
+
 test "generic constructors refuse unsupported contextual relationships" {
     const cases = [_][]const u8{
         "type Inner[T] = {value: T?}\ntype Outer[T] = {inner: Inner[T], anchor: T}\nlet x = Outer(inner: Inner(value: null), anchor: 7)\n",

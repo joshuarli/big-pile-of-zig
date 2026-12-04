@@ -3900,7 +3900,7 @@ const Checker = struct {
                 if (implicit_message) fields[0] = .{ .name = "message", .ty = .str };
                 for (variant.fields, fields[0..variant.fields.len], 0..) |field, *field_target, fi| {
                     const field_type = try self.resolveType(field.ty);
-                    if (!field_type.isScalar() or field_type == .uint) {
+                    if (!field_type.isScalar()) {
                         try self.unsupported(field.ty.span, "a non-scalar error field");
                         valid = false;
                     }
@@ -7142,6 +7142,7 @@ const Checker = struct {
                     for (fields) |field| if (std.mem.eql(u8, field.name, literal.name)) return self.unsupported(literal.span, "duplicate error field patterns");
                     for (arm.error_literals[0..literal_index]) |prior| if (std.mem.eql(u8, prior.name, literal.name)) return self.unsupported(literal.span, "duplicate error field patterns");
                     field_index.* = @intCast(index);
+                    if (variant.fields[index].ty == .uint) return self.unsupported(literal.span, "a literal pattern on a UInt error field");
                     try self.mismatch(literal.value.span, variant.fields[index].ty, try self.checkExpr(literal.value));
                 }
                 const plan: ScalarErrorFields = .{ .variant = @intCast(ordinal), .bindings = try bindings.toOwnedSlice(self.arena), .literals = literals };
@@ -7333,6 +7334,10 @@ const Checker = struct {
             };
             literal_indexes[i] = @intCast(position);
             const expected = variant.fields[position].ty;
+            if (expected == .uint) {
+                try self.unsupported(literal.span, "a literal pattern on a UInt error field");
+                return .poison;
+            }
             const actual = try self.checkExprExpected(literal.value, expected);
             try self.mismatch(literal.value.span, expected, actual);
         }
@@ -8904,7 +8909,7 @@ const Checker = struct {
                 if (variant.implicit_message) {
                     if (payload.args.len == 1) try self.checkArgAs(payload.args[0], .str);
                 } else if (payload.named.len == 0) {
-                    for (payload.args, variant.fields) |arg, field| try self.checkArgAs(arg, field.ty);
+                    for (payload.args, variant.fields) |arg, field| try self.checkUintArgAs(arg, field.ty);
                 } else {
                     const plan = try self.arena.alloc(ArgSource, variant.fields.len);
                     for (variant.fields, plan) |field, *source| {
@@ -8914,7 +8919,7 @@ const Checker = struct {
                             try self.unsupported(e.span, "this target-typed error variant");
                             return .poison;
                         };
-                        try self.checkArgAsAt(payload.named[argument].value, field.ty, payload.named[argument].span);
+                        if (field.ty == .uint) try self.checkUintArgAs(payload.named[argument].value, field.ty) else try self.checkArgAsAt(payload.named[argument].value, field.ty, payload.named[argument].span);
                         source.* = .{ .named = @intCast(argument) };
                     }
                     try self.facts.call_plans.put(self.arena, e.id, plan);
@@ -11365,7 +11370,7 @@ const Checker = struct {
             return .poison;
         }
         if (m.named.len == 0) {
-            for (m.args, variant.fields) |arg, field| try self.checkArgAs(arg, field.ty);
+            for (m.args, variant.fields) |arg, field| try self.checkUintArgAs(arg, field.ty);
         } else {
             const plan = try self.arena.alloc(ArgSource, variant.fields.len);
             for (variant.fields, plan) |field, *source| {
@@ -11375,7 +11380,7 @@ const Checker = struct {
                     try self.unsupported(e.span, "this error constructor");
                     return .poison;
                 };
-                try self.checkArgAs(m.named[argument].value, field.ty);
+                try self.checkUintArgAs(m.named[argument].value, field.ty);
                 source.* = .{ .named = @intCast(argument) };
             }
             try self.facts.call_plans.put(self.arena, e.id, plan);
