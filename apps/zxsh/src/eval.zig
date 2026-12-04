@@ -6937,11 +6937,7 @@ const Machine = struct {
     fn debug(self: *Machine, arena: std.mem.Allocator, frame: Frame, slot: u32) Error![]const u8 {
         var out: std.Io.Writer.Allocating = .init(arena);
         try writeDebug(&out.writer, self.slotsOf(frame)[slot]);
-        const text = out.written();
-        var end = @min(scalarPrefix(text, 256), 1024);
-        if (end == text.len) return text;
-        while (end != 0 and text[end] & 0xc0 == 0x80) : (end -= 1) {}
-        return std.mem.concat(arena, u8, &.{ text[0..end], "…" });
+        return out.written();
     }
 
     fn printTable(self: *Machine, source: *ListObj, configured: ?*ListObj) Error!void {
@@ -7541,7 +7537,19 @@ fn durationText(arena: std.mem.Allocator, value: u64) std.mem.Allocator.Error![]
     return std.fmt.allocPrint(arena, "{d}{s}", .{ number, suffix });
 }
 
+/// Rust bounds assertion details: strings at 256 characters inside the quotes,
+/// field names and string map keys at 64, containers at 8 entries, and values
+/// nested three deep by their type name.
+const debug_depth_limit = 3;
+const debug_entry_limit = 8;
+const debug_name_limit = 64;
+
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
+    return writeDebugAt(w, v, 0);
+}
+
+fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!void {
+    if (depth == debug_depth_limit) return w.writeAll(slotTypeName(v));
     switch (v) {
         .typed_error, .database, .command, .process_status, .module_handle, .stream => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
@@ -7575,28 +7583,37 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .record => |r| {
             try w.writeByte('{');
             for (r.names, r.values, 0..) |name, value, i| {
+                if (i == debug_entry_limit) break;
                 if (i != 0) try w.writeAll(", ");
-                try w.print("{s}: ", .{name.name});
-                try writeDebug(w, value);
+                try w.writeAll(name.name[0..scalarPrefix(name.name, debug_name_limit)]);
+                try w.writeAll(": ");
+                try writeDebugAt(w, value, depth + 1);
             }
             try w.writeByte('}');
         },
         .list => |l| {
             try w.writeByte('[');
             for (l.items.items, 0..) |item, i| {
+                if (i == debug_entry_limit) {
+                    try w.writeAll(", …");
+                    break;
+                }
                 if (i != 0) try w.writeAll(", ");
-                try writeDebug(w, item);
+                try writeDebugAt(w, item, depth + 1);
             }
             try w.writeByte(']');
         },
         .map => |m| {
             try w.writeByte('{');
             var i: usize = 0;
-            while (i < m.items.items.len) : (i += 2) {
+            while (i < m.items.items.len and i < 2 * debug_entry_limit) : (i += 2) {
                 if (i != 0) try w.writeAll(", ");
-                try writeDebug(w, m.items.items[i]);
+                switch (m.items.items[i]) {
+                    .str => |key| try writeDebugString(w, key.bytes[0..scalarPrefix(key.bytes, debug_name_limit)]),
+                    else => |key| try writeDebugAt(w, key, depth + 1),
+                }
                 try w.writeAll(": ");
-                try writeDebug(w, m.items.items[i + 1]);
+                try writeDebugAt(w, m.items.items[i + 1], depth + 1);
             }
             try w.writeByte('}');
         },

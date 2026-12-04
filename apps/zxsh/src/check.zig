@@ -1000,6 +1000,8 @@ const Binding = struct {
     mutable: bool,
     known_nonerror_scalar: bool = false,
     inferred_nullable_payload: ?Type = null,
+    /// Declared `Unit`, which may be read only as another Unit binding's initializer.
+    unit_data: bool = false,
     poly: ?PolyBinding = null,
     proofs: []Narrowing = &.{},
     false_proofs: []Narrowing = &.{},
@@ -1238,6 +1240,9 @@ const Checker = struct {
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
     constructor_annotation: ?struct { expr: u32, decl: u32, args: ?[]const Type } = null,
+    /// The one name expression allowed to read a Unit binding: the whole
+    /// initializer of an annotated immutable binding.
+    unit_name_initializer: ?u32 = null,
     expression_depth: u32 = 0,
     return_expression: ?struct { id: u32, expected: Type } = null,
     empty_map_expected: ?struct { id: u32, ty: Type } = null,
@@ -5339,6 +5344,14 @@ const Checker = struct {
             if (actual_desc != .result and actual_desc != .typed_result) continue;
             const actual_failure = if (actual_desc == .result) try self.facts.table.errorValue(self.arena) else self.solver.resolve(actual_desc.typed_result.failure);
             if (first_failure == actual_failure) continue;
+            if (self.facts.table.desc(first_failure) == .error_family or self.facts.table.desc(actual_failure) == .error_family) {
+                // Rust joins nominal error families with each other and with
+                // ordinary errors (or rejects the completion shape); the
+                // combined failure type is not modelled.
+                try self.unsupported(if (candidate.explicit_return) candidate.span else func.body.span, "inferred mixed Result failure types");
+                self.ctx.inferred_type = .poison;
+                return;
+            }
             const item = if (first_desc == .result) first_desc.result else self.solver.resolve(first_desc.typed_result.item);
             const first_is_error = self.facts.table.desc(first_failure) == .failure;
             const actual_is_error = self.facts.table.desc(actual_failure) == .failure;
@@ -5709,6 +5722,9 @@ const Checker = struct {
 
     fn discardEmptyMap(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!bool {
         if (expression.kind != .method or !isEmptyMapCall(expression.kind.method) or self.lookup("map") != null or self.module_types[self.module].contains("map")) return false;
+        // Rust rejects a discarded `map.empty()` in a script body or a test
+        // with check.local-inference; only callable bodies discard it.
+        if (self.ctx.kind == .entry or self.ctx.in_test) return false;
         try self.facts.empty_map_calls.put(self.arena, expression.id, {});
         self.facts.types[expression.id] = .unit;
         return true;
@@ -6003,7 +6019,12 @@ const Checker = struct {
                     self.list_expected = null;
                     const found = try self.checkArgType(l.value, if (self.facts.table.view().isRecord(record_expected)) record_expected else early.?, .expression);
                     break :blk if (l.fields != null) found else self.facts.types[l.value.id];
-                } else try self.checkExprExpected(l.value, if (constructor or context_value) early else null);
+                } else value: {
+                    const saved_unit_name = self.unit_name_initializer;
+                    defer self.unit_name_initializer = saved_unit_name;
+                    self.unit_name_initializer = if (l.ty != null and l.name != null and l.fields == null and !l.mutable and unparen(l.value).kind == .name) unparen(l.value).id else null;
+                    break :value try self.checkExprExpected(l.value, if (constructor or context_value) early else null);
+                };
                 if (l.ty == null and l.value.kind == .call) {
                     if (self.facts.generic_calls.get(l.value.id)) |call| {
                         const callee = self.facts.funcs[call.callee];
@@ -6075,7 +6096,10 @@ const Checker = struct {
                         const failed_nominal_inference = self.facts.table.view().nominal(declared) != null and for (self.inference_conflicts.items[inference_start..]) |conflict| {
                             if (conflict.start >= l.value.span.start and conflict.end <= l.value.span.end) break true;
                         } else false;
-                        if (!failed_nominal_inference) try self.mismatch(l.value.span, declared, ty);
+                        // A destructured record literal was already checked against
+                        // the annotation, which reported its mismatch.
+                        const reported_by_literal = l.fields != null and l.value.kind == .record and self.diags.items.items.len != diagnostics_start;
+                        if (!failed_nominal_inference and !reported_by_literal) try self.mismatch(l.value.span, declared, ty);
                     }
                     ty = declared;
                     self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
@@ -6091,6 +6115,10 @@ const Checker = struct {
                 if (l.exported and self.facts.table.isOpen(ty)) {
                     try self.requireClosedExport(stmt, l.value, ty);
                     ty = .poison;
+                }
+                if (l.ty != null and unparen(l.value).kind == .name and self.facts.types[unparen(l.value).id] == .unit and ty != .unit) {
+                    try self.unsupported(l.value.span, "a Unit value used as data");
+                    return;
                 }
                 if (ty == .unit and (l.name != null or l.fields != null or l.ty != null) and
                     !(l.name != null and l.fields == null and l.ty != null and !l.mutable)) try self.unsupported(l.value.span, "a Unit value used as data");
@@ -6119,6 +6147,7 @@ const Checker = struct {
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
                     const binding = &scope.items[scope.items.len - 1];
                     binding.inferred_nullable_payload = inferred_nullable_payload;
+                    binding.unit_data = ty == .unit and l.ty != null;
                     binding.known_nonerror_scalar = !l.mutable and self.knownNonerrorScalar(l.value);
                     binding.unknown = l.ty == null and self.unknown_expressions.contains(unparen(l.value).id);
                     binding.empty_set_diagnostic = empty_set_diagnostic;
@@ -6217,7 +6246,12 @@ const Checker = struct {
                         const value = self.facts.table.view().present(value_ty);
                         if (value == .unit or self.facts.table.isOpen(value)) return self.unsupported(a.value.span, "this inferred nullable assignment");
                         if (self.solver.resolve(payload) == .rel_path and value == .path) return self.unsupported(a.value.span, "widening an inferred relative path");
-                        if (!(self.solver.resolve(payload) == .path and value == .rel_path)) try self.unifyTypes(payload, value, a.value.span);
+                        if (!(self.solver.resolve(payload) == .path and value == .rel_path)) {
+                            const reported = self.diags.items.items.len;
+                            try self.unifyTypes(payload, value, a.value.span);
+                            // The disagreement is the one diagnostic for this store.
+                            if (self.diags.items.items.len != reported) return;
+                        }
                     }
                 }
                 binding.ty = try self.solver.substitute(binding.ty, &.{}, &.{});
@@ -8930,6 +8964,10 @@ const Checker = struct {
                     try self.err("check.unresolved-name", message, e.span, "unresolved name");
                     return .poison;
                 };
+                if (binding.unit_data and self.unit_name_initializer != e.id) {
+                    try self.unsupported(e.span, "a Unit value used as data");
+                    return .poison;
+                }
                 if (self.narrowed(binding) == .null) try self.facts.null_effect_arguments.put(self.arena, e.id, {}) else _ = self.facts.null_effect_arguments.remove(e.id);
                 if (binding.entry_stream and self.ctx.func != null) return self.unsupportedTypeExpr(e, "capturing an entry stream");
                 if (binding.ref == .module or (self.dynamicContractOf(binding) != null and result_expected != binding.ty)) {
@@ -9489,6 +9527,8 @@ const Checker = struct {
                 if (collection == .map) {
                     const key = try self.checkExpr(x.index);
                     if (!self.mapKeyFits(collection.map.key, key)) try self.mismatch(x.index.span, collection.map.key, key);
+                    // The verifier cannot establish a NonEmpty value from a map read.
+                    if (self.facts.table.desc(collection.map.value) == .nonempty) return self.unsupportedTypeExpr(e, "indexing a map of NonEmpty values");
                     return collection.map.value;
                 }
                 if (target != .poison and self.facts.table.view().isOptional(target)) {
@@ -11924,6 +11964,9 @@ const Checker = struct {
             }
             const push = std.mem.eql(u8, m.name, "push");
             if (m.args.len == 2 and (push or std.mem.eql(u8, m.name, "set"))) {
+                // Rust cannot encode a NonEmpty map update, and the verifier
+                // cannot establish a NonEmpty value from one.
+                if (self.facts.table.desc(map.value) == .nonempty) return self.unsupportedTypeExpr(e, "updating a map of NonEmpty values");
                 try self.checkConvertedArgument(m.args[0], map.key, .expression);
                 if (push and !self.isList(map.value)) {
                     _ = try self.checkExpr(m.args[1]);
@@ -14785,6 +14828,11 @@ const Checker = struct {
         // XSH locates an operand's type error inside its parentheses.
         const lhs_span = unparen(b.lhs).span;
         const rhs_span = unparen(b.rhs).span;
+        if (b.op.isEquality() and (lhs == .unit or rhs == .unit)) {
+            // Rust compares Unit values; lowering has no Unit operand to compare.
+            try self.unsupported(b.lhs.span.join(b.rhs.span), "a Unit value used as data");
+            return .poison;
+        }
         if ((lhs == .duration or rhs == .duration) and !b.op.isMembership()) {
             if (b.op.isEquality()) {
                 try self.mismatch(rhs_span, lhs, rhs);
@@ -14812,6 +14860,9 @@ const Checker = struct {
                     if (lhs == .str and unparen(b.lhs).kind == .string) {
                         self.facts.types[unparen(b.lhs).id] = .path;
                         self.facts.types[b.lhs.id] = .path;
+                    } else if (lhs == .any) {
+                        const message = "unchecked Any cannot establish Path; validate with `.require(Type)` or use a checked type pattern";
+                        try self.err("check.dynamic-boundary", message, lhs_span, message);
                     } else if (!view.assignable(lhs, .path)) {
                         const message = "env.PATH membership requires Path; write a path literal such as p\"/opt/bin\"";
                         try self.err("check.membership-type", message, lhs_span, message);
@@ -14823,7 +14874,10 @@ const Checker = struct {
                     return .bool;
                 }
                 if (rhs == .path or rhs == .rel_path) {
-                    if (lhs != .str and lhs != .path and lhs != .rel_path) {
+                    if (lhs == .any) {
+                        const message = "unchecked Any used as a membership operand must be validated; validate with `.require(Type)` or use a checked type pattern";
+                        try self.err("check.dynamic-boundary", message, lhs_span, message);
+                    } else if (lhs != .str and lhs != .path and lhs != .rel_path) {
                         const message = "Path membership requires Str or Path";
                         try self.err("check.membership-type", message, lhs_span, message);
                     }
@@ -15279,7 +15333,9 @@ const Checker = struct {
                             .result => self.ctx.recovery_broad = true,
                             else => unreachable,
                         }
-                    } else try self.requirePropagation(iterable.span);
+                    } else if (self.ctx.in_test) {
+                        try self.requirePropagation(iterable.span);
+                    } else if (try self.checkPropagationType(ty, iterable.span) == .poison) return .poison;
                 }
                 if (map) {
                     const entry = (try self.facts.table.record(self.arena, &.{
@@ -17835,6 +17891,30 @@ const Checker = struct {
                 try self.rejectSlicePathOperand(.int, call.span);
                 return .poison;
             }
+            if (requirement.selection == .field and requirement.selection.field.access == .read and self.facts.table.view().isRecord(receiver) and
+                self.facts.table.view().field(receiver, requirement.selection.field.name) == null)
+            {
+                // A record copy that adds a field is valid; only same-shape
+                // copies are modelled, so the application is refused.
+                for (info.callOperators()) |operator| {
+                    if (operator != .store or operator.store.kind != .record_copy or
+                        self.solver.resolve(operator.store.destination) != self.solver.resolve(requirement.types.field_type)) continue;
+                    try self.unsupported(call.span, "an inferred record copy that adds a field");
+                    return .poison;
+                }
+            }
+            if (requirement.selection == .field and requirement.selection.field.access == .read and !self.facts.table.isOpen(field_type)) guarded: {
+                // Rust lets a guarded field take a different type than the
+                // other branches of its expression; the join is not modelled.
+                const view = self.facts.table.view();
+                const position = (if (view.isRecord(receiver)) view.field(receiver, requirement.selection.field.name) else null) orelse break :guarded;
+                if (view.assignable(view.desc(receiver).record[position].ty, field_type)) break :guarded;
+                for (info.guarded_requirements.items) |entry| {
+                    if (entry.kind != .projection or entry.index != index) continue;
+                    try self.unsupported(call.span, "a guarded field whose type differs from its expression");
+                    return .poison;
+                }
+            }
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
         if (rejected_permission) {
@@ -18685,8 +18765,9 @@ const Checker = struct {
                     try self.unsupported(at, "UInt conversion in an inferred record copy");
                     return false;
                 }
-                const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{ try self.typeName(store.destination), try self.typeName(store.value) });
-                try self.err("check.type-mismatch", message, at, message);
+                // Rust lets a copy change a field's type; same-shape copies only are modelled.
+                try self.unsupported(at, "an inferred record copy that changes a field type");
+                return false;
             },
             .nullable_local, .nullable_parameter, .nullable_branch => {
                 const expected = view.present(store.destination);
@@ -18932,6 +19013,14 @@ const Checker = struct {
         const right = requirement.right;
         if (requirement.kind == .generic_add and (left == .uint or right == .uint)) {
             try self.unsupported(at, "inferred addition with UInt operands");
+            return false;
+        }
+        // Rust adds a NonEmpty to a List of the same items; the combined
+        // result type is not modelled, so such applications are refused.
+        if (requirement.kind == .generic_add and left != right and self.facts.table.isList(left) and self.facts.table.isList(right) and
+            self.facts.table.item(left) == self.facts.table.item(right))
+        {
+            try self.unsupported(at, "inferred addition of a List and a NonEmpty");
             return false;
         }
         const valid = switch (requirement.kind) {

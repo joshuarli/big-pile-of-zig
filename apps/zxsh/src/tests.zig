@@ -8646,3 +8646,181 @@ test "inferred pure generic result keeps explicit success completions" {
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+/// Asserts that every effect is refused up front with `zxsh.unsupported`.
+fn expectRefusedSource(arena: std.mem.Allocator, source: []const u8) !void {
+    const result = try zxsh.prepare(arena, "refused.xsh", source, .run);
+    switch (result) {
+        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
+        .program => {
+            std.debug.print("accepted source that must be refused:\n{s}\n", .{source});
+            return error.TestUnexpectedResult;
+        },
+    }
+}
+
+/// Asserts that the first diagnostic carries `code`.
+fn expectFirstCode(arena: std.mem.Allocator, source: []const u8, code: []const u8) !void {
+    const result = try zxsh.prepare(arena, "rejected.xsh", source, .run);
+    switch (result) {
+        .rejected => |r| try testing.expectEqualStrings(code, r.diagnostics[0].code),
+        .program => {
+            std.debug.print("accepted source that must be rejected with {s}:\n{s}\n", .{ code, source });
+            return error.TestUnexpectedResult;
+        },
+    }
+}
+
+test "a Unit binding is only read as the initializer of an annotated Unit binding" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "pure noop(value) { }\nlet first: Unit = noop(1)\nassert first == first\nprint \"eq\"\n",
+        "pure noop(value) { }\nlet first: Unit = noop(1)\nlet b: Any = first\n",
+        "pure noop(value) { }\nlet first: Unit = noop(1)\nproc f() { let c: Any = first }\nf()\n",
+        "pure noop(value) { }\nproc f() { let first: Unit = noop(1)\n assert first == first }\nf()\n",
+        // Unit-returning calls compared with each other (list-assignment.xsh).
+        "pure u() -> Unit {\n  var v = [1]\n  v[0] = 2\n}\npure e() -> Unit {}\nassert u() == e()\nprint \"ok\"\n",
+        "pure e() -> Unit {}\nassert e() != e()\n",
+    }) |source| try expectRefusedSource(arena, source);
+}
+
+test "iterating a typed Result map source checks its failure against the context" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "pure good() -> Result[Map[Int], Str] { {first: 4} }\nfor {key, value} in good() { print $key $value }\n",
+        "pure good() -> Result[Map[Int], Str] { {first: 4} }\nproc f() -> Result[Int] {\n  var n = 0\n  for {key, value} in good() { n += value }\n  return Ok(n)\n}\nprint \"${f()?}\"\n",
+    }) |source| try expectRefusedSource(arena, source);
+    const ran = try runCounted(arena,
+        \\error E = Bad
+        \\pure good() -> Result[Map[Int], E] { {first: 4} }
+        \\pure total() -> Result[Int, E] {
+        \\  var n = 0
+        \\  for {key, value} in good() { n += value }
+        \\  return Ok(n)
+        \\}
+        \\assert total() == Ok(4)
+        \\print "ok"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+}
+
+test "a discarded empty map is refused in a script body and accepted in callables" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "map.empty()\nprint \"ran\"\n",
+        "print \"a\"\nmap.empty()\nprint \"ran\"\n",
+        "let _ = map.empty()\nprint \"ran\"\n",
+        "if true { map.empty() }\nprint \"ran\"\n",
+        "test t { map.empty() }\n",
+    }) |source| try expectRefusedSource(arena, source);
+    const ran = try runCounted(arena,
+        \\proc discard() { map.empty()
+        \\  print "proc" }
+        \\pure keep() -> Int { map.empty()
+        \\  1 }
+        \\discard()
+        \\assert keep() == 1
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("proc\n", ran.stdout);
+}
+
+test "assertion reports truncate string content inside its quotes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cases = [_]struct { count: usize, ellipsis: bool }{
+        .{ .count = 255, .ellipsis = false },
+        .{ .count = 256, .ellipsis = false },
+        .{ .count = 257, .ellipsis = true },
+    };
+    for (cases) |case| {
+        const text = try arena.alloc(u8, case.count);
+        @memset(text, 'a');
+        const source = try std.fmt.allocPrint(arena, "let s = \"{s}\"\nassert s == \"b\"\n", .{text});
+        const ran = try runCounted(arena, source, &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        const expected = try std.fmt.allocPrint(arena, "left: \"{s}\"{s}\nright: \"b\"\n", .{
+            text[0..@min(case.count, 256)],
+            if (case.ellipsis) "…" else "",
+        });
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, expected) != null);
+    }
+    const ran = try runCounted(arena, "let s = {a: [[[1]]], b: [1, 2, 3, 4, 5, 6, 7, 8, 9]}\nassert s == {a: [[[2]]], b: [1]}\n", &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "left: {a: [[List]], b: [1, 2, 3, 4, 5, 6, 7, 8, …]}\n") != null);
+}
+
+test "inferred applications Rust accepts but zxsh does not model are refused" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        // A record copy that changes a field type or adds a field.
+        "pure reset(state) { {...state, at: \"s\"} }\nlet r = reset({at: 1, n: 2})\n",
+        "pure reset(state) { {...state, extra: 1} }\nlet r = reset({at: 1})\n",
+        // Addition of a NonEmpty and a List.
+        "pure f(a, b) { a + b }\nlet xs: NonEmpty[Int] = [1]\nprint ${f(xs, [2]).len()}\n",
+        "pure f(a, b) { a + b }\nlet xs: NonEmpty[Int] = [1]\nlet l: List[Int] = [2]\nprint ${f(l, xs).len()}\n",
+        // A guarded field whose type differs from the other branch.
+        "pure sel(value) { if value != null { value.x } else { 0 } }\nlet v = {x: \"s\"}\nprint ${sel(v)}\n",
+        // Returns failing with different nominal families, or a nominal and an ordinary error.
+        "error A = One()\nerror B = Two()\npure pick(n: Int) { return Err(A.One()) when n == 1; return Err(B.Two()) when n == 2; 7 }\nprint \"x\"\n",
+        "error A = One()\npure pick(n: Int) { return Err(A.One()) when n == 1; Ok(3) }\nprint \"x\"\n",
+        "error A = One()\npure pick(n: Int) { return Err(A.One()) when n == 1; return Ok(3) when n == 2; 7 }\nprint \"x\"\n",
+        // Maps of NonEmpty values cannot be read or updated through verified IR.
+        "let a: Map[NonEmpty[Int]] = {x: [1]}\nlet b = a.set(\"y\", [5])\nprint ${b.len()}\n",
+        "let a: Map[NonEmpty[Int]] = {x: [1]}\nlet b = a.push(\"x\", 2)\nprint ${b.len()}\n",
+        "let a: Map[NonEmpty[Int]] = {x: [1]}\nprint ${a[\"x\"].len()}\n",
+    }) |source| try expectRefusedSource(arena, source);
+}
+
+test "pattern tests reject alternation and misplaced list rests with Rust's codes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "let xs = [1, 2, 3]\nif let [a, ..rest, b] = xs { print $a }\n",
+        "let xs = [1, 2, 3]\nif let [a, .., b] = xs { print $a }\n",
+        "let xs = [1, 2, 3]\nif let [a, ..r, ..s] = xs { print $a }\n",
+    }) |source| try expectFirstCode(arena, source, "parse.list-pattern-rest");
+    for ([_][]const u8{
+        "enum Shape { Pair(Int, Int), Empty }\nlet a: Shape = Shape.Empty\nif a is Pair(1, _) | Empty { print \"x\" }\n",
+        "let r: Result[Int] = Ok(1)\nlet q = r is Ok(_) | Err(_)\n",
+    }) |source| {
+        const result = try zxsh.prepare(arena, "alternation.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+        try testing.expectEqualStrings("parse.pattern-test-alternation", result.rejected.diagnostics[0].code);
+    }
+}
+
+test "rejected programs report one diagnostic per Rust diagnostic" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cases = [_]struct { source: []const u8, code: []const u8, count: usize }{
+        // A nullable local assigned two different types.
+        .{ .source = "pure f(flag: Bool) {\n  var found = null\n  if flag { found = \"x\" }\n  found = 3\n  found\n}\nprint \"unreached\"\n", .code = "check.type-mismatch", .count = 1 },
+        // An annotated record destructuring from a mismatched literal.
+        .{ .source = "type Holder = {maybe: Int?, label: Str}\nlet {maybe, label}: Holder = {maybe: \"x\", label: \"value\"}\n", .code = "check.type-mismatch", .count = 2 },
+        // An unchecked Any in Path membership is a dynamic boundary.
+        .{ .source = "let a: Any = \"a\"\nlet r = a in p\"/a\"\n", .code = "check.dynamic-boundary", .count = 1 },
+        .{ .source = "let a: Any = \"a\"\nlet r = a in env.PATH\n", .code = "check.dynamic-boundary", .count = 1 },
+    };
+    for (cases) |case| {
+        const result = try zxsh.prepare(arena, "rejected.xsh", case.source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqual(case.count, result.rejected.diagnostics.len);
+        try testing.expectEqualStrings(case.code, result.rejected.diagnostics[0].code);
+    }
+}
