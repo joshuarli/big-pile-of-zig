@@ -12643,8 +12643,9 @@ const Checker = struct {
             },
             .deferred => {},
             .@"for" => |loop| {
-                const list = self.isList(self.facts.types[loop.iterable.id]) and streamSimpleExpr(loop.iterable, 0);
-                if (!self.facts.for_ranges.contains(part) and !self.facts.bound_stream_loops.contains(part) and !list) {
+                const iterable = self.facts.types[loop.iterable.id];
+                const indexed = (self.isList(iterable) or iterable == .str or iterable == .bytes) and streamSimpleExpr(loop.iterable, 0);
+                if (!self.facts.for_ranges.contains(part) and !self.facts.bound_stream_loops.contains(part) and !indexed) {
                     try self.unsupported(part.span, "this stream loop");
                     return false;
                 }
@@ -12851,7 +12852,10 @@ const Checker = struct {
             }
         }
         if (self.isList(ty)) return self.itemOf(ty);
-        if (stmt != null and !stmt.?.kind.@"for".pipeline and ty == .bytes) return .int;
+        if (stmt != null and !stmt.?.kind.@"for".pipeline) {
+            if (ty == .bytes) return .int;
+            if (ty == .str) return .str;
+        }
         if (stmt) |loop| {
             if (!loop.kind.@"for".pipeline and self.facts.table.desc(ty) == .variable) {
                 if (try self.inferProjection(ty, iterable.span, .loop_item)) |item| return item;

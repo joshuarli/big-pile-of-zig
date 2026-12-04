@@ -181,6 +181,8 @@ and 8,192 items) and nothing is live at the end.
   An `and` or `or` assertion can mix Boolean values with comparisons and
   report the comparison that failed. An `and` chain stops at its first
   false operand and reports each skipped right operand.
+  A `for` loop over Str yields Unicode scalars as Str; Bytes yields Int
+  octets. Each loop retains its original source across reassignment.
   A `for` loop can consume `range(end)` or `range(start, end)` directly.
   The loop captures the bounds once and steps toward the exclusive end.
   It enforces XSH's size limit before the first iteration.

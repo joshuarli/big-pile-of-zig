@@ -492,6 +492,30 @@ test "the verifier checks clock result and purity" {
     }
 }
 
+test "the verifier rejects an invalid string iteration index" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "for character in \"éx\" { print $character }\n");
+    var mutated = try Mutable.init(arena, program);
+    const instruction = mutated.find(0, .str_scalar_at);
+    mutated.code[instruction].c = mutated.code[instruction].b;
+    try expectRejected(arena, mutated.program(), "bad string iteration");
+}
+
+test "string iteration refuses an index inside a Unicode scalar" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let offset = 1\nprint $offset\nfor character in \"é\" { print $character }\n");
+    var mutated = try Mutable.init(arena, program);
+    const instruction = mutated.find(0, .str_scalar_at);
+    mutated.code[instruction].c = mutated.code[mutated.find(0, .const_int)].a;
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, mutated.program()));
+    const status, _ = try execute(arena, mutated.program());
+    try testing.expectEqual(@as(u8, 3), status);
+}
+
 test "the verifier rejects a non-string record membership key" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

@@ -2214,3 +2214,5 @@ local/lines-chain-annotated-ambiguous	local:cases/lines-chain-annotated-ambiguou
 local/lines-chain-slice-reject	local:cases/lines-chain-slice-reject.xsh	[]
 local/lines-chain-ambiguous-unrelated	local:cases/lines-chain-ambiguous-unrelated.xsh	[]
 local/nested-list-comprehensions	local:cases/nested-list-comprehensions.xsh	[]
+local/scalar-iteration	local:cases/scalar-iteration.xsh	[]
+local/scalar-iteration-cleanup	local:cases/scalar-iteration-cleanup.xsh	[]
