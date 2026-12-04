@@ -289,6 +289,7 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
             if (boundary == null or inst.a != boundary.?.a) return @intCast(i);
             if (inst.d != (if (boundary.?.c == ir.retry_recovery) ir.retry_propagation else ir.none)) return @intCast(i);
         },
+        .require_uint_schema => if (inst.c == 2 and boundary == null) return @intCast(i),
         .path_convert, .text_convert => {
             if (boundary != null and boundary.?.c == ir.retry_recovery) return @intCast(i);
             if (inst.d != (if (boundary == null) ir.none else 1)) return @intCast(i);
@@ -974,7 +975,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c == ir.none and (f.ret != .uint or f.kind == .entry or f.kind == .@"test")) or (inst.c != ir.none and inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint";
             if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !pure or inst.c == ir.none or inst.c < 2)) return "bad unsigned argument span";
         },
-        .require_uint_schema => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or inst.c > 1 or (inst.c == 1 and (s.table().desc(f.ret) != .result or p.spans.len < 2 or inst.span > p.spans.len - 2))) return "bad require_uint_schema",
+        .require_uint_schema => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or inst.c > 2 or (inst.c == 1 and s.table().desc(f.ret) != .result) or (inst.c != 0 and (p.spans.len < 2 or inst.span > p.spans.len - 2))) return "bad require_uint_schema",
         .require_uint_list => if (!s.list(inst.a) or !s.list(inst.b) or s.item(inst.a) != .uint or s.item(inst.b) != .int) return "bad require_uint_list",
         .require_uint_record => {
             const dst = s.typeOf(inst.a) orelse return "bad require_uint_record";
@@ -1474,7 +1475,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 if (!s.table().setMembershipFits(needle, s.table().desc(haystack).set)) return "contains of a wrong set item type";
             } else if (s.table().desc(haystack) == .map) {
                 if (!s.flows(inst.b, s.table().desc(haystack).map.key)) return "contains of a wrong map key type";
-            } else if (!s.list(inst.c) or !s.flows(inst.b, s.item(inst.c))) return "bad contains";
+            } else if (!s.list(inst.c) or !(s.flows(inst.b, s.item(inst.c)) or (s.item(inst.c) == .uint and s.is(inst.b, .int)))) return "bad contains";
         },
         .is_null => {
             _ = s.typeOf(inst.b) orelse return "bad is_null";

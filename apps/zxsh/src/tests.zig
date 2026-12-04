@@ -990,6 +990,48 @@ test "the verifier checks a prepared Pure default's diagnostic span mode" {
     try expectRejected(arena, mutated.program(), "bad unsigned argument span");
 }
 
+test "membership resolves at each application and validates unsigned keys first" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure has(item, container) { item in container }
+        \\pure ordered(container) {
+        \\  var visits = 0
+        \\  var key = 1
+        \\  key -= 2
+        \\  let result: Result[Bool] = try { key in container }
+        \\  match result { Ok(_) => visits; Err(_) => visits + 1 }
+        \\}
+        \\let unsigned: Map[UInt, Int] = {[0]: 7}
+        \\let signed: Map[Int, Int] = {[0]: 3}
+        \\print ${has("b", ["a", "b"])} ${has(0, unsigned)} ${has(-1, [1])}
+        \\print ${ordered(unsigned)} ${ordered(signed)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("true true false\n1 0\n", ran.stdout);
+    try expectFirstCode(state.allocator(), "pure has(item, container) { item in container }\nlet v = has(true, [1])\n", "check.operator-type");
+    try expectFirstCode(state.allocator(), "pure has(item, container) { item in container }\nlet v = has(\"k\", 7)\n", "check.membership-type");
+}
+
+test "the verifier requires a lexical recovery for a recoverable unsigned key" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\pure held(container: Map[UInt, Int], key: Int) -> Bool { key in container }
+        \\let unsigned: Map[UInt, Int] = {[0]: 7}
+        \\print ${held(unsigned, 0)}
+        \\
+    );
+    var mutated = try Mutable.init(arena, p);
+    const validation = for (mutated.code) |*instruction| {
+        if (instruction.op == .require_uint_schema) break instruction;
+    } else return error.TestUnexpectedResult;
+    validation.c = 2;
+    try expectRejected(arena, mutated.program(), "bad");
+}
+
 test "module handles retain their verified contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -7217,8 +7259,6 @@ test "operators on inferred types are named as unsupported" {
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
         .{ .source = "pure f(left, right) { left * right }\n", .refusal = "`*` on an inferred type" },
         .{ .source = "pure f(left, right) { left % right }\n", .refusal = "`%` on an inferred type" },
-        .{ .source = "pure f(value) { 1 in value }\n", .refusal = "`in` on an inferred type" },
-        .{ .source = "pure f(value) { 1 not in value }\n", .refusal = "`not in` on an inferred type" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {

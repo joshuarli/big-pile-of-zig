@@ -4386,7 +4386,7 @@ const Machine = struct {
                 },
                 .require_uint_schema => {
                     if (s[inst.b].int < 0) {
-                        if (inst.c == 1) return self.propagateOrdinary(.schema, "schema check failed: expected UInt, found Int", inst.span);
+                        if (inst.c != 0) return self.propagateOrdinary(.schema, "schema check failed: expected UInt, found Int", inst.span);
                         return self.fail(.{ .uint_schema = inst.span });
                     }
                     s[inst.a] = s[inst.b];
@@ -7161,12 +7161,9 @@ const Machine = struct {
             },
             .uint_schema => |at| {
                 const message = "schema check failed: expected UInt, found Int";
-                if (worker != null) {
+                if (worker != null or self.frames.items.len > 1) {
                     try self.reportRuntimeError(w, worker, "schema", message, at);
-                } else {
-                    try w.print("err: schema: {s}\n", .{message});
-                    call_path = true;
-                }
+                } else try w.print("err: schema: {s}\n", .{message});
                 span = at;
             },
             .call_argument_type => |m| {

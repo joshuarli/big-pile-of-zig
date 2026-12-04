@@ -2986,10 +2986,11 @@ const Lowerer = struct {
         if (operand.kind == .binary) {
             const comparison = operand.kind.binary;
             if (comparison.op.isEquality() or comparison.op.isOrdering() or comparison.op.isMembership()) {
-                const left = try self.lowerGivenArgument(comparison.lhs, .normal);
+                var left = try self.lowerGivenArgument(comparison.lhs, .normal);
+                if (comparison.op.isMembership()) left = try self.membershipNeedle(left, comparison.rhs, comparison.lhs.span);
                 const right = try self.expr(comparison.rhs);
                 return .{
-                    .slot = if (operand.isEmptyListMembership()) try self.emptyMembership(comparison.op) else try self.compare(comparison.op, left, right, comparison.lhs.span),
+                    .slot = if (operand.isEmptyListMembership()) try self.emptyMembership(comparison.op) else try self.compare(comparison.op, left, right),
                     .comparison = .{
                         .operands = .{ .left = left, .right = right },
                         .operator = try self.string(comparison.op.text()),
@@ -5416,7 +5417,7 @@ const Lowerer = struct {
                         for (arm.error_literals, fields.literals) |literal, field_index| {
                             const field = try self.temp(family.variants[fields.variant].fields[field_index].ty);
                             try self.emit(.{ .op = .error_field, .a = field, .b = subject, .c = field_index, .d = fields.variant });
-                            const equal = try self.compare(.eq, field, try self.expr(literal.value), literal.span);
+                            const equal = try self.compare(.eq, field, try self.expr(literal.value));
                             failures[count] = self.here();
                             count += 1;
                             try self.emit(.{ .op = .branch, .a = equal, .b = self.here() + 1 });
@@ -5448,7 +5449,7 @@ const Lowerer = struct {
                             if (arg.kind == .name) continue;
                             const field = try self.temp(enumeration.payloads.?[ordinal.?][field_index]);
                             try self.emit(.{ .op = .enum_field, .a = field, .b = narrowed_subject, .c = ordinal.?, .d = @intCast(field_index) });
-                            const equal = try self.compare(.eq, field, try self.expr(arg), arg.span);
+                            const equal = try self.compare(.eq, field, try self.expr(arg));
                             failures[failure_count] = self.here();
                             failure_count += 1;
                             try self.emit(.{ .op = .branch, .a = equal, .b = self.here() + 1 });
@@ -5462,7 +5463,7 @@ const Lowerer = struct {
                         const result_slot = try self.temp(.bool);
                         try self.emit(.{ .op = if (error_variant != null) .is_error_variant else .enum_is, .a = result_slot, .b = subject, .c = tag });
                         break :blk result_slot;
-                    } else try self.compare(.eq, subject, try self.expr(pattern.?), match.subject.span);
+                    } else try self.compare(.eq, subject, try self.expr(pattern.?));
                     test_at.* = self.here();
                     try self.emit(.{ .op = .branch, .a = matches, .c = test_at.* + 1 });
                 }
@@ -5669,22 +5670,28 @@ const Lowerer = struct {
         return true;
     }
 
+    fn membershipNeedle(self: *Lowerer, needle: u32, container: *const ast.Expr, at: Span) Error!u32 {
+        if (self.slots.items[needle] != .int) return needle;
+        const desc = self.facts.table.desc(self.typeOf(container));
+        if (desc != .map or desc.map.key != .uint) return needle;
+        const converted = try self.temp(.uint);
+        const returns_result = self.active_default_return == null and self.facts.table.desc(self.current_return) == .result;
+        const mode: u32 = if (self.recovery != null) 2 else if (returns_result) 1 else 0;
+        const where = if (mode == 0) try self.span(at) else try self.spanPair(at, at);
+        try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = needle, .c = mode, .span = where });
+        return converted;
+    }
+
     fn emptyMembership(self: *Lowerer, op: ast.BinaryOp) Error!u32 {
         const result = try self.temp(.bool);
         try self.emit(.{ .op = .const_bool, .a = result, .b = @intFromBool(op == .not_in) });
         return result;
     }
 
-    fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32, lhs_span: Span) Error!u32 {
+    fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32) Error!u32 {
         const slot = try self.temp(.bool);
         if (op.isMembership()) {
-            var needle = lhs;
-            const view = self.facts.table.view();
-            if (view.desc(self.slots.items[rhs]) == .map and view.desc(self.slots.items[rhs]).map.key == .uint and self.slots.items[lhs] == .int) {
-                needle = try self.temp(.uint);
-                try self.emit(.{ .op = .require_uint_schema, .a = needle, .b = lhs, .span = try self.span(lhs_span) });
-            }
-            try self.emit(.{ .op = .contains, .a = slot, .b = needle, .c = rhs });
+            try self.emit(.{ .op = .contains, .a = slot, .b = lhs, .c = rhs });
             if (op == .in) return slot;
             const negated = try self.temp(.bool);
             try self.emit(.{ .op = .not, .a = negated, .b = slot });
@@ -5788,13 +5795,14 @@ const Lowerer = struct {
         if (e.isEmptyListMembership()) return self.emptyMembership(b.op);
         const t = self.typeOf(e);
         const set_result = self.facts.table.view().desc(t) == .set;
-        const lhs = if (b.op.isMembership() or set_result) blk: {
+        var lhs = if (b.op.isMembership() or set_result) blk: {
             const snapshot = try self.temp(self.slots.items[left]);
             try self.copyInto(snapshot, left);
             break :blk snapshot;
         } else left;
+        if (b.op.isMembership()) lhs = try self.membershipNeedle(lhs, b.rhs, b.lhs.span);
         const rhs = try self.expr(b.rhs);
-        if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) return self.compare(b.op, lhs, rhs, b.lhs.span);
+        if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) return self.compare(b.op, lhs, rhs);
         const slot = try self.temp(t);
         if (set_result) {
             const op: ir.Op = switch (b.op) {
