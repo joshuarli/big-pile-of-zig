@@ -2345,3 +2345,6 @@ local/equality-generic-mixed-invalid	local:cases/equality-generic-mixed-invalid.
 local/equality-generic-resource	local:cases/equality-generic-resource.xsh	[]
 local/equality-noncomparison-resource	local:cases/equality-noncomparison-resource.xsh	[]
 local/enum-match-payload-literals	local:cases/enum-match-payload-literals.xsh	[]
+local/inferred-dynamic-result	local:cases/inferred-dynamic-result.xsh	[]
+local/inferred-empty-return	local:cases/inferred-empty-return.xsh	[]
+local/inferred-empty-return-unbound	local:cases/inferred-empty-return-unbound.xsh	[]

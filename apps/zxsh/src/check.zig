@@ -352,6 +352,7 @@ pub const FuncInfo = struct {
     expressions: std.ArrayList(u32) = .empty,
     self_calls: std.ArrayList(u32) = .empty,
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
+    empty_return_item: ?Type = null,
     empty_list_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     guard_requirements: std.ArrayList(GuardRequirement) = .empty,
@@ -4614,8 +4615,7 @@ const Checker = struct {
             if (func.ret == null and func.kind != .stream) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
                 info.ret = inferred;
-                const descriptor = self.facts.table.desc(inferred);
-                if (func.kind == .pure and descriptor == .list and descriptor.list == .any) {
+                if (func.kind == .pure and containsAny(self.facts.table, inferred, 0)) {
                     const message = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{func.name});
                     try self.err("check.infer-return", message, func.span, message);
                 }
@@ -4924,6 +4924,13 @@ const Checker = struct {
         const scheme = self.solver.generalize(info.params, info.stream_item orelse info.ret, projections.items) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             error.UnanchoredVariable => {
+                if (info.empty_return_item) |item| {
+                    if (self.facts.table.isOpen(try self.solver.substitute(item, &.{}, &.{}))) {
+                        const message = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{info.decl.name});
+                        try self.err("check.infer-return", message, info.decl.span, message);
+                        return;
+                    }
+                }
                 try self.unsupported(info.decl.body.span, "an inferred return variable absent from the parameters");
                 return;
             },
@@ -5263,6 +5270,7 @@ const Checker = struct {
                 self.ctx.inferred_proc and hasUnitAlternative(stmt);
             if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or completion_branch)) {
                 const position: ValuePosition = if (self.ctx.inferred_proc) .proc_completion else .expression;
+                if (stmt.kind == .expr) try self.expectInferredReturnList(stmt.kind.expr);
                 const ty = if (stmt.kind == .expr) try self.checkValueExpression(stmt.kind.expr, position) else try self.ifValue(stmt, position);
                 if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
                     try self.statementValue(stmt.kind.expr, ty);
@@ -6091,6 +6099,7 @@ const Checker = struct {
                     defer self.ctx.callback_tail = saved_tail;
                     if ((self.ctx.inferred_proc or self.ctx.inferred_pure) and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
                     self.expectCollectType(v, self.ctx.ret);
+                    try self.expectInferredReturnList(v);
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
@@ -12728,6 +12737,14 @@ const Checker = struct {
         if (self.facts.table.desc(expected) != .map or block.stmts.len == 0) return;
         const tail = block.stmts[block.stmts.len - 1];
         if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) self.empty_map_expected = .{ .id = tail.kind.expr.id, .ty = expected };
+    }
+
+    fn expectInferredReturnList(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
+        if (!self.ctx.inferred_pure or expression.kind != .list or expression.kind.list.len != 0) return;
+        const info = &self.facts.funcs[self.ctx.func.?];
+        const item = info.empty_return_item orelse try self.solver.fresh(expression.span);
+        info.empty_return_item = item;
+        self.list_expected = try self.facts.table.list(self.arena, item);
     }
 
     fn checkValueExpression(self: *Checker, expression: *const ast.Expr, position: ValuePosition) error{OutOfMemory}!Type {
