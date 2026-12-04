@@ -2429,3 +2429,8 @@ local/inferred-index-optional-store-invalid	local:cases/inferred-index-optional-
 local/fallible-stream-comprehension	local:cases/fallible-stream-comprehension.xsh	[]
 local/inferred-is-empty	local:cases/inferred-is-empty.xsh	[]
 local/inferred-is-empty-invalid	local:cases/inferred-is-empty-invalid.xsh	[]
+local/rank1-spread-rest	local:cases/rank1-spread-rest.xsh	[]
+local/rank1-spread-rest-missing	local:cases/rank1-spread-rest-missing.xsh	[]
+local/rank1-spread-rest-empty	local:cases/rank1-spread-rest-empty.xsh	[]
+local/rank1-spread-rest-duplicate	local:cases/rank1-spread-rest-duplicate.xsh	[]
+local/rank1-spread-rest-unknown	local:cases/rank1-spread-rest-unknown.xsh	[]

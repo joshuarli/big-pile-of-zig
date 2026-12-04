@@ -15522,6 +15522,25 @@ const Checker = struct {
     fn checkArgTypeAt(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite, diagnostic_span: Span) error{OutOfMemory}!Type {
         if (self.splice_checked.get(arg.id)) |actual| {
             if (try self.recordNullableArgument(arg, want, actual, site)) return actual;
+            if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {
+                try self.unifyTypes(want, actual, arg.span);
+                return actual;
+            }
+            if (arg.kind == .list and self.facts.table.desc(want) == .nonempty and self.isList(actual)) {
+                const expected_item = self.itemOf(want);
+                if (expected_item == .uint) return self.unsupportedTypeExpr(arg, "a NonEmpty UInt literal");
+                try self.mismatch(arg.span, expected_item, self.itemOf(actual));
+                const proof = for (arg.kind.list, 0..) |item, index| {
+                    if (item.kind != .spread or self.facts.table.desc(self.facts.types[unparen(item.kind.spread).id]) == .nonempty) break index;
+                } else {
+                    const message = try self.diags.fmt("this list literal may be empty, so it is not a {s}", .{try self.typeName(want)});
+                    try self.err("check.validated-literal", message, arg.span, "write at least one element outside an `@` splice");
+                    return .poison;
+                };
+                try self.facts.nonempty_list_proofs.put(self.arena, arg.id, proof);
+                self.facts.types[arg.id] = want;
+                return want;
+            }
             const found = try self.pathLiteralAs(arg, actual, want);
             try self.mismatch(arg.span, want, found);
             return found;
@@ -16033,6 +16052,11 @@ const Checker = struct {
                 if (!nested) {
                     if (items.len != 0) {
                         const before = self.diags.items.items.len;
+                        const parameters = self.facts.funcs[index].params;
+                        if (items.len == 1 and items[0].kind == .list and expanded.items.len < parameters.len) {
+                            const parameter = parameters[expanded.items.len];
+                            if (self.facts.table.desc(parameter) == .nonempty) self.list_expected = try self.facts.table.list(self.arena, parameter);
+                        }
                         _ = try self.listType(arg.kind.spread, items);
                         if (self.diags.items.items.len != before) {
                             const first = self.facts.types[items[0].id];
@@ -16199,6 +16223,44 @@ const Checker = struct {
             var invalid_named = false;
             while (pi < args.len or ni < named.len) {
                 if (ni == named.len or (pi < args.len and args[pi].span.start < named[ni].span.start)) {
+                    if (args[pi].kind == .named_spread) {
+                        if (rest_start != args.len) return self.unsupportedTypeExpr(args[pi], "a named spread after rest arguments");
+                        const actual = try self.checkExpr(args[pi].kind.named_spread);
+                        if (actual == .poison) return .poison;
+                        const view = self.facts.table.view();
+                        if (self.facts.table.isOpen(actual) or !view.isRecord(actual)) return self.unsupportedTypeExpr(args[pi], "a named spread without a closed record type");
+                        if (view.desc(actual).record.len == 0) {
+                            const message = "open Record has no statically visible fields to spread";
+                            try self.err("check.named-spread", message, args[pi].span, message);
+                            return .poison;
+                        }
+                        for (view.desc(actual).record, 0..) |field, source_index| {
+                            const slot = for (signature[0..fixed], 0..) |param, i| {
+                                if (std.mem.eql(u8, param.name, field.name)) break i;
+                            } else {
+                                const message = try self.diags.fmt("unknown named parameter `{s}`", .{field.name});
+                                try self.err("check.named-arg", message, args[pi].span, message);
+                                invalid_named = true;
+                                continue;
+                            };
+                            if (filled[slot]) {
+                                const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{field.name});
+                                try self.err("check.named-arg", message, args[pi].span, message);
+                                invalid_named = true;
+                                continue;
+                            }
+                            const want = info.params[slot];
+                            if (self.facts.table.isOpen(want) or self.facts.table.isOpen(field.ty)) {
+                                try self.unifyTypes(want, field.ty, args[pi].span);
+                            } else if (!(view.present(want) == .uint and field.ty == .int) and !view.recordUintConvertible(field.ty, want)) {
+                                try self.mismatch(args[pi].span, want, field.ty);
+                            }
+                            plan[slot] = .{ .spread_field = .{ .argument = @intCast(pi), .field = @intCast(source_index), .ty = field.ty } };
+                            filled[slot] = true;
+                        }
+                        pi += 1;
+                        continue;
+                    }
                     const slot: ?usize = for (filled, 0..) |done, i| {
                         if (!done) break i;
                     } else null;
@@ -16250,7 +16312,17 @@ const Checker = struct {
                 filled[slot] = true;
                 ni += 1;
             }
-            if (invalid_named) return info.ret;
+            if (invalid_named) return .poison;
+            const has_named_spread = for (args) |arg| { if (arg.kind == .named_spread) break true; } else false;
+            if (named.len == 0 and !has_named_spread) {
+                var required: usize = 0;
+                for (signature[0..fixed]) |param| if (param.default == null) { required += 1; };
+                if (args.len < required) {
+                    const message = try self.diags.fmt("incorrect function arity: expected at least {d} arguments, found {d}", .{ required, args.len });
+                    try self.err("check.arity", message, e.span, message);
+                    return .poison;
+                }
+            }
             for (signature[0..fixed], filled, 0..) |param, done, i| {
                 if (done) continue;
                 if (param.default != null) {
