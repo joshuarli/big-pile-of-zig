@@ -1149,6 +1149,19 @@ const Parser = struct {
         return self.parseResultValueArms(start, value, .expression);
     }
 
+    fn parseRetrySelector(self: *Parser) Error!Span {
+        const on = self.tok.span;
+        self.advance();
+        if (self.tok.tag != .lparen) return self.unsupported(on, "retry selection patterns");
+        self.advance();
+        if (self.tok.tag != .ident) return self.unsupported(on, "retry selection patterns");
+        const selected = self.tok.span;
+        self.advance();
+        if (self.tok.tag != .rparen) return self.unsupported(on, "retry selection patterns");
+        self.advance();
+        return selected;
+    }
+
     fn parseBoundedResultValue(self: *Parser) Error!*ast.Expr {
         const saved = self.snapshot();
         const expression = expression: {
@@ -4244,9 +4257,9 @@ const Parser = struct {
                     if (self.tok.tag != .lbracket) return self.unsupported(t.span, "this retry schedule");
                     const delays = try self.parseList();
                     if (delays.kind != .list) return self.unsupported(delays.span, "this retry delay list");
-                    if (self.isIdent("on")) return self.unsupported(self.tok.span, "retry selection patterns");
+                    const selector = if (self.isIdent("on")) try self.parseRetrySelector() else null;
                     const body = try self.parseBlock();
-                    return self.newExpr(t.span.join(body.span), .{ .retry_delays = .{ .delays = delays, .body = body } });
+                    return self.newExpr(t.span.join(body.span), .{ .retry_delays = .{ .delays = delays, .selector = selector, .body = body } });
                 }
                 if (std.mem.eql(u8, word, "collect")) {
                     var probe = self.lex;

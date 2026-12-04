@@ -3310,6 +3310,34 @@ test "a value Result match needs a catch-all for each side" {
     }) |source| try expectRefusedSource(state.allocator(), source);
 }
 
+test "retry selectors name the whole failure family and allow inferred error-free procs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\var attempts = 0
+        \\proc attempt() -> Int { attempts += 1; attempts }
+        \\let result: Result[Unit, AssertionError] = retry [0ms] on (AssertionError) {
+        \\  assert attempt() == 2, "retry assertion"
+        \\}
+        \\match result { Ok(_) => print "done"; Err(_) => print "unexpected" }
+        \\print $attempts
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("done\n2\n", ran.stdout);
+    try expectFirstCode(state.allocator(), "error Other = Failed(message: Str)\nlet r: Result[Unit, AssertionError] = retry [] on (Other) { assert false }\n", "check.pattern-type");
+    try expectRefusedSource(state.allocator(), "proc fails() -> Int { let value = \"x\".parse_int()?; value }\nlet r = retry [] { fails() }\n");
+}
+
+test "removed membership methods are rejected on maps and records" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{
+        "let values: Map[Int, Str] = {[1]: \"one\"}\nlet found = values.has(1)\n",
+        "let fields = {a: 1}\nlet found = fields.has(\"a\")\n",
+    }) |source| try expectFirstCode(state.allocator(), source, "check.removed-membership");
+}
+
 test "partial Result variant match executes matching arms and fails on another variant" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -3268,6 +3268,13 @@ const Lowerer = struct {
             try self.emit(.{ .op = .cli_parse, .a = result, .b = argv, .c = defaults });
             return result;
         }
+        if (self.facts.module_keys.get(e.id)) |names| {
+            const items = try self.arena.alloc(u32, names.len);
+            for (names, items) |name, *item| item.* = try self.constStr(name);
+            const result = try self.temp(self.typeOf(e));
+            try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(items) });
+            return result;
+        }
         if (self.facts.cli_default_records.get(e.id)) |record| {
             const value = try self.constantValue(record);
             const result = try self.temp(self.typeOf(e));

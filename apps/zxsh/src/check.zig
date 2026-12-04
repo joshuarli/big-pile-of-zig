@@ -874,6 +874,7 @@ pub const Facts = struct {
     scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_dynamic_enums: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
+    module_keys: std.AutoHashMapUnmanaged(u32, []const []const u8) = .empty,
     constructor_arms: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ConstructorPayload) = .empty,
     scalar_nonerror_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, void) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
@@ -1109,6 +1110,8 @@ const InferredReturnCandidate = struct {
 };
 
 const RetryReturn = struct { record: ?Type, optional: ?Type };
+const implicit_retry_error = "a call with an implicit error in a retry attempt";
+
 const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false };
 const ValueLoop = struct { ty: ?Type = null };
 
@@ -1257,6 +1260,7 @@ const Checker = struct {
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     collection_method_without_contract: bool = false,
     excluded_calls: std.ArrayList(ExcludedCall) = .empty,
+    unsolved_retry_calls: std.ArrayList(@FieldType(EffectSite, "call")) = .empty,
     producer_contracts_required: bool = false,
     callback_effects: std.AutoArrayHashMapUnmanaged(u32, CallbackEffectApplication) = .empty,
     variant_expected: ?Type = null,
@@ -2412,6 +2416,9 @@ const Checker = struct {
                     }
                 }
             }
+        }
+        for (self.unsolved_retry_calls.items) |call| {
+            if (self.callEffects(call).contains(.@"error")) try self.unsupported(call.span, implicit_retry_error);
         }
         for (self.callback_effects.values()) |application| {
             for (application.targets) |target| {
@@ -7077,6 +7084,33 @@ const Checker = struct {
         return true;
     }
 
+    fn moduleKeys(self: *Checker, e: *const ast.Expr, module: u32) error{OutOfMemory}!Type {
+        var names: std.ArrayList([]const u8) = .empty;
+        for (self.module_top[module]) |member| {
+            if (member.exported) try names.append(self.arena, member.name);
+        }
+        for (self.facts.funcs) |function| {
+            if (function.module != module or !function.decl.exported) continue;
+            for (names.items) |name| {
+                if (std.mem.eql(u8, name, function.decl.name)) break;
+            } else try names.append(self.arena, function.decl.name);
+        }
+        std.mem.sort([]const u8, names.items, {}, struct {
+            fn before(_: void, a: []const u8, b: []const u8) bool {
+                return std.mem.order(u8, a, b) == .lt;
+            }
+        }.before);
+        try self.facts.module_keys.put(self.arena, e.id, names.items);
+        return self.facts.table.list(self.arena, .str);
+    }
+
+    fn removedMembershipMethod(self: *Checker, receiver: Type, name: []const u8) bool {
+        if (std.mem.eql(u8, name, "contains")) return receiver == .str or receiver == .bytes or self.isList(receiver);
+        if (!std.mem.eql(u8, name, "has")) return false;
+        const view = self.facts.table.view();
+        return self.facts.table.desc(receiver) == .map or receiver == .erased_record or (view.isRecord(receiver) and view.field(receiver, "has") == null);
+    }
+
     fn enumPatternFamily(self: *Checker, original: *const ast.Expr) error{OutOfMemory}!?Type {
         const pattern = unparen(original);
         const name = switch (pattern.kind) {
@@ -9156,7 +9190,11 @@ const Checker = struct {
                 if (value == .unit or value == .null) return self.unsupportedTypeExpr(e, "this type");
                 return self.facts.table.map(self.arena, key, value);
             },
-            .retry_delays => |retry| return self.checkRetryDelays(e, retry.delays, retry.body, result_expected),
+            .retry_delays => |retry| {
+                const result = try self.checkRetryDelays(e, retry.delays, retry.body, result_expected);
+                const selector = retry.selector orelse return result;
+                return self.checkRetrySelector(result, selector);
+            },
             .recovery => |body| {
                 if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "try blocks inside retry attempts");
                 if (self.ctx.in_recovery) {
@@ -11705,6 +11743,8 @@ const Checker = struct {
                 }
                 const index = self.exportedFunc(binding.ref.module, m.name) orelse {
                     for (m.args) |arg| _ = try self.checkExpr(arg);
+                    if (binding.contract == null and std.mem.eql(u8, m.name, "keys") and m.args.len == 0 and m.named.len == 0 and !propagated)
+                        return self.moduleKeys(e, binding.ref.module);
                     if (isXshName(m.name)) {
                         try self.unsupported(e.span, try self.diags.fmt("`{s}` on a module value", .{m.name}));
                         return .poison;
@@ -12546,6 +12586,15 @@ const Checker = struct {
                 self.facts.builtins[e.id] = .list_get;
                 return if (propagated) self.itemOf(receiver) else self.facts.table.result(self.arena, self.itemOf(receiver));
             }
+        }
+        if (m.named.len == 0 and self.removedMembershipMethod(receiver, m.name)) {
+            const message = "standard membership method was removed; use `in` or `not in`";
+            try self.err("check.removed-membership", message, e.span, message);
+            for (m.args, 0..) |arg, index| {
+                const descriptor = self.facts.table.desc(receiver);
+                if (index == 0 and descriptor == .map) try self.checkArgAs(arg, descriptor.map.key) else _ = try self.checkExpr(arg);
+            }
+            return .bool;
         }
         for (m.args) |arg| _ = try self.checkExpr(arg);
         if (receiver != .poison) {
@@ -13663,6 +13712,29 @@ const Checker = struct {
     fn resultValue(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
         try self.unsupported(e.span, "a `Result` value that is not propagated with `?`");
         return .poison;
+    }
+
+    fn checkRetrySelector(self: *Checker, result: Type, selector: Span) error{OutOfMemory}!Type {
+        if (result == .poison) return .poison;
+        const name = self.source.slice(selector);
+        if (std.mem.eql(u8, name, "_") or (std.mem.eql(u8, name, "Error") and !self.module_types[self.module].contains(name))) return result;
+        const family = if (self.module_types[self.module].get(name)) |declaration|
+            try self.resolveDecl(declaration, selector)
+        else if (std.mem.eql(u8, name, "AssertionError"))
+            try self.facts.table.assertionError(self.arena)
+        else
+            .poison;
+        const descriptor = self.facts.table.desc(result);
+        if (family == .poison or self.facts.table.desc(family) != .error_family or descriptor != .typed_result or self.facts.table.desc(descriptor.typed_result.failure) != .error_family) {
+            try self.unsupported(selector, "retry selection patterns");
+            return .poison;
+        }
+        if (descriptor.typed_result.failure != family) {
+            const message = "error type pattern does not match value type";
+            try self.err("check.pattern-type", message, selector, message);
+            return .poison;
+        }
+        return result;
     }
 
     fn checkRetryDelays(self: *Checker, expr: *const ast.Expr, delays: *const ast.Expr, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
@@ -17476,18 +17548,17 @@ const Checker = struct {
         const unit_retry_defer = self.ctx.retry_attempt != null and self.ctx.in_defer and self.nonFailingUnitProc(index);
         if (ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id and !unit_retry_defer) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
         var handles_error = if (self.ctx.direct_recovery) |propagation| propagation.kind.@"try" == e else false;
+        var unsolved_retry_call = false;
         if (self.ctx.retry_attempt != null) {
             const desc = self.facts.table.desc(ret);
             if (desc == .result or desc == .typed_result) {
                 handles_error = true;
-            } else {
-                const declared = self.facts.funcs[index].declared;
-                if (declared == null or allows(declared.?, .@"error")) {
-                    return self.unsupported(e.span, "a call with an implicit error in a retry attempt");
-                }
-            }
+            } else if (self.facts.funcs[index].declared) |declared| {
+                if (allows(declared, .@"error")) return self.unsupported(e.span, implicit_retry_error);
+            } else unsolved_retry_call = true;
         }
         const call: @FieldType(EffectSite, "call") = .{ .callee = index, .span = e.span, .expression = e.id, .source = e, .handles_error = handles_error };
+        if (unsolved_retry_call) try self.unsolved_retry_calls.append(self.arena, call);
         if (self.ctx.excluded.len != 0) try self.excluded_calls.append(self.arena, .{ .call = call, .span = e.span, .bounds = self.ctx.excluded });
         if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = call });
     }
