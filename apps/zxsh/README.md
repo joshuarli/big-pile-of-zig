@@ -695,7 +695,10 @@ another inferred callable. For a proc forwarding to another proc, both
 effect contracts are inferred. A declared caller effect bound rejects
 the unresolved callee effect at the forwarding call.
 A for loop over an inferred list projects its element type for the loop
-body. The inferred `.len()` method accepts lists and maps.
+body. The inferred `.len()` method accepts Bytes, lists and maps.
+An inferred `.lines()` receiver must be resolved to Str or Bytes by the
+function body; its list items have the receiver type. Calls alone do not
+resolve an otherwise ambiguous overload.
 An immutable local initialized by an empty list can acquire its element
 type from a later use in an inferred body. If the element type stays
 unbound, the initializer requires an annotation.
@@ -720,8 +723,8 @@ side runs out. `repeat(count)` repeats the input in order. A nonpositive
 count leaves a live producer unstarted. `range(start, end)` yields
 integers toward the exclusive end without pulling the source.
 `shuffle(seed: Int)` returns a deterministic permutation.
-The `text.lines()` adapter splits a Str into lines without their line
-endings. `bytes.concat(chunks)` joins a list of byte strings in order.
+The `text.lines()` and `bytes.lines()` methods split Str and Bytes values
+into lines without their line endings. `bytes.concat(chunks)` joins a list of byte strings in order.
 `Bytes.slice(offset, length:)` takes a byte range and reports invalid offsets
 and negative lengths; `Bytes.base64()` encodes with standard padding.
 `bytes.chunks(size)` splits Bytes into pieces of up to the

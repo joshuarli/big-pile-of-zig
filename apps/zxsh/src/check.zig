@@ -309,6 +309,7 @@ pub const FuncInfo = struct {
     signature: enum { declared, pending, active, inferred } = .declared,
     body_checked: bool = false,
     has_checked_unit_completion: bool = false,
+    ambiguous_lines: ?struct { span: Span, receiver: Type } = null,
     inferred_failure: ?InferredFailure = null,
     inference_root: usize = 0,
     recursive_return: ?Type = null,
@@ -420,6 +421,7 @@ const ReceiverMethod = enum {
     normalize,
     trim,
     count_lines,
+    lines,
     find,
     len,
 
@@ -429,6 +431,7 @@ const ReceiverMethod = enum {
             .normalize => .path_normalize,
             .trim => .str_trim,
             .count_lines => .str_count_lines,
+            .lines => .str_lines,
             .find => .str_find,
             .len => .list_len,
         };
@@ -438,7 +441,7 @@ const ReceiverMethod = enum {
         return switch (method) {
             .parent => "PathParent",
             .normalize => "PathNormalize",
-            .trim, .count_lines, .find => @tagName(method),
+            .trim, .count_lines, .lines, .find => @tagName(method),
             .len => "Length",
         };
     }
@@ -446,7 +449,7 @@ const ReceiverMethod = enum {
     fn accepts(method: ReceiverMethod, receiver: Type, table: types.View) bool {
         return switch (method) {
             .parent, .normalize => receiver == .path or receiver == .rel_path,
-            .trim, .count_lines => receiver == .str or receiver == .bytes,
+            .trim, .count_lines, .lines => receiver == .str or receiver == .bytes,
             .find => receiver == .str,
             .len => receiver == .bytes or switch (table.desc(receiver)) {
                 .list, .nonempty, .map => true,
@@ -458,7 +461,7 @@ const ReceiverMethod = enum {
     fn preservesReceiver(method: ReceiverMethod) bool {
         return switch (method) {
             .parent, .normalize, .trim => true,
-            .count_lines, .find, .len => false,
+            .count_lines, .lines, .find, .len => false,
         };
     }
 };
@@ -4487,6 +4490,34 @@ const Checker = struct {
 
     fn generalize(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
         try self.constrainIndexedPathIterations(info);
+        for (info.operator_requirements.items) |requirement| {
+            if (requirement != .receiver_method or requirement.receiver_method.method != .lines) continue;
+            const lines = requirement.receiver_method;
+            const receiver = self.solver.resolve(lines.receiver);
+            if (self.facts.table.desc(receiver) != .variable) continue;
+            for (info.operator_requirements.items) |other| {
+                if (other != .receiver_method or other.receiver_method.method != .len) continue;
+                if (self.solver.resolve(other.receiver_method.receiver) == receiver) {
+                    try self.unifyTypes(receiver, .bytes, other.receiver_method.span);
+                    break;
+                }
+            }
+            if (self.facts.table.desc(self.solver.resolve(receiver)) == .variable) {
+                for (info.callProjections()) |slice_requirement| {
+                    if (slice_requirement.selection != .slice and slice_requirement.selection != .text_slice) continue;
+                    if (self.solver.resolve(slice_requirement.types.receiver) != receiver) continue;
+                    const output = self.solver.resolve(slice_requirement.types.field_type);
+                    if (output != .bytes and output != .str) continue;
+                    try self.unifyTypes(receiver, output, slice_requirement.span);
+                    break;
+                }
+            }
+            if (self.facts.table.desc(self.solver.resolve(receiver)) == .variable) {
+                const message = "method receiver has no unique registered operation";
+                try self.err("check.ambiguous-overload", message, lines.span, message);
+                info.ambiguous_lines = .{ .span = lines.span, .receiver = receiver };
+            }
+        }
         var projections: std.ArrayList(infer.Solver.Projection) = .empty;
         for (info.callProjections()) |requirement| {
             const field_types = requirement.types;
@@ -5238,6 +5269,22 @@ const Checker = struct {
                     try self.checkArgAs(l.value, early.?);
                     break :blk self.facts.types[l.value.id];
                 } else try self.checkExprExpected(l.value, if (constructor or context_value) early else null);
+                if (l.ty == null and l.value.kind == .call) {
+                    if (self.facts.generic_calls.get(l.value.id)) |call| {
+                        const callee = self.facts.funcs[call.callee];
+                        if (callee.ambiguous_lines) |origin| {
+                            if (callee.decl.ret == null and self.solver.occurs(origin.receiver, callee.ret)) {
+                                try self.diags.add(.{
+                                    .code = "check.local-inference",
+                                    .message = "material type needs an annotation",
+                                    .span = l.value.span,
+                                    .label = "no unique concrete type is established for this value",
+                                    .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = origin.span, .label = "type inference started here" }}),
+                                });
+                            }
+                        }
+                    }
+                }
                 const unproduced_pipeline_list = if (self.facts.map_pipelines.get(l.value.id)) |pipeline|
                     pipeline.mode == .complete and l.value.kind.pipeline.suffix != .count
                 else
@@ -9944,7 +9991,7 @@ const Checker = struct {
             if (std.meta.stringToEnum(ReceiverMethod, m.name)) |method| {
                 if (method != .len and method.accepts(receiver, self.facts.table.view())) {
                     self.facts.builtins[e.id] = method.builtin();
-                    return if (method.preservesReceiver()) receiver else .int;
+                    return if (method == .lines) self.facts.table.list(self.arena, receiver) else if (method.preservesReceiver()) receiver else .int;
                 }
                 if (self.facts.table.desc(receiver) == .variable and !try self.inferredPresence(m.receiver)) {
                     if (self.ctx.func) |function| {
@@ -9953,10 +10000,10 @@ const Checker = struct {
                             try info.operator_requirements.append(self.arena, .{ .receiver_method = .{
                                 .receiver = receiver,
                                 .method = method,
-                                .span = m.receiver.span,
+                                .span = if (method == .lines) e.span else m.receiver.span,
                             } });
                             try self.facts.inferred_methods.put(self.arena, e.id, method.builtin());
-                            return if (method.preservesReceiver()) receiver else .int;
+                            return if (method == .lines) self.facts.table.list(self.arena, receiver) else if (method.preservesReceiver()) receiver else .int;
                         }
                     }
                 }
@@ -10010,6 +10057,11 @@ const Checker = struct {
                 },
                 else => {},
             }
+        }
+        if (self.isList(receiver) and self.facts.table.isOpen(receiver) and std.mem.eql(u8, m.name, "extend") and m.args.len == 1 and m.named.len == 0 and !propagated) {
+            try self.checkConvertedArgument(m.args[0], receiver, .expression);
+            try self.facts.inferred_methods.put(self.arena, e.id, .list_extend);
+            return receiver;
         }
         if (self.facts.table.isOpen(receiver) and !(self.isList(receiver) and std.mem.eql(u8, m.name, "len") and m.args.len == 0 and m.named.len == 0 and !propagated)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -10168,6 +10220,10 @@ const Checker = struct {
         {
             try self.requireEffect(.fs, e.span, "method `lines` requires the `fs` effect");
             return self.facts.table.stream(self.arena, .str);
+        }
+        if (receiver == .path and self.ctx.kind == .pure and !propagated and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "lines")) {
+            try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+            return self.facts.table.result(self.arena, try self.facts.table.stream(self.arena, .str));
         }
         if (receiver == .path and m.args.len == 0 and
             (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "read_bytes") or std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")))
@@ -12692,6 +12748,13 @@ const Checker = struct {
             }
         }
         const ty = try self.checkExpr(iterable);
+        if (self.ctx.kind == .pure and expression.kind == .method and std.mem.eql(u8, expression.kind.method.name, "lines")) {
+            const desc = self.facts.table.desc(ty);
+            if (desc == .result and self.facts.table.desc(desc.result) == .stream) {
+                try self.requireResultPropagation(iterable.span, "`?` requires the `error` effect", null);
+                return self.facts.table.desc(desc.result).stream;
+            }
+        }
         if (self.isList(ty)) return self.itemOf(ty);
         if (stmt != null and !stmt.?.kind.@"for".pipeline and ty == .bytes) return .int;
         if (stmt) |loop| {
