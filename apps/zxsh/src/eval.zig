@@ -4492,12 +4492,14 @@ const Machine = struct {
                     const destination_desc = view.desc(wanted);
                     const returns_result = destination_desc == .result;
                     const schema_type = if (returns_result) destination_desc.result else wanted;
-                    if (view.isRecord(schema_type) or view.desc(schema_type) == .nonempty or view.desc(schema_type) == .list) {
+                    if (view.isRecord(schema_type) or view.desc(schema_type) == .nonempty or view.desc(schema_type) == .list or view.desc(schema_type) == .map or view.desc(schema_type) == .optional or view.desc(schema_type) == .result or view.desc(schema_type) == .typed_result) {
                         var path: SchemaPath = .{};
                         if (try self.valueSchemaFailure(s[inst.b], schema_type, &path, 0)) |failure| {
                             const failure_path = if (failure.path.len == 0) "$" else failure.path;
                             const message = if (failure.missing) blk: {
                                 break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: missing required field {s}", .{ failure_path, failure.missing_field });
+                            } else if (failure.map_key_path) |key_path| blk: {
+                                break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s} key at {s}", .{ failure_path, try view.name(self.arena, failure.ty), key_path });
                             } else blk: {
                                 const name = if (view.desc(failure.ty) == .list) "List" else try view.name(self.arena, failure.ty);
                                 break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s}, found {s}", .{ failure_path, name, slotTypeName(failure.value) });
@@ -6426,7 +6428,7 @@ const Machine = struct {
     }
 
     const SchemaPath = struct {
-        const Segment = union(enum) { field: []const u8, index: usize };
+        const Segment = union(enum) { field: []const u8, index: usize, map_key: Slot };
         segments: [@import("types.zig").max_type_depth + 1]Segment = undefined,
         len: usize = 0,
 
@@ -6448,12 +6450,24 @@ const Machine = struct {
                     if (output.written().len == 0) try output.writer.writeByte('$');
                     try output.writer.print("[{d}]", .{index});
                 },
+                .map_key => |key| {
+                    if (output.written().len == 0) try output.writer.writeByte('$');
+                    try output.writer.writeByte('[');
+                    switch (key) {
+                        .str => |text| try std.json.Stringify.value(text.bytes, .{}, &output.writer),
+                        .int => |number| try output.writer.print("{d}", .{number}),
+                        .boolean => |value| try output.writer.writeAll(if (value) "true" else "false"),
+                        .duration => |millis| try output.writer.print("{d}ms", .{millis}),
+                        else => try output.writer.writeAll(slotTypeName(key)),
+                    }
+                    try output.writer.writeByte(']');
+                },
             };
             return output.written();
         }
     };
 
-    const SchemaFailure = struct { path: []const u8, ty: ir.Type, value: Slot = .unit, missing_field: []const u8 = "", missing: bool = false };
+    const SchemaFailure = struct { path: []const u8, ty: ir.Type, value: Slot = .unit, missing_field: []const u8 = "", missing: bool = false, map_key_path: ?[]const u8 = null };
 
     fn recordSchemaFailure(self: *Machine, value: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize) Error!?SchemaFailure {
         if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
@@ -6490,6 +6504,43 @@ const Machine = struct {
                     const previous_len = path.len;
                     path.push(.{ .index = i });
                     const failure = try self.valueSchemaFailure(item, item_ty, path, depth + 1);
+                    path.len = previous_len;
+                    if (failure) |found| return found;
+                }
+                return null;
+            },
+            .map => |map| {
+                if (value != .map) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+                const entries = value.map.items.items;
+                const indexes = try self.heap.alloc(usize, entries.len / 2);
+                defer self.heap.free(indexes);
+                for (indexes, 0..) |*index, i| index.* = i * 2;
+                const sortable = if (indexes.len == 0) false else sortable: {
+                    const first = entries[0];
+                    switch (first) {
+                        .str, .bytes, .int, .boolean, .duration, .path => {},
+                        else => break :sortable false,
+                    }
+                    for (indexes[1..]) |index| if (std.meta.activeTag(entries[index]) != std.meta.activeTag(first)) break :sortable false;
+                    break :sortable true;
+                };
+                if (sortable) std.mem.sort(usize, indexes, entries, struct {
+                    fn less(items: []const Slot, left: usize, right: usize) bool {
+                        return mapKeyLess({}, items[left], items[right]);
+                    }
+                }.less);
+                for (indexes) |i| {
+                    const key = entries[i];
+                    if (!self.holds(key, map.key)) {
+                        const parent = try path.format(self.arena);
+                        path.push(.{ .map_key = key });
+                        const key_path = try path.format(self.arena);
+                        path.len -= 1;
+                        return .{ .path = parent, .ty = map.key, .value = key, .map_key_path = key_path };
+                    }
+                    const previous_len = path.len;
+                    path.push(.{ .map_key = key });
+                    const failure = try self.valueSchemaFailure(entries[i + 1], map.value, path, depth + 1);
                     path.len = previous_len;
                     if (failure) |found| return found;
                 }

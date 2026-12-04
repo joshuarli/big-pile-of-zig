@@ -8103,3 +8103,140 @@ test "nominal record identity remains directional inside collections" {
     const envelope = try table.nominalRecord(arena, 0, "Envelope", payload);
     try testing.expect(!table.assignable(envelope, .any));
 }
+
+test "the verifier rejects nominal type tests even inside containers" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const record: ir.Type = @enumFromInt(hand_types.len);
+    const nominal: ir.Type = @enumFromInt(hand_types.len + 1);
+    const list: ir.Type = @enumFromInt(hand_types.len + 2);
+    const optional: ir.Type = @enumFromInt(hand_types.len + 3);
+    const nested: ir.Type = @enumFromInt(hand_types.len + 4);
+    const descriptors = hand_types ++ [_]ir.types.Desc{
+        .{ .record = &.{} },
+        .{ .nominal_record = .{ .module = 0, .name = "Package", .base = record } },
+        .{ .list = nominal },
+        .{ .optional = list },
+        .{ .record = &.{.{ .name = "items", .ty = optional }} },
+    };
+    const instructions = [_]ir.Inst{
+        .{ .op = .record_new, .a = 0, .b = 0 },
+        .{ .op = .copy, .a = 1, .b = 0 },
+        .{ .op = .is_type, .a = 2, .b = 1, .c = @intFromEnum(nominal) },
+        .{ .op = .halt, .a = ir.none },
+    };
+    var program = try entryProgram(arena, &.{ record, .any, .bool }, &instructions, &.{});
+    program.types = &descriptors;
+    program.extra = &.{0};
+    for ([_]ir.Type{ nominal, list, optional, nested }) |member| {
+        var code = instructions;
+        code[2].c = @intFromEnum(member);
+        program.code = &code;
+        try expectRejected(arena, program, "bad is_type member");
+    }
+    var scalar = instructions;
+    scalar[2].c = @intFromEnum(ir.Type.int);
+    program.code = &scalar;
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, program));
+}
+
+test "Any schema validation checks optional and map nominal payloads" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const empty: ir.Type = @enumFromInt(hand_types.len);
+    const schema: ir.Type = @enumFromInt(hand_types.len + 1);
+    const nominal: ir.Type = @enumFromInt(hand_types.len + 2);
+    const optional: ir.Type = @enumFromInt(hand_types.len + 3);
+    const source_map: ir.Type = @enumFromInt(hand_types.len + 4);
+    const target_map: ir.Type = @enumFromInt(hand_types.len + 5);
+    const mixed_map: ir.Type = @enumFromInt(hand_types.len + 6);
+    const descriptors = hand_types ++ [_]ir.types.Desc{
+        .{ .record = &.{} },
+        .{ .record = &.{.{ .name = "name", .ty = .str }} },
+        .{ .nominal_record = .{ .module = 0, .name = "Package", .base = schema } },
+        .{ .optional = nominal },
+        .{ .map = .{ .key = .str, .value = empty } },
+        .{ .map = .{ .key = .str, .value = nominal } },
+        .{ .map = .{ .key = .any, .value = empty } },
+    };
+    var program = try entryProgram(arena, &.{ empty, .any, optional }, &.{
+        .{ .op = .record_new, .a = 0, .b = 0 },
+        .{ .op = .copy, .a = 1, .b = 0 },
+        .{ .op = .any_require, .a = 2, .b = 1, .span = 0 },
+        .{ .op = .halt, .a = ir.none },
+    }, &.{});
+    program.types = &descriptors;
+    program.extra = &.{0};
+    program.spans = &.{ .{ .start = 0, .end = 1 }, .{ .start = 0, .end = 1 } };
+    const optional_status, const optional_error = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 3), optional_status);
+    try testing.expect(std.mem.indexOf(u8, optional_error, "missing required field name") != null);
+
+    program.slot_types = &.{ .null, .any, optional };
+    program.code = &.{
+        .{ .op = .const_null, .a = 0 },
+        .{ .op = .copy, .a = 1, .b = 0 },
+        .{ .op = .any_require, .a = 2, .b = 1, .span = 0 },
+        .{ .op = .halt, .a = ir.none },
+    };
+    const null_status, _ = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 0), null_status);
+
+    program.slot_types = &.{ empty, .str, source_map, .any, target_map };
+    var map_function = program.functions[0];
+    map_function.slots.len = 5;
+    map_function.code.len = 6;
+    program.functions = (&map_function)[0..1];
+    program.strings = &.{"item"};
+    program.extra = &.{ 0, 2, 1, 0 };
+    program.code = &.{
+        .{ .op = .record_new, .a = 0, .b = 0 },
+        .{ .op = .const_str, .a = 1, .b = 0 },
+        .{ .op = .map_new, .a = 2, .b = 1 },
+        .{ .op = .copy, .a = 3, .b = 2 },
+        .{ .op = .any_require, .a = 4, .b = 3, .span = 0 },
+        .{ .op = .halt, .a = ir.none },
+    };
+    const map_status, const map_error = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 3), map_status);
+    try testing.expect(std.mem.indexOf(u8, map_error, "missing required field name") != null);
+    try testing.expect(std.mem.indexOf(u8, map_error, "$[\"item\"]") != null);
+
+    program.slot_types = &.{ empty, .int, .str, .any, .any, mixed_map, .any, target_map };
+    map_function.slots.len = 8;
+    map_function.code.len = 9;
+    program.ints = &.{1};
+    program.extra = &.{ 0, 4, 3, 0, 4, 0 };
+    program.code = &.{
+        .{ .op = .record_new, .a = 0, .b = 0 },
+        .{ .op = .const_int, .a = 1, .b = 0 },
+        .{ .op = .const_str, .a = 2, .b = 0 },
+        .{ .op = .copy, .a = 3, .b = 1 },
+        .{ .op = .copy, .a = 4, .b = 2 },
+        .{ .op = .map_new, .a = 5, .b = 1 },
+        .{ .op = .copy, .a = 6, .b = 5 },
+        .{ .op = .any_require, .a = 7, .b = 6, .span = 0 },
+        .{ .op = .halt, .a = ir.none },
+    };
+    const mixed_status, const mixed_error = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 3), mixed_status);
+    try testing.expect(std.mem.indexOf(u8, mixed_error, "expected Str key") != null);
+}
+
+test "allocation failures release nominal map schema validation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\nominal type Package = {name: Str}
+        \\type Envelope = {items: Map[Package]}
+        \\let raw: Any = {items: {["item"]: {name: "valid"}}}
+        \\let checked = raw.require(Envelope)?
+        \\assert checked.items.get("item")?.name == "valid"
+        \\
+    ;
+    const program = try zxsh.prepare(state.allocator(), "nominal-schema.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
