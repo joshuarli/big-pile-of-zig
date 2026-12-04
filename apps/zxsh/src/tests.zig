@@ -1715,23 +1715,63 @@ test "the verifier rejects a rest argument list of the wrong type" {
     try expectRejected(arena, m.program(), "bad list_tail");
 }
 
-test "the verifier checks cli parse operands" {
+test "the verifier checks cli call operands" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const p = try prepared(arena, "let options = cli.parse([\"--jobs\", \"6\"], {jobs: {kind: \"Int\", default: 4}})?\n");
     {
         var m = try Mutable.init(arena, p);
-        const instruction = m.find(0, .cli_parse);
-        m.code[instruction].b = m.code[instruction].c;
-        try expectRejected(arena, m.program(), "bad cli parse");
+        const instruction = m.find(0, .cli_call);
+        m.code[instruction].c = 4;
+        try expectRejected(arena, m.program(), "bad cli operation");
     }
     {
         var m = try Mutable.init(arena, p);
-        const instruction = m.find(0, .cli_parse);
-        m.code[instruction].c = m.code[instruction].b;
-        try expectRejected(arena, m.program(), "bad cli parse");
+        const instruction = m.find(0, .cli_call);
+        const arguments = m.code[instruction].b + 1;
+        m.extra[arguments] = m.extra[arguments + 1];
+        try expectRejected(arena, m.program(), "bad cli argv");
     }
+    {
+        var m = try Mutable.init(arena, p);
+        const instruction = m.find(0, .cli_call);
+        const arguments = m.code[instruction].b + 1;
+        m.extra[arguments + 1] = m.extra[arguments];
+        try expectRejected(arena, m.program(), "bad cli descriptor");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(0, .cli_call)].c = 3;
+        m.extra[m.code[m.find(0, .cli_call)].b + 3] = m.extra[m.code[m.find(0, .cli_call)].b + 1];
+        try expectRejected(arena, m.program(), "bad cli command operands");
+    }
+}
+
+test "cli descriptors zxsh cannot honour are refused" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_][2][]const u8{
+        .{ "let _ = cli.parse([], {gnu: {prog: \"demo\"}})\n", "cli GNU mode" },
+        .{ "let _ = cli.parse([], {root: {kind: \"Path\", exists: true}})\n", "cli path existence constraints" },
+    }) |case| {
+        switch (try zxsh.prepare(arena, "t.xsh", case[0], .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| {
+                try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, case[1]) != null);
+            },
+        }
+    }
+}
+
+test "a dynamic cli descriptor in GNU mode stops as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(), "pure dynamic(value: Record) -> Record { value }\nlet _ = cli.parse([], dynamic({gnu: {prog: \"demo\"}}))\n", &.{});
+    try testing.expectEqual(2, ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "cli GNU mode is not supported by zxsh yet") != null);
 }
 
 test "entry stream captures are refused" {

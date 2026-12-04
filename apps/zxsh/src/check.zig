@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const cli_form = @import("cli_form.zig");
+const cli_schema = @import("cli_schema.zig");
 const ast = @import("ast.zig");
 const types = @import("types.zig");
 const infer = @import("infer.zig");
@@ -149,9 +150,15 @@ pub const ArgSource = union(enum) {
     rest: struct { start: u32, ty: Type },
 };
 
+pub const CliCall = struct {
+    operation: cli_schema.Operation,
+    arguments: []const ArgSource,
+};
+
 /// A builtin operation an expression resolved to.
 pub const Builtin = enum {
     none,
+    cli_call,
     regex_matches,
     str_byte_len,
     str_is_empty,
@@ -813,8 +820,7 @@ pub const Facts = struct {
     nonempty_list_proofs: std.AutoHashMapUnmanaged(u32, usize) = .empty,
     uint_record_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
-    cli_default_records: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
-    cli_parse_records: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
+    cli_calls: std.AutoHashMapUnmanaged(u32, CliCall) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
     cli_parameters: []const CliParameter = &.{},
     cli_name: ?[]const u8 = null,
@@ -7888,6 +7894,45 @@ const Checker = struct {
         return .{ .value = .{ .set = .{ .ty = try self.facts.table.set(self.arena, element), .list = list.ty, .values = list.values } } };
     }
 
+    fn constRecordSpread(self: *Checker, entries: []const ast.RecordEntry, depth: u32) error{OutOfMemory}!ConstResult {
+        const Item = struct { field: types.Field, value: ConstValue };
+        var items: std.ArrayList(Item) = .empty;
+        for (entries) |entry| {
+            const result = try self.constExpr(entry.expression(), depth + 1);
+            if (result == .failed) return result;
+            var added: std.ArrayList(Item) = .empty;
+            switch (entry) {
+                .field => |field| try added.append(self.arena, .{ .field = .{ .name = field.name, .ty = result.value.typeOf() }, .value = result.value }),
+                .spread => |spread| {
+                    if (result.value != .record) return .{ .failed = .{ .span = spread.span, .code = "zxsh.unsupported", .message = "this constant form is not supported by zxsh yet" } };
+                    const fields = self.facts.table.view().desc(result.value.record.ty).record;
+                    for (fields, result.value.record.values) |field, value| try added.append(self.arena, .{ .field = field, .value = value });
+                },
+            }
+            for (added.items) |item| {
+                for (items.items) |*existing| {
+                    if (std.mem.eql(u8, existing.field.name, item.field.name)) {
+                        existing.* = item;
+                        break;
+                    }
+                } else try items.append(self.arena, item);
+            }
+        }
+        std.mem.sort(Item, items.items, {}, struct {
+            fn less(_: void, a: Item, b: Item) bool {
+                return std.mem.lessThan(u8, a.field.name, b.field.name);
+            }
+        }.less);
+        const fields = try self.arena.alloc(types.Field, items.items.len);
+        const values = try self.arena.alloc(ConstValue, items.items.len);
+        for (items.items, fields, values) |item, *field, *value| {
+            field.* = item.field;
+            value.* = item.value;
+        }
+        const ty = try self.facts.table.record(self.arena, fields) orelse return .{ .failed = .{ .span = entries[0].expression().span, .message = "constant value does not match its expected type" } };
+        return .{ .value = .{ .record = .{ .ty = ty, .values = values } } };
+    }
+
     fn constExpr(self: *Checker, e: *const ast.Expr, depth: u32) error{OutOfMemory}!ConstResult {
         self.const_steps += 1;
         if (depth > max_const_depth or self.const_steps > max_const_steps) {
@@ -8052,7 +8097,8 @@ const Checker = struct {
                 return self.constSet(e, null, depth);
             },
             .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread => return outside,
-            .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
+            .record_spread => |entries| return self.constRecordSpread(entries, depth),
+            .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
                 if (try self.enumConstructor(call.callee, e.span)) |constructor| {
                     if (call.named.len != 0 or call.args.len != constructor.fields.len) return unsupported_form;
@@ -12890,55 +12936,342 @@ const Checker = struct {
         return null;
     }
 
-    fn checkCliDefaults(self: *Checker, expression: *const ast.Expr, args: []const *ast.Expr) error{OutOfMemory}!Type {
-        const argv_type = try self.listOf(.str);
-        if (argv_type) |want| try self.checkArgAs(args[0], want);
-        const descriptor = args[1];
-        if (try self.checkExpr(descriptor) == .poison) return .poison;
+    const CliArgument = struct {
+        expression: *const ast.Expr,
+        spread_field: ?[]const u8 = null,
+    };
+
+    fn checkCliCall(self: *Checker, e: *const ast.Expr, operation: cli_schema.Operation, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        var spread = false;
+        var rootless = false;
+        for (args) |arg| {
+            if (arg.kind == .named_spread) spread = true;
+        }
+        for (named) |arg| {
+            if (std.mem.eql(u8, arg.name, "rootless_default") or std.mem.eql(u8, arg.name, "fallback_command")) rootless = true;
+        }
+        if (operation == .commands and !rootless) {
+            if (!spread and args.len > 2) rootless = true;
+        }
+        const params = operation.parameters(rootless);
+        const plan = try self.arena.alloc(ArgSource, params.len);
+        @memset(plan, .callee_default);
+        var bound: [cli_schema.Operation.max_parameters]?CliArgument = @splat(null);
+        const reason = "these arguments to a `cli` function";
+        var poisoned = false;
+        var pi: usize = 0;
+        var ni: usize = 0;
+        while (pi < args.len or ni < named.len) {
+            if (ni == named.len or (pi < args.len and args[pi].span.start < named[ni].span.start)) {
+                const arg = args[pi];
+                if (arg.kind == .spread) return self.unsupportedTypeExpr(arg, reason);
+                if (arg.kind == .named_spread) {
+                    const source = try self.checkExpr(arg.kind.named_spread);
+                    if (source == .poison) return .poison;
+                    if (self.facts.table.isOpen(source) or !self.facts.table.view().isRecord(source)) return self.unsupportedTypeExpr(arg, reason);
+                    const fields = self.facts.table.view().desc(source).record;
+                    if (fields.len == 0) return self.unsupportedTypeExpr(arg, reason);
+                    for (fields, 0..) |field, source_index| {
+                        const index = cliParameter(params, field.name) orelse return self.unsupportedTypeExpr(arg, reason);
+                        if (bound[index] != null or !self.cliSpreadFits(params[index], field.ty)) return self.unsupportedTypeExpr(arg, reason);
+                        bound[index] = .{ .expression = arg.kind.named_spread, .spread_field = field.name };
+                        plan[index] = .{ .spread_field = .{ .argument = @intCast(pi), .field = @intCast(source_index), .ty = field.ty } };
+                    }
+                } else {
+                    const index = for (bound[0..params.len], 0..) |done, i| {
+                        if (done == null) break i;
+                    } else return self.unsupportedTypeExpr(arg, reason);
+                    if (!try self.checkCliArgument(params[index], arg)) poisoned = true;
+                    bound[index] = .{ .expression = arg };
+                    plan[index] = .{ .positional = @intCast(pi) };
+                }
+                pi += 1;
+            } else {
+                const arg = named[ni];
+                const index = cliParameter(params, arg.name) orelse return self.unsupportedTypeExpr(arg.value, reason);
+                if (bound[index] != null) return self.unsupportedTypeExpr(arg.value, reason);
+                if (!try self.checkCliArgument(params[index], arg.value)) poisoned = true;
+                bound[index] = .{ .expression = arg.value };
+                plan[index] = .{ .named = @intCast(ni) };
+                ni += 1;
+            }
+        }
+        for (params, bound[0..params.len]) |param, done| {
+            if (param.required and done == null) return self.unsupportedTypeExpr(e, reason);
+        }
+        if (poisoned) return .poison;
+        var values: Type = .erased_record;
+        const descriptor = bound[cliParameter(params, if (operation == .commands) "commands" else "schema").?].?;
+        if (operation == .commands) {
+            const fallback = if (cliParameter(params, "fallback_command")) |index| bound[index] else null;
+            values = try self.cliCommandsType(descriptor, fallback) orelse return .poison;
+        } else if (!spread) {
+            values = try self.cliSchemaType(descriptor, operation) orelse return .poison;
+        }
+        if (operation == .parse_full) {
+            const fields = [_]types.Field{
+                .{ .name = "sources", .ty = .erased_record },
+                .{ .name = "values", .ty = values },
+                .{ .name = "warnings", .ty = try self.listOf(.str) orelse return .poison },
+            };
+            values = try self.facts.table.record(self.arena, &fields) orelse return .poison;
+        }
+        const ordered = try self.arena.alloc(ArgSource, cli_schema.Operation.max_parameters);
+        @memset(ordered, .callee_default);
+        for (params, plan) |param, source| ordered[param.operand] = source;
+        try self.facts.cli_calls.put(self.arena, e.id, .{ .operation = operation, .arguments = ordered });
+        self.facts.builtins[e.id] = .cli_call;
+        return self.facts.table.result(self.arena, values);
+    }
+
+    fn cliParameter(params: []const cli_schema.Parameter, name: []const u8) ?usize {
+        for (params, 0..) |param, index| if (std.mem.eql(u8, param.name, name)) return index;
+        return null;
+    }
+
+    fn cliSpreadFits(self: *Checker, param: cli_schema.Parameter, ty: Type) bool {
+        return switch (param.kind) {
+            .argv => self.isList(ty) and self.itemOf(ty) == .str,
+            .text => ty == .str,
+            .record => ty == .erased_record or self.facts.table.view().isRecord(ty),
+        };
+    }
+
+    fn checkCliArgument(self: *Checker, param: cli_schema.Parameter, argument: *const ast.Expr) error{OutOfMemory}!bool {
+        switch (param.kind) {
+            .argv => if (try self.listOf(.str)) |want| try self.checkArgAs(argument, want),
+            .text => try self.checkArgAs(argument, .str),
+            .record => {
+                try self.checkArgAs(argument, .erased_record);
+                const actual = self.facts.types[argument.id];
+                if (actual == .poison) return false;
+                if (actual != .erased_record and !self.facts.table.view().isRecord(actual)) {
+                    _ = try self.unsupportedTypeExpr(argument, "this cli descriptor value");
+                    return false;
+                }
+            },
+        }
+        return self.facts.types[argument.id] != .poison;
+    }
+
+    const CliConstant = union(enum) { dynamic, refused, record: ConstValue };
+
+    fn cliConstant(self: *Checker, argument: CliArgument) error{OutOfMemory}!CliConstant {
         const saved_steps = self.const_steps;
         defer self.const_steps = saved_steps;
         self.const_steps = 0;
-        const constant = try self.constExpr(descriptor, 0);
-        const reason = "this cli.parse descriptor";
-        if (constant != .value or constant.value != .record) return self.unsupportedTypeExpr(descriptor, reason);
-        const schema = constant.value.record;
-        const view = self.facts.table.view();
-        const fields = view.desc(schema.ty).record;
-        const output_fields = try self.arena.alloc(types.Field, fields.len);
-        const defaults = try self.arena.alloc(ConstValue, fields.len);
-        for (fields, schema.values, output_fields, defaults) |field, option, *output, *default| {
-            if (!simpleCliOptionName(field.name)) return self.unsupportedTypeExpr(descriptor, reason);
-            if (option == .str and std.mem.eql(u8, option.str, "Bool")) {
-                output.* = .{ .name = field.name, .ty = .bool };
-                default.* = .{ .boolean = false };
-                continue;
+        const constant = try self.constExpr(argument.expression, 0);
+        switch (constant) {
+            .failed => |failure| {
+                if (!std.mem.eql(u8, failure.code, "zxsh.unsupported")) return .dynamic;
+                _ = try self.unsupportedTypeExpr(argument.expression, "this cli descriptor");
+                return .refused;
+            },
+            .value => |value| {
+                var found = value;
+                if (argument.spread_field) |name| {
+                    if (found != .record) return .dynamic;
+                    const index = self.facts.table.view().field(found.record.ty, name) orelse return .dynamic;
+                    found = found.record.values[index];
+                }
+                return if (found == .record) .{ .record = found } else .dynamic;
+            },
+        }
+    }
+
+    fn cliPairs(self: *Checker, value: ConstValue) error{OutOfMemory}![]const cli_schema.Pair {
+        const record = value.record;
+        const fields = self.facts.table.view().desc(record.ty).record;
+        const pairs = try self.arena.alloc(cli_schema.Pair, fields.len);
+        for (fields, record.values, pairs) |field, item, *pair| pair.* = .{ .name = field.name, .value = try self.cliDatum(item) };
+        return pairs;
+    }
+
+    fn cliDatum(self: *Checker, value: ConstValue) error{OutOfMemory}!cli_schema.Datum {
+        return switch (value) {
+            .null => .null,
+            .boolean => |item| .{ .boolean = item },
+            .int => |item| .{ .int = item },
+            .uint => |item| if (std.math.cast(i64, item)) |number| .{ .int = number } else .{ .other = "UInt" },
+            .duration => |item| .{ .duration = item },
+            .str => |item| .{ .str = item },
+            .path => |item| .{ .path = item },
+            .record => .{ .record = try self.cliPairs(value) },
+            .optional => |item| if (item.value) |present| try self.cliDatum(present.*) else .null,
+            .list => |list| list: {
+                const items = try self.arena.alloc(cli_schema.Datum, list.values.len);
+                for (list.values, items) |item, *datum| datum.* = try self.cliDatum(item);
+                break :list .{ .list = items };
+            },
+            .uint_list => |list| list: {
+                const items = try self.arena.alloc(cli_schema.Datum, list.values.len);
+                for (list.values, items) |item, *datum| datum.* = if (std.math.cast(i64, item)) |number| .{ .int = number } else .{ .other = "UInt" };
+                break :list .{ .list = items };
+            },
+            .float => .{ .other = "Float" },
+            .regex => .{ .other = "Regex" },
+            .bytes => .{ .other = "Bytes" },
+            .set => .{ .other = "Set" },
+            .map => .{ .other = "Map" },
+            .enum_value => .{ .other = "Enum" },
+        };
+    }
+
+    fn cliRejected(self: *Checker, normalizer: *const cli_schema.Reader, failure: cli_schema.Error, argument: CliArgument) error{OutOfMemory}!void {
+        const span = if (normalizer.problem.field) |field| self.cliFieldSpan(argument.expression, argument.spread_field, field, 0) orelse argument.expression.span else argument.expression.span;
+        switch (failure) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Rejected => try self.err("check.cli-descriptor", normalizer.problem.message, span, normalizer.problem.message),
+            error.Unsupported => try self.unsupported(span, normalizer.problem.message),
+        }
+    }
+
+    fn cliFieldSpan(self: *Checker, expression: *const ast.Expr, member: ?[]const u8, field: []const u8, depth: u32) ?Span {
+        if (depth > max_const_depth) return null;
+        const e = unparen(expression);
+        if (member) |name| {
+            const inner = self.cliFieldValue(e, name, 0) orelse return null;
+            return self.cliFieldSpan(inner, null, field, depth + 1);
+        }
+        const value = self.cliFieldValue(e, field, 0) orelse return null;
+        return value.span;
+    }
+
+    fn cliFieldValue(self: *Checker, expression: *const ast.Expr, name: []const u8, depth: u32) ?*const ast.Expr {
+        if (depth > max_const_depth) return null;
+        const e = unparen(expression);
+        switch (e.kind) {
+            .record => |fields| {
+                for (fields) |field| if (std.mem.eql(u8, field.name, name)) return field.value;
+            },
+            .record_spread => |entries| {
+                var index = entries.len;
+                while (index != 0) {
+                    index -= 1;
+                    switch (entries[index]) {
+                        .field => |field| if (std.mem.eql(u8, field.name, name)) return field.value,
+                        .spread => |spread| if (self.cliFieldValue(spread.value, name, depth + 1)) |found| return found,
+                    }
+                }
+            },
+            .name, .field => {
+                if (self.facts.refs[e.id] == .constant) {
+                    return self.cliFieldValue(self.constants.items[self.facts.refs[e.id].constant].stmt.kind.let.value, name, depth + 1);
+                }
+                if (e.kind == .field) if (self.cliFieldValue(e.kind.field.target, e.kind.field.name, depth + 1)) |inner| return self.cliFieldValue(inner, name, depth + 1);
+            },
+            else => {},
+        }
+        return null;
+    }
+
+    fn cliSchemaType(self: *Checker, argument: CliArgument, operation: cli_schema.Operation) error{OutOfMemory}!?Type {
+        const constant = switch (try self.cliConstant(argument)) {
+            .dynamic => return .erased_record,
+            .refused => return null,
+            .record => |value| value,
+        };
+        var normalizer: cli_schema.Reader = .{ .arena = self.arena };
+        const specs = normalizer.schema(try self.cliPairs(constant), operation.policy()) catch |failure| {
+            try self.cliRejected(&normalizer, failure, argument);
+            return null;
+        };
+        const result = try self.cliRecordType(try self.cliOptionFields(specs));
+        return result;
+    }
+
+    fn cliCommandsType(self: *Checker, argument: CliArgument, fallback: ?CliArgument) error{OutOfMemory}!?Type {
+        const commands = switch (try self.cliConstant(argument)) {
+            .dynamic => return .erased_record,
+            .refused => return null,
+            .record => |value| value,
+        };
+        var fallback_pairs: ?[]const cli_schema.Pair = null;
+        if (fallback) |given| switch (try self.cliConstant(given)) {
+            .dynamic => return .erased_record,
+            .refused => return null,
+            .record => |value| fallback_pairs = try self.cliPairs(value),
+        };
+        var normalizer: cli_schema.Reader = .{ .arena = self.arena };
+        const set = normalizer.commands(try self.cliPairs(commands), fallback_pairs) catch |failure| {
+            try self.cliRejected(&normalizer, failure, if (normalizer.problem.field == null and fallback != null) fallback.? else argument);
+            return null;
+        };
+        var common: std.ArrayList(types.Field) = .empty;
+        var first = true;
+        for (set.entries) |command| try self.cliCommonFields(&common, &first, command);
+        if (set.fallback) |command| try self.cliCommonFields(&common, &first, command);
+        if (first) {
+            try common.append(self.arena, .{ .name = "action", .ty = .str });
+            try common.append(self.arena, .{ .name = "command", .ty = .str });
+        }
+        const result = try self.cliRecordType(common.items);
+        return result;
+    }
+
+    fn cliRecordType(self: *Checker, fields: []const types.Field) error{OutOfMemory}!?Type {
+        const sorted = try self.arena.dupe(types.Field, fields);
+        std.mem.sort(types.Field, sorted, {}, struct {
+            fn less(_: void, a: types.Field, b: types.Field) bool {
+                return std.mem.lessThan(u8, a.name, b.name);
             }
-            if (option != .record) return self.unsupportedTypeExpr(descriptor, reason);
-            const members = option.record.values;
-            if (members.len != 2) return self.unsupportedTypeExpr(descriptor, reason);
-            const kind = view.field(option.record.ty, "kind") orelse return self.unsupportedTypeExpr(descriptor, reason);
-            const value = view.field(option.record.ty, "default") orelse return self.unsupportedTypeExpr(descriptor, reason);
-            if (members[kind] != .str) return self.unsupportedTypeExpr(descriptor, reason);
-            const ty = members[value].typeOf();
-            const name = switch (ty) {
-                .int => "Int",
-                .str => "Str",
-                .bool => "Bool",
-                else => return self.unsupportedTypeExpr(descriptor, reason),
+        }.less);
+        return self.facts.table.record(self.arena, sorted);
+    }
+
+    fn cliOptionFields(self: *Checker, specs: []const cli_schema.Spec) error{OutOfMemory}![]const types.Field {
+        const fields = try self.arena.alloc(types.Field, specs.len);
+        for (specs, fields) |spec, *field| {
+            const scalar: Type = if (spec.holdsEitherBoolOrScalar()) .any else switch (spec.scalar) {
+                .str => .str,
+                .int, .uint => .int,
+                .boolean => .bool,
+                .path => .path,
+                .duration => .duration,
             };
-            if (!std.mem.eql(u8, members[kind].str, name)) return self.unsupportedTypeExpr(descriptor, reason);
-            output.* = .{ .name = field.name, .ty = ty };
-            default.* = members[value];
+            field.* = .{ .name = spec.name, .ty = switch (spec.shape()) {
+                .plain => scalar,
+                .list => try self.listOf(scalar) orelse .poison,
+                .optional => if (scalar == .any) .any else try self.facts.table.optional(self.arena, scalar),
+            } };
         }
-        const result = (try self.facts.table.record(self.arena, output_fields)) orelse return .poison;
-        const record: ConstValue = .{ .record = .{ .ty = result, .values = defaults } };
-        const argv = unparen(args[0]);
-        if (argv.kind == .list and argv.kind.list.len == 0) {
-            try self.facts.cli_default_records.put(self.arena, expression.id, record);
-        } else {
-            try self.facts.cli_parse_records.put(self.arena, expression.id, record);
+        return fields;
+    }
+
+    fn cliCommonFields(self: *Checker, common: *std.ArrayList(types.Field), first: *bool, command: cli_schema.Command) error{OutOfMemory}!void {
+        var shape: std.ArrayList(types.Field) = .empty;
+        try cliPutField(self.arena, &shape, .{ .name = "command", .ty = .str });
+        try cliPutField(self.arena, &shape, .{ .name = "action", .ty = .str });
+        for (try self.cliOptionFields(command.options)) |field| try cliPutField(self.arena, &shape, field);
+        for (command.positionals) |name| try cliPutField(self.arena, &shape, .{ .name = name, .ty = switch (command.positionalType(name)) {
+            .str => .str,
+            .int => .int,
+            .uint => .uint,
+            .boolean => .bool,
+            .path => .path,
+            .duration => .duration,
+        } });
+        if (command.rest) |name| try cliPutField(self.arena, &shape, .{ .name = name, .ty = try self.listOf(.str) orelse .poison });
+        if (first.*) {
+            first.* = false;
+            return common.appendSlice(self.arena, shape.items);
         }
-        return self.facts.table.result(self.arena, result);
+        var index: usize = 0;
+        while (index < common.items.len) {
+            const kept = common.items[index];
+            const shared = for (shape.items) |field| {
+                if (std.mem.eql(u8, field.name, kept.name)) break field.ty == kept.ty;
+            } else false;
+            if (shared) index += 1 else _ = common.orderedRemove(index);
+        }
+    }
+
+    fn cliPutField(arena: std.mem.Allocator, fields: *std.ArrayList(types.Field), field: types.Field) error{OutOfMemory}!void {
+        for (fields.items) |*existing| if (std.mem.eql(u8, existing.name, field.name)) {
+            existing.* = field;
+            return;
+        };
+        try fields.append(arena, field);
     }
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
@@ -12984,9 +13317,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .module_load;
             return self.facts.table.result(self.arena, try self.facts.table.loadedModule(self.arena));
         }
-        if (std.mem.eql(u8, module, "cli") and std.mem.eql(u8, m.name, "parse") and m.args.len == 2 and m.named.len == 0) {
-            return self.checkCliDefaults(e, m.args);
-        }
+        if (std.mem.eql(u8, module, "cli")) if (cli_schema.Operation.named(m.name)) |operation| return self.checkCliCall(e, operation, m.args, m.named);
         if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "now") and m.args.len == 0 and m.named.len == 0) {
             if (propagated) {
                 try self.unsupported(e.span, "propagation from a non-Result clock value");

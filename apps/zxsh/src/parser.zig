@@ -276,7 +276,7 @@ const Parser = struct {
                 return error.Reported;
             }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
-            if (eqlAny(word, &.{ "pure", "proc", "cli", "stream" })) return self.parseFunc(word);
+            if (eqlAny(word, &.{ "pure", "proc", "stream" }) or (std.mem.eql(u8, word, "cli") and !self.nextIsDot())) return self.parseFunc(word);
             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
             if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
@@ -342,7 +342,7 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBounded(.error_decl);
-            if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try") and !(std.mem.eql(u8, word, "env") and self.nextIsDot())) {
+            if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try") and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
             }

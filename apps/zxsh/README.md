@@ -489,9 +489,13 @@ and 8,192 items) and nothing is live at the end.
   `List[Bytes]` rest parameter receives the original argument bytes.
   An explicit call can infer its `proc main` parameters when a top-level
   `exit` ends the script.
-- With a constant descriptor of `Int`, `Str` or `Bool` defaults, `cli.parse`
-  returns a Result containing the typed options record. A shorthand `"Bool"`
-  field defaults to false.
+- `cli.parse`, `cli.applet`, `cli.parse_full` and `cli.commands` read option
+  and command descriptors. A constant descriptor types the result and is
+  rejected with `check.cli-descriptor` when it is invalid. Any other
+  descriptor yields an open `Record` and fails at run time. A `?` that carries
+  a usage or help failure out of the script prints it and exits `2` or `0`.
+  GNU mode (`gnu`) and the `exists`, `file` and `dir` constraints are
+  unsupported, as are `cli.usage` and `cli.tokens`.
 - `cli main` accepts `Str`, `Path`, `Int`, `UInt` and `Bool` parameters and defaulted
   lists of those types as options, and a final rest list of strings or paths.
   A constant `with` record can set the entry's displayed name and help.
