@@ -7852,3 +7852,28 @@ test "grouped map updates release intermediate maps and lists" {
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
+
+test "empty inferred record fields close from input and later uses" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\type Parsed = {code: List[Int], at: Int}
+        \\pure same(value) { value }
+        \\pure show(value: Parsed) -> Int { value.at }
+        \\pure width(state) { let cleared = same({...state, code: []}); show(cleared) }
+        \\let start: Parsed = {code: [7], at: 4}
+        \\assert width(start) == 4
+        \\assert start.code.len() == 1
+    ;
+    const program = try zxsh.prepare(state.allocator(), "empty-record.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    const invalid = [_][]const u8{
+        "pure no_anchor() -> Int { let row = {items: []}; 1 }\nprint \"before\"\nprint ${no_anchor()}\n",
+        "type Input = {items: NonEmpty[Int]}\npure clear(input) { {...input, items: []} }\nprint \"before\"\nlet input: Input = {items: [1]}\nlet _ = clear(input)\n",
+    };
+    for (invalid) |text| switch (try zxsh.prepare(state.allocator(), "invalid.xsh", text, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+    };
+}

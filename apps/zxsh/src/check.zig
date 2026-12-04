@@ -10309,6 +10309,8 @@ const Checker = struct {
                 const value = try self.checkExpr(field.value);
                 if (value == .poison) return .poison;
                 const destination = (try self.inferField(source, field.name, field.span, .{ .read = null })) orelse return .poison;
+                const literal = unparen(field.value);
+                if (literal.kind == .list and literal.kind.list.len == 0) try self.unifyTypes(destination, value, literal.span);
                 try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .store = .{
                     .destination = destination, .value = value, .span = field.span, .kind = .record_copy,
                 } });
@@ -10687,6 +10689,14 @@ const Checker = struct {
             if (surrounding) |scope| {
                 try scope.noteEmpty(self.arena, e);
                 return self.facts.table.list(self.arena, try self.solver.fresh(e.span));
+            }
+            if (self.ctx.func) |function| {
+                const info = &self.facts.funcs[function];
+                if (!self.ctx.in_default) {
+                    const item = try self.solver.fresh(e.span);
+                    try info.empty_list_initializers.append(self.arena, .{ .item = item, .span = e.span });
+                    return self.facts.table.list(self.arena, item);
+                }
             }
             try self.unsupported(e.span, "an empty list without a declared type");
             return .poison;
