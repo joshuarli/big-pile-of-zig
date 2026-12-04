@@ -421,7 +421,10 @@ pub const ResultValueArm = struct {
     value: *Expr,
 };
 
+pub const ResultConstructor = struct { side: enum { ok, err }, span: Span };
+
 pub const ScalarMatchArm = struct {
+    constructor: ?ResultConstructor = null,
     pattern: ?*Expr,
     alternatives: []const *Expr = &.{},
     wildcard: bool = false,

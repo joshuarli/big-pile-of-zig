@@ -874,6 +874,7 @@ pub const Facts = struct {
     scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_dynamic_enums: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
+    constructor_arms: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ConstructorPayload) = .empty,
     scalar_nonerror_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, void) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_error_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const u32) = .empty,
@@ -919,6 +920,8 @@ pub const RecordGet = struct {
     access: union(enum) { field: u32, key: *const ast.Expr },
     optional_receiver: ?*const ast.Expr = null,
 };
+
+pub const ConstructorPayload = struct { ty: Type, tested_variant: bool };
 
 pub const ResultMatch = struct {
     success: ?u32,
@@ -1159,6 +1162,7 @@ const Context = struct {
     direct_recovery: ?*const ast.Expr = null,
     recovery_failure: ?Type = null,
     recovery_broad: bool = false,
+    recovery_expects_any_failure: bool = false,
     recovery_expected_failure: ?Type = null,
     recovery_invalid_failure: bool = false,
     return_reachable: bool = true,
@@ -6855,6 +6859,16 @@ const Checker = struct {
                 subject = self.solver.resolve(subject);
             }
         }
+        const constructed: ?struct { ok: Type, err: Type } = if (hasConstructorArm(match.arms)) switch (self.facts.table.desc(subject)) {
+            .result => |item| .{ .ok = item, .err = try self.facts.table.errorValue(self.arena) },
+            .typed_result => |result| .{ .ok = result.item, .err = result.failure },
+            else => {
+                if (subject == .poison) return .poison;
+                return self.unsupportedTypeExpr(match.subject, "this match subject");
+            },
+        } else null;
+        var ok_covered = false;
+        var err_covered = false;
         const statement = self.ctx.statement_expr == expression.id;
         const completion = if (self.return_expression) |tail| tail.id == expression.id else false;
         const success: ?Type = if (completion and expected != null) switch (self.facts.table.desc(expected.?)) {
@@ -6869,8 +6883,16 @@ const Checker = struct {
         @memset(covered, false);
         var joined: Type = .poison;
         for (match.arms) |*arm| {
+            if (constructed != null and (has_else or (ok_covered and err_covered) or (if (arm.constructor) |constructor| (if (constructor.side == .ok) ok_covered else err_covered) else false)))
+                return self.unsupportedTypeExpr(expression, "an unreachable match arm");
             try self.pushScope();
             defer self.popScope();
+            if (arm.constructor) |constructor| {
+                var payload = if (constructor.side == .ok) constructed.?.ok else constructed.?.err;
+                if (!try self.checkConstructorArm(arm, &payload)) return .poison;
+            } else if (constructed != null and (arm.pattern != null or arm.facet != null)) {
+                return self.unsupportedTypeExpr(expression, "this match pattern");
+            }
             if (match.pattern_test) if (arm.pattern) |original| {
                 const pattern = unparen(original);
                 const args: []const *ast.Expr = switch (pattern.kind) {
@@ -6885,7 +6907,7 @@ const Checker = struct {
             };
             var guarded_patterns: [2]bool = @splat(false);
             const coverage = if (arm.guard == null) &bool_patterns else &guarded_patterns;
-            if (mixed_error_families) {
+            if (arm.constructor != null) {} else if (mixed_error_families) {
                 if (arm.pattern) |pattern| {
                     const message = "error variant pattern does not match value type";
                     try self.err("check.pattern-type", message, pattern.span, message);
@@ -6915,7 +6937,7 @@ const Checker = struct {
                 }
                 for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
             }
-            if (arm.facet) |facet_span| {
+            if (arm.facet) |facet_span| if (arm.constructor == null) {
                 if (subject == .any and self.knownNonerrorScalar(match.subject)) {
                     if (!self.isDeclaredErrorFacet(self.source.slice(facet_span))) return self.unsupportedTypeExpr(expression, "this dynamic error facet");
                     try self.facts.scalar_nonerror_facets.put(self.arena, arm, {});
@@ -6929,9 +6951,9 @@ const Checker = struct {
                 }
                 try self.facts.scalar_error_facets.put(self.arena, arm, variants);
                 }
-            }
+            };
             var enum_variant: ?u32 = null;
-            if (arm.binding) |binding| {
+            if (arm.constructor == null) if (arm.binding) |binding| {
                 if (subject == .any and binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) return self.unsupportedTypeExpr(expression, "this dynamic named pattern");
                 if (enum_desc == .enumeration) {
                     for (enum_desc.enumeration.variants, 0..) |name, index| {
@@ -6952,13 +6974,17 @@ const Checker = struct {
                     const ref = try self.declare(binding.name, subject, false, binding.span);
                     try self.facts.scalar_match_bindings.put(self.arena, arm, ref);
                 }
-            }
+            };
             if (arm.alias) |alias| {
                 if (arm.binding != null or arm.facet != null) return self.unsupportedTypeExpr(expression, "this match binding");
                 const ref = try self.declare(alias.name, subject, false, alias.span);
                 try self.facts.scalar_match_aliases.put(self.arena, arm, ref);
             }
-            if (arm.guard == null and (arm.wildcard or (arm.pattern == null and enum_variant == null and arm.facet == null))) has_else = true;
+            if (arm.guard == null and (arm.wildcard or (arm.pattern == null and enum_variant == null and arm.facet == null))) {
+                if (arm.constructor) |constructor| {
+                    if (constructor.side == .ok) ok_covered = true else err_covered = true;
+                } else has_else = true;
+            }
             if (arm.guard) |guard| try self.checkArgAs(guard, .bool);
 
             const actual = try self.checkScalarMatchArm(arm.value, expected, success, statement);
@@ -6997,9 +7023,58 @@ const Checker = struct {
             if (!statement) return expected orelse joined;
         }
         if (statement) return .unit;
+        if (constructed != null) {
+            if (!has_else and !(ok_covered and err_covered)) return self.nonExhaustiveValueMatch(expression.span);
+            return expected orelse joined;
+        }
         if (mixed_error_families) return if (has_else) .poison else self.nonExhaustiveValueMatch(match.subject.span);
         if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression.span);
         return expected orelse joined;
+    }
+
+    fn checkConstructorArm(self: *Checker, arm: *const ast.ScalarMatchArm, payload: *Type) error{OutOfMemory}!bool {
+        const side = arm.constructor.?.side;
+        try self.facts.constructor_arms.put(self.arena, arm, .{ .ty = payload.*, .tested_variant = false });
+        if (arm.facet != null) {
+            try self.unsupported(arm.constructor.?.span, "an error facet inside this match pattern");
+            return false;
+        }
+        const descriptor = self.facts.table.desc(payload.*);
+        if (arm.binding) |binding| {
+            if (binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) {
+                try self.unsupported(binding.span, "this capitalized name inside a match pattern");
+                return false;
+            }
+            const ref = try self.declare(binding.name, payload.*, false, binding.span);
+            try self.facts.scalar_match_bindings.put(self.arena, arm, ref);
+        }
+        const pattern = arm.pattern orelse return true;
+        if (side == .err and descriptor == .failure) {
+            var family = (try self.errorPatternFamily(pattern)) orelse {
+                try self.unsupported(pattern.span, "this error match pattern");
+                return false;
+            };
+            if (arm.alternatives.len != 0) {
+                try self.unsupported(pattern.span, "alternative patterns for an untyped failure");
+                return false;
+            }
+            var bools: [2]bool = @splat(false);
+            const covered = try self.arena.alloc(bool, self.facts.table.desc(family).error_family.variants.len);
+            @memset(covered, false);
+            try self.facts.constructor_arms.put(self.arena, arm, .{ .ty = family, .tested_variant = true });
+            try self.checkScalarPattern(&family, arm, pattern, &bools, covered, false, false);
+            return true;
+        }
+        if (descriptor == .enumeration) {
+            try self.unsupported(pattern.span, "an enum pattern inside `Ok` or `Err`");
+            return false;
+        }
+        var bools: [2]bool = @splat(false);
+        const covered = try self.arena.alloc(bool, switch (descriptor) { .error_family => |value| value.variants.len, else => 0 });
+        @memset(covered, false);
+        try self.checkScalarPattern(payload, arm, pattern, &bools, covered, false, false);
+        for (arm.alternatives) |alternative| try self.checkScalarPattern(payload, arm, alternative, &bools, covered, false, false);
+        return true;
     }
 
     fn enumPatternFamily(self: *Checker, original: *const ast.Expr) error{OutOfMemory}!?Type {
@@ -7063,7 +7138,10 @@ const Checker = struct {
     fn errorFamilyReceiver(self: *Checker, receiver: *const ast.Expr) error{OutOfMemory}!?Type {
         const value = unparen(receiver);
         const index = switch (value.kind) {
-            .name => |name| self.module_types[self.module].get(name) orelse return null,
+            .name => |name| self.module_types[self.module].get(name) orelse {
+                if (std.mem.eql(u8, name, "AssertionError")) return try self.facts.table.assertionError(self.arena);
+                return null;
+            },
             .field => |field| blk: {
                 if (field.target.kind != .name) return null;
                 const binding = self.lookup(field.target.kind.name) orelse return null;
@@ -9109,7 +9187,10 @@ const Checker = struct {
                     else => null,
                 } else null;
                 self.ctx.recovery_invalid_failure = false;
+                const prior_expects_any = self.ctx.recovery_expects_any_failure;
+                self.ctx.recovery_expects_any_failure = if (expected) |ty| self.facts.table.desc(ty) == .result else false;
                 defer {
+                    self.ctx.recovery_expects_any_failure = prior_expects_any;
                     self.ctx.in_recovery = false;
                     self.ctx.direct_recovery = null;
                     self.ctx.recovery_failure = prior_recovery_failure;
@@ -13786,6 +13867,11 @@ const Checker = struct {
                         return .poison;
                     };
                     self.noteRecoveryFailure(failure);
+                    return descriptor.typed_result.item;
+                }
+                if (self.ctx.recovery_expects_any_failure and descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) {
+                    self.noteRecoveryFailure(descriptor.typed_result.failure);
+                    self.ctx.recovery_broad = true;
                     return descriptor.typed_result.item;
                 }
                 if (self.ctx.direct_recovery == e) {
@@ -19507,6 +19593,11 @@ const Checker = struct {
         });
     }
 };
+
+fn hasConstructorArm(arms: []const ast.ScalarMatchArm) bool {
+    for (arms) |arm| if (arm.constructor != null) return true;
+    return false;
+}
 
 fn deferredBlockContainsAssertion(block: *const ast.Block) bool {
     for (block.stmts) |stmt| if (stmt.kind == .assert) return true;

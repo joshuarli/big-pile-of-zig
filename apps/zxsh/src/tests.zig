@@ -3248,6 +3248,68 @@ test "an ungrouped if or match operand is rejected" {
     }) |source| try expectFirstCode(state.allocator(), source, "check.ambiguous-grouping");
 }
 
+test "Result matches select guarded, literal and error payload arms in order" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error F = A(n: Int) | B(n: Int)
+        \\pure f(x: Int) -> Result[Int, F] {
+        \\  return Err(.A(n: 1)) when x == 1
+        \\  return Err(.B(n: 2)) when x == 2
+        \\  Ok(x)
+        \\}
+        \\pure g(x: Int) -> Result[Int] {
+        \\  return Err(F.A(n: x)) when x > 6
+        \\  Ok(x)
+        \\}
+        \\for x in [0, 1, 2, 3] {
+        \\  let value = match f(x) {
+        \\    Err(F.A {n}) => n,
+        \\    Ok(0) => 100,
+        \\    Ok(k) if k > 2 => k + 20,
+        \\    else => 99,
+        \\  }
+        \\  print $value
+        \\}
+        \\for x in [1, 7, 8] {
+        \\  match g(x) {
+        \\    Ok(_) => print "ok"
+        \\    Err(F.A {n: 7}) => print "seven"
+        \\    Err(F.A {n}) => print "other" $n
+        \\  }
+        \\}
+        \\let broad: Result[Unit, Error] = try { assert false, "broad" }
+        \\match broad {
+        \\  Err(F.A {n}) => print $n
+        \\  Err(AssertionError.Failed {message}) => print $message
+        \\  else => print "unexpected"
+        \\}
+        \\match f(2) {
+        \\  Err(F.A {n}) => print $n
+        \\  Err(F.B {n: 3}) => print "three"
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("100\n1\n99\n23\nok\nseven\nother 8\nassertion failed: false: broad\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "match-no-arm") != null);
+}
+
+test "a value Result match needs a catch-all for each side" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{
+        "error F = A(n: Int)\npure f() -> Result[Int, F] { Ok(1) }\nlet v = match f() {\n  Err(F.A {n}) => n\n  Ok(k) => k\n}\n",
+        "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(_) => false }\n",
+        "pure f() -> Result[Bool] { Ok(true) }\nlet v = match f() {\n  Ok(true) => 1\n  Ok(false) => 2\n  Err(_) => 3\n}\n",
+    }) |source| try expectFirstCode(state.allocator(), source, "check.match-value-exhaustive");
+    for ([_][]const u8{
+        "pure f() -> Result[Int] { Ok(1) }\nmatch f() { Ok(P) => print $P; Err(_) => print \"e\" }\n",
+        "pure f() -> Result[Int] { Ok(1) }\nmatch f() {\n  Ok(_) => print \"a\"\n  Ok(1) => print \"b\"\n  Err(_) => print \"c\"\n}\n",
+        "enum E { P, Q }\npure f() -> Result[E] { Ok(P) }\nproc show() {\n  match f() {\n    Ok(P) => print \"p\"\n    Err(_) => print \"e\"\n  }\n}\n",
+    }) |source| try expectRefusedSource(state.allocator(), source);
+}
+
 test "partial Result variant match executes matching arms and fails on another variant" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -5691,7 +5753,7 @@ test "fold item shorthand reports its diagnostic once" {
 test "unsupported match forms remain refusals" {
     for ([_][]const u8{
         "let value: Result[Int, Str] = Err(\"details\")\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n",
-        "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(_) => false }\n",
+        "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(is Timeout) => false, else => false }\n",
     }) |source| {
         var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer arena_state.deinit();

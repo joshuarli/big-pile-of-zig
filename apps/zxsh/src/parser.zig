@@ -291,7 +291,7 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "enum") and self.nextIsIdent()) return self.parseEnum();
             if (std.mem.eql(u8, word, "export") and self.nextIsIdent()) return self.parseExport();
             if (std.mem.eql(u8, word, "if")) return self.parseIf();
-            if (std.mem.eql(u8, word, "match")) return self.parseBounded(.match);
+            if (std.mem.eql(u8, word, "match")) return self.parseBoundedMatch();
             if (std.mem.eql(u8, word, "while")) return self.parseWhile();
             if (std.mem.eql(u8, word, "loop")) return self.parseLoop();
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
@@ -341,7 +341,7 @@ const Parser = struct {
                 return self.newStmt(start.join(value.span), .{ .exit = value });
             }
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
-            if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBounded(.error_decl);
+            if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
             if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try") and !(std.mem.eql(u8, word, "env") and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
@@ -394,40 +394,90 @@ const Parser = struct {
         return self.newStmt(value.span, .{ .expr = value });
     }
 
-    fn parseBounded(self: *Parser, comptime kind: enum { match, error_decl }) Error!*ast.Stmt {
-        const saved_lex = self.lex;
-        const saved_tok = self.tok;
-        const saved_next_id = self.next_id;
-        const saved_depth = self.depth;
-        const saved_brackets = self.bracket_depth;
-        const saved_collect_depth = self.collect_depth;
-        const saved_field_before_block = self.field_before_block;
-        const saved_cli_default = self.parsing_cli_default;
-        const saved_block_param = self.block_param;
-        const saved_places = self.place_assignments.items.len;
-        const saved_break = if (self.loop_break) |flag| flag.* else null;
-        const saved_diagnostics = self.diags.items.items.len;
-        return (switch (kind) {
-            .match => self.parseResultMatch(),
-            .error_decl => self.parseErrorDecl(),
-        }) catch |err| switch (err) {
+    const Snapshot = struct {
+        lex: lexer.Lexer,
+        tok: Token,
+        next_id: @FieldType(Parser, "next_id"),
+        depth: @FieldType(Parser, "depth"),
+        bracket_depth: @FieldType(Parser, "bracket_depth"),
+        collect_depth: @FieldType(Parser, "collect_depth"),
+        field_before_block: bool,
+        parsing_cli_default: bool,
+        block_param: @FieldType(Parser, "block_param"),
+        places: usize,
+        loop_break: ?bool,
+        diagnostics: usize,
+    };
+
+    fn snapshot(self: *Parser) Snapshot {
+        return .{
+            .lex = self.lex,
+            .tok = self.tok,
+            .next_id = self.next_id,
+            .depth = self.depth,
+            .bracket_depth = self.bracket_depth,
+            .collect_depth = self.collect_depth,
+            .field_before_block = self.field_before_block,
+            .parsing_cli_default = self.parsing_cli_default,
+            .block_param = self.block_param,
+            .places = self.place_assignments.items.len,
+            .loop_break = if (self.loop_break) |flag| flag.* else null,
+            .diagnostics = self.diags.items.items.len,
+        };
+    }
+
+    fn restore(self: *Parser, saved: Snapshot) void {
+        self.lex = saved.lex;
+        self.tok = saved.tok;
+        self.next_id = saved.next_id;
+        self.depth = saved.depth;
+        self.bracket_depth = saved.bracket_depth;
+        self.collect_depth = saved.collect_depth;
+        self.field_before_block = saved.field_before_block;
+        self.parsing_cli_default = saved.parsing_cli_default;
+        self.block_param = saved.block_param;
+        self.place_assignments.shrinkRetainingCapacity(saved.places);
+        if (saved.loop_break) |flag| self.loop_break.?.* = flag;
+        self.diags.items.shrinkRetainingCapacity(saved.diagnostics);
+    }
+
+    fn parseBoundedErrorDecl(self: *Parser) Error!*ast.Stmt {
+        const saved = self.snapshot();
+        return self.parseErrorDecl() catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Reported => {
-                self.lex = saved_lex;
-                self.tok = saved_tok;
-                self.next_id = saved_next_id;
-                self.depth = saved_depth;
-                self.bracket_depth = saved_brackets;
-                self.collect_depth = saved_collect_depth;
-                self.field_before_block = saved_field_before_block;
-                self.parsing_cli_default = saved_cli_default;
-                self.block_param = saved_block_param;
-                self.place_assignments.shrinkRetainingCapacity(saved_places);
-                if (saved_break) |flag| self.loop_break.?.* = flag;
-                self.diags.items.shrinkRetainingCapacity(saved_diagnostics);
-                return self.unsupported(saved_tok.span, if (kind == .match) "`match`" else "`error` declarations");
+                self.restore(saved);
+                return self.unsupported(saved.tok.span, "`error` declarations");
             },
         };
+    }
+
+    fn parseBoundedMatch(self: *Parser) Error!*ast.Stmt {
+        const saved = self.snapshot();
+        if (self.parseResultMatch()) |statement| return statement else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
+        self.restore(saved);
+        if (self.parseConstructorMatch(.statement)) |expression| return self.newStmt(expression.span, .{ .expr = expression }) else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
+        self.restore(saved);
+        return self.unsupported(saved.tok.span, "`match`");
+    }
+
+    fn parseConstructorMatch(self: *Parser, context: MatchArmContext) Error!*ast.Expr {
+        const start = self.tok.span;
+        const subject = try self.parseMatchSubject();
+        if (!self.isIdent("Ok") and !self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
+        return self.parseScalarMatchArms(start, subject, context);
+    }
+
+    fn parseMatchSubject(self: *Parser) Error!*ast.Expr {
+        self.advance();
+        const value = blk: {
+            const previous = self.field_before_block;
+            self.field_before_block = true;
+            defer self.field_before_block = previous;
+            break :blk try self.parseExpr();
+        };
+        try self.openMatchArms();
+        return value;
     }
 
     fn nextIsDot(self: *Parser) bool {
@@ -953,14 +1003,7 @@ const Parser = struct {
 
     fn parseResultMatch(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
-        self.advance();
-        const value = blk: {
-            const previous = self.field_before_block;
-            self.field_before_block = true;
-            defer self.field_before_block = previous;
-            break :blk try self.parseExpr();
-        };
-        try self.openMatchArms();
+        const value = try self.parseMatchSubject();
         if (self.startsScalarMatchArm()) {
             const expression = try self.parseScalarMatchArms(start, value, .statement);
             return self.newStmt(expression.span, .{ .expr = expression });
@@ -998,7 +1041,7 @@ const Parser = struct {
         var success_pattern: ?Span = null;
         if (explicit_ok) {
             _ = try self.expect(.lparen, "`(`");
-            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match binding");
+            if (self.tok.tag != .ident or self.capitalized(self.tok.span)) return self.unsupported(self.tok.span, "this match binding");
             success_name = self.tok.span;
             self.advance();
             const close = try self.expect(.rparen, "`)`");
@@ -1045,6 +1088,10 @@ const Parser = struct {
         return expression;
     }
 
+    fn capitalized(self: *Parser, name: Span) bool {
+        return std.ascii.isUpper(self.text(name)[0]);
+    }
+
     fn parseFailureArm(self: *Parser) Error!struct { span: Span, pattern: ?ast.ErrorFieldPattern, binding: ?ast.ErrorBinding, body: *ast.Stmt } {
         if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
         const pattern_start = self.tok.span;
@@ -1066,6 +1113,7 @@ const Parser = struct {
         var pattern: ?ast.ErrorFieldPattern = null;
         var binding: ?ast.ErrorBinding = null;
         if (self.tok.tag == .rparen) {
+            if (self.capitalized(family)) return self.unsupported(family, "this match binding");
             if (!std.mem.eql(u8, self.text(family), "_")) binding = .{ .name = self.text(family), .span = family };
         } else {
             _ = try self.expect(.dot, "`.`");
@@ -1096,53 +1144,23 @@ const Parser = struct {
 
     fn parseResultValue(self: *Parser) Error!*ast.Expr {
         const start = self.tok.span;
-        self.advance();
-        const value = blk: {
-            const previous = self.field_before_block;
-            self.field_before_block = true;
-            defer self.field_before_block = previous;
-            break :blk try self.parseExpr();
-        };
-        try self.openMatchArms();
+        const value = try self.parseMatchSubject();
         if (self.startsScalarMatchArm()) return self.parseScalarMatchArms(start, value, .expression);
         return self.parseResultValueArms(start, value, .expression);
     }
 
     fn parseBoundedResultValue(self: *Parser) Error!*ast.Expr {
-        const saved_lex = self.lex;
-        const saved_tok = self.tok;
-        const saved_next_id = self.next_id;
-        const saved_depth = self.depth;
-        const saved_brackets = self.bracket_depth;
-        const saved_collect_depth = self.collect_depth;
-        const saved_field_before_block = self.field_before_block;
-        const saved_cli_default = self.parsing_cli_default;
-        const saved_block_param = self.block_param;
-        const saved_places = self.place_assignments.items.len;
-        const saved_break = if (self.loop_break) |flag| flag.* else null;
-        const saved_diagnostics = self.diags.items.items.len;
-        if (self.parseResultValue()) |expression| {
-            self.bracket_depth = saved_brackets;
-            if (saved_brackets > 0) self.skipNewlines();
-            return expression;
-        } else |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.Reported => {
-                self.lex = saved_lex;
-                self.tok = saved_tok;
-                self.next_id = saved_next_id;
-                self.depth = saved_depth;
-                self.bracket_depth = saved_brackets;
-                self.collect_depth = saved_collect_depth;
-                self.field_before_block = saved_field_before_block;
-                self.parsing_cli_default = saved_cli_default;
-                self.block_param = saved_block_param;
-                self.place_assignments.shrinkRetainingCapacity(saved_places);
-                if (saved_break) |flag| self.loop_break.?.* = flag;
-                self.diags.items.shrinkRetainingCapacity(saved_diagnostics);
-                return self.unsupported(saved_tok.span, "`match`");
-            },
-        }
+        const saved = self.snapshot();
+        const expression = expression: {
+            if (self.parseResultValue()) |bounded| break :expression bounded else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
+            self.restore(saved);
+            if (self.parseConstructorMatch(.expression)) |general| break :expression general else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
+            self.restore(saved);
+            return self.unsupported(saved.tok.span, "`match`");
+        };
+        self.bracket_depth = saved.bracket_depth;
+        if (saved.bracket_depth > 0) self.skipNewlines();
+        return expression;
     }
 
     const MatchArmContext = enum { statement, expression };
@@ -1159,7 +1177,13 @@ const Parser = struct {
         var arms: std.ArrayList(ast.ScalarMatchArm) = .empty;
         var saw_else = false;
         while (self.tok.tag != .rbrace) {
-            if (!self.startsScalarMatchArm()) return self.unsupported(self.tok.span, "this match pattern");
+            const constructor_start = self.tok.span;
+            const side: ?@FieldType(ast.ResultConstructor, "side") = if (self.isIdent("Ok")) .ok else if (self.isIdent("Err")) .err else null;
+            if (side == null and !self.startsScalarMatchArm()) return self.unsupported(self.tok.span, "this match pattern");
+            if (side != null) {
+                self.advance();
+                _ = try self.expect(.lparen, "`(`");
+            }
             if (saw_else) {
                 const message = "`else` must be the last match arm; this arm is unreachable";
                 try self.diags.add(.{ .code = "parse.match-else-arm", .message = message, .span = self.tok.span, .label = message });
@@ -1222,7 +1246,13 @@ const Parser = struct {
                 if (!self.isIdent("_")) alias = .{ .name = self.text(self.tok.span), .span = self.tok.span };
                 self.advance();
             }
-            if (wildcard and patterns.items.len == 0 and !saw_else and !self.isIdent("if")) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
+            var constructor: ?ast.ResultConstructor = null;
+            if (side) |selected| {
+                if (current_else or alias != null) return self.unsupported(constructor_start, "this match pattern");
+                const close = try self.expect(.rparen, "`)`");
+                constructor = .{ .side = selected, .span = constructor_start.join(close.span) };
+            }
+            if (side == null and wildcard and patterns.items.len == 0 and !saw_else and !self.isIdent("if")) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
             const guard = if (self.isIdent("if")) blk: {
                 if (current_else) {
                     const message = "an `else` match arm takes no guard; write `_ if COND =>` for a guarded arm";
@@ -1233,7 +1263,7 @@ const Parser = struct {
             } else null;
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
-            try arms.append(self.arena, .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
+            try arms.append(self.arena, .{ .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
             self.skipTerminators();
         }
@@ -1298,6 +1328,7 @@ const Parser = struct {
             self.advance();
             _ = try self.expect(.lparen, "`(`");
             const name = (try self.expect(.ident, "a pattern binder")).span;
+            if (self.capitalized(name)) return self.unsupported(name, "this match binding");
             const close = (try self.expect(.rparen, "`)`")).span;
             _ = try self.expect(.fat_arrow, "`=>`");
             arms[count] = .{

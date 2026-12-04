@@ -5373,15 +5373,18 @@ const Lowerer = struct {
         const match = expression.kind.scalar_match;
         const result = self.typeOf(expression);
         const dst = if (result == .unit) ir.none else try self.temp(result);
-        const subject = try self.expr(match.subject);
+        const matched = try self.expr(match.subject);
         const skips = try self.arena.alloc(u32, match.arms.len);
         var emitted_skips: usize = 0;
         for (match.arms, 0..) |*arm, index| {
             const variant = self.facts.scalar_match_variants.get(arm);
             const facets = self.facts.scalar_error_facets.get(arm);
             const dynamic_enum = self.facts.scalar_dynamic_enums.get(arm);
+            const constructed = if (arm.constructor != null) try self.constructorArm(arm, matched, dst == ir.none or index + 1 < match.arms.len) else null;
+            const subject = if (constructed) |value| value.subject else matched;
+            const subject_type = self.slots.items[subject];
             const narrowed_subject = if (dynamic_enum) |ty| try self.temp(ty) else subject;
-            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null) and (dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
+            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null) and (arm.constructor != null or dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
             const branch: ?u32 = if (self.facts.scalar_nonerror_facets.contains(arm)) blk: {
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
@@ -5402,7 +5405,7 @@ const Lowerer = struct {
                         failures[count] = self.here();
                         count += 1;
                         try self.emit(.{ .op = .branch, .a = tag_matches, .b = self.here() + 1 });
-                        const family = self.facts.table.desc(self.typeOf(match.subject)).error_family;
+                        const family = self.facts.table.desc(subject_type).error_family;
                         for (arm.error_literals, fields.literals) |literal, field_index| {
                             const field = try self.temp(family.variants[fields.variant].fields[field_index].ty);
                             try self.emit(.{ .op = .error_field, .a = field, .b = subject, .c = field_index, .d = fields.variant });
@@ -5518,7 +5521,7 @@ const Lowerer = struct {
                     }
                     try self.copyIfValue(dst, value, arm.value.span);
                 }
-                if (branch != null or guard_branch != null or (index + 1 < match.arms.len)) {
+                if (branch != null or guard_branch != null or constructed != null or (index + 1 < match.arms.len)) {
                     skips[emitted_skips] = self.here();
                     emitted_skips += 1;
                     try self.emit(.{ .op = .jump });
@@ -5526,15 +5529,56 @@ const Lowerer = struct {
             }
             if (branch) |at| self.patchTarget(at, self.here());
             if (guard_branch) |at| self.body.items[at].c = self.here();
+            if (constructed) |value| {
+                if (value.side_branch) |at| {
+                    if (arm.constructor.?.side == .ok) self.body.items[at].b = self.here() else self.body.items[at].c = self.here();
+                }
+                if (value.variant_branch) |at| self.body.items[at].c = self.here();
+            }
         }
         if (dst == ir.none) {
+            var sides: [2]bool = @splat(false);
             const catches_all = for (match.arms) |*arm| {
-                if (arm.guard == null and (arm.wildcard or (arm.pattern == null and arm.facet == null and self.facts.scalar_match_variants.get(arm) == null))) break true;
-            } else false;
+                if (arm.guard == null and (arm.wildcard or (arm.pattern == null and arm.facet == null and self.facts.scalar_match_variants.get(arm) == null))) {
+                    const constructor = arm.constructor orelse break true;
+                    sides[@intFromEnum(constructor.side)] = true;
+                }
+            } else sides[0] and sides[1];
             if (!catches_all) try self.emit(.{ .op = .match_no_arm, .span = try self.span(expression.span) });
         }
         for (skips[0..emitted_skips]) |skip| self.patchTarget(skip, self.here());
         return dst;
+    }
+
+    const ConstructorArm = struct { subject: u32, side_branch: ?u32, variant_branch: ?u32 };
+
+    fn constructorArm(self: *Lowerer, arm: *const ast.ScalarMatchArm, result: u32, tested: bool) Error!ConstructorArm {
+        const side = arm.constructor.?.side;
+        const side_branch: ?u32 = if (tested) blk: {
+            const failed = try self.temp(.bool);
+            try self.emit(.{ .op = .is_result_fail, .a = failed, .b = result });
+            const at = self.here();
+            try self.emit(.{ .op = .branch, .a = failed });
+            if (side == .ok) self.body.items[at].c = self.here() else self.body.items[at].b = self.here();
+            break :blk at;
+        } else null;
+        const plan = self.facts.constructor_arms.get(arm).?;
+        const payload_type = irType(plan.ty);
+        const variant_branch: ?u32 = if (plan.tested_variant) blk: {
+            const selected = try self.temp(.bool);
+            try self.emit(.{ .op = .is_result_error_variant, .a = selected, .b = result, .c = @intFromEnum(payload_type), .d = self.facts.scalar_error_variants.get(arm.pattern.?).? });
+            const at = self.here();
+            try self.emit(.{ .op = .branch, .a = selected, .b = at + 1 });
+            break :blk at;
+        } else null;
+        const payload = try self.temp(payload_type);
+        if (side == .ok and payload_type == .unit) {
+            try self.emit(.{ .op = .const_unit, .a = payload });
+        } else {
+            const where = try self.spanPair(arm.constructor.?.span, arm.constructor.?.span);
+            try self.emit(.{ .op = if (side == .ok) .result_value else .result_error_value, .a = payload, .b = result, .span = where });
+        }
+        return .{ .subject = payload, .side_branch = side_branch, .variant_branch = variant_branch };
     }
 
     fn statementExpr(self: *Lowerer, e: *const ast.Expr) Error!void {
