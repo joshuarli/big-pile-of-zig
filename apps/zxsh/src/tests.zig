@@ -7713,8 +7713,12 @@ test "inferred null guarded projections close only branch-local types" {
     const program = try zxsh.prepare(arena, "guard.xsh", source, .run);
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
-    const escaping = "pure selected(value) { if value != null { value.x } else { \"fallback\" } }\nprint \"before\"\nlet _ = selected(null)\n";
-    switch (try zxsh.prepare(arena, "escaping.xsh", escaping, .run)) {
+    const escaping = "pure selected(value) { if value != null { value.x } else { \"fallback\" } }\nassert selected(null) == \"fallback\"\n";
+    const selected = try zxsh.prepare(arena, "escaping.xsh", escaping, .run);
+    try testing.expect(selected == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ selected, 0 });
+    const invalid = "pure selected(value, flag) -> Int { if flag != null { value + 1 } else { 0 } }\nprint \"before\"\nlet _ = selected(\"bad\", \"present\")\n";
+    switch (try zxsh.prepare(arena, "invalid.xsh", invalid, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| try testing.expect(result.diagnostics.len != 0),
     }
