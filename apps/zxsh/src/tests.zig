@@ -2759,6 +2759,28 @@ test "enum payload values preserve identity and aliases" {
     try testing.expectEqualStrings("ok\n", ran.stdout);
 }
 
+test "known tag patterns infer the enum and check dynamic family identity" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\enum E { A(Int), B }
+        \\enum F { C(Int) }
+        \\pure infer(value, marker) -> Int {
+        \\  let _ = marker
+        \\  match value { A(n) => n, B => 0 }
+        \\}
+        \\pure decode(value: Any) -> Int { match value { A(n) => n, else => 0 } }
+        \\assert infer(A(7), "marker") == 7
+        \\assert infer(B, 1) == 0
+        \\assert decode(A(7)) == 7
+        \\assert decode(B) == 0
+        \\assert decode(C(7)) == 0
+        \\assert decode(4) == 0
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "target typed enum payloads preserve their arguments" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -867,6 +867,7 @@ pub const Facts = struct {
     scalar_match_aliases: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
     scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
+    scalar_dynamic_enums: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_error_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const u32) = .empty,
     scalar_error_fields: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ScalarErrorFields) = .empty,
@@ -6578,9 +6579,12 @@ const Checker = struct {
             var inferred_family: ?Type = null;
             for (match.arms) |arm| {
                 const pattern = arm.pattern orelse continue;
-                const family = (try self.errorPatternFamily(pattern)) orelse continue;
+                const family = (try self.errorPatternFamily(pattern)) orelse (try self.enumPatternFamily(pattern)) orelse continue;
                 if (inferred_family) |prior| {
-                    if (prior != family) mixed_error_families = true;
+                    if (prior != family) {
+                        if (self.facts.table.desc(prior) != .error_family or self.facts.table.desc(family) != .error_family) return self.unsupportedTypeExpr(pattern, "patterns from different nominal types");
+                        mixed_error_families = true;
+                    }
                 } else inferred_family = family;
             }
             if (inferred_family != null and !mixed_error_families) {
@@ -6628,7 +6632,19 @@ const Checker = struct {
                     try self.err("check.pattern-type", message, pattern.span, message);
                 }
             } else {
-                if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
+                if (arm.pattern) |pattern| {
+                    const dynamic_family = if (subject == .any) try self.enumPatternFamily(pattern) else null;
+                    if (dynamic_family) |family| {
+                        if (arm.alternatives.len != 0) return self.unsupportedTypeExpr(pattern, "alternative dynamic enum patterns");
+                        if (unparen(pattern).kind != .call) return self.unsupportedTypeExpr(pattern, "this dynamic enum pattern");
+                        var pattern_type = family;
+                        const variants = self.facts.table.desc(family).enumeration.variants;
+                        const dynamic_covered = try self.arena.alloc(bool, variants.len);
+                        @memset(dynamic_covered, false);
+                        try self.checkScalarPattern(&pattern_type, arm, pattern, coverage, dynamic_covered, false, match.pattern_condition);
+                        try self.facts.scalar_dynamic_enums.put(self.arena, arm, family);
+                    } else try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
+                }
                 for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
             }
             if (arm.facet) |facet_span| {
@@ -6710,6 +6726,29 @@ const Checker = struct {
         if (mixed_error_families) return if (has_else) .poison else self.nonExhaustiveValueMatch(match.subject.span);
         if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression.span);
         return expected orelse joined;
+    }
+
+    fn enumPatternFamily(self: *Checker, original: *const ast.Expr) error{OutOfMemory}!?Type {
+        const pattern = unparen(original);
+        const name = switch (pattern.kind) {
+            .call => |call| call.callee,
+            .name => |name| name,
+            else => return null,
+        };
+        if (self.lookup(name) != null or self.moduleFuncs().contains(name)) return null;
+        var found: ?Type = null;
+        var declarations = self.module_types[self.module].iterator();
+        while (declarations.next()) |entry| {
+            const variants = self.type_decls.items[entry.value_ptr.*].stmt.kind.type_decl.value.variants orelse continue;
+            for (variants) |variant| {
+                if (!std.mem.eql(u8, variant, name)) continue;
+                const ty = try self.resolveDecl(entry.value_ptr.*, pattern.span);
+                if (ty == .poison) return null;
+                if (found != null and found.? != ty) return null;
+                found = ty;
+            }
+        }
+        return found;
     }
 
     fn errorFamilyReceiver(self: *Checker, receiver: *const ast.Expr) error{OutOfMemory}!?Type {
