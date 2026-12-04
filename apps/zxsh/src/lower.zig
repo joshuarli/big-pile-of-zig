@@ -5013,12 +5013,18 @@ const Lowerer = struct {
         const skips = try self.arena.alloc(u32, match.arms.len);
         var emitted_skips: usize = 0;
         for (match.arms, 0..) |*arm, index| {
-            const needs_test = !arm.wildcard and arm.pattern != null and (dst == ir.none or index + 1 < match.arms.len);
+            const variant = self.facts.scalar_match_variants.get(arm);
+            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null) and (dst == ir.none or index + 1 < match.arms.len);
             const branch: ?u32 = if (needs_test) test_patterns: {
                 const tests = try self.arena.alloc(u32, arm.alternatives.len + 1);
                 for (tests, 0..) |*test_at, pattern_index| {
-                    const pattern = if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
-                    const matches = try self.compare(.eq, subject, try self.expr(pattern), match.subject.span);
+                    const pattern = if (variant) |ordinal| blk: {
+                        const value = try self.temp(self.typeOf(match.subject));
+                        try self.ints.append(self.arena, ordinal);
+                        try self.emit(.{ .op = .const_int, .a = value, .b = @intCast(self.ints.items.len - 1) });
+                        break :blk value;
+                    } else try self.expr(if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1]);
+                    const matches = try self.compare(.eq, subject, pattern, match.subject.span);
                     test_at.* = self.here();
                     try self.emit(.{ .op = .branch, .a = matches, .c = test_at.* + 1 });
                 }

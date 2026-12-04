@@ -813,6 +813,7 @@ pub const Facts = struct {
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
     scalar_match_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
+    scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
     dynamic_projections: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
@@ -6334,6 +6335,9 @@ const Checker = struct {
         } else null;
         var has_else = false;
         var bool_patterns: [2]bool = @splat(false);
+        const enum_desc = self.facts.table.desc(subject);
+        const covered = try self.arena.alloc(bool, if (enum_desc == .enumeration) enum_desc.enumeration.variants.len else 0);
+        @memset(covered, false);
         var joined: Type = .poison;
         for (match.arms) |*arm| {
             try self.pushScope();
@@ -6342,11 +6346,29 @@ const Checker = struct {
             const coverage = if (arm.guard == null) &bool_patterns else &guarded_patterns;
             if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, pattern, coverage);
             for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, pattern, coverage);
-            if (arm.guard == null and (arm.wildcard or arm.pattern == null)) has_else = true;
+            var enum_variant: ?u32 = null;
             if (arm.binding) |binding| {
-                const ref = try self.declare(binding.name, subject, false, binding.span);
-                try self.facts.scalar_match_bindings.put(self.arena, arm, ref);
+                if (enum_desc == .enumeration) {
+                    for (enum_desc.enumeration.variants, 0..) |name, index| {
+                        if (!std.mem.eql(u8, name, binding.name)) continue;
+                        if (enum_desc.enumeration.payloads) |payloads| if (payloads[index].len != 0) break;
+                        enum_variant = @intCast(index);
+                        break;
+                    }
+                }
+                if (enum_variant) |variant| {
+                    try self.facts.scalar_match_variants.put(self.arena, arm, variant);
+                    if (arm.guard == null) covered[variant] = true;
+                } else {
+                    if (enum_desc == .enumeration and binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) {
+                        const message = try self.diags.fmt("`{s}` would bind a new name that matches anything; write `is {s}` for an error facet, `Family.{s}` for a variant, or a lowercase name to bind", .{ binding.name, binding.name, binding.name });
+                        try self.err("check.pattern-capitalized-binding", message, binding.span, message);
+                    }
+                    const ref = try self.declare(binding.name, subject, false, binding.span);
+                    try self.facts.scalar_match_bindings.put(self.arena, arm, ref);
+                }
             }
+            if (arm.guard == null and (arm.wildcard or (arm.pattern == null and enum_variant == null))) has_else = true;
             if (arm.guard) |guard| try self.checkArgAs(guard, .bool);
 
             const actual = try self.checkScalarMatchArm(arm.value, expected, success, statement);
@@ -6365,6 +6387,20 @@ const Checker = struct {
             } else if (joined != actual) {
                 try self.mismatch(arm.value.span, joined, actual);
             }
+        }
+        if (enum_desc == .enumeration and !has_else) {
+            var missing: std.ArrayList([]const u8) = .empty;
+            for (enum_desc.enumeration.variants, covered) |name, seen| if (!seen) try missing.append(self.arena, name);
+            if (missing.items.len != 0) {
+                const names = try std.mem.join(self.arena, ", ", missing.items);
+                const message = if (statement)
+                    try self.diags.fmt("non-exhaustive match: missing variant(s) `{s}`", .{names})
+                else
+                    try self.diags.fmt("value-producing match must be exhaustive: missing variant(s) `{s}`", .{names});
+                try self.diags.add(.{ .code = if (statement) "check.non-exhaustive-match" else "check.match-value-exhaustive", .message = message, .span = match.subject.span, .label = if (statement) "not every variant of this enum is handled" else message, .note = if (statement) "handle each missing variant, or end the match with `else =>` as the deliberate catch-all" else null });
+                return .poison;
+            }
+            if (!statement) return expected orelse joined;
         }
         if (statement) return .unit;
         if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression.span);
