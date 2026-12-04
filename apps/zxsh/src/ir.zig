@@ -26,6 +26,7 @@ pub const Op = enum(u8) {
     /// a = dst, b = int pool index
     const_int,
     enum_new,
+    enum_is,
     const_float,
     const_unsigned,
     require_uint,

@@ -1109,7 +1109,7 @@ const Parser = struct {
 
     fn startsScalarMatchArm(self: *Parser) bool {
         return switch (self.tok.tag) {
-            .int, .number_other, .string, .minus => true,
+            .int, .number_other, .string, .minus, .dot => true,
             .ident => !eqlAny(self.text(self.tok.span), &.{ "Ok", "Err" }),
             else => false,
         };
@@ -1131,7 +1131,11 @@ const Parser = struct {
                 self.advance();
                 saw_else = true;
                 wildcard = true;
-            } else if (self.tok.tag == .ident and !eqlAny(self.text(self.tok.span), &.{ "true", "false", "null", "_" })) {
+            } else if (self.tok.tag == .ident and !eqlAny(self.text(self.tok.span), &.{ "true", "false", "null", "_" }) and blk: {
+                var probe = self.lex;
+                const next = probe.next().tag;
+                break :blk next != .lparen and next != .pipe;
+            }) {
                 binding = .{ .name = self.text(self.tok.span), .span = self.tok.span };
                 self.advance();
             } else {
@@ -1146,7 +1150,7 @@ const Parser = struct {
                             if (self.tok.tag != .int and self.tok.tag != .number_other) return self.unsupported(sign, "this match pattern");
                             const literal = try self.parsePrimary();
                             break :negative try self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
-                        } else if (self.startsScalarMatchArm() and !self.isIdent("else")) try self.parsePrimary() else return self.unsupported(self.tok.span, "this match pattern");
+                        } else if (self.startsScalarMatchArm() and !self.isIdent("else")) try self.parsePostfix() else return self.unsupported(self.tok.span, "this match pattern");
                         try patterns.append(self.arena, pattern);
                     }
                     if (self.tok.tag != .pipe) break;

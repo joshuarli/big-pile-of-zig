@@ -4119,6 +4119,7 @@ const Machine = struct {
                     for (sources) |operand| payload.items.appendAssumeCapacity(share(s[operand]));
                     self.store(&s[inst.a], .{ .tag = .{ .declaration = self.p.slot_types[f.slots.start + inst.a], .ordinal = @intCast(inst.b), .payload = payload } });
                 },
+                .enum_is => self.store(&s[inst.a], .{ .boolean = s[inst.b].tag.ordinal == inst.c }),
                 .const_int => {
                     const ty = self.p.slot_types[f.slots.start + inst.a];
                     const view: ir.types.View = .{ .descs = self.p.types };
