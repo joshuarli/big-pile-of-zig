@@ -1238,7 +1238,7 @@ test "the verifier checks omitted stream arguments and default initialization" {
     try expectRejected(arena, m.program(), "a slot is read before it is written on some path");
 }
 
-test "the verifier rejects recursive suspended producer ownership" {
+test "the verifier accepts recursive fresh producer ownership" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1250,11 +1250,32 @@ test "the verifier rejects recursive suspended producer ownership" {
         for (m.code[function.code.start..function.code.end()]) |*instruction| {
             if (instruction.op != .stream_open) continue;
             instruction.b = @intCast(index);
-            try expectRejected(arena, m.program(), "recursive or deep stream delegation");
+            try testing.expectEqual(verify.Result.ok, try verify.verify(arena, m.program()));
             return;
         }
     }
     return error.TestUnexpectedResult;
+}
+
+test "the verifier rejects recursive ownership with stream parameters" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "stream leaf() -> Stream[Int] { yield 1 }\nstream forward(child: Stream[Int]) [error] -> Stream[Int] { yield @child }\nproc main() [error] { let source = leaf(); for value in forward(source) { let _ = value } }\n";
+    const p = try prepared(arena, source);
+    var m = try Mutable.init(arena, p);
+    const function: u32 = for (m.functions, 0..) |f, i| {
+        if (std.mem.eql(u8, f.name, "forward")) break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    const args = for (m.code) |inst| {
+        if (inst.op == .stream_open and inst.b == function) break inst.d;
+    } else return error.TestUnexpectedResult;
+    m.extra[args + 1] = 0;
+    const own = m.find(function, .stream_own);
+    m.code[own].op = .stream_open;
+    m.code[own].b = function;
+    m.code[own].d = args;
+    try expectRejected(arena, m.program(), "recursive or deep stream delegation");
 }
 
 test "a test file may only declare at its top level" {
@@ -6683,4 +6704,42 @@ test "the verifier preserves item and NonEmpty proofs for list concatenation" {
     } else return error.TestUnexpectedResult;
     m.code[m.find(0, .list_concat)].c = wrong;
     try expectRejected(arena, m.program(), "bad list_concat");
+}
+
+test "allocation failures release recursively delegated producers" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\stream rows(n) {
+        \\  defer { print "closed" }
+        \\  if n > 0 { yield @rows(n - 1) }
+        \\  yield n
+        \\}
+        \\proc main() { for item in rows(4) { print $item; break } }
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "an ungrounded recursive stream is refused before execution" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "stream rows(value) { yield @rows(value) }\nlet source = rows(7)\nfor item in source { print $item }\n";
+    try testing.expect((try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run)) == .rejected);
+}
+
+test "recursive producers with stream parameters are refused before execution" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\stream source() -> Stream[Int] { yield 1 }
+        \\stream forward(input: Stream[Int], count: Int) [error] -> Stream[Int] {
+        \\  if count > 0 { yield @forward(input, count - 1) } else { yield @input }
+        \\}
+        \\proc main() [error] { print "not reached"; let input = source(); for item in forward(input, 1) { print $item } }
+        \\
+    ;
+    try testing.expect((try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run)) == .rejected);
 }

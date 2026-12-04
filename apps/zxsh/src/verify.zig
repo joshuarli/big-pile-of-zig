@@ -144,7 +144,18 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
 }
 
 fn streamHeight(p: ir.Program, index: u32, active: []bool, heights: []u8, depth: usize) ?u8 {
-    if (depth == 64 or active[index]) return null;
+    if (depth == 64) return null;
+    if (active[index]) {
+        const table: ir.types.View = .{ .descs = p.types };
+        for (active, 0..) |in_path, function| {
+            if (!in_path) continue;
+            const frame = p.functions[function];
+            for (p.slot_types[frame.slots.start..][0..frame.params]) |ty| {
+                if (table.desc(ty) == .stream) return null;
+            }
+        }
+        return 0;
+    }
     std.debug.assert(depth < 64);
     if (heights[index] != 0) return heights[index];
     active[index] = true;

@@ -1448,6 +1448,12 @@ const Checker = struct {
                     try instance.stream_sources.put(self.arena, id, stream);
                 }
             }
+            if (self.facts.delegated_streams.get(id)) |delegated| if (delegated == .direct) {
+                var stream = delegated.direct.stream;
+                stream.cursor = try self.solver.substitute(stream.cursor, variables, arguments);
+                stream.next = try self.solver.substitute(stream.next, variables, arguments);
+                try instance.stream_sources.put(self.arena, id, stream);
+            };
         }
         var values = self.facts.value_ifs.iterator();
         while (values.next()) |entry| {
@@ -4556,6 +4562,7 @@ const Checker = struct {
         }
         if (func.kind == .stream and func.ret == null) {
             if (stream_scope.item) |item| {
+                if (info.stream_item) |prior| try self.unifyTypes(prior, item, func.body.span);
                 info.stream_item = try self.solver.substitute(item, &.{}, &.{});
             } else {
                 try self.unsupported(func.body.span, "a stream without an item type");
@@ -10020,20 +10027,15 @@ const Checker = struct {
             }
         }
         var delegated: ?Type = null;
-        if (splice and value.kind == .call and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.kind == .stream) {
-            const call = value.kind.call;
-            if (self.moduleFuncs().get(call.callee)) |index| if (self.lookup(call.callee) == null) {
-                const child = self.facts.funcs[index];
-                if (child.decl.kind == .stream) {
-                    if (call.args.len != 0 or call.named.len != 0 or child.decl.params.len != 0 or child.scheme != null or child.decl.effects == null) return self.unsupported(value.span, "this delegated stream call");
-                    const item = child.stream_item orelse return;
-                    const cursor = try self.facts.table.stream(self.arena, item);
-                    const next = try self.facts.table.optional(self.arena, item);
-                    try self.facts.delegated_streams.put(self.arena, value.id, .{ .direct = .{ .owner = self.ctx.func.?, .stream = .{ .function = index, .cursor = cursor, .next = next } } });
-                    try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = value.span } });
-                    delegated = item;
-                }
-            };
+        if (splice and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.kind == .stream) {
+            if (self.namedStreamProducer(value)) |index| {
+                const owner = self.ctx.func.?;
+                const stream = (try self.checkNamedStream(index, value, .delegate)) orelse return;
+                try self.facts.delegated_streams.put(self.arena, value.id, .{ .direct = .{ .owner = owner, .stream = stream } });
+                self.facts.types[value.id] = stream.cursor;
+                try self.facts.funcs[owner].expressions.append(self.arena, value.id);
+                delegated = self.facts.table.desc(stream.cursor).stream;
+            }
         }
         if (splice and value.kind == .name and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.kind == .stream) {
             if (self.lookup(value.kind.name)) |binding| {
@@ -10115,7 +10117,12 @@ const Checker = struct {
             } else if ((prior == .str and item == .path) or (prior == .path and item == .str)) {
                 scope.item = .any;
             } else try self.mismatch(value.span, prior, item);
-        } else scope.item = item;
+        } else {
+            scope.item = item;
+            if (scope.kind == .stream and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].stream_item == null) {
+                self.facts.funcs[self.ctx.func.?].stream_item = item;
+            }
+        }
     }
 
     fn listType(self: *Checker, e: *const ast.Expr, items: []const *ast.Expr) error{OutOfMemory}!Type {
@@ -13563,8 +13570,15 @@ const Checker = struct {
         }
         std.debug.assert(depth < chain.len);
         for (chain[0..depth]) |ancestor| if (ancestor == index) {
-            try self.unsupported(at, "recursive stream delegation");
-            return false;
+            for (chain[0..depth]) |function| {
+                for (self.facts.funcs[function].params) |parameter| {
+                    if (self.facts.table.desc(self.solver.resolve(parameter)) == .stream) {
+                        try self.unsupported(at, "recursive stream delegation with stream parameters");
+                        return false;
+                    }
+                }
+            }
+            return true;
         };
         chain[depth] = index;
         const info = self.facts.funcs[index];
@@ -13681,7 +13695,7 @@ const Checker = struct {
         return if (self.facts.funcs[index].decl.kind == .stream) index else null;
     }
 
-    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate, value_pipeline }) error{OutOfMemory}!?ForStream {
+    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate, value_pipeline, delegate }) error{OutOfMemory}!?ForStream {
         var info = self.facts.funcs[index];
         for (self.diags.items.items) |diagnostic| {
             if (std.mem.eql(u8, diagnostic.code, "check.defer-control-flow") and diagnostic.span.start >= info.decl.span.start and diagnostic.span.end <= info.decl.span.end) return null;
@@ -13724,12 +13738,27 @@ const Checker = struct {
             try self.unsupported(iterable.span, "this stream producer call");
             return null;
         };
-        var chain: [64]u32 = undefined;
-        if (!try self.runnableStream(index, &chain, 0, iterable.span)) return null;
+        if (consumer == .delegate and info.signature == .pending) {
+            try self.checkFunc(info.decl);
+        } else if (consumer != .delegate) {
+            var chain: [64]u32 = undefined;
+            if (!try self.runnableStream(index, &chain, 0, iterable.span)) return null;
+        }
         info = self.facts.funcs[index];
-        const declared_item = info.stream_item orelse return null;
+        const declared_item = info.stream_item orelse if (consumer == .delegate) blk: {
+            const item = try self.solver.fresh(iterable.span);
+            self.facts.funcs[index].stream_item = item;
+            break :blk item;
+        } else return null;
         const provisional = info.signature == .active;
         const parameters, const result = if (provisional) blk: {
+            if (consumer == .delegate and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].signature == .active) {
+                const owner = &self.facts.funcs[self.ctx.func.?];
+                owner.inference_root = @min(owner.inference_root, info.inference_root);
+                self.facts.calls[iterable.id] = index;
+                if (self.ctx.func.? == index) try owner.self_calls.append(self.arena, iterable.id) else try owner.recursive_peers.append(self.arena, iterable);
+                break :blk .{ info.params, declared_item };
+            }
             const grounded_arguments = call.args.len + call.named.len == 0 or for (info.params) |ty| {
                 if (self.facts.table.isOpen(ty)) break false;
             } else true;
@@ -13752,14 +13781,14 @@ const Checker = struct {
         const item = try self.solver.substitute(checked_item, &.{}, &.{});
         if (item == .poison) return null;
         const view = self.facts.table.view();
-        if (!view.isStreamItem(item) and !(consumer == .value_pipeline and view.desc(item) == .variable)) {
+        if (!view.isStreamItem(item) and !((consumer == .value_pipeline or consumer == .delegate) and view.desc(item) == .variable)) {
             try self.unsupported(iterable.span, "a non-scalar stream item");
             return null;
         }
         const cursor = try self.facts.table.stream(self.arena, item);
         const next = try self.facts.table.optional(self.arena, item);
         if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span } });
-        return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .named = call.named, .plan = plan, .application = if (info.scheme != null) iterable.id else null, .limit = limit };
+        return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .named = call.named, .plan = plan, .application = if (info.scheme != null or (provisional and consumer == .delegate)) iterable.id else null, .limit = limit };
     }
 
     fn boundStream(self: *Checker, binding: Binding) error{OutOfMemory}!?BoundStream {
