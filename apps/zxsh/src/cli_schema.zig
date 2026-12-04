@@ -195,11 +195,15 @@ pub const Problem = struct {
     kind: Kind = .parse,
     message: []const u8 = "",
     field: ?[]const u8 = null,
+    fallback: bool = false,
     usage: bool = false,
 };
 
 pub const Error = error{ OutOfMemory, Rejected, Unsupported };
 
+/// Results and `problem` are allocated from `arena` and may borrow the text of
+/// the descriptor, `env` and `argv` passed in. Keep those and the arena alive
+/// while reading them. A failed call leaves partial allocations in the arena.
 pub const Reader = struct {
     arena: std.mem.Allocator,
     problem: Problem = .{},
@@ -492,16 +496,19 @@ pub const Reader = struct {
             const aliases = try self.commandStrings(pair.name, pair.value.record, "aliases");
             for (aliases) |alias| {
                 parsed.key = try replaced(self.arena, alias, '-', '_');
-                if (try put(self.arena, &entries, parsed)) return self.reject(.commands, "duplicate command alias `{s}`", .{alias});
+                if (try put(self.arena, &entries, parsed)) {
+                    self.problem.field = null;
+                    return self.reject(.commands, "duplicate command alias `{s}`", .{alias});
+                }
             }
             parsed.key = pair.name;
             _ = try put(self.arena, &entries, parsed);
         }
         self.problem.field = null;
-        return .{
-            .entries = entries.items,
-            .fallback = if (fallback) |fields| try self.command("fallback_command", .{ .record = fields }) else null,
-        };
+        self.problem.fallback = true;
+        const rootless = if (fallback) |fields| try self.command("fallback_command", .{ .record = fields }) else null;
+        self.problem.fallback = false;
+        return .{ .entries = entries.items, .fallback = rootless };
     }
 
     fn put(arena: std.mem.Allocator, entries: *std.ArrayList(Command), command_value: Command) !bool {
@@ -558,7 +565,10 @@ pub const Reader = struct {
         if (Pair.find(fields, "options")) |value| {
             if (value != .record) return self.reject(.commands, "command `{s}` descriptor field `options` must be Record, found {s}", .{ name, value.typeName() });
             const owner = self.problem.field;
-            options = try self.specList(value.record);
+            options = self.specList(value.record) catch |err| {
+                self.problem.field = owner;
+                return err;
+            };
             self.problem.field = owner;
         }
         return .{ .key = name, .canonical = name, .positionals = positionals.items, .types = types.items, .options = options, .rest = rest, .min_rest = min_rest, .command_like = command_like };

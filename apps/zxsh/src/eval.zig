@@ -703,7 +703,7 @@ const ResultFailure = struct {
     typed_null: bool = false,
     recovered_variant: ?ErrorVariantIdentity = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
-    cli_stop: bool = false,
+    cli_stop: ?CliExit = null,
     refs: u32 = 0,
     cleanup_rendered: ?[]const u8 = null,
     owned_module_path: ?Str = null,
@@ -1133,26 +1133,28 @@ const WorkerFault = struct {
                 break :blk .{ .result_failure = kept };
             },
             .rendered => |rendered| .{ .rendered = try arena.dupe(u8, rendered) },
-            .cli_stop => |stop| .{ .cli_stop = .{ .help = stop.help, .message = try arena.dupe(u8, stop.message), .rendered = try arena.dupe(u8, stop.rendered) } },
+            .cli_stop => |stop| .{ .cli_stop = .{ .exit = stop.exit, .message = try arena.dupe(u8, stop.message), .rendered = try arena.dupe(u8, stop.rendered) } },
             .command, .test_stop, .expectation, .nested_refusal, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
 };
 
+const CliExit = enum { help, usage };
+
 const CliStop = struct {
-    help: bool,
+    exit: CliExit,
     message: []const u8,
     rendered: []const u8,
 
-    fn of(arena: std.mem.Allocator, failure: *const ResultFailure, rendered: []const u8) error{OutOfMemory}!CliStop {
+    fn of(arena: std.mem.Allocator, exit: CliExit, failure: *const ResultFailure, rendered: []const u8) error{OutOfMemory}!CliStop {
         const message = try arena.dupe(u8, (try failure.detail.display(arena)).bytes);
-        return .{ .help = std.mem.eql(u8, failure.kindName(), cli_schema.Kind.help.label()), .message = message, .rendered = rendered };
+        return .{ .exit = exit, .message = message, .rendered = rendered };
     }
 };
 
 const RecoverableError = struct {
-    cli_stop: bool = false,
+    cli_stop: ?CliExit = null,
     detail: FailureDetail,
     annotations: ?*FailureAnnotations = null,
     error_variant: ?ErrorVariantIdentity = null,
@@ -1239,15 +1241,21 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
         error.Failed => {
             const stopped: ?CliStop = switch (m.failure.?) {
                 .cli_stop => |stop| stop,
-                .result_failure => |failure| if (failure.cli_stop) try CliStop.of(arena, failure, "") else null,
+                .result_failure => |failure| if (failure.cli_stop) |exit| try CliStop.of(arena, exit, failure, "") else null,
                 else => null,
             };
             if (stopped) |stop| {
-                const writer = if (stop.help) host.out else host.err;
+                const writer = switch (stop.exit) {
+                    .help => host.out,
+                    .usage => host.err,
+                };
                 try writer.print("{s}\n", .{stop.message});
                 try host.out.flush();
                 try host.err.flush();
-                return if (stop.help) 0 else 2;
+                return switch (stop.exit) {
+                    .help => 0,
+                    .usage => 2,
+                };
             }
             try host.out.flush();
             try host.err.writeAll(try m.renderFailure());
@@ -2762,7 +2770,7 @@ const Machine = struct {
             error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "{s} is not supported by zxsh yet", .{reader.problem.message}), .span = inst.span } }),
             error.Rejected => {
                 const failure = try self.failureValue(reader.problem.message, reader.problem.kind.label(), inst.span);
-                failure.result_fail.cli_stop = reader.problem.usage or reader.problem.kind == .help;
+                failure.result_fail.cli_stop = if (reader.problem.kind == .help) .help else if (reader.problem.usage) .usage else null;
                 failure.result_fail.origin = null;
                 self.store(&slots[inst.a], failure);
                 return;
@@ -3689,8 +3697,8 @@ const Machine = struct {
         var captured: CleanupFailure = .{
             .failure = if (worker) |active_worker|
                 try self.captureWorkerFault(active_worker, primary, identity)
-            else if (primary == .result_failure and primary.result_failure.cli_stop)
-                .{ .cli_stop = try CliStop.of(self.arena, primary.result_failure, rendered.?) }
+            else if (primary == .result_failure and primary.result_failure.cli_stop != null)
+                .{ .cli_stop = try CliStop.of(self.arena, primary.result_failure.cli_stop.?, primary.result_failure, rendered.?) }
             else if (primary == .result_failure)
                 .{ .rendered = rendered.? }
             else

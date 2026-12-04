@@ -13118,12 +13118,25 @@ const Checker = struct {
     }
 
     fn cliRejected(self: *Checker, normalizer: *const cli_schema.Reader, failure: cli_schema.Error, argument: CliArgument) error{OutOfMemory}!void {
-        const span = if (normalizer.problem.field) |field| self.cliFieldSpan(argument.expression, argument.spread_field, field, 0) orelse argument.expression.span else argument.expression.span;
+        const span = if (normalizer.problem.field) |field|
+            self.cliFieldSpan(argument.expression, argument.spread_field, field, 0) orelse argument.expression.span
+        else
+            self.cliDescriptorSpan(argument);
         switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Rejected => try self.err("check.cli-descriptor", normalizer.problem.message, span, normalizer.problem.message),
             error.Unsupported => try self.unsupported(span, normalizer.problem.message),
         }
+    }
+
+    fn cliDescriptorSpan(self: *Checker, argument: CliArgument) Span {
+        var e = unparen(argument.expression);
+        if (argument.spread_field) |name| e = unparen(self.cliFieldValue(e, name, 0) orelse return e.span);
+        var depth: u32 = 0;
+        while (depth < max_const_depth and (e.kind == .name or e.kind == .field) and self.facts.refs[e.id] == .constant) : (depth += 1) {
+            e = unparen(self.constants.items[self.facts.refs[e.id].constant].stmt.kind.let.value);
+        }
+        return e.span;
     }
 
     fn cliFieldSpan(self: *Checker, expression: *const ast.Expr, member: ?[]const u8, field: []const u8, depth: u32) ?Span {
@@ -13194,7 +13207,7 @@ const Checker = struct {
         };
         var normalizer: cli_schema.Reader = .{ .arena = self.arena };
         const set = normalizer.commands(try self.cliPairs(commands), fallback_pairs) catch |failure| {
-            try self.cliRejected(&normalizer, failure, if (normalizer.problem.field == null and fallback != null) fallback.? else argument);
+            try self.cliRejected(&normalizer, failure, if (normalizer.problem.fallback) fallback.? else argument);
             return null;
         };
         var common: std.ArrayList(types.Field) = .empty;

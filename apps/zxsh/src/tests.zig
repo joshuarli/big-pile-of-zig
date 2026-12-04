@@ -1766,6 +1766,47 @@ test "cli descriptors zxsh cannot honour are refused" {
     }
 }
 
+test "a later cli command takes over an earlier alias" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\const commands = {a: {aliases: ["b"], positionals: ["one"]}, b: {positionals: ["two"]}}
+        \\let parsed = cli.commands(["b", "x"], commands)?
+        \\print ${parsed.command} ${parsed.action}
+        \\
+    , &.{});
+    try testing.expectEqual(0, ran.status);
+    try testing.expectEqualStrings("b b\n", ran.stdout);
+}
+
+test "a duplicate cli alias is reported at the whole descriptor" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const descriptor = "{a: {positionals: [\"one\"]}, b: {aliases: [\"a\"]}}";
+    const source = "const commands = " ++ descriptor ++ "\nlet _ = cli.commands([], commands)\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            const diagnostic = result.diagnostics[0];
+            try testing.expectEqualStrings("check.cli-descriptor", diagnostic.code);
+            try testing.expectEqualStrings(descriptor, source[diagnostic.span.start..diagnostic.span.end]);
+        },
+    }
+}
+
+test "cli numeric and stop fields change nothing outside GNU mode" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\const schema = {lines: {form: "-n --lines N", kind: "Int", default: 1, numeric: true}, version: {form: "--version", default: false, stop: true}, files: {form: "...FILE"}}
+        \\let parsed = cli.applet(["--version", "-n", "3", "-5"], schema)?
+        \\print ${parsed.version} ${parsed.lines} ${parsed.files[0]}
+        \\
+    , &.{});
+    try testing.expectEqual(0, ran.status);
+    try testing.expectEqualStrings("true 3 -5\n", ran.stdout);
+}
+
 test "a dynamic cli descriptor in GNU mode stops as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
