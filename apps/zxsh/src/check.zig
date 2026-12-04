@@ -6063,6 +6063,8 @@ const Checker = struct {
             break :blk binding.ref.module;
         } else self.module;
         const family_type = if (descriptor == .typed_result) descriptor.typed_result.failure else blk: {
+            if (match.module == null and std.mem.eql(u8, match.family, "AssertionError"))
+                break :blk try self.facts.table.assertionError(self.arena);
             const index = self.module_types[module].get(match.family) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
             break :blk try self.resolveDecl(index, expression.span);
         };
@@ -10216,11 +10218,11 @@ const Checker = struct {
                 if (!propagated) return self.facts.table.result(self.arena, output);
                 return output;
             }
+            self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "exists")) .path_exists else .path_is_dir;
             if (!propagated) {
-                if (self.implicit_path_condition != e.id) return self.resultValue(e);
+                if (self.implicit_path_condition != e.id) return self.facts.table.result(self.arena, .bool);
                 try self.requireResultPropagation(e.span, "condition failure propagation requires the `error` effect", null);
             }
-            self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "exists")) .path_exists else .path_is_dir;
             return .bool;
         }
         if (receiver == .path and m.args.len == 1 and m.named.len == 0 and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
