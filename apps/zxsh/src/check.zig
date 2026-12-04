@@ -14255,7 +14255,14 @@ const Checker = struct {
                 return .poison;
             }
         }
-        if (stmt != null and stmt.?.kind.@"for".comprehension and ty != .poison and !self.facts.table.isOpen(ty)) {
+        const deferred_stream = switch (self.facts.table.desc(ty)) {
+            .result => |item| self.facts.table.desc(item) == .stream,
+            .typed_result => |result| self.facts.table.desc(result.item) == .stream,
+            else => false,
+        };
+        if (deferred_stream) {
+            try self.unsupported(iterable.span, "iterating a fallible stream value");
+        } else if (stmt != null and stmt.?.kind.@"for".comprehension and ty != .poison and !self.facts.table.isOpen(ty)) {
             const message = "comprehension iterates over List, Stream, Set, Map, Str, or Bytes values";
             try self.err("check.listcomp-iterator", message, iterable.span, message);
         } else if (self.facts.table.isOpen(ty)) {
