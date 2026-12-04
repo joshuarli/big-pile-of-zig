@@ -696,6 +696,8 @@ const GenericCallEntry = struct {
     }
 };
 
+const ScalarPatternBinding = struct { ref: Ref, field: u32 };
+
 pub const Facts = struct {
     types: []Type,
     assertion_error: ?Type = null,
@@ -803,6 +805,7 @@ pub const Facts = struct {
     scalar_match_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
     scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
+    scalar_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const ScalarPatternBinding) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
     dynamic_projections: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
@@ -6146,8 +6149,8 @@ const Checker = struct {
             defer self.popScope();
             var guarded_patterns: [2]bool = @splat(false);
             const coverage = if (arm.guard == null) &bool_patterns else &guarded_patterns;
-            if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, pattern, coverage, covered, arm.guard == null);
-            for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, pattern, coverage, covered, arm.guard == null);
+            if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
+            for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
             var enum_variant: ?u32 = null;
             if (arm.binding) |binding| {
                 if (enum_desc == .enumeration) {
@@ -6209,13 +6212,25 @@ const Checker = struct {
         return expected orelse joined;
     }
 
-    fn checkScalarPattern(self: *Checker, subject: *Type, pattern: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
+    fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, pattern: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
         const descriptor = self.facts.table.desc(subject.*);
         if (descriptor == .enumeration) {
             const name: []const u8 = switch (pattern.kind) {
                 .name => |value| value,
                 .variant => |value| value,
                 .call => |call| call.callee,
+                .field => |field| blk: {
+                    if (field.target.kind != .name) return self.unsupported(pattern.span, "this qualified enum match pattern");
+                    const binding = self.lookup(field.target.kind.name) orelse return self.unsupported(pattern.span, "this qualified enum match pattern");
+                    if (binding.ref != .module or binding.ref.module != descriptor.enumeration.module) return self.unsupported(pattern.span, "this qualified enum match pattern");
+                    break :blk field.name;
+                },
+                .method => |method| blk: {
+                    if (method.receiver.kind != .name) return self.unsupported(pattern.span, "this qualified enum match pattern");
+                    const binding = self.lookup(method.receiver.kind.name) orelse return self.unsupported(pattern.span, "this qualified enum match pattern");
+                    if (binding.ref != .module or binding.ref.module != descriptor.enumeration.module) return self.unsupported(pattern.span, "this qualified enum match pattern");
+                    break :blk method.name;
+                },
                 else => return self.unsupported(pattern.span, "this enum match pattern"),
             };
             const ordinal = for (descriptor.enumeration.variants, 0..) |variant, index| {
@@ -6223,16 +6238,26 @@ const Checker = struct {
             } else return self.unsupported(pattern.span, "this enum match pattern");
             const payload_count = if (descriptor.enumeration.payloads) |payloads| payloads[ordinal].len else 0;
             var total = true;
-            if (pattern.kind == .call) {
-                const call = pattern.kind.call;
-                if (call.named.len != 0 or call.args.len != payload_count) return self.unsupported(pattern.span, "this enum match pattern");
+            if (pattern.kind == .call or pattern.kind == .method) {
+                const args = if (pattern.kind == .call) pattern.kind.call.args else pattern.kind.method.args;
+                const named = if (pattern.kind == .call) pattern.kind.call.named else pattern.kind.method.named;
+                if (named.len != 0 or args.len != payload_count) return self.unsupported(pattern.span, "this enum match pattern");
                 const fields: []const Type = if (descriptor.enumeration.payloads) |payloads| payloads[ordinal] else &.{};
-                for (call.args, fields) |arg, expected| {
+                var bindings: std.ArrayList(ScalarPatternBinding) = .empty;
+                for (args, fields, 0..) |arg, expected, index| {
                     if (arg.kind == .name and std.mem.eql(u8, arg.kind.name, "_")) continue;
+                    if (arg.kind == .name) {
+                        if (arm.alternatives.len != 0) return self.unsupported(arg.span, "bindings in alternative enum patterns");
+                        if (arg.kind.name.len != 0 and std.ascii.isUpper(arg.kind.name[0])) return self.unsupported(arg.span, "this enum payload pattern");
+                        const ref = try self.declare(arg.kind.name, expected, false, arg.span);
+                        try bindings.append(self.arena, .{ .ref = ref, .field = @intCast(index) });
+                        continue;
+                    }
                     if (arg.kind != .int and arg.kind != .string and arg.kind != .boolean) return self.unsupported(arg.span, "this enum payload pattern");
                     try self.mismatch(arg.span, expected, try self.checkExpr(arg));
                     total = false;
                 }
+                if (bindings.items.len != 0) try self.facts.scalar_pattern_bindings.put(self.arena, arm, try bindings.toOwnedSlice(self.arena));
             } else if (payload_count != 0) return self.unsupported(pattern.span, "this enum payload pattern");
             try self.facts.scalar_pattern_variants.put(self.arena, pattern, @intCast(ordinal));
             if (unguarded and total) covered[ordinal] = true;
@@ -6913,6 +6938,9 @@ const Checker = struct {
                         for (self.module_top[binding.ref.module]) |member| {
                             if (member.exported and member.ref == .constant and std.mem.eql(u8, member.name, field.name)) return self.constDeclaration(member.ref.constant);
                         }
+                        if (binding.contract == null) if (try self.exportedEnumConstructor(binding.ref.module, field.name, e.span)) |constructor| {
+                            if (constructor.fields.len == 0) return .{ .value = .{ .enum_value = .{ .ty = constructor.ty, .index = constructor.variant } } };
+                        };
                         return unsupported_form;
                     };
                 }
@@ -8261,6 +8289,12 @@ const Checker = struct {
                                 return self.unsupportedTypeExpr(e, "an absent optional module field");
                             }
                             return self.unsupportedTypeExpr(e, "a member of a module contract used as a value");
+                        }
+                        if (try self.exportedEnumConstructor(binding.ref.module, f.name, e.span)) |constructor| {
+                            if (constructor.fields.len == 0) {
+                                try self.facts.enum_constructors.put(self.arena, e.id, constructor.variant);
+                                return constructor.ty;
+                            }
                         }
                         return self.moduleMember(e, binding.ref.module, f.name);
                     };
@@ -10004,6 +10038,13 @@ const Checker = struct {
     }
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        if (m.receiver.kind == .name) if (self.lookup(m.receiver.kind.name)) |binding| {
+            if (binding.ref == .module and binding.contract == null) {
+                if (try self.exportedEnumConstructor(binding.ref.module, m.name, e.span)) |constructor| {
+                    if (constructor.fields.len != 0) return self.enumConstructorCall(e, m.name, m.args, m.named, constructor);
+                }
+            }
+        };
         if (m.indexed_call) {
             const receiver = try self.checkExpr(m.receiver);
             const descriptor = self.facts.table.desc(receiver);
@@ -13627,6 +13668,28 @@ const Checker = struct {
 
     const EnumConstructor = struct { ty: Type, variant: u32, fields: []const Type };
 
+    fn exportedEnumConstructor(self: *Checker, module: u32, name: []const u8, span: Span) error{OutOfMemory}!?EnumConstructor {
+        for (self.module_top[module]) |member| if (member.exported and std.mem.eql(u8, member.name, name)) return null;
+        if (self.exportedFunc(module, name) != null) return null;
+        var found: ?EnumConstructor = null;
+        var declarations = self.module_types[module].iterator();
+        while (declarations.next()) |entry| {
+            const declaration = self.type_decls.items[entry.value_ptr.*];
+            if (!declaration.exported) continue;
+            const variants = declaration.stmt.kind.type_decl.value.variants orelse continue;
+            for (variants, 0..) |variant, index| {
+                if (!std.mem.eql(u8, variant, name)) continue;
+                if (found != null) return null;
+                const ty = try self.resolveDecl(entry.value_ptr.*, span);
+                if (ty == .poison) return null;
+                const enumeration = self.facts.table.desc(ty).enumeration;
+                const fields: []const Type = if (enumeration.payloads) |payloads| payloads[index] else &.{};
+                found = .{ .ty = ty, .variant = @intCast(index), .fields = fields };
+            }
+        }
+        return found;
+    }
+
     fn enumConstructor(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!?EnumConstructor {
         if (self.lookup(name) != null or self.moduleFuncs().contains(name)) return null;
         var declarations = self.module_types[self.module].iterator();
@@ -13646,18 +13709,22 @@ const Checker = struct {
         return null;
     }
 
+    fn enumConstructorCall(self: *Checker, e: *const ast.Expr, name: []const u8, args: []const *ast.Expr, named: []const ast.NamedArg, constructor: EnumConstructor) error{OutOfMemory}!Type {
+        if (named.len != 0) return self.unsupportedTypeExpr(e, "named enum payload arguments");
+        if (args.len != constructor.fields.len) {
+            for (args) |arg| _ = try self.checkExpr(arg);
+            const message = try self.diags.fmt("tag constructor `{s}` expects {d} argument(s), got {d}", .{ name, constructor.fields.len, args.len });
+            try self.err("check.arity", message, e.span, message);
+            return .poison;
+        }
+        for (args, constructor.fields) |arg, field| try self.checkArgAs(arg, field);
+        try self.facts.enum_constructors.put(self.arena, e.id, constructor.variant);
+        return constructor.ty;
+    }
+
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
         if (try self.enumConstructor(call.callee, e.span)) |constructor| {
-            if (call.named.len != 0) return self.unsupportedTypeExpr(e, "named enum payload arguments");
-            if (call.args.len != constructor.fields.len) {
-                for (call.args) |arg| _ = try self.checkExpr(arg);
-                const message = try self.diags.fmt("tag constructor `{s}` expects {d} argument(s), got {d}", .{ call.callee, constructor.fields.len, call.args.len });
-                try self.err("check.arity", message, e.span, message);
-                return .poison;
-            }
-            for (call.args, constructor.fields) |arg, field| try self.checkArgAs(arg, field);
-            try self.facts.enum_constructors.put(self.arena, e.id, constructor.variant);
-            return constructor.ty;
+            return self.enumConstructorCall(e, call.callee, call.args, call.named, constructor);
         }
         if (self.deferred_copied_oks.get(e.id)) |pending| {
             const item = try self.checkExpr(call.args[0]);

@@ -763,7 +763,7 @@ const Parser = struct {
         const start = self.tok.span;
         self.advance();
         const word = self.text(self.tok.span);
-        if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error" })) {
+        if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error", "enum" })) {
             const what = try self.diags.fmt("`export {s}`", .{word});
             return self.unsupported(start.join(self.tok.span), what);
         }
@@ -1135,7 +1135,7 @@ const Parser = struct {
             } else if (self.tok.tag == .ident and !eqlAny(self.text(self.tok.span), &.{ "true", "false", "null", "_" }) and blk: {
                 var probe = self.lex;
                 const next = probe.next().tag;
-                break :blk next != .lparen and next != .pipe;
+                break :blk next != .lparen and next != .pipe and next != .dot;
             }) {
                 binding = .{ .name = self.text(self.tok.span), .span = self.tok.span };
                 self.advance();
