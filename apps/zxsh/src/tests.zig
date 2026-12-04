@@ -2404,6 +2404,47 @@ const Ran = struct {
     stats: zxsh.eval.Stats,
 };
 
+test "value branches preserve control transfer and cleanup" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\proc choose(flag: Bool) [io] -> Int {
+        \\  let value = if flag { defer { print "return cleanup" }; return 7 } else { 4 }
+        \\  value + 1
+        \\}
+        \\print ${choose(true)}
+        \\print ${choose(false)}
+        \\var visits = 0
+        \\for number in [1, 2, 3, 4] {
+        \\  let chosen = if number == 2 { defer { print "continue cleanup" }; continue } else { number }
+        \\  let other = if number == 4 { 1 } else { chosen }
+        \\  visits += other
+        \\}
+        \\print ${visits}
+        \\proc choose_else(flag: Bool) [] -> Int {
+        \\  let value = if flag { 4 } else { return 7 }
+        \\  value + 1
+        \\}
+        \\print ${choose_else(true)}
+        \\print ${choose_else(false)}
+        \\var total = 0
+        \\for number in [1, 2, 3] {
+        \\  let chosen = if number == 3 { break } else { number }
+        \\  total += chosen
+        \\}
+        \\print ${total}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("return cleanup\n7\n5\ncontinue cleanup\n5\n5\n7\n3\n", ran.stdout);
+
+    const both_transfer = "proc f(flag: Bool) [] -> Int { let x = if flag { return 1 } else { return 2 }; x }\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", both_transfer, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+    }
+}
+
 /// Prepares and runs `text` with `env` as its whole environment, counting
 /// what the run allocates. The test allocator also fails the test on a leak.
 fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]const u8) !Ran {

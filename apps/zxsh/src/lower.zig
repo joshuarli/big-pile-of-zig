@@ -205,6 +205,14 @@ fn blockReturns(block: *const ast.Block) bool {
     return false;
 }
 
+fn blockTransfers(block: *const ast.Block) bool {
+    if (blockReturns(block)) return true;
+    for (block.stmts) |stmt| {
+        if (stmt.kind == .@"break" or stmt.kind == .@"continue") return true;
+    }
+    return false;
+}
+
 fn statementReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
@@ -4362,14 +4370,14 @@ const Lowerer = struct {
                 const dst = try self.temp(self.typeOf(e));
                 if (self.foldedNullGuard(i.cond)) |value| {
                     const selected = if (value) i.then else i.otherwise;
-                    if (blockReturns(selected)) try self.block(selected) else try self.copyInto(dst, try self.blockValue(selected));
+                    if (blockTransfers(selected)) try self.block(selected) else try self.copyInto(dst, try self.blockValue(selected));
                     return dst;
                 }
                 const cond = try self.expr(i.cond);
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = cond });
                 self.body.items[branch].b = self.here();
-                const skip = if (blockReturns(i.then)) blk: {
+                const skip = if (blockTransfers(i.then)) blk: {
                     try self.block(i.then);
                     break :blk null;
                 } else blk: {
@@ -4379,7 +4387,7 @@ const Lowerer = struct {
                     break :blk at;
                 };
                 self.body.items[branch].c = self.here();
-                if (blockReturns(i.otherwise)) try self.block(i.otherwise) else try self.copyInto(dst, try self.blockValue(i.otherwise));
+                if (blockTransfers(i.otherwise)) try self.block(i.otherwise) else try self.copyInto(dst, try self.blockValue(i.otherwise));
                 if (skip) |at| self.patchTarget(at, self.here());
                 return dst;
             },
@@ -4812,7 +4820,7 @@ const Lowerer = struct {
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });
         self.body.items[branch].b = self.here();
-        const skip = if (blockReturns(i.then)) blk: {
+        const skip = if (blockTransfers(i.then)) blk: {
             try self.block(i.then);
             break :blk null;
         } else blk: {
@@ -4905,7 +4913,7 @@ const Lowerer = struct {
 
     fn lowerIfValueArm(self: *Lowerer, dst: u32, arm: ast.Else) Error!void {
         switch (arm) {
-            .block => |b| if (blockReturns(b)) {
+            .block => |b| if (blockTransfers(b)) {
                 try self.block(b);
             } else {
                 try self.copyIfValue(dst, try self.blockValue(b));
