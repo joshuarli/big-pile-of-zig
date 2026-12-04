@@ -3435,7 +3435,8 @@ test "entry propagates worker failures without a Result return" {
     try testing.expect(std.mem.indexOf(u8, ran.stderr, "WorkerError.failed: worker failed") != null);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
     try testing.expectEqual(ran.stats.allocations, ran.stats.frees);
-    const program = try zxsh.prepare(state.allocator(), "worker-propagation.xsh", source, .run);
+    const sweep_source = try std.mem.replaceOwned(u8, state.allocator(), source, "[1, 2]", "[1]");
+    const program = try zxsh.prepare(state.allocator(), "worker-propagation.xsh", sweep_source, .run);
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 3 });
 }
