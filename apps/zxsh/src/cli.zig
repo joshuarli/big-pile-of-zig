@@ -270,26 +270,6 @@ fn usage(arena: std.mem.Allocator, params: []const ir.CliParam, description: []c
     return buf.written();
 }
 
-/// The caller owns the arena and releases the returned help text by resetting or deinitializing it.
-pub fn descriptorUsage(arena: std.mem.Allocator, params: []const ir.CliParam, path: []const u8) ![]const u8 {
-    var output: std.Io.Writer.Allocating = .init(arena);
-    const w = &output.writer;
-    const base = std.fs.path.basename(path);
-    const stem = if (std.mem.endsWith(u8, base, ".xsh")) base[0 .. base.len - 4] else base;
-    try w.print("usage: {s} [OPTIONS]\n\noptions:\n", .{stem});
-    for (params) |param| {
-        try w.writeAll("  ");
-        try option(w, param.name);
-        if (param.ty != .bool) {
-            try w.writeByte(' ');
-            for (param.name) |c| try w.writeByte(std.ascii.toUpper(c));
-        }
-        try w.writeByte('\n');
-    }
-    try w.writeAll("  -h, --help  show this help\n");
-    return output.written();
-}
-
 fn errorResult(w: *std.Io.Writer, message: []const u8, help: []const u8) !Result {
     try w.print("{s}\n\n{s}", .{ message, help });
     try w.flush();
@@ -297,22 +277,6 @@ fn errorResult(w: *std.Io.Writer, message: []const u8, help: []const u8) !Result
 }
 
 pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description: []const u8, name: ?[]const u8, explicit_help: ?[]const u8, path: []const u8, args: []const []const u8, out: *std.Io.Writer, err: *std.Io.Writer) !Result {
-    return parseWithNames(arena, params, description, name, explicit_help, path, args, out, err, false);
-}
-
-/// The caller owns the arena backing the result array and any nested lists.
-/// Text values borrow argument bytes. Keep those bytes and the arena alive while reading the result.
-pub fn parseDescriptor(arena: std.mem.Allocator, params: []const ir.CliParam, path: []const u8, args: []const []const u8, out: *std.Io.Writer, err: *std.Io.Writer) !Result {
-    return parseWithNames(arena, params, "", null, null, path, args, out, err, true);
-}
-
-fn descriptorNameEqual(left: []const u8, right: []const u8) bool {
-    if (left.len != right.len) return false;
-    for (left, right) |a, b| if ((if (a == '_') @as(u8, '-') else a) != (if (b == '_') @as(u8, '-') else b)) return false;
-    return true;
-}
-
-fn parseWithNames(arena: std.mem.Allocator, params: []const ir.CliParam, description: []const u8, name: ?[]const u8, explicit_help: ?[]const u8, path: []const u8, args: []const []const u8, out: *std.Io.Writer, err: *std.Io.Writer, descriptor_names: bool) !Result {
     const help = try usage(arena, params, description, name, path);
     if (explicit_help) |text| if (args.len == 1 and (std.mem.eql(u8, args[0], "help") or std.mem.eql(u8, args[0], "--help") or std.mem.eql(u8, args[0], "-h"))) {
         try out.print("{s}\n", .{text});
@@ -374,7 +338,7 @@ fn parseWithNames(arena: std.mem.Allocator, params: []const ir.CliParam, descrip
                 }
                 var expected: std.Io.Writer.Allocating = .init(arena);
                 try option(&expected.writer, param.name);
-                if (std.mem.eql(u8, flag, expected.written()) or (descriptor_names and descriptorNameEqual(flag, expected.written()))) break :search k;
+                if (std.mem.eql(u8, flag, expected.written())) break :search k;
             } else return errorResult(err, try std.fmt.allocPrint(arena, "unknown argument at argv[{d}]: {s}", .{ i, flag }), help);
             if (values[index] != .missing and params[index].item == null) return errorResult(err, try std.fmt.allocPrint(arena, "duplicate argument at argv[{d}]: {s}", .{ i, flag }), help);
             const param = params[index];

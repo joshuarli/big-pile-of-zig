@@ -1715,23 +1715,119 @@ test "the verifier rejects a rest argument list of the wrong type" {
     try expectRejected(arena, m.program(), "bad list_tail");
 }
 
-test "the verifier checks cli parse operands" {
+test "the verifier checks cli call operands" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const p = try prepared(arena, "let options = cli.parse([\"--jobs\", \"6\"], {jobs: {kind: \"Int\", default: 4}})?\n");
     {
         var m = try Mutable.init(arena, p);
-        const instruction = m.find(0, .cli_parse);
-        m.code[instruction].b = m.code[instruction].c;
-        try expectRejected(arena, m.program(), "bad cli parse");
+        const instruction = m.find(0, .cli_call);
+        m.code[instruction].c = 4;
+        try expectRejected(arena, m.program(), "bad cli operation");
     }
     {
         var m = try Mutable.init(arena, p);
-        const instruction = m.find(0, .cli_parse);
-        m.code[instruction].c = m.code[instruction].b;
-        try expectRejected(arena, m.program(), "bad cli parse");
+        const instruction = m.find(0, .cli_call);
+        const arguments = m.code[instruction].b + 1;
+        m.extra[arguments] = m.extra[arguments + 1];
+        try expectRejected(arena, m.program(), "bad cli argv");
     }
+    {
+        var m = try Mutable.init(arena, p);
+        const instruction = m.find(0, .cli_call);
+        const arguments = m.code[instruction].b + 1;
+        m.extra[arguments + 1] = m.extra[arguments];
+        try expectRejected(arena, m.program(), "bad cli descriptor");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(0, .cli_call)].c = 3;
+        m.extra[m.code[m.find(0, .cli_call)].b + 3] = m.extra[m.code[m.find(0, .cli_call)].b + 1];
+        try expectRejected(arena, m.program(), "bad cli command operands");
+    }
+}
+
+test "cli descriptors zxsh cannot honour are refused" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_][2][]const u8{
+        .{ "let _ = cli.parse([], {gnu: {prog: \"demo\"}})\n", "cli GNU mode" },
+        .{ "let _ = cli.parse([], {root: {kind: \"Path\", exists: true}})\n", "cli path existence constraints" },
+    }) |case| {
+        switch (try zxsh.prepare(arena, "t.xsh", case[0], .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| {
+                try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, case[1]) != null);
+            },
+        }
+    }
+}
+
+test "a later cli command takes over an earlier alias" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\const commands = {a: {aliases: ["b"], positionals: ["one"]}, b: {positionals: ["two"]}}
+        \\let parsed = cli.commands(["b", "x"], commands)?
+        \\print ${parsed.command} ${parsed.action}
+        \\
+    , &.{});
+    try testing.expectEqual(0, ran.status);
+    try testing.expectEqualStrings("b b\n", ran.stdout);
+}
+
+test "a duplicate cli alias is reported at the whole descriptor" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const descriptor = "{a: {positionals: [\"one\"]}, b: {aliases: [\"a\"]}}";
+    const source = "const commands = " ++ descriptor ++ "\nlet _ = cli.commands([], commands)\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            const diagnostic = result.diagnostics[0];
+            try testing.expectEqualStrings("check.cli-descriptor", diagnostic.code);
+            try testing.expectEqualStrings(descriptor, source[diagnostic.span.start..diagnostic.span.end]);
+        },
+    }
+}
+
+test "cli numeric and stop fields change nothing outside GNU mode" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\const schema = {lines: {form: "-n --lines N", kind: "Int", default: 1, numeric: true}, version: {form: "--version", default: false, stop: true}, files: {form: "...FILE"}}
+        \\let parsed = cli.applet(["--version", "-n", "3", "-5"], schema)?
+        \\print ${parsed.version} ${parsed.lines} ${parsed.files[0]}
+        \\
+    , &.{});
+    try testing.expectEqual(0, ran.status);
+    try testing.expectEqualStrings("true 3 -5\n", ran.stdout);
+}
+
+test "a dynamic cli descriptor in GNU mode stops as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(), "pure dynamic(value: Record) -> Record { value }\nlet _ = cli.parse([], dynamic({gnu: {prog: \"demo\"}}))\n", &.{});
+    try testing.expectEqual(2, ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "cli GNU mode is not supported by zxsh yet") != null);
+}
+
+test "cli calls release their records and failures on allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\const schema = {tag: "List[Str]", name: {kind: "Str", default: "x"}}
+        \\let full = cli.parse_full(["--tag", "a", "--tag", "b"], schema)?
+        \\assert full.values.tag == ["a", "b"]
+        \\let failed = cli.parse(["--nope"], schema)
+        \\test.error_kind(failed, "cli-parse")
+        \\
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
 test "entry stream captures are refused" {
