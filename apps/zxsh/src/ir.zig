@@ -254,6 +254,7 @@ pub const Op = enum(u8) {
     map_set,
     map_remove,
     map_push,
+    map_merge,
     /// a = dst (list), b = extra index (count, item slots)
     list_new,
     slice,

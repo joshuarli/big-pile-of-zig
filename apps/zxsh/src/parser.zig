@@ -3617,53 +3617,55 @@ const Parser = struct {
         self.bracket_depth += 1;
         self.skipNewlines();
 
-        if (self.tok.tag == .lbracket) {
-            var entries: std.ArrayList(ast.MapEntry) = .empty;
-            while (self.tok.tag != .rbrace) {
-                const entry_start = self.tok.span;
-                const key = if (self.tok.tag == .lbracket) blk: {
-                    self.advance();
-                    const computed = try self.parseExpr();
-                    _ = try self.expect(.rbracket, "`]`");
-                    break :blk computed;
-                } else blk: {
-                    const label = try self.expect(.ident, "a map key");
-                    break :blk try self.newExpr(label.span, .{ .string = self.text(label.span) });
-                };
-                _ = try self.expect(.colon, "`:`");
-                const value = try self.parseExpr();
-                try entries.append(self.arena, .{ .key = key, .value = value, .span = entry_start.join(value.span) });
-                self.skipNewlines();
-                if (self.isIdent("for")) {
-                    if (entries.items.len != 1) return self.unsupported(self.tok.span, "map comprehensions with earlier entries");
-                    return self.parseMapComprehension(open, key, value);
-                }
-                if (self.tok.tag != .comma) break;
-                self.advance();
-                self.skipNewlines();
-            }
-            self.bracket_depth = saved_depth;
-            const close = (try self.expect(.rbrace, "`}`")).span;
-            return self.newExpr(open.join(close), .{ .map = try entries.toOwnedSlice(self.arena) });
-        }
         var fields: std.ArrayList(ast.RecordField) = .empty;
         var spread_entries: ?std.ArrayList(ast.RecordEntry) = null;
+        var map_entries: ?std.ArrayList(ast.MapEntry) = null;
         var dotted = false;
         while (self.tok.tag != .rbrace) {
-            if (self.tok.tag == .dotdot) {
+            if (self.tok.tag == .lbracket) {
+                if (dotted) return self.unsupported(self.tok.span, "computed keys in a record update");
+                if (map_entries == null) {
+                    map_entries = .empty;
+                    if (spread_entries) |entries| {
+                        for (entries.items) |entry| switch (entry) {
+                            .field => |field| try map_entries.?.append(self.arena, .{ .field = field }),
+                            .spread => |spread| try map_entries.?.append(self.arena, .{ .spread = .{ .value = spread.value, .span = spread.span } }),
+                        };
+                    } else for (fields.items) |field| try map_entries.?.append(self.arena, .{ .field = field });
+                }
+                const start = self.tok.span;
+                self.advance();
+                const key = try self.parseExpr();
+                _ = try self.expect(.rbracket, "`]`");
+                _ = try self.expect(.colon, "`:`");
+                const value = try self.parseExpr();
+                try map_entries.?.append(self.arena, .{ .pair = .{ .key = key, .value = value, .span = start.join(value.span) } });
+                self.skipNewlines();
+                if (self.isIdent("for")) {
+                    if (map_entries.?.items.len != 1) return self.unsupported(self.tok.span, "map comprehensions with earlier entries");
+                    return self.parseMapComprehension(open, key, value);
+                }
+            } else if (self.tok.tag == .dotdot) {
                 const start = self.tok.span;
                 self.advance();
                 _ = try self.expect(.dot, "`.`");
                 const value = try self.parseExpr();
-                if (spread_entries == null) {
-                    spread_entries = .empty;
-                    for (fields.items) |field| try spread_entries.?.append(self.arena, .{ .field = field });
+                if (map_entries) |*entries| {
+                    try entries.append(self.arena, .{ .spread = .{ .value = value, .span = start.join(value.span) } });
+                } else {
+                    if (spread_entries == null) {
+                        spread_entries = .empty;
+                        for (fields.items) |field| try spread_entries.?.append(self.arena, .{ .field = field });
+                    }
+                    try spread_entries.?.append(self.arena, .{ .spread = .{ .value = value, .span = start.join(value.span) } });
                 }
-                try spread_entries.?.append(self.arena, .{ .spread = .{ .value = value, .span = start.join(value.span) } });
             } else {
                 const field = try self.parseRecordField();
                 dotted = dotted or field.path_tail.len != 0;
-                if (spread_entries) |*entries| {
+                if (map_entries) |*entries| {
+                    if (field.path_tail.len != 0) return self.unsupported(field.span, "a dotted map key");
+                    try entries.append(self.arena, .{ .field = field });
+                } else if (spread_entries) |*entries| {
                     try entries.append(self.arena, .{ .field = field });
                 } else {
                     try fields.append(self.arena, field);
@@ -3671,10 +3673,13 @@ const Parser = struct {
             }
             self.skipNewlines();
             if (self.isIdent("for")) {
-                if (spread_entries != null or dotted or fields.items.len != 1) return self.unsupported(self.tok.span, "map comprehensions with earlier entries");
+                if (map_entries != null or spread_entries != null or fields.items.len != 1) return self.unsupported(self.tok.span, "map comprehensions with earlier entries");
                 const field = fields.items[0];
                 if (self.text(field.name_span)[0] == '"') return self.unsupported(field.name_span, "quoted map comprehension keys");
-                const key = try self.newExpr(field.name_span, .{ .name = field.name });
+                var key = try self.newExpr(field.name_span, .{ .name = field.name });
+                for (field.path_tail, field.path_spans) |name, name_span| {
+                    key = try self.newExpr(key.span.join(name_span), .{ .field = .{ .target = key, .name = name, .name_span = name_span } });
+                }
                 return self.parseMapComprehension(open, key, field.value);
             }
             if (self.tok.tag == .comma) {
@@ -3685,9 +3690,9 @@ const Parser = struct {
             if (self.tok.tag != .rbrace) return self.fail("parse.expected-token", "expected `}`", self.tok.span, "expected `}`");
         }
         const close = self.tok.span;
-        // The newline after the `}` ends the statement.
         self.bracket_depth = saved_depth;
         self.advance();
+        if (map_entries) |*entries| return self.newExpr(open.join(close), .{ .map = try entries.toOwnedSlice(self.arena) });
         if (dotted) {
             var entries = spread_entries orelse blk: {
                 var named: std.ArrayList(ast.RecordEntry) = .empty;
@@ -3696,9 +3701,7 @@ const Parser = struct {
             };
             return self.newExpr(open.join(close), .{ .record_update = try entries.toOwnedSlice(self.arena) });
         }
-        if (spread_entries) |*entries| {
-            return self.newExpr(open.join(close), .{ .record_spread = try entries.toOwnedSlice(self.arena) });
-        }
+        if (spread_entries) |*entries| return self.newExpr(open.join(close), .{ .record_spread = try entries.toOwnedSlice(self.arena) });
         return self.newExpr(open.join(close), .{ .record = try fields.toOwnedSlice(self.arena) });
     }
 
@@ -3713,10 +3716,12 @@ const Parser = struct {
         } else self.text(name_span);
         self.advance();
         var path_tail: std.ArrayList([]const u8) = .empty;
+        var path_spans: std.ArrayList(Span) = .empty;
         while (self.tok.tag == .dot) {
             self.advance();
             const field = try self.expect(.ident, "a field name");
             try path_tail.append(self.arena, self.text(field.span));
+            try path_spans.append(self.arena, field.span);
         }
         const value = if (self.tok.tag == .colon) blk: {
             self.advance();
@@ -3733,7 +3738,7 @@ const Parser = struct {
                 try self.diags.fmt("write `{s}: {s}`", .{ name, self.text(value.span) });
             try self.diags.add(.{ .code = "parse.quoted-field-label", .message = "a field label that is an identifier is written without quotes", .span = name_span, .label = "write the label bare", .note = note });
         }
-        return .{ .name = name, .path_tail = try path_tail.toOwnedSlice(self.arena), .name_span = name_span, .value = value, .span = name_span.join(value.span) };
+        return .{ .name = name, .path_tail = try path_tail.toOwnedSlice(self.arena), .path_spans = try path_spans.toOwnedSlice(self.arena), .name_span = name_span, .value = value, .span = name_span.join(value.span) };
     }
 
     fn parseList(self: *Parser) Error!*ast.Expr {

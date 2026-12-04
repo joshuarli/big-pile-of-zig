@@ -384,11 +384,16 @@ pub const Expr = struct {
 
 pub const SelectorAccess = enum { direct, guarded };
 
-pub const MapEntry = struct { key: *Expr, value: *Expr, span: Span };
+pub const MapEntry = union(enum) {
+    pair: struct { key: *Expr, value: *Expr, span: Span },
+    field: RecordField,
+    spread: struct { value: *Expr, span: Span },
+};
 
 pub const RecordField = struct {
     name: []const u8,
     path_tail: []const []const u8 = &.{},
+    path_spans: []const Span = &.{},
     name_span: Span,
     value: *Expr,
     /// From the name through the value.

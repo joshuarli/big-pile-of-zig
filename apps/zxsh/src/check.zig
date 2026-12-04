@@ -2129,6 +2129,10 @@ const Checker = struct {
         const schema = self.type_decls.items[index].schema orelse return;
         for (schema) |field| {
             const default = field.default orelse continue;
+            if (self.pathLabelMapDefault(field.ty, default)) {
+                try self.unsupported(default.span, "a Path-keyed map label in a default");
+                continue;
+            }
             const field_default = self.fieldDefault(field.ty, default);
             if (field_default == .empty_collection) {
                 self.facts.types[default.id] = field_default.empty_collection;
@@ -3449,7 +3453,11 @@ const Checker = struct {
                 if (self.callsProc(entry.expression())) break true;
             } else false,
             .map => |entries| for (entries) |entry| {
-                if (self.callsProc(entry.key) or self.callsProc(entry.value)) break true;
+                switch (entry) {
+                    .pair => |pair| if (self.callsProc(pair.key) or self.callsProc(pair.value)) break true,
+                    .field => |field| if (self.callsProc(field.value)) break true,
+                    .spread => |spread| if (self.callsProc(spread.value)) break true,
+                }
             } else false,
             .variant_payload => |payload| blk: {
                 for (payload.args) |arg| if (self.callsProc(arg)) break :blk true;
@@ -4309,6 +4317,21 @@ const Checker = struct {
         return false;
     }
 
+    fn pathLabelMapDefault(self: *Checker, ty: Type, value: *const ast.Expr) bool {
+        const descriptor = self.facts.table.desc(self.facts.table.view().present(ty));
+        if (descriptor != .map or descriptor.map.key != .path) return false;
+        return switch (unparen(value).kind) {
+            .record => |fields| fields.len != 0,
+            .record_spread => |entries| for (entries) |entry| {
+                if (entry == .field) break true;
+            } else false,
+            .map => |entries| for (entries) |entry| {
+                if (entry == .field) break true;
+            } else false,
+            else => false,
+        };
+    }
+
     fn fieldDefault(self: *Checker, ty: Type, value: *const ast.Expr) ArgSource {
         const present = self.facts.table.view().present(ty);
         if (value.kind == .list and value.kind.list.len == 0 and self.isList(present)) return .{ .empty_collection = present };
@@ -4609,6 +4632,11 @@ const Checker = struct {
                         if (std.mem.eql(u8, diagnostic.code, "check.unresolved-name") and diagnostic.span.start >= default.span.start and diagnostic.span.end <= default.span.end) try unresolved.append(self.arena, diagnostic);
                     }
                     const resolved = try self.solver.substitute(actual, &.{}, &.{});
+                    if (self.pathLabelMapDefault(resolved, default)) {
+                        try self.unsupported(default.span, "a Path-keyed map label in a default");
+                        slot.* = .poison;
+                        continue;
+                    }
                     if (self.forward_missing != null and self.forward_missing.?.* and resolved == .poison) {
                         slot.* = .poison;
                         continue;
@@ -4649,6 +4677,10 @@ const Checker = struct {
                 }
                 self.ctx.in_default = true;
                 defer self.ctx.in_default = false;
+                if (self.pathLabelMapDefault(ty, default)) {
+                    try self.unsupported(default.span, "a Path-keyed map label in a default");
+                    continue;
+                }
                 const locals_before = info.locals.items.len;
                 try self.checkUintArgAs(default, ty);
                 if (!func.cli) try self.prepareUnsignedDefault(default, ty);
@@ -5895,7 +5927,7 @@ const Checker = struct {
                 const record_spread_context = if (l.ty != null and unparen(l.value).kind == .record_spread) blk: {
                     const wanted = resolved_annotation orelse try self.resolveType(l.ty.?);
                     resolved_annotation = wanted;
-                    break :blk self.facts.table.view().isRecord(wanted);
+                    break :blk self.facts.table.view().isRecord(wanted) or self.facts.table.desc(wanted) == .map;
                 } else false;
                 const context_value = pure_context or context_call or result_context or record_spread_context or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value);
@@ -7626,30 +7658,46 @@ const Checker = struct {
         const map = self.facts.table.desc(expected).map;
         var entries: std.ArrayList(ConstValue) = .empty;
         switch (e.kind) {
-            .map => |items| for (items) |item| {
-                const key = try self.constExprAs(item.key, map.key, depth + 1);
-                if (key == .failed) return key;
-                const value = try self.constExprAs(item.value, map.value, depth + 1);
-                if (value == .failed) return value;
-                if (key.value.typeOf() != map.key or value.value.typeOf() != map.value) return unsupported_form;
-                try entries.append(self.arena, key.value);
-                try entries.append(self.arena, value.value);
+            .map => |items| for (items) |item| switch (item) {
+                .pair => |pair| {
+                    const key = try self.constExprAs(pair.key, map.key, depth + 1);
+                    if (key == .failed) return key;
+                    const value = try self.constExprAs(pair.value, map.value, depth + 1);
+                    if (value == .failed) return value;
+                    if (key.value.typeOf() != map.key or value.value.typeOf() != map.value) return unsupported_form;
+                    try entries.append(self.arena, key.value);
+                    try entries.append(self.arena, value.value);
+                },
+                .field => |field| {
+                    if (map.key != .str and map.key != .path) return unsupported_form;
+                    const value = try self.constExprAs(field.value, map.value, depth + 1);
+                    if (value == .failed) return value;
+                    if (value.value.typeOf() != map.value) return unsupported_form;
+                    try entries.append(self.arena, if (map.key == .path) .{ .path = field.name } else .{ .str = field.name });
+                    try entries.append(self.arena, value.value);
+                },
+                .spread => |spread| {
+                    const value = try self.constExprAs(spread.value, expected, depth + 1);
+                    if (value == .failed) return value;
+                    if (value.value != .map or value.value.map.ty != expected) return unsupported_form;
+                    try entries.appendSlice(self.arena, value.value.map.entries);
+                },
             },
             .record => |fields| for (fields) |field| {
-                if (map.key != .str) return unsupported_form;
+                if (map.key != .str and map.key != .path) return unsupported_form;
                 const value = try self.constExprAs(field.value, map.value, depth + 1);
                 if (value == .failed) return value;
                 if (value.value.typeOf() != map.value) return unsupported_form;
-                try entries.append(self.arena, .{ .str = field.name });
+                try entries.append(self.arena, if (map.key == .path) .{ .path = field.name } else .{ .str = field.name });
                 try entries.append(self.arena, value.value);
             },
             .record_spread => |items| for (items) |item| switch (item) {
                 .field => |field| {
-                    if (map.key != .str) return unsupported_form;
+                    if (map.key != .str and map.key != .path) return unsupported_form;
                     const value = try self.constExprAs(field.value, map.value, depth + 1);
                     if (value == .failed) return value;
                     if (value.value.typeOf() != map.value) return unsupported_form;
-                    try entries.append(self.arena, .{ .str = field.name });
+                    try entries.append(self.arena, if (map.key == .path) .{ .path = field.name } else .{ .str = field.name });
                     try entries.append(self.arena, value.value);
                 },
                 .spread => |spread| {
@@ -9045,29 +9093,9 @@ const Checker = struct {
             .record_spread => |entries| return self.recordSpreadType(entries, result_expected),
             .record_update => |entries| return self.recordUpdateType(e.span, entries),
             .map => |entries| {
-                const expected = self.list_expected;
+                const expected = self.list_expected orelse result_expected;
                 self.list_expected = null;
-                const want = if (expected) |t| if (self.facts.table.desc(t) == .map) self.facts.table.desc(t).map else null else null;
-                var key: Type = if (want) |m| m.key else .poison;
-                var value: Type = if (want) |m| m.value else .poison;
-                for (entries, 0..) |entry, i| {
-                    const actual_key = try self.checkExpr(entry.key);
-                    const actual_value = try self.checkExpr(entry.value);
-                    if (i == 0 and want == null) { key = actual_key; value = actual_value; }
-                    if (key != .uint or actual_key != .int) try self.mismatch(entry.span, key, actual_key);
-                    try self.mismatch(entry.span, value, actual_value);
-                }
-                if (key == .poison or value == .poison) return .poison;
-                if (!mapKeyType(key)) {
-                    const message = "Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration";
-                    try self.err("check.map-key-type", message, e.span, message);
-                    return .poison;
-                }
-                if (value == .unit or value == .null) {
-                    try self.unsupported(e.span, "this type");
-                    return .poison;
-                }
-                return self.facts.table.map(self.arena, key, value);
+                return self.mapLiteralType(entries, expected, e.span);
             },
             .text_conversion => |value| {
                 const source = try self.checkOperand(value);
@@ -10568,6 +10596,84 @@ const Checker = struct {
         return self.checkExpr(e);
     }
 
+    fn mapLiteralType(self: *Checker, entries: []const ast.MapEntry, expected: ?Type, span: Span) error{OutOfMemory}!Type {
+        const expected_map = if (expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
+        const want = if (expected_map) |ty| self.facts.table.desc(ty).map else null;
+        var key: Type = if (want) |map| map.key else .poison;
+        var value: Type = if (want) |map| map.value else .poison;
+        var invalid_key = false;
+        for (entries) |entry| {
+            var actual_key: Type = .poison;
+            var actual_value: Type = .poison;
+            const at: Span = switch (entry) {
+                .pair => |pair| blk: {
+                    actual_key = try self.checkExpr(pair.key);
+                    if (want) |map| actual_key = try self.pathLiteralAs(pair.key, actual_key, map.key);
+                    if (actual_key != .poison and !self.facts.table.isOpen(actual_key) and !mapKeyType(actual_key)) {
+                        const message = "Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration";
+                        try self.err("check.map-key-type", message, pair.key.span, message);
+                        invalid_key = true;
+                    }
+                    if (want) |map| {
+                        if (pair.value.kind == .list or pair.value.kind == .map or pair.value.kind == .record) self.list_expected = map.value;
+                    }
+                    actual_value = try self.checkExprExpected(pair.value, if (want) |map| map.value else null);
+                    break :blk pair.span;
+                },
+                .field => |field| blk: {
+                    actual_key = if (want != null and want.?.key == .path) .path else .str;
+                    if (actual_key == .path and std.mem.indexOfScalar(u8, field.name, 0) != null) {
+                        const message = "a Path cannot contain NUL, so this label cannot be a Path key";
+                        try self.err("check.type-mismatch", message, field.span, message);
+                    }
+                    if (want) |map| {
+                        if (field.value.kind == .list or field.value.kind == .map or field.value.kind == .record) self.list_expected = map.value;
+                    }
+                    actual_value = try self.checkExprExpected(field.value, if (want) |map| map.value else null);
+                    break :blk field.span;
+                },
+                .spread => |spread| blk: {
+                    const spread_expected = if (expected_map) |ty| ty else if (self.ctx.in_default and key != .poison and value != .poison)
+                        try self.facts.table.map(self.arena, key, value)
+                    else
+                        null;
+                    const actual = if (spread_expected != null and spread.value.kind == .record)
+                        try self.checkArgType(spread.value, spread_expected.?, .expression)
+                    else
+                        try self.checkExpr(spread.value);
+                    if (actual == .any) {
+                        const message = "unchecked Any used as a map spread must be validated; validate with `.require(Type)` or use a checked type pattern";
+                        try self.err("check.dynamic-boundary", message, spread.value.span, message);
+                    } else if (actual != .poison) {
+                        const descriptor = self.facts.table.desc(actual);
+                        if (descriptor == .map) {
+                            actual_key = descriptor.map.key;
+                            actual_value = descriptor.map.value;
+                        } else {
+                            const message = "map literal spreads require Map";
+                            try self.err("check.map-spread-type", message, spread.span, message);
+                        }
+                    }
+                    break :blk spread.span;
+                },
+            };
+            if (key == .poison) key = actual_key else if (key != .uint or actual_key != .int) try self.mismatch(at, key, actual_key);
+            if (value == .poison) value = actual_value else try self.mismatch(at, value, actual_value);
+        }
+        if (key == .poison or value == .poison) return .poison;
+        if (!mapKeyType(key)) {
+            if (invalid_key) return .poison;
+            const message = "Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration";
+            try self.err("check.map-key-type", message, span, message);
+            return .poison;
+        }
+        if (value == .unit or value == .null) {
+            try self.unsupported(span, "this type");
+            return .poison;
+        }
+        return self.facts.table.map(self.arena, key, value);
+    }
+
     fn recordType(self: *Checker, fields: []const ast.RecordField, context: ?*LiteralInference) error{OutOfMemory}!Type {
         var typed: std.ArrayList(types.Field) = .empty;
         var poisoned = false;
@@ -10593,6 +10699,14 @@ const Checker = struct {
     }
 
     fn recordSpreadType(self: *Checker, entries: []const ast.RecordEntry, expected: ?Type) error{OutOfMemory}!Type {
+        if (expected) |ty| if (self.facts.table.desc(ty) == .map) {
+            const map_entries = try self.arena.alloc(ast.MapEntry, entries.len);
+            for (entries, map_entries) |entry, *target| target.* = switch (entry) {
+                .field => |field| .{ .field = field },
+                .spread => |spread| .{ .spread = .{ .value = spread.value, .span = spread.span } },
+            };
+            return self.mapLiteralType(map_entries, ty, if (entries.len == 0) .{ .start = 0, .end = 0 } else entries[0].expression().span);
+        };
         if (entries.len > 1 and entries[0] == .spread) inferred: {
             for (entries[1..]) |entry| if (entry != .field) break :inferred;
             const operand = unparen(entries[0].spread.value);
@@ -16028,10 +16142,14 @@ const Checker = struct {
             return found;
         }
         const view = self.facts.table.view();
-        if (arg.kind == .record and view.desc(want) == .map and (arg.kind.record.len == 0 or view.desc(want).map.key == .str)) {
+        if (arg.kind == .record and view.desc(want) == .map and (arg.kind.record.len == 0 or view.desc(want).map.key == .str or view.desc(want).map.key == .path)) {
             const map = view.desc(want).map;
             for (arg.kind.record) |field| {
-                const actual = try self.checkArgType(field.value, map.value, .expression);
+                if (map.key == .path and std.mem.indexOfScalar(u8, field.name, 0) != null) {
+                    const message = "a Path cannot contain NUL, so this label cannot be a Path key";
+                    try self.err("check.type-mismatch", message, field.span, message);
+                }
+                const actual = try self.checkArgTypeAt(field.value, map.value, .expression, field.span);
                 if (actual == .unit or (actual == .null and !view.isOptional(map.value))) try self.unsupported(field.value.span, "this type");
             }
             self.facts.types[arg.id] = want;
@@ -16099,7 +16217,7 @@ const Checker = struct {
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
-        const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and view.isRecord(want)) or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
+        const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
             child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child) or freshListPush(child) or freshMapSet(child);
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
@@ -19294,7 +19412,11 @@ fn constantShaped(e: *const ast.Expr) bool {
             if (!constantShaped(f.value)) break false;
         } else true,
         .map => |entries| for (entries) |entry| {
-            if (!constantShaped(entry.key) or !constantShaped(entry.value)) break false;
+            switch (entry) {
+                .pair => |pair| if (!constantShaped(pair.key) or !constantShaped(pair.value)) break false,
+                .field => |field| if (!constantShaped(field.value)) break false,
+                .spread => |spread| if (!constantShaped(spread.value)) break false,
+            }
         } else true,
         else => false,
     };
