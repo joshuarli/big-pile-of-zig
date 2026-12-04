@@ -92,6 +92,10 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     if (dynamic_module) for (modules[0].program.stmts) |stmt| switch (stmt.kind) {
         .let => |binding| if (binding.exported) {
             if (binding.name) |name| {
+                if (facts.bindings.get(stmt)) |bound| if (bound == .callable) {
+                    try exports.append(arena, try l.callableExport(name, bound.callable, &captures));
+                    continue;
+                };
                 const ref, const ty = if (binding.constant) blk: {
                     const exported = facts.constant_exports.get(stmt).?;
                     break :blk .{ check.Ref{ .constant = exported.index }, exported.ty };
@@ -114,32 +118,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     };
     if (dynamic_module) for (facts.funcs, 0..) |info, index| {
         if (info.module != 0 or !info.decl.exported) continue;
-        if (info.scheme != null or info.decl.kind == .stream) {
-            try exports.append(arena, .{ .name = info.name, .kind = .unsupported, .function = null });
-            continue;
-        }
-        const names = try arena.alloc([]const u8, info.decl.params.len);
-        const defaults = try arena.alloc(bool, info.decl.params.len);
-        const thunks = try arena.alloc(u32, info.decl.params.len);
-        const rests = try arena.alloc(bool, info.decl.params.len);
-        for (info.decl.params, info.params, names, defaults, thunks, rests) |param, ty, *name, *default, *thunk, *rest| {
-            name.* = param.name;
-            default.* = param.default != null;
-            thunk.* = if (param.default) |value| blk: {
-                const function = try l.lowerDefault(info, value, ty);
-                l.functions.items[function].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
-                try captures.appendSlice(arena, info.captures.items);
-                break :blk function;
-            } else ir.none;
-            rest.* = param.rest;
-        }
-        var effects: ?u8 = null;
-        if (info.decl.effects) |declared| {
-            var bits: u8 = 0;
-            for (declared) |effect| bits |= @as(u8, 1) << @intCast(@intFromEnum(effect));
-            effects = bits;
-        }
-        try exports.append(arena, .{ .name = info.name, .kind = .callable, .function = facts.function_instances[index] + 1, .parameter_names = names, .parameter_defaults = defaults, .parameter_thunks = thunks, .parameter_rest = rests, .effects = effects });
+        try exports.append(arena, try l.callableExport(info.name, @intCast(index), &captures));
     };
     var pure_values = facts.pure_values.valueIterator();
     while (pure_values.next()) |value| try l.lowerPureEntrypoints(value.target, &captures);
@@ -649,6 +628,34 @@ const Lowerer = struct {
         const index: u32 = @intCast(self.functions.items.len);
         try self.finish(name, .pure, 0, irType(ty));
         return index;
+    }
+
+    /// A dynamic module export that calls function `index` under `name`.
+    fn callableExport(self: *Lowerer, name: []const u8, index: u32, captures: *std.ArrayList(u32)) Error!ir.ModuleExport {
+        const info = self.facts.funcs[index];
+        if (info.scheme != null or info.decl.kind == .stream) return .{ .name = name, .kind = .unsupported, .function = null };
+        const names = try self.arena.alloc([]const u8, info.decl.params.len);
+        const defaults = try self.arena.alloc(bool, info.decl.params.len);
+        const thunks = try self.arena.alloc(u32, info.decl.params.len);
+        const rests = try self.arena.alloc(bool, info.decl.params.len);
+        for (info.decl.params, info.params, names, defaults, thunks, rests) |param, ty, *parameter_name, *default, *thunk, *rest| {
+            parameter_name.* = param.name;
+            default.* = param.default != null;
+            thunk.* = if (param.default) |value| blk: {
+                const function = try self.lowerDefault(info, value, ty);
+                self.functions.items[function].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
+                try captures.appendSlice(self.arena, info.captures.items);
+                break :blk function;
+            } else ir.none;
+            rest.* = param.rest;
+        }
+        var effects: ?u8 = null;
+        if (info.decl.effects) |declared| {
+            var bits: u8 = 0;
+            for (declared) |effect| bits |= @as(u8, 1) << @intCast(@intFromEnum(effect));
+            effects = bits;
+        }
+        return .{ .name = name, .kind = .callable, .function = self.facts.function_instances[index] + 1, .parameter_names = names, .parameter_defaults = defaults, .parameter_thunks = thunks, .parameter_rest = rests, .effects = effects };
     }
 
     fn lowerDefault(self: *Lowerer, info: check.FuncInfo, value: *const ast.Expr, ty: check.Type) Error!u32 {
@@ -2131,6 +2138,14 @@ const Lowerer = struct {
         return slot;
     }
 
+    fn writePolyIndex(self: *Lowerer, reference: check.Ref, branch: check.PolyBranch, at: Span) Error!void {
+        const offset = try self.constInt(branch.offset);
+        const nested = branch.nested orelse return self.write(reference, offset);
+        const index = try self.temp(.int);
+        try self.emit(.{ .op = .add, .a = index, .b = try self.read(nested, at), .c = offset, .span = try self.span(at) });
+        try self.write(reference, index);
+    }
+
     fn constInt(self: *Lowerer, value: i64) Error!u32 {
         const slot = try self.temp(.int);
         try self.ints.append(self.arena, value);
@@ -2449,7 +2464,15 @@ const Lowerer = struct {
                 if (self.facts.poly_initializations.get(s)) |initialization| {
                     if (initialization.condition) |condition| {
                         const selected = try self.expr(condition);
-                        try self.write(initialization.reference, selected);
+                        const branch = self.here();
+                        try self.emit(.{ .op = .branch, .a = selected });
+                        self.body.items[branch].b = self.here();
+                        try self.writePolyIndex(initialization.reference, initialization.branches[0], l.value.span);
+                        const done = self.here();
+                        try self.emit(.{ .op = .jump });
+                        self.body.items[branch].c = self.here();
+                        try self.writePolyIndex(initialization.reference, initialization.branches[1], l.value.span);
+                        self.patchTarget(done, self.here());
                     }
                     return;
                 }
@@ -3178,20 +3201,25 @@ const Lowerer = struct {
     fn exprValue(self: *Lowerer, e: *const ast.Expr) Error!u32 {
         if (self.facts.poly_calls.get(e.id)) |choice| {
             const selected = try self.read(choice.selector, e.span);
-            const alternate = if (self.instance) |instance| instance.poly_targets.get(e.id).? else self.facts.entry_poly_targets.get(e.id).?;
+            const alternates = if (self.instance) |instance| instance.poly_targets.get(e.id).? else self.facts.entry_poly_targets.get(e.id).?;
             const result_type = self.typeOf(e);
             const result = if (result_type == .unit) ir.none else try self.temp(result_type);
-            const branch = self.here();
-            try self.emit(.{ .op = .branch, .a = selected });
-            self.body.items[branch].b = self.here();
-            const first = try self.callFunc(e, e.kind.call.args, e.kind.call.named);
-            if (result != ir.none) try self.copyInto(result, first);
-            const done = self.here();
-            try self.emit(.{ .op = .jump });
-            self.body.items[branch].c = self.here();
-            const second = try self.callFuncTarget(e, e.kind.call.args, e.kind.call.named, alternate);
-            if (result != ir.none) try self.copyInto(result, second);
-            self.patchTarget(done, self.here());
+            var exits: std.ArrayList(u32) = .empty;
+            for (0..alternates.len) |index| {
+                const matches = try self.temp(.bool);
+                try self.emit(.{ .op = .eq, .a = matches, .b = selected, .c = try self.constInt(@intCast(index)) });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = matches });
+                self.body.items[branch].b = self.here();
+                const chosen = if (index == 0) try self.callFunc(e, e.kind.call.args, e.kind.call.named) else try self.callFuncTarget(e, e.kind.call.args, e.kind.call.named, alternates[index - 1]);
+                if (result != ir.none) try self.copyInto(result, chosen);
+                try exits.append(self.arena, self.here());
+                try self.emit(.{ .op = .jump });
+                self.body.items[branch].c = self.here();
+            }
+            const last = try self.callFuncTarget(e, e.kind.call.args, e.kind.call.named, alternates[alternates.len - 1]);
+            if (result != ir.none) try self.copyInto(result, last);
+            for (exits.items) |exit| self.patchTarget(exit, self.here());
             return result;
         }
         if (self.facts.closed_values.get(e.id)) |target| {

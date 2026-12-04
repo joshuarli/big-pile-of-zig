@@ -726,7 +726,7 @@ pub const Instance = struct {
     types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     calls: std.AutoHashMapUnmanaged(u32, u32) = .empty,
-    poly_targets: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    poly_targets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     stream_sources: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     key_stages: std.AutoHashMapUnmanaged(u32, KeyStageLayout) = .empty,
 };
@@ -749,7 +749,9 @@ const GenericCallEntry = struct {
     }
 };
 
-pub const PolyCall = struct { selector: Ref, alternative: GenericCall };
+/// A call through a selected binding: target 0 is the checked call, and
+/// `alternatives` are the calls of targets 1 and on.
+pub const PolyCall = struct { selector: Ref, alternatives: []const GenericCall };
 
 const ScalarPatternBinding = struct { ref: Ref, field: u32 };
 const ScalarErrorFields = struct { variant: u32, bindings: []const BindingField, literals: []const u32 };
@@ -776,7 +778,7 @@ pub const Facts = struct {
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
     poly_initializations: std.AutoHashMapUnmanaged(*const ast.Stmt, PolyInitialization) = .empty,
     poly_calls: std.AutoHashMapUnmanaged(u32, PolyCall) = .empty,
-    entry_poly_targets: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    entry_poly_targets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
     enum_constructors: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     pure_values: std.AutoHashMapUnmanaged(u32, struct { target: u32, span: Span }) = .empty,
@@ -1024,8 +1026,15 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     return c.facts;
 }
 
+/// Equivalent generic targets of one local name. A selected binding's Int
+/// selector holds the index of the target its initializer chose.
 const PolyBinding = struct { targets: []const u32, selector: ?Ref };
-const PolyInitialization = struct { condition: ?*const ast.Expr, reference: Ref };
+/// The selector index a branch stores: `offset`, plus the value of a nested
+/// selection's selector when the branch names one.
+pub const PolyBranch = struct { offset: u32, nested: ?Ref = null };
+/// No condition means the binding reuses another selection's selector.
+pub const PolyInitialization = struct { condition: ?*const ast.Expr, reference: Ref, branches: [2]PolyBranch = .{ .{ .offset = 0 }, .{ .offset = 1 } } };
+const PolySource = union(enum) { target: u32, selection: PolyBinding };
 
 const Binding = struct {
     name: []const u8,
@@ -1759,9 +1768,9 @@ const Checker = struct {
         }
         var entry_poly = self.facts.poly_calls.iterator();
         while (entry_poly.next()) |entry| {
-            if (entry.value_ptr.alternative.owner != null) continue;
-            if (try self.callInstance(entry.value_ptr.alternative, &.{}, &.{})) |target| {
-                try self.facts.entry_poly_targets.put(self.arena, entry.key_ptr.*, target);
+            if (entry.value_ptr.alternatives[0].owner != null) continue;
+            if (try self.polyInstances(entry.value_ptr.alternatives, &.{}, &.{})) |targets| {
+                try self.facts.entry_poly_targets.put(self.arena, entry.key_ptr.*, targets);
             }
         }
         if ((closes_entry_literals or self.equality_result_holes.count() != 0) and !self.diags.has()) {
@@ -1785,12 +1794,12 @@ const Checker = struct {
             for (calls) |entry| {
                 if (try self.callInstance(entry.call, variables, instance.arguments)) |target| try targets.put(self.arena, entry.id, target);
             }
-            var poly_targets: std.AutoHashMapUnmanaged(u32, u32) = .empty;
+            var poly_targets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty;
             var poly_calls = self.facts.poly_calls.iterator();
             while (poly_calls.next()) |entry| {
-                if (entry.value_ptr.alternative.owner != instance.func) continue;
-                if (try self.callInstance(entry.value_ptr.alternative, variables, instance.arguments)) |target| {
-                    try poly_targets.put(self.arena, entry.key_ptr.*, target);
+                if (entry.value_ptr.alternatives[0].owner != instance.func) continue;
+                if (try self.polyInstances(entry.value_ptr.alternatives, variables, instance.arguments)) |alternates| {
+                    try poly_targets.put(self.arena, entry.key_ptr.*, alternates);
                 }
             }
             self.facts.instances.items[index].poly_targets = poly_targets;
@@ -3795,16 +3804,26 @@ const Checker = struct {
         return .equivalent;
     }
 
-    fn polyBranchTarget(self: *Checker, block: *const ast.Block) ?u32 {
+    fn polyInstances(self: *Checker, alternatives: []const GenericCall, variables: []const Type, arguments: []const Type) error{OutOfMemory}!?[]const u32 {
+        const targets = try self.arena.alloc(u32, alternatives.len);
+        for (alternatives, targets) |alternative, *target| target.* = (try self.callInstance(alternative, variables, arguments)) orelse return null;
+        return targets;
+    }
+
+    fn polyBranchTarget(self: *Checker, block: *const ast.Block) ?PolySource {
         if (block.stmts.len != 1 or block.stmts[0].kind != .expr) return null;
         const expression = block.stmts[0].kind.expr;
         // A bare declaration name in a block is command syntax in XSH; a
         // local alias, parentheses or module selection is an expression.
-        if (expression.kind == .name) {
-            const binding = self.lookup(expression.kind.name) orelse return null;
-            return if (binding.ref == .callable) binding.ref.callable else null;
-        }
-        return self.callableAliasTarget(unparen(expression));
+        if (expression.kind == .name) return self.polySourceNamed(expression.kind.name);
+        return .{ .target = self.callableAliasTarget(unparen(expression)) orelse return null };
+    }
+
+    fn polySourceNamed(self: *Checker, name: []const u8) ?PolySource {
+        const binding = self.lookup(name) orelse return null;
+        if (binding.ref == .callable) return .{ .target = binding.ref.callable };
+        const selection = binding.poly orelse return null;
+        return if (selection.selector != null) .{ .selection = selection } else null;
     }
 
     fn bindPolyCallable(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!bool {
@@ -3814,12 +3833,27 @@ const Checker = struct {
         const value = unparen(binding.value);
         var targets: std.ArrayList(u32) = .empty;
         var predicate: ?*const ast.Expr = null;
+        var branches: [2]PolyBranch = undefined;
         switch (value.kind) {
             .if_expr => |choice| {
-                const first = self.polyBranchTarget(choice.then) orelse return false;
-                const second = self.polyBranchTarget(choice.otherwise) orelse return false;
-                try targets.appendSlice(self.arena, &.{ first, second });
+                for ([_]*const ast.Block{ choice.then, choice.otherwise }, &branches) |block, *branch| {
+                    branch.* = .{ .offset = @intCast(targets.items.len) };
+                    switch (self.polyBranchTarget(block) orelse return false) {
+                        .target => |target| try targets.append(self.arena, target),
+                        .selection => |selection| {
+                            branch.nested = selection.selector;
+                            try targets.appendSlice(self.arena, selection.targets);
+                        },
+                    }
+                }
                 predicate = choice.cond;
+            },
+            .name => |source| {
+                const selection = (self.polySourceNamed(source) orelse return false).selection;
+                try self.checkBindingName(name, stmt.span);
+                try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = selection.selector.?, .ty = .int, .mutable = false, .poly = selection });
+                try self.facts.poly_initializations.put(self.arena, stmt, .{ .condition = null, .reference = selection.selector.? });
+                return true;
             },
             .list => |items| {
                 if (items.len == 0) return false;
@@ -3833,10 +3867,11 @@ const Checker = struct {
             .unknown => return false,
         };
         if (predicate) |expression| try self.condition(expression, "check.if-condition");
-        const ref = try self.declare(name, .bool, false, stmt.span);
+        if (predicate != null) for (branches) |branch| if (branch.nested) |nested| try self.capture(nested);
+        const ref = try self.declare(name, .int, false, stmt.span);
         self.mutableBindingInScope(name).?.poly = .{ .targets = targets.items, .selector = if (predicate != null) ref else null };
         try self.facts.bindings.put(self.arena, stmt, ref);
-        try self.facts.poly_initializations.put(self.arena, stmt, .{ .condition = predicate, .reference = ref });
+        try self.facts.poly_initializations.put(self.arena, stmt, .{ .condition = predicate, .reference = ref, .branches = branches });
         return true;
     }
 
@@ -15804,10 +15839,12 @@ const Checker = struct {
             try self.capture(selector);
             const result = try self.checkCall(e, poly.targets[0], call.args, call.named, null, result_expected);
             if (self.facts.generic_calls.get(e.id)) |canonical| {
-                try self.facts.poly_calls.put(self.arena, e.id, .{ .selector = selector, .alternative = .{
-                    .callee = poly.targets[1], .owner = canonical.owner, .arguments = canonical.arguments,
+                const alternatives = try self.arena.alloc(GenericCall, poly.targets.len - 1);
+                for (alternatives, poly.targets[1..]) |*alternative, target| alternative.* = .{
+                    .callee = target, .owner = canonical.owner, .arguments = canonical.arguments,
                     .span = canonical.span, .empty_literals = canonical.empty_literals,
-                } });
+                };
+                try self.facts.poly_calls.put(self.arena, e.id, .{ .selector = selector, .alternatives = alternatives });
             }
             return result;
         };

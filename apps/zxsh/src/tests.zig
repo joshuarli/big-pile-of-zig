@@ -781,6 +781,46 @@ test "verified module exports retain callable signatures" {
     try testing.expect((try verify.verify(arena, program)) == .failed);
 }
 
+test "a dynamic module exports a function alias under the alias name" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\##! A module.
+        \\pure render(value: Str, prefix: Str = "label:") -> Str { prefix + value }
+        \\let base = 3
+        \\## A public alias.
+        \\export let format = render
+        \\
+    ;
+    const loaded = try zxsh.loader.alone(arena, "module.xsh", text);
+    var program = switch (try zxsh.prepareLoaded(arena, loaded, .module)) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(@as(usize, 1), program.exports.len);
+    const exported = program.exports[0];
+    try testing.expectEqualStrings("format", exported.name);
+    try testing.expect(exported.kind == .callable);
+    try testing.expectEqualStrings("prefix", exported.parameter_names[1]);
+    try testing.expect(exported.parameter_defaults[1]);
+    const corrupt = try arena.dupe(ir.ModuleExport, program.exports);
+    corrupt[0].function = @intCast(program.functions.len);
+    program.exports = corrupt;
+    try testing.expect((try verify.verify(arena, program)) == .failed);
+    const copied = try zxsh.loader.alone(arena, "module.xsh",
+        \\##! A module.
+        \\let base = 3
+        \\## A public copy.
+        \\export let copy = base
+        \\
+    );
+    switch (try zxsh.prepareLoaded(arena, copied, .module)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+    }
+}
+
 test "verified module callable cannot invoke a different method" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -3321,6 +3361,36 @@ test "a value if selects between callables of one contract" {
         \\let selected = if true { up } else { down }
         \\
     );
+}
+
+test "nested generic selections keep every branch target" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure one(value) { [value] }
+        \\pure two(value) { [value, value] }
+        \\pure three(value) { [value, value, value] }
+        \\let a = one
+        \\let b = two
+        \\let c = three
+        \\let yes = true
+        \\let no = false
+        \\let inner = if no { a } else { b }
+        \\let outer = if yes { inner } else { c }
+        \\let other = if no { inner } else { c }
+        \\let first = if yes { a } else { inner }
+        \\let copied = outer
+        \\print ${inner(1).len()} ${outer(1).len()} ${other("x").len()} ${first(1).len()} ${copied("y").len()}
+        \\proc pick(flag) {
+        \\  let local = if flag { inner } else { c }
+        \\  local(5).len()
+        \\}
+        \\print ${pick(true)?} ${pick(false)?}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2 2 3 1 2\n2 3\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
 test "an error fallback block on an inferred value is refused, not rejected" {
