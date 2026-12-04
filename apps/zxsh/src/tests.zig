@@ -527,6 +527,16 @@ test "the verifier rejects invalid enum pattern tests" {
     }
 }
 
+test "the verifier rejects invalid enum payload projections" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "enum Choice { Empty, Item(Str) }\nmatch Item(\"x\") { Item(\"x\") => print \"yes\"\n else => print \"no\" }\n");
+    var mutated = try Mutable.init(arena, program);
+    mutated.code[mutated.find(0, .enum_field)].d = 1;
+    try expectRejected(arena, mutated.program(), "bad enum field");
+}
+
 test "the verifier rejects an invalid map comprehension source" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -5116,6 +5116,30 @@ const Lowerer = struct {
                 for (tests, 0..) |*test_at, pattern_index| {
                     const pattern = if (variant != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
                     const ordinal = variant orelse if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null;
+                    if (ordinal != null and pattern != null and pattern.?.kind == .call) {
+                        const args = pattern.?.kind.call.args;
+                        const failures = try self.arena.alloc(u32, args.len + 1);
+                        var failure_count: usize = 0;
+                        const tag_matches = try self.temp(.bool);
+                        try self.emit(.{ .op = .enum_is, .a = tag_matches, .b = subject, .c = ordinal.? });
+                        failures[failure_count] = self.here();
+                        failure_count += 1;
+                        try self.emit(.{ .op = .branch, .a = tag_matches, .b = self.here() + 1 });
+                        const enumeration = self.facts.table.desc(self.typeOf(match.subject)).enumeration;
+                        for (args, 0..) |arg, field_index| {
+                            if (arg.kind == .name and std.mem.eql(u8, arg.kind.name, "_")) continue;
+                            const field = try self.temp(enumeration.payloads.?[ordinal.?][field_index]);
+                            try self.emit(.{ .op = .enum_field, .a = field, .b = subject, .c = ordinal.?, .d = @intCast(field_index) });
+                            const equal = try self.compare(.eq, field, try self.expr(arg), arg.span);
+                            failures[failure_count] = self.here();
+                            failure_count += 1;
+                            try self.emit(.{ .op = .branch, .a = equal, .b = self.here() + 1 });
+                        }
+                        test_at.* = self.here();
+                        try self.emit(.{ .op = .jump });
+                        for (failures[0..failure_count]) |failed| self.body.items[failed].c = self.here();
+                        continue;
+                    }
                     const matches = if (ordinal) |tag| blk: {
                         const result_slot = try self.temp(.bool);
                         try self.emit(.{ .op = .enum_is, .a = result_slot, .b = subject, .c = tag });
@@ -5126,7 +5150,9 @@ const Lowerer = struct {
                 }
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
-                for (tests) |test_at| self.body.items[test_at].b = self.here();
+                for (tests) |test_at| {
+                    if (self.body.items[test_at].op == .jump) self.patchTarget(test_at, self.here()) else self.body.items[test_at].b = self.here();
+                }
                 break :test_patterns skip;
             } else null;
             if (self.facts.scalar_match_bindings.get(arm)) |ref| try self.write(ref, subject);
