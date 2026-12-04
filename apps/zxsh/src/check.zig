@@ -8537,7 +8537,7 @@ const Checker = struct {
                     if (family.variants.len == 1 and family.variants[0].implicit_message) {
                         if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
                     }
-                    if (family.variants.len != 0) common: {
+                    if (family.variants.len != 0 and std.mem.eql(u8, f.name, "message")) common: {
                         const indexes = try self.arena.alloc(u32, family.variants.len);
                         var field_type: ?Type = null;
                         for (family.variants, indexes) |variant, *index| {
