@@ -22,6 +22,7 @@ const table = @import("table.zig");
 const ir = @import("ir.zig");
 const loader = @import("loader.zig");
 const cli = @import("cli.zig");
+const cli_schema = @import("cli_schema.zig");
 const Source = @import("source.zig").Source;
 
 // Rust XSH caps its Vec at a signed pointer offset divided by the 56-byte Value size.
@@ -706,6 +707,7 @@ const ResultFailure = struct {
     typed_null: bool = false,
     recovered_variant: ?ErrorVariantIdentity = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
+    cli_stop: ?CliExit = null,
     refs: u32 = 0,
     cleanup_rendered: ?[]const u8 = null,
     owned_module_path: ?Str = null,
@@ -1062,6 +1064,7 @@ const Failure = union(enum) {
     result_failure: *ResultFailure,
     worker_fault: *const WorkerFault,
     rendered: []const u8,
+    cli_stop: CliStop,
 
     const Command = union(enum) {
         exited: u32,
@@ -1138,13 +1141,28 @@ const WorkerFault = struct {
                 break :blk .{ .result_failure = kept };
             },
             .rendered => |rendered| .{ .rendered = try arena.dupe(u8, rendered) },
+            .cli_stop => |stop| .{ .cli_stop = .{ .exit = stop.exit, .message = try arena.dupe(u8, stop.message), .rendered = try arena.dupe(u8, stop.rendered) } },
             .command, .test_stop, .expectation, .nested_refusal, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
 };
 
+const CliExit = enum { help, usage };
+
+const CliStop = struct {
+    exit: CliExit,
+    message: []const u8,
+    rendered: []const u8,
+
+    fn of(arena: std.mem.Allocator, exit: CliExit, failure: *const ResultFailure, rendered: []const u8) error{OutOfMemory}!CliStop {
+        const message = try arena.dupe(u8, (try failure.detail.display(arena)).bytes);
+        return .{ .exit = exit, .message = message, .rendered = rendered };
+    }
+};
+
 const RecoverableError = struct {
+    cli_stop: ?CliExit = null,
     detail: FailureDetail,
     annotations: ?*FailureAnnotations = null,
     error_variant: ?ErrorVariantIdentity = null,
@@ -1229,6 +1247,24 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     defer m.deinit();
     const status = m.execute() catch |err| switch (err) {
         error.Failed => {
+            const stopped: ?CliStop = switch (m.failure.?) {
+                .cli_stop => |stop| stop,
+                .result_failure => |failure| if (failure.cli_stop) |exit| try CliStop.of(arena, exit, failure, "") else null,
+                else => null,
+            };
+            if (stopped) |stop| {
+                const writer = switch (stop.exit) {
+                    .help => host.out,
+                    .usage => host.err,
+                };
+                try writer.print("{s}\n", .{stop.message});
+                try host.out.flush();
+                try host.err.flush();
+                return switch (stop.exit) {
+                    .help => 0,
+                    .usage => 2,
+                };
+            }
             try host.out.flush();
             try host.err.writeAll(try m.renderFailure());
             try host.err.flush();
@@ -1747,7 +1783,7 @@ const Machine = struct {
     fn typedErrorErrno(self: *const Machine, value: *const TypedError) ?i64 {
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         for (family.variants[value.variant].fields, 0..) |field, index| {
-            if (std.mem.eql(u8, field.name, "errno") and field.ty == .int) return value.fields[index].int;
+            if (std.mem.eql(u8, field.name, "errno") and (field.ty == .int or field.ty == .uint)) return value.fields[index].int;
         }
         return null;
     }
@@ -1794,7 +1830,7 @@ const Machine = struct {
         if (annotations) |value| value.refs += 1;
         const path = if (prior.owned_module_path) |value| share(.{ .str = value }).str else null;
         const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
-        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
+        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
         return failure;
     }
 
@@ -2732,6 +2768,139 @@ const Machine = struct {
         return failure;
     }
 
+    fn cliCall(self: *Machine, slots: []Slot, inst: ir.Inst, result_type: ir.Type) (Error || error{Failed})!void {
+        const operation: cli_schema.Operation = @enumFromInt(inst.c);
+        const slots_used = self.operands(inst.b);
+        var reader: cli_schema.Reader = .{ .arena = self.arena };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const success = view.desc(result_type).result;
+        const parsed = self.cliRun(&reader, operation, slots, slots_used, success) catch |err| switch (err) {
+            error.OutOfMemory, error.WriteFailed, error.Canceled => |other| return other,
+            error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "{s} is not supported by zxsh yet", .{reader.problem.message}), .span = inst.span } }),
+            error.Rejected => {
+                const failure = try self.failureValue(reader.problem.message, reader.problem.kind.label(), inst.span);
+                failure.result_fail.cli_stop = if (reader.problem.kind == .help) .help else if (reader.problem.usage) .usage else null;
+                failure.result_fail.origin = null;
+                self.store(&slots[inst.a], failure);
+                return;
+            },
+        };
+        self.store(&slots[inst.a], try self.successValue(parsed));
+    }
+
+    fn cliRun(self: *Machine, reader: *cli_schema.Reader, operation: cli_schema.Operation, slots: []const Slot, slots_used: []const u32, success: ir.Type) (Error || cli_schema.Error)!Slot {
+        const arguments = slots[slots_used[0]].list.items.items;
+        const argv = try self.arena.alloc([]const u8, arguments.len);
+        for (arguments, argv) |argument, *word| word.* = argument.str.bytes;
+        const schema = try self.cliPairs(slots[slots_used[1]].record, 0);
+        if (operation == .commands) {
+            const rootless = if (slots_used[2] == ir.none) "" else slots[slots_used[2]].str.bytes;
+            const fallback = if (slots_used[3] == ir.none) null else try self.cliPairs(slots[slots_used[3]].record, 0);
+            const set = try reader.commands(schema, fallback);
+            return self.cliRecord(try reader.dispatch(argv, rootless, set), success);
+        }
+        const specs = try reader.schema(schema, operation.policy());
+        const environment: []const cli_schema.Pair = if (operation == .parse_full and slots_used[2] != ir.none) try self.cliPairs(slots[slots_used[2]].record, 0) else &.{};
+        const command_operand = slots_used[if (operation == .parse_full) 3 else 2];
+        const base = std.fs.path.basename(self.host.source.path);
+        const stem = if (std.mem.endsWith(u8, base, ".xsh")) base[0 .. base.len - 4] else base;
+        const command = if (command_operand == ir.none) stem else slots[command_operand].str.bytes;
+        const parsed = try reader.parse(argv, specs, environment, operation.policy(), command);
+        if (operation != .parse_full) return self.cliRecord(parsed.values, success);
+        const warnings = try self.arena.alloc(cli_schema.Datum, parsed.warnings.len);
+        for (parsed.warnings, warnings) |warning, *datum| datum.* = .{ .str = warning };
+        return self.cliRecord(&.{
+            .{ .name = "sources", .value = .{ .record = parsed.sources } },
+            .{ .name = "values", .value = .{ .record = parsed.values } },
+            .{ .name = "warnings", .value = .{ .list = warnings } },
+        }, success);
+    }
+
+    fn cliPairs(self: *Machine, record: *const RecordObj, depth: usize) (Error || cli_schema.Error)![]const cli_schema.Pair {
+        const pairs = try self.arena.alloc(cli_schema.Pair, record.names.len);
+        for (record.names, record.values, pairs) |field, value, *pair| pair.* = .{ .name = field.name, .value = try self.cliDatum(value, depth) };
+        return pairs;
+    }
+
+    fn cliDatum(self: *Machine, value: Slot, depth: usize) (Error || cli_schema.Error)!cli_schema.Datum {
+        if (depth > @import("types.zig").max_type_depth) return .{ .other = slotTypeName(value) };
+        return switch (value) {
+            .none => .null,
+            .boolean => |item| .{ .boolean = item },
+            .int => |item| .{ .int = item },
+            .duration => |item| .{ .duration = item },
+            .str => |item| .{ .str = item.bytes },
+            .path => |item| .{ .path = item.bytes },
+            .record => |record| .{ .record = try self.cliPairs(record, depth + 1) },
+            .list => |list| list: {
+                const items = try self.arena.alloc(cli_schema.Datum, list.items.items.len);
+                for (list.items.items, items) |item, *datum| datum.* = try self.cliDatum(item, depth + 1);
+                break :list .{ .list = items };
+            },
+            else => .{ .other = slotTypeName(value) },
+        };
+    }
+
+    fn cliValue(self: *Machine, datum: cli_schema.Datum, ty: ir.Type) Error!Slot {
+        return switch (datum) {
+            .null => .none,
+            .boolean => |item| .{ .boolean = item },
+            .int => |item| .{ .int = item },
+            .duration => |item| .{ .duration = item },
+            .str => |item| try self.ownStr(try self.heap.dupe(u8, item)),
+            .path => |item| try self.ownPath(try self.heap.dupe(u8, item)),
+            .record => |pairs| try self.cliRecord(pairs, ty),
+            .list => |items| list: {
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const item_type: ir.Type = if (ty != .any and ty != .erased_record and view.desc(ty) == .list) view.desc(ty).list else .any;
+                const list = try self.newList(&.{}, items.len);
+                errdefer self.release(.{ .list = list });
+                for (items) |item| list.items.appendAssumeCapacity(try self.cliValue(item, item_type));
+                break :list .{ .list = list };
+            },
+            .other => unreachable,
+        };
+    }
+
+    fn cliRecord(self: *Machine, pairs: []const cli_schema.Pair, ty: ir.Type) Error!Slot {
+        const sorted = try self.arena.dupe(cli_schema.Pair, pairs);
+        std.mem.sort(cli_schema.Pair, sorted, {}, cli_schema.Pair.less);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const declared: []const ir.types.Field = if (ty != .any and ty != .erased_record and view.isRecord(ty)) view.desc(ty).record else &.{};
+        const record = try self.heap.create(RecordObj);
+        errdefer self.heap.destroy(record);
+        const names = try self.heap.create(RecordNames);
+        errdefer self.heap.destroy(names);
+        const fields = try self.heap.alloc(ir.types.Field, sorted.len);
+        errdefer self.heap.free(fields);
+        const values = try self.heap.alloc(Slot, sorted.len);
+        errdefer self.heap.free(values);
+        var populated: usize = 0;
+        errdefer for (fields[0..populated], values[0..populated]) |field, value| {
+            self.heap.free(field.name);
+            self.release(value);
+        };
+        for (sorted, fields, values) |pair, *field, *value| {
+            const field_type: ir.Type = for (declared) |candidate| {
+                if (std.mem.eql(u8, candidate.name, pair.name)) break candidate.ty;
+            } else .any;
+            const name = try self.heap.dupe(u8, pair.name);
+            errdefer self.heap.free(name);
+            value.* = try self.cliValue(pair.value, field_type);
+            field.* = .{ .name = name, .ty = field_type };
+            populated += 1;
+        }
+        for (declared) |candidate| {
+            const index = for (fields, 0..) |field, i| {
+                if (std.mem.eql(u8, field.name, candidate.name)) break i;
+            } else unreachable;
+            std.debug.assert(self.holds(values[index], candidate.ty));
+        }
+        names.* = .{ .fields = fields };
+        record.* = .{ .refs = 1, .names = fields, .owned_names = names, .values = values };
+        return .{ .record = record };
+    }
+
     fn successValue(self: *Machine, value: Slot) Error!Slot {
         errdefer self.release(value);
         const result = self.spare_success orelse try self.heap.create(ResultSuccess);
@@ -3509,6 +3678,7 @@ const Machine = struct {
                 .error_variant = failure.errorVariant(),
                 .typed = null,
                 .facets = failure.facets,
+                .cli_stop = failure.cli_stop,
                 .kind = failure.kind,
                 .label = failure.kind_label,
                 .origin = if (failure.typed != null) null else failure.origin,
@@ -3536,6 +3706,8 @@ const Machine = struct {
         var captured: CleanupFailure = .{
             .failure = if (worker) |active_worker|
                 try self.captureWorkerFault(active_worker, primary, identity)
+            else if (primary == .result_failure and primary.result_failure.cli_stop != null)
+                .{ .cli_stop = try CliStop.of(self.arena, primary.result_failure.cli_stop.?, primary.result_failure, rendered.?) }
             else if (primary == .result_failure)
                 .{ .rendered = rendered.? }
             else
@@ -3595,6 +3767,7 @@ const Machine = struct {
             .recovered_variant = captured.error_variant,
             .typed = typed,
             .facets = captured.facets,
+            .cli_stop = captured.cli_stop,
             .kind = captured.kind,
             .kind_label = captured.label,
             .origin = captured.origin,
@@ -4313,45 +4486,7 @@ const Machine = struct {
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
-                .cli_parse => {
-                    const defaults = s[inst.c].record;
-                    const arguments = s[inst.b].list.items.items;
-                    const params = try self.arena.alloc(ir.CliParam, defaults.names.len);
-                    for (defaults.names, params) |field, *param| param.* = .{ .name = field.name, .ty = field.ty, .default_text = "" };
-                    const argv = try self.arena.alloc([]const u8, arguments.len);
-                    for (arguments, argv) |argument, *word| word.* = argument.str.bytes;
-                    var output: std.Io.Writer.Allocating = .init(self.arena);
-                    var errors: std.Io.Writer.Allocating = .init(self.arena);
-                    const parsed = try cli.parseDescriptor(self.arena, params, self.host.source.path, argv, &output.writer, &errors.writer);
-                    switch (parsed) {
-                        .status => |status| {
-                            const usage = try cli.descriptorUsage(self.arena, params, self.host.source.path);
-                            if (status == 0) {
-                                try self.host.out.writeAll(usage);
-                            } else {
-                                const message = errors.written();
-                                const end = std.mem.indexOf(u8, message, "\n\n") orelse message.len;
-                                try self.host.err.print("{s}\n\n{s}", .{ message[0..end], usage });
-                            }
-                            return .{ .halt = status };
-                        },
-                        .values => |values| {
-                            const record = record: {
-                                const value = try self.newRecord(defaults.names, defaults.values);
-                                errdefer self.release(.{ .record = value });
-                                for (values, value.values) |parsed_value, *slot| switch (parsed_value) {
-                                    .missing => {},
-                                    .int => |number| self.store(slot, .{ .int = number }),
-                                    .boolean => |flag| self.store(slot, .{ .boolean = flag }),
-                                    .text => |text| self.store(slot, try self.ownStr(try self.heap.dupe(u8, text))),
-                                    else => unreachable,
-                                };
-                                break :record value;
-                            };
-                            self.store(&s[inst.a], try self.successValue(.{ .record = record }));
-                        },
-                    }
-                },
+                .cli_call => try self.cliCall(s, inst, self.p.slot_types[f.slots.start + inst.a]),
                 .cli_present => s[inst.a] = .{ .boolean = self.cli_values[inst.b] != .missing },
                 .cli_selected => s[inst.a] = .{ .boolean = self.cli_selected == inst.b },
                 .cli_validate => {
@@ -7159,6 +7294,7 @@ const Machine = struct {
         switch (failure) {
             .worker_fault => |fault| return self.reportFailure(w, fault.failure, fault),
             .rendered => |diagnostic| return w.writeAll(diagnostic),
+            .cli_stop => |stop| return w.writeAll(stop.rendered),
             .missing_field => |missing| {
                 try self.reportRuntimeError(w, worker, "missing-field", missing.name, missing.span);
                 span = missing.span;

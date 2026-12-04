@@ -458,10 +458,10 @@ seeds a required case with no runner into the aggregate and must fail.
 `tests/xsh-contract/qualification-results.sh <results.json>` checks retained
 evidence against the exact `HEAD`, compiler identity, execution attestation,
 the exact registry case set, the exact required lane set and executed test
-counts. The root workflow
-`.github/workflows/qualification-macos.yml` runs the required lanes, retains the
-results and logs as a revision-named artifact, and records environment-limited
-verify lanes without claiming platform or production qualification.
+counts. The manually dispatched `.github/workflows/qualification-macos.yml`
+runs the required lanes, retains the results and logs as an artifact, and
+records environment-limited verify lanes without claiming platform or
+production qualification.
 
 The `sys` cases under `tests/xsh-contract/sys` are replayed by
 `./zig build test-unit -Dmodule=sys` and `./zig build test-xsh-contract`;

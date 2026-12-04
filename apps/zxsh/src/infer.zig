@@ -53,6 +53,19 @@ pub const Solver = struct {
         return false;
     }
 
+    pub fn widen(self: *Solver, variable: Type, to: Type) void {
+        var current = variable;
+        while (self.table.desc(current) == .variable) {
+            const id = self.table.desc(current).variable;
+            const next = self.variables.items[id].binding orelse return;
+            if (self.table.desc(next) != .variable) {
+                self.variables.items[id].binding = to;
+                return;
+            }
+            current = next;
+        }
+    }
+
     pub fn occurs(self: *const Solver, variable: Type, t: Type) bool {
         return self.occursAt(variable, t, 0);
     }
@@ -62,7 +75,7 @@ pub const Solver = struct {
         const resolved = self.resolve(t);
         if (variable == resolved) return true;
         return switch (self.table.desc(resolved)) {
-            .list, .nonempty, .result, .optional => |inner| self.occursAt(variable, inner, depth + 1),
+            .list, .nonempty, .set, .result, .optional => |inner| self.occursAt(variable, inner, depth + 1),
             .typed_result => |r| self.occursAt(variable, r.item, depth + 1) or self.occursAt(variable, r.failure, depth + 1),
             .map => |m| self.occursAt(variable, m.key, depth + 1) or self.occursAt(variable, m.value, depth + 1),
             .record => |fields| for (fields) |field| {
@@ -109,6 +122,7 @@ pub const Solver = struct {
         if (std.meta.activeTag(ad) == std.meta.activeTag(bd)) {
             switch (ad) {
                 .list => |inner| return self.unifyAt(inner, bd.list, span, depth + 1),
+                .set => |inner| return self.unifyAt(inner, bd.set, span, depth + 1),
                 .nonempty => |inner| return self.unifyAt(inner, bd.nonempty, span, depth + 1),
                 .result => |inner| return self.unifyAt(inner, bd.result, span, depth + 1),
                 .typed_result => |result| {
@@ -165,7 +179,7 @@ pub const Solver = struct {
             .variable => {
                 if (std.mem.indexOfScalar(Type, variables.items, resolved) == null) try variables.append(self.arena, resolved);
             },
-            .list, .nonempty, .result, .optional => |inner| try self.collectAt(inner, variables, depth + 1),
+            .list, .nonempty, .set, .result, .optional => |inner| try self.collectAt(inner, variables, depth + 1),
             .typed_result => |r| {
                 try self.collectAt(r.item, variables, depth + 1);
                 try self.collectAt(r.failure, variables, depth + 1);
@@ -224,7 +238,7 @@ pub const Solver = struct {
         if (resolved == .unit) return value_position;
         if (variables.len == 0 and !self.table.isOpen(resolved)) return self.table.containsUnitData(resolved);
         return switch (self.table.desc(resolved)) {
-            .list, .nonempty, .optional => |inner| self.needsUnitDataAt(inner, variables, replacements, true, depth + 1),
+            .list, .nonempty, .set, .optional => |inner| self.needsUnitDataAt(inner, variables, replacements, true, depth + 1),
             .result => |inner| self.needsUnitDataAt(inner, variables, replacements, false, depth + 1),
             .typed_result => |r| self.needsUnitDataAt(r.item, variables, replacements, false, depth + 1),
             .map => |m| self.needsUnitDataAt(m.key, variables, replacements, true, depth + 1) or self.needsUnitDataAt(m.value, variables, replacements, true, depth + 1),
@@ -252,7 +266,7 @@ pub const Solver = struct {
                 if (self.table.isOpen(inner) and (item == .null or self.table.desc(item) == .optional)) break :blk true;
                 break :blk self.needsNestedOptionalAt(item, variables, replacements, depth + 1);
             },
-            .list, .nonempty, .result => |inner| self.needsNestedOptionalAt(inner, variables, replacements, depth + 1),
+            .list, .nonempty, .set, .result => |inner| self.needsNestedOptionalAt(inner, variables, replacements, depth + 1),
             .typed_result => |r| self.needsNestedOptionalAt(r.item, variables, replacements, depth + 1),
             .map => |m| self.needsNestedOptionalAt(m.key, variables, replacements, depth + 1) or self.needsNestedOptionalAt(m.value, variables, replacements, depth + 1),
             .record => |fields| for (fields) |field| {
@@ -283,6 +297,7 @@ pub const Solver = struct {
         const desc = self.table.desc(resolved);
         return switch (desc) {
             .list => |inner| try self.table.list(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
+            .set => |inner| try self.table.set(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
             .nonempty => |inner| try self.table.nonempty(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
             .stream => |inner| try self.table.stream(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
             .result => |inner| try self.table.result(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),

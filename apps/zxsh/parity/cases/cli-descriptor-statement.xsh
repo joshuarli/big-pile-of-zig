@@ -1,0 +1,1 @@
+cli.parse([], {verbose: "Bool"})?

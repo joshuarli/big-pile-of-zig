@@ -18,8 +18,9 @@ files. Cross-compilation may require the target sysroot.
 
 ## Verification
 
-CI checks that the archive digests in the lock match `toolchain/SHA256SUMS`
-and verifies all three checked-in archives. The launcher verifies the
+`make verify-toolchain` checks that the archive digests in the lock match
+`toolchain/SHA256SUMS` and verifies all three checked-in archives; the macOS
+qualification workflow runs it. The launcher verifies the
 selected archive on every invocation. It keys the local extraction by host
 and archive digest, verifies the file tree before publishing it, and verifies
 that tree again on reuse. The producer publishes a checksum manifest for these

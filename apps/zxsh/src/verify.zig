@@ -18,6 +18,7 @@
 //! table is bounds-checked before anything indexes it.
 
 const std = @import("std");
+const cli_schema = @import("cli_schema.zig");
 const cli_form = @import("cli_form.zig");
 const ir = @import("ir.zig");
 
@@ -1710,11 +1711,32 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const want = if (inst.op == .cli_present) ir.Type.bool else params[inst.b].ty;
             if (!s.is(inst.a, want)) return "bad cli destination";
         },
-        .cli_parse => {
-            const result = s.typeOf(inst.a) orelse return "bad cli parse";
+        .cli_call => {
+            const operation = std.enums.fromInt(cli_schema.Operation, inst.c) orelse return "bad cli operation";
+            const args = operands(p, inst.b) orelse return "bad cli operands";
+            if (args.len != cli_schema.Operation.max_parameters) return "bad cli operands";
+            if (!s.list(args[0]) or s.item(args[0]) != .str) return "bad cli argv";
+            if (!cliSchemaSlot(s, args[1])) return "bad cli descriptor";
+            switch (operation) {
+                .parse, .applet => if ((args[2] != ir.none and !s.is(args[2], .str)) or args[3] != ir.none) return "bad cli command",
+                .parse_full => if ((args[2] != ir.none and !cliSchemaSlot(s, args[2])) or (args[3] != ir.none and !s.is(args[3], .str))) return "bad cli full operands",
+                .commands => if ((args[2] != ir.none and !s.is(args[2], .str)) or (args[3] != ir.none and (args[2] == ir.none or !cliSchemaSlot(s, args[3])))) return "bad cli command operands",
+            }
+            const result = s.typeOf(inst.a) orelse return "bad cli result";
             const descriptor = s.table().desc(result);
-            if (descriptor != .result or !s.table().isRecord(descriptor.result) or !s.is(inst.c, descriptor.result) or !s.list(inst.b) or s.item(inst.b) != .str) return "bad cli parse";
-            for (s.table().desc(descriptor.result).record) |field| if (field.ty != .int and field.ty != .str and field.ty != .bool) return "bad cli parse";
+            if (descriptor != .result) return "bad cli result";
+            var values = descriptor.result;
+            if (operation == .parse_full) {
+                if (!s.table().isRecord(values)) return "bad cli full result";
+                const fields = s.table().desc(values).record;
+                if (fields.len != 3 or !std.mem.eql(u8, fields[0].name, "sources") or fields[0].ty != .erased_record or !std.mem.eql(u8, fields[1].name, "values") or
+                    !std.mem.eql(u8, fields[2].name, "warnings") or s.table().desc(fields[2].ty) != .list or s.table().desc(fields[2].ty).list != .str) return "bad cli full result";
+                values = fields[1].ty;
+            }
+            if (values != .erased_record) {
+                if (!s.table().isRecord(values)) return "bad cli values";
+                for (s.table().desc(values).record) |field| if (!cliFieldType(s.table(), field.ty)) return "bad cli value field";
+            }
         },
         .cli_selected => if (f.kind != .entry or inst.b >= p.cli_entries.len or !s.is(inst.a, .bool)) return "bad cli selection",
         .cli_validate => {
@@ -1864,6 +1886,23 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
     return null;
 }
 
+fn cliSchemaSlot(s: anytype, slot: u32) bool {
+    const ty = s.typeOf(slot) orelse return false;
+    return ty == .erased_record or s.table().isRecord(ty);
+}
+
+fn cliFieldType(table: ir.types.View, ty: ir.Type) bool {
+    var scalar = ty;
+    if (!scalar.isScalar() and scalar != .any) scalar = switch (table.desc(scalar)) {
+        .list, .optional => |inner| inner,
+        else => return false,
+    };
+    return switch (scalar) {
+        .str, .int, .uint, .bool, .path, .duration, .any => true,
+        else => false,
+    };
+}
+
 /// Whether `f` may access global `g`. The entry function accesses globals
 /// in program order and captures none.
 fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
@@ -1877,7 +1916,14 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
         .scope_enter => if (inst.d == ir.none) &.{} else blk: { buffer[0] = inst.d; break :blk buffer[0..1]; },
-        .cli_parse => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
+        .cli_call => blk: {
+            var len: usize = 0;
+            for (operands(p, inst.b).?) |slot| if (slot != ir.none) {
+                buffer[len] = slot;
+                len += 1;
+            };
+            break :blk buffer[0..len];
+        },
         .slice => blk: {
             buffer[0] = inst.b;
             var len: usize = 1;
@@ -2139,7 +2185,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_error_kind, .cli_parse, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
+        .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,

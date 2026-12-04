@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 161
+Next: 164
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -165,14 +165,14 @@ Next: 161
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-157 · P2 · Checker reads a corrupt union tag for an exported unresolved generic value
+### BPOZ-161 · P2 · Optional generic field accepted in string interpolation that Rust rejects
 
 - **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig checkArgTypeAt (reached from checkCall -> checkCallParameter); apps/zxsh/parity/cases/export-unresolved-value.xsh; tests/xsh/typing-imported-pure.xsh::test_exported_value_with_an_unresolved_type_is_rejected_in_its_module
-- **Problem:** At -Doptimize=ReleaseSafe, `export pure keep(value) { value }` followed by `export let value = keep([])` panics with `switch on corrupt value` inside checkArgTypeAt instead of reporting check.local-inference. origin/main 54786e16 panics at check.zig unparen (e.kind); campaign/dec3-filesystem-observation 29f27379 panics at types.zig item (desc(t)). Debug and ReleaseFast both print Rust's diagnostic, so the checker depends on undefined memory and its result is luck. ReleaseSafe zxsh-parity loses the native test above and differs on local/export-unresolved-value-method. Wrong results in ReleaseFast are unproven.
-- **Recommendation:** Find the uninitialized or dangling value read on this path (for example a stale Type or *ast.Expr from a module export or splice table), initialize or own it, and add the case to the ReleaseSafe app suite so the safety check guards it.
+- **Where:** apps/zxsh/src/check.zig display checks for interpolated optional values; generic record instantiation
+- **Problem:** `type Box[T] = {value: T?}` then `let a: Box[Int?] = {value: null}` then `print ${a.value ?? 4}`: Rust XSH 389b6ab57 rejects with check.display-conversion, zxsh accepts and prints 4. Found by the generic constructor lane; it probably predates that lane.
+- **Recommendation:** Make the display check see the declared field type T? substituted with Int? (a nested optional) the way Rust does, add the program as a paired parity case, and confirm the native ratchet holds.
 - **Fix with:** root-cause
-- **Effort:** M
+- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
@@ -195,8 +195,8 @@ Next: 161
 ### BPOZ-18 · P3 · Documentation covers four packages with placeholder source URLs
 
 - **Area:** Docs
-- **Where:** build.zig:123-141; docs/consumer-export.md
-- **Problem:** The docs step registers stdx, aho-corasick, bencode and http with https://example.invalid source URLs and the rev label integration. It does not document the 24 exported packages or point at their real source locations.
+- **Where:** build.zig:279-297; docs/consumer-export.md
+- **Problem:** The docs step registers stdx, aho-corasick, bencode and http with https://example.invalid source URLs and the rev label integration. It does not document the other exported packages (docs/consumer-export.md counts 48) or point at their real source locations.
 - **Recommendation:** Register the exported packages with stable repository URLs and rev labels, update the measured acquisition figures after the export correctness work, and keep docs/consumer-export.md aligned with the generated set.
 - **Fix with:** none
 - **Effort:** M
@@ -262,5 +262,23 @@ Next: 161
 - **Problem:** Unproven. promoteStreamCleanup moves a stream's cleanup to the frame base, shifting entries under a try block's saved absolute cleanup_base. Hand-written IR with result_ok(stream) inside a try could make recovery run an outer cleanup early. The checker only emits Ok(stream) in return or tail position, so source programs cannot reach it, but the verifier is meant to reject malformed IR on its own.
 - **Recommendation:** Write a hand-IR verifier test with result_ok(stream) inside a try; if it verifies and misorders cleanup, restrict the rule to return or tail position.
 - **Fix with:** none
+- **Effort:** S
+
+### BPOZ-162 · P3 · Proc values with an implicit Unit completion are refused where a Result callable is expected
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig liftClosedCallable; apps/zxsh/src/lower.zig field_closed_call; docs/snippets/spec/66-callable-types.xsh
+- **Problem:** A proc without a declared return type completes with Result[Unit] in Rust, so `debug_build` fits `type Builder = proc(root: Path) [fs, process, error] -> Result[Unit]`. zxsh refuses this shape as unsupported (commit ca8d23a6) because a call through the closed callable value would return bare Unit at runtime.
+- **Recommendation:** Lower calls through such values to wrap the Unit completion in Ok the way callback applications already do (check.zig has_checked_unit_completion), then accept the shape and add 66-callable-types.xsh variants as paired cases.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-163 · P3 · Confirm and file suspected Rust XSH defects found during Z2 lanes
+
+- **Area:** XSH campaign Z2
+- **Where:** laputa-systems/xsh at the default-branch tip (oracle pin 389b6ab57)
+- **Problem:** Unconfirmed at the XSH tip and unfiled. (1) `let opts = cli.applet(["-a", "x", "-b"], {a: {form: "-a V", repeated: true}, b: {form: "-b", default: false, conflicts: "a"}})?` then `let values: List[Str] = opts.a` exits 3 with `expected List[Str], found Null`. (2) `type Box[T] = {value: T}`, `const n = 3`, `const a = Box(value: n)` is rejected with check.const. (3) Less certain: `type Marker[T] = {name: Str}` with `proc f(m: Marker[Int] = Marker(name: "d"))` is rejected with check.constructor-inference. (4) Printing an Any value reports check.dynamic-boundary in Rust where zxsh reports check.display-conversion; decide which is intended.
+- **Recommendation:** Reproduce each at the XSH default-branch tip; file the ones that still fail in laputa-systems/xsh with the bug-report skill and record the issue numbers in the roadmap.
+- **Fix with:** bug-report
 - **Effort:** S
 

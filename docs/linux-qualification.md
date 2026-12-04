@@ -35,8 +35,7 @@ collapsed: a cross-compiled binary or a skipped capability case is not an
 executed native test, and an emulated Rosetta run that kills every compiler
 invocation records `unavailable`, not `pass`. `verify-linux-container.sh`
 reclassifies a `linux/amd64 native` request on an Apple Silicon host as
-emulated. Native x86_64 coverage needs a real x86_64 host and was not available
-for this revision.
+emulated. Native x86_64 coverage comes from the x86_64 CI runner.
 
 ## Required profiles
 
@@ -87,32 +86,14 @@ checkout with a real `.git` directory, because `verify` and the gates record
 HEAD. A linked worktree's `.git` file is not valid inside the container; clone
 the branch into lane scratch first. Scratch stays under `.work/tmp`.
 
-## Workflow shape for the integrator
+## Continuous integration
 
-This lane does not edit `.github/workflows/**`. The root workflow needed to
-retain evidence tied to the exact integrated revision has this shape:
-
-1. On `push` to `main` and on pull requests, check out the repository with full
-   history (`fetch-depth: 0`) so the revision and compiler identity can be
-   recorded.
-2. Add a native `linux/amd64` job on a real x86_64 runner. Check out, run
-   `VERIFY_EXECUTION=native ./scripts/gate-linux.sh all` with the host
-   prerequisites (`git`, `python3`, `jaq`, `ripgrep`, `unshare`, `ip`, `tar`,
-   `openssh-server`), and upload `zig-out/linux-qualification/` as an artifact
-   named with the commit SHA.
-3. Add a native `linux/arm64` job (or a self-hosted arm64 runner), using the
-   digest-pinned container path:
-   `./scripts/verify-linux-container.sh arm64 native "$GITHUB_WORKSPACE" out qualify`;
-   upload `out/linux-qualification/`.
-4. Add a macOS arm64 job that runs `VERIFY_EXECUTION=native ./zig build verify`
-   and uploads `zig-out/verify/`. Do not mark it green on manually printed PASS
-   lines; require the structured record and its lane counts.
-5. On Apple Silicon, do not schedule a `linux/amd64` lane in this workflow. If
-   one is scheduled elsewhere, pass `emulated`; the helper records unavailable
-   instead of a false pass.
-6. Require the artifacts' `revision` to equal `${{ github.sha }}` and the
-   artifact's compiler/target to match the pinned bundle before a job can be
-   considered qualifying evidence.
+`.github/workflows/ci.yml` runs `make test-ci` on native x86_64 and arm64
+runners. That target runs `verify-linux-container.sh <arch> native "$(pwd)"
+qualification-out qualify`. `tests/gates/linux/check-record.sh` then requires
+the record's revision to equal `${{ github.sha }}`, its compiler to be 0.17.1,
+and at least one profile to have executed. The job uploads `qualification-out/linux-qualification/` as
+`qualification-linux-<arch>-<sha>`.
 
 ## Known gaps on Linux
 
@@ -132,10 +113,9 @@ retain evidence tied to the exact integrated revision has this shape:
 - The HTTP fuzz mutation lane can report a model mismatch and still exit zero
   (BPOZ-21). This lane records the corpus lane's own exit status; the mutation
   defect remains a separate open finding.
-- Native linux/x86_64 is deferred by the owner until a real x86_64 Linux host
-  is available. Rosetta kills every compiler invocation on this Apple Silicon
-  host, so an emulated run is recorded as eight `unavailable` profiles with
-  zero executed lanes, never as a pass.
+- Rosetta kills every compiler invocation on an Apple Silicon host, so an
+  emulated linux/amd64 run records eight `unavailable` profiles with zero
+  executed lanes, never a pass. Native x86_64 runs in CI.
 
 ## Recorded evidence
 
@@ -159,6 +139,5 @@ failure from the net admission race and a sparse-copy mismatch, and an `M3`
 four are fixed; none is removed from coverage.
 
 Emulated `linux/amd64` on the same host records eight `unavailable` profiles
-with zero compiler invocations; it is not a pass and native x86_64 remains
-deferred. Artifacts are not committed; `results.json` must match the revision
+with zero compiler invocations; it is not a pass. Artifacts are not committed; `results.json` must match the revision
 it claims.

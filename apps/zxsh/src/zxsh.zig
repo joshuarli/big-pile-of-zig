@@ -102,18 +102,21 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
         for (modules) |module| for (module.program.stmts) |stmt| {
-            if (stmt.kind != .let) continue;
-            const value = stmt.kind.let.value;
-            const literal = switch (value.kind) {
-                .int, .uint, .float, .duration, .regex, .string, .path, .bytes, .boolean, .null => true,
-                else => false,
-            };
-            if (!literal) try diags.add(.{ .code = "zxsh.unsupported", .message = "this dynamic module initializer is not supported by zxsh yet", .span = value.span, .label = "unsupported" });
+            if (stmt.kind != .let or literalInitializer(stmt.kind.let.value) or aliasCandidate(stmt.kind.let.value)) continue;
+            try unsupportedInitializer(&diags, stmt.kind.let.value);
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
     var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags);
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+    if (purpose == .module) {
+        for (modules) |module| for (module.program.stmts) |stmt| {
+            if (stmt.kind != .let or literalInitializer(stmt.kind.let.value)) continue;
+            const bound = facts.bindings.get(stmt) orelse null;
+            if (bound == null or bound.? != .callable) try unsupportedInitializer(&diags, stmt.kind.let.value);
+        };
+        if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+    }
     if (purpose == .module) facts.main = null;
     const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -127,6 +130,23 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         },
     }
     return .{ .program = .{ .source = source, .ir = lowered } };
+}
+
+/// A dynamic module runs no initializer code: its bindings are literals or
+/// aliases of functions, which the checker resolves without a slot.
+fn literalInitializer(value: *const ast.Expr) bool {
+    return switch (value.kind) {
+        .int, .uint, .float, .duration, .regex, .string, .path, .bytes, .boolean, .null => true,
+        else => false,
+    };
+}
+
+fn aliasCandidate(value: *const ast.Expr) bool {
+    return value.kind == .name or value.kind == .field;
+}
+
+fn unsupportedInitializer(diags: *diag.List, value: *const ast.Expr) error{OutOfMemory}!void {
+    try diags.add(.{ .code = "zxsh.unsupported", .message = "this dynamic module initializer is not supported by zxsh yet", .span = value.span, .label = "unsupported" });
 }
 
 fn testTopLevelAllowed(stmt: *const ast.Stmt) bool {
