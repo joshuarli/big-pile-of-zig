@@ -8384,10 +8384,6 @@ const Checker = struct {
                 .index => |index| blk: {
                     const descriptor = self.facts.table.desc(current);
                     if (descriptor == .map) {
-                        if (op != .set) {
-                            try self.unsupported(part.span, "compound map assignment");
-                            return .poison;
-                        }
                         const actual_key = try self.checkExpr(index.index);
                         if (descriptor.map.key == .uint and actual_key == .int) {
                             try self.unsupported(index.index.span, "a UInt map assignment key");
@@ -10709,6 +10705,10 @@ const Checker = struct {
                     if (want) |map| {
                         if (pair.value.kind == .list or pair.value.kind == .map or pair.value.kind == .record) self.list_expected = map.value;
                     }
+                    if (want != null and want.?.value == .uint and unparen(pair.value).kind == .int) {
+                        try self.unsupported(pair.value.span, "an Int literal as a UInt map value");
+                        return .poison;
+                    }
                     actual_value = try self.checkExprExpected(pair.value, if (want) |map| map.value else null);
                     break :blk pair.span;
                 },
@@ -10720,6 +10720,10 @@ const Checker = struct {
                     }
                     if (want) |map| {
                         if (field.value.kind == .list or field.value.kind == .map or field.value.kind == .record) self.list_expected = map.value;
+                    }
+                    if (want != null and want.?.value == .uint and unparen(field.value).kind == .int) {
+                        try self.unsupported(field.value.span, "an Int literal as a UInt map value");
+                        return .poison;
                     }
                     actual_value = try self.checkExprExpected(field.value, if (want) |map| map.value else null);
                     break :blk field.span;
@@ -16284,6 +16288,10 @@ const Checker = struct {
                 if (map.key == .path and std.mem.indexOfScalar(u8, field.name, 0) != null) {
                     const message = "a Path cannot contain NUL, so this label cannot be a Path key";
                     try self.err("check.type-mismatch", message, field.span, message);
+                }
+                if (map.value == .uint and unparen(field.value).kind == .int) {
+                    try self.unsupported(field.value.span, "an Int literal as a UInt map value");
+                    continue;
                 }
                 const actual = try self.checkArgTypeAt(field.value, map.value, .expression, field.span);
                 if (actual == .unit or (actual == .null and !view.isOptional(map.value))) try self.unsupported(field.value.span, "this type");

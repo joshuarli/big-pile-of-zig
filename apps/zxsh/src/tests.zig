@@ -148,6 +148,31 @@ test "as Int on a value that is not Str is named as unsupported" {
     }
 }
 
+test "compound map assignment updates present keys and fails on a missing key" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\var m: Map[Str] = {a: "x"}
+        \\m["a"] += "y"
+        \\var l: Map[List[Int]] = {a: [1]}
+        \\l["a"] += [2]
+        \\var n: Map[Int] = {a: 7}
+        \\n["a"] *= 3
+        \\n["a"] /= 2
+        \\n["a"] %= 4
+        \\assert m["a"] == "xy"
+        \\assert l["a"] == [1, 2]
+        \\assert n["a"] == 2
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const missing = try runCounted(arena, "var values: Map[Int, Int] = {}\nvalues[5] += 1\n", &.{});
+    try testing.expectEqual(@as(u8, 3), missing.status);
+    try testing.expectEqual(@as(u64, 0), missing.stats.live_bytes);
+}
+
 test "inferred division and subtraction retain their operand domains" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

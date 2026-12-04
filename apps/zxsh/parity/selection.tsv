@@ -2501,3 +2501,5 @@ local/map-literal-record-variable-reject	local:cases/map-literal-record-variable
 local/map-literal-path-keys	local:cases/map-literal-path-keys.xsh	[]
 local/map-literal-uint-key	local:cases/map-literal-uint-key.xsh	[]
 local/map-literal-uint-key-reject	local:cases/map-literal-uint-key-reject.xsh	[]
+local/map-compound-operators	local:cases/map-compound-operators.xsh	[]
+local/map-compound-missing	local:cases/map-compound-missing.xsh	[]
