@@ -3968,10 +3968,7 @@ const Checker = struct {
         } else {
             self.specialized_schema = null;
             ty = try self.resolveType(value);
-            if (value.args.len != 0 and self.facts.table.view().isRecord(ty)) schema = self.specialized_schema;
-            if (value.args.len == 0 and value.module == null and !value.optional and self.facts.table.view().isRecord(ty)) {
-                if (self.module_types[self.module].get(value.name)) |target| schema = self.type_decls.items[target].schema;
-            }
+            if (self.facts.table.view().isRecord(ty)) schema = self.aliasedSchema(value);
         }
         const done = &self.type_decls.items[index];
         if (self.cycle_seen) {
@@ -3999,6 +3996,13 @@ const Checker = struct {
         done.ty = ty;
         done.schema = schema;
         return ty;
+    }
+
+    fn aliasedSchema(self: *Checker, value: *const ast.TypeExpr) ?[]const SchemaField {
+        if (value.args.len != 0) return self.specialized_schema;
+        if (value.module != null or value.optional) return null;
+        const target = self.module_types[self.module].get(value.name) orelse return null;
+        return self.type_decls.items[target].schema;
     }
 
     fn resolveUnion(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
@@ -4234,10 +4238,15 @@ const Checker = struct {
             self.type_decls.items[index].state = .pending;
         }
         const fields = syntax.value.record orelse {
+            if (syntax.value.variants != null or syntax.value.error_variants.len != 0 or syntax.value.module_contract != null) return self.unsupportedType(syntax.value, "this generic type alias");
+            if (syntax.value.optional) {
+                const base = try self.resolveBaseType(syntax.value);
+                if (self.facts.table.view().isOptional(base)) return self.unsupportedType(syntax.value, "an alias nesting an optional in an optional");
+            }
             self.specialized_schema = null;
             const ty = try self.resolveType(syntax.value);
             if (ty == .poison) return .poison;
-            if (!self.facts.table.view().isRecord(ty) or self.specialized_schema == null) return self.unsupportedType(syntax.value, "this generic type alias");
+            self.specialized_schema = if (self.facts.table.view().isRecord(ty)) self.aliasedSchema(syntax.value) else null;
             return ty;
         };
         var typed: std.ArrayList(types.Field) = .empty;

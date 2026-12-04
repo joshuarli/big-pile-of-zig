@@ -2258,6 +2258,32 @@ test "unanchored map defaults preserve shadow and arity refusals" {
     }
 }
 
+test "generic aliases of non-record types keep their applied types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\error Trouble = Missing(reason: Str)
+        \\type Outcome[T] = Result[T, Trouble]
+        \\type Items[T] = List[T]
+        \\nominal type Brand = {value: Int}
+        \\type Tagged[T] = Brand
+        \\pure inferred() -> Outcome[Int] { Err(.Missing("inferred")) }
+        \\let words: Items[Str] = ["x", "y"]
+        \\let tag: Tagged[Str] = Brand(value: 4)
+        \\let again: Tagged[Int] = tag
+        \\match inferred() { Err(Trouble.Missing {reason}) => print $reason; else => print "unexpected" }
+        \\print ${words.len() + again.value}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("inferred\n6\n", ran.stdout);
+}
+
+test "a generic alias cannot silently flatten nested optionals" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    try expectRefusedSource(arena_state.allocator(), "type Maybe[T] = T?\nlet a: Maybe[Int?] = 4\n");
+}
+
 test "generic constructors refuse unsupported contextual relationships" {
     const cases = [_][]const u8{
         "type Inner[T] = {value: T?}\ntype Outer[T] = {inner: Inner[T], anchor: T}\nlet x = Outer(inner: Inner(value: null), anchor: 7)\n",
