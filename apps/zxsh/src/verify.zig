@@ -756,6 +756,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const item = switch (s.table().desc(t)) { .result => |v| v, .typed_result => |v| v.item, else => return "bad result destination" };
             if (item == .unit) {
                 if (inst.b != ir.none) return "bad result success";
+            } else if (s.table().desc(item) == .stream) {
+                if (!s.is(inst.b, item) or f.kind != .proc or inst.span == ir.none or inst.span >= p.spans.len) return "bad result stream success";
             } else if (!s.flows(inst.b, item)) return "bad result success";
         },
         .result_fail => {

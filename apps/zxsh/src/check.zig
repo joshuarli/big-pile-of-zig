@@ -1192,6 +1192,7 @@ const Checker = struct {
     type_decls: std.ArrayList(TypeDecl) = .empty,
     type_parameters: []const []const u8 = &.{},
     resolving_stream_signature: bool = false,
+    stream_result_iterator: ?u32 = null,
     signature_stream_span: ?Span = null,
     generic_declaration_span: ?Span = null,
     type_arguments: []const Type = &.{},
@@ -4719,7 +4720,11 @@ const Checker = struct {
     fn supportsStreamSignature(self: *Checker, info: FuncInfo) bool {
         const decl = info.decl;
         if (decl.exported or decl.cli or (decl.kind != .proc and decl.kind != .stream)) return false;
-        if (self.typeContainsStream(info.ret, 0)) return false;
+        if (self.typeContainsStream(info.ret, 0)) {
+            const result = self.facts.table.desc(info.ret);
+            if (decl.kind != .proc or result != .typed_result or self.facts.table.desc(result.typed_result.item) != .stream or
+                !self.facts.table.view().isStreamItem(self.facts.table.desc(result.typed_result.item).stream)) return false;
+        }
         if (info.stream_item) |item| if (self.typeContainsStream(item, 0)) return false;
         const view = self.facts.table.view();
         for (info.params, decl.params) |ty, param| {
@@ -6435,7 +6440,7 @@ const Checker = struct {
             if (match.error_binding) |binding| {
                 const failure_type = switch (descriptor) {
                     .result => try self.facts.table.errorValue(self.arena),
-                    .typed_result => |result| if (result.failure == .str or isAssertionFamily(self.facts.table.view(), result.failure)) result.failure else return self.unsupported(binding.span, "binding this typed failure"),
+                    .typed_result => |result| if (result.failure == .str or self.facts.table.desc(result.failure) == .error_family) result.failure else return self.unsupported(binding.span, "binding this typed failure"),
                     .variable => (try self.inferProjection(result_type, match.value.span, .{ .result_part = .failure })) orelse unreachable,
                     else => unreachable,
                 };
@@ -8949,6 +8954,9 @@ const Checker = struct {
                     if (family.variants.len == 1 and family.variants[0].implicit_message) {
                         if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
                     }
+                    if (family.variants.len == 1) for (family.variants[0].fields) |field| {
+                        if (std.mem.eql(u8, field.name, f.name)) return field.ty;
+                    };
                     return self.unsupportedTypeExpr(e, "this nominal Error field");
                 }
                 if (view.desc(target) == .failure) {
@@ -14609,7 +14617,12 @@ const Checker = struct {
                 return .int;
             }
         }
-        const ty = try self.checkExpr(iterable);
+        const ty = value: {
+            const saved_stream_iterator = self.stream_result_iterator;
+            defer self.stream_result_iterator = saved_stream_iterator;
+            self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and expression.kind == .call) expression.id else null;
+            break :value try self.checkExpr(iterable);
+        };
         if (self.ctx.kind == .pure and expression.kind == .method and std.mem.eql(u8, expression.kind.method.name, "lines")) {
             const desc = self.facts.table.desc(ty);
             if (desc == .result and self.facts.table.desc(desc.result) == .stream) {
@@ -14623,6 +14636,15 @@ const Checker = struct {
             return item;
         }
         if (self.isList(ty)) return self.itemOf(ty);
+        if (stmt != null and !stmt.?.kind.@"for".pipeline and expression.kind == .call) {
+            const desc = self.facts.table.desc(ty);
+            const item = switch (desc) { .result => |value| value, .typed_result => |value| value.item, else => .poison };
+            if (self.facts.table.desc(item) == .stream) {
+                _ = try self.checkPropagationType(ty, iterable.span);
+                try self.facts.expression_stream_loops.put(self.arena, stmt.?, try self.facts.table.optional(self.arena, self.facts.table.desc(item).stream));
+                return self.facts.table.desc(item).stream;
+            }
+        }
         if (stmt != null and !stmt.?.kind.@"for".pipeline) {
             const scalar = switch (self.facts.table.desc(ty)) {
                 .result => |item| item,
@@ -14869,6 +14891,26 @@ const Checker = struct {
             if (cause_desc != .failure and cause_desc != .error_family) return self.unsupportedTypeExpr(e, "this error cause");
             self.facts.builtins[e.id] = .result_error;
             return wanted;
+        }
+        if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len == 1 and self.ctx.kind == .proc and !self.ctx.in_defer and !self.ctx.in_default) {
+            const enclosing = self.facts.table.desc(self.ctx.ret);
+            if (enclosing == .typed_result and self.facts.table.desc(enclosing.typed_result.item) == .stream) {
+                const function = self.facts.funcs[self.ctx.func.?].decl;
+                if (!streamResultTail(function.body, e.id, true, 0)) {
+                    try self.unsupported(e.span, "storing a fallible stream before return");
+                    return .poison;
+                }
+                if (self.namedStreamProducer(call.args[0])) |index| {
+                    const stream = (try self.checkNamedStream(index, call.args[0], .value_pipeline)) orelse return .poison;
+                    try self.mismatch(call.args[0].span, enclosing.typed_result.item, stream.cursor);
+                    self.facts.types[call.args[0].id] = stream.cursor;
+                    try self.facts.pipeline_stream_arguments.put(self.arena, call.args[0].id, stream);
+                    self.facts.builtins[e.id] = .result_ok;
+                    return self.ctx.ret;
+                }
+                try self.unsupported(call.args[0].span, "returning a stream without a fresh producer");
+                return .poison;
+            }
         }
         if (wanted_desc == .typed_result and
             (result_expected != null or !std.mem.eql(u8, call.callee, "Ok")) and
@@ -16044,6 +16086,11 @@ const Checker = struct {
                 if (missing) try self.unsupported(e.span, "forward inference with an unavailable declaration-scope name");
                 info = self.facts.funcs[index];
             }
+        }
+        const return_desc = self.facts.table.desc(info.ret);
+        if (return_desc == .typed_result and self.facts.table.desc(return_desc.typed_result.item) == .stream and self.stream_result_iterator != e.id) {
+            try self.unsupported(e.span, "using a fallible stream outside direct iteration");
+            return .poison;
         }
         if (info.signature == .pending or info.signature == .active) {
             if (info.signature == .active and self.ctx.in_default and contract == null) {
@@ -18946,6 +18993,32 @@ fn freshTextErr(expression: *const ast.Expr) bool {
     const call = value.kind.call;
     return call.named.len == 0 and call.args.len == 1 and std.mem.eql(u8, call.callee, "Err") and
         (unparen(call.args[0]).kind == .string or unparen(call.args[0]).kind == .fstring);
+}
+
+fn streamResultTail(block: *const ast.Block, id: u32, tail: bool, depth: usize) bool {
+    if (depth >= 64) return false;
+    for (block.stmts, 0..) |stmt, i| {
+        const last = tail and i + 1 == block.stmts.len;
+        switch (stmt.kind) {
+            .@"return" => |value| if (value) |expression| {
+                if (unparen(expression).id == id) return true;
+            },
+            .expr => |expression| if (last) {
+                const value = unparen(expression);
+                if (value.id == id) return true;
+                if (value.kind == .if_expr and (streamResultTail(value.kind.if_expr.then, id, true, depth + 1) or streamResultTail(value.kind.if_expr.otherwise, id, true, depth + 1))) return true;
+            },
+            .@"if" => |branch| {
+                if (streamResultTail(branch.then, id, last, depth + 1)) return true;
+                if (branch.otherwise) |other| switch (other) {
+                    .block => |nested| if (streamResultTail(nested, id, last, depth + 1)) return true,
+                    .@"if" => {},
+                };
+            },
+            else => {},
+        }
+    }
+    return false;
 }
 
 fn resultTail(block: *const ast.Block, callee: []const u8) ?*const ast.Expr {

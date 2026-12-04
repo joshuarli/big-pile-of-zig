@@ -946,6 +946,25 @@ test "the verifier checks map values and nonempty comprehension conversions" {
     try expectRejected(arena, bad_conversion.program(), "bad list_nonempty");
 }
 
+test "the verifier checks returned stream construction" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\error SourceFailure = Missing(message: Str) : NotFound
+        \\stream input() -> Stream[Int] { yield 1 }
+        \\proc source() -> Result[Stream[Int], SourceFailure] { Ok(input()) }
+        \\proc copy(value) [error] { [value for item in source()] }
+        \\let values = copy(1)
+    );
+    var m = try Mutable.init(arena, p);
+    const constructor = for (m.code, 0..) |inst, i| {
+        if (inst.op == .result_ok and inst.span != ir.none) break i;
+    } else return error.TestUnexpectedResult;
+    m.code[constructor].span = ir.none;
+    try expectRejected(arena, m.program(), "bad result stream success");
+}
+
 test "the verifier rejects a set operation with different input or output domains" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -4387,6 +4406,70 @@ test "allocation failure releases map values and comprehension output" {
     const p = try zxsh.prepare(arena_state.allocator(), "comprehension.xsh", source, .run);
     try testing.expect(p == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "allocation failure preserves returned stream ownership" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\error SourceFailure = Missing(message: Str) : NotFound
+        \\var closed = 0
+        \\stream input() [error] -> Stream[Int] { defer { closed += 1 }; yield 1; yield 2 }
+        \\proc source(fail: Bool) [error] -> Result[Stream[Int], SourceFailure] {
+        \\  if fail { Err(.Missing(message: "missing")) } else { Ok(input()) }
+        \\}
+        \\proc copy(value, fail: Bool) [error] { [value + item for item in source(fail)] }
+        \\let missing = copy(3, true)
+        \\match missing { Err(problem) => assert problem.message == "missing"; Ok(_) => assert false }
+        \\let items = copy(3, false)?
+        \\assert items == [4, 5]
+        \\assert closed == 1
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "stream-result.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+    const fault = try zxsh.prepare(arena_state.allocator(), "stream-fault.xsh",
+        \\error SourceFailure = Missing(message: Str) : NotFound
+        \\var closed = 0
+        \\stream input() [error] -> Stream[Int] { defer { closed += 1 }; yield 1; yield 2 }
+        \\proc source() [error] -> Result[Stream[Int], SourceFailure] { Ok(input()) }
+        \\proc copy(value) [error] { [{ let _ = [value][4]; value } for item in source()] }
+        \\let _ = copy(3)
+    , .run);
+    try testing.expect(fault == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ fault, 3 });
+}
+
+test "fallible streams refuse unverified ownership paths" {
+    const cases = [_]struct { source: []const u8, message: []const u8 }{
+        .{ .source =
+            \\error SourceFailure = Missing(message: Str) : NotFound
+            \\stream input() -> Stream[Int] { yield 1 }
+            \\proc source() -> Result[Stream[Int], SourceFailure] { Ok(input()) }
+            \\let value = source()
+        , .message = "outside direct iteration" },
+        .{ .source =
+            \\error SourceFailure = Missing(message: Str) : NotFound
+            \\stream input() -> Stream[Int] { yield 1 }
+            \\proc source() -> Result[Stream[Int], SourceFailure] {
+            \\  let stored: Result[Stream[Int], SourceFailure] = Ok(input())
+            \\  stored
+            \\}
+        , .message = "storing a fallible stream" },
+    };
+    for (cases) |case| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        switch (try zxsh.prepare(arena_state.allocator(), "stream-result.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| {
+                const refused = for (result.diagnostics) |diagnostic| {
+                    if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported") and std.mem.indexOf(u8, diagnostic.message, case.message) != null) break true;
+                } else false;
+                try testing.expect(refused);
+            },
+        }
+    }
 }
 
 test "allocation failure releases observed typed failures and live inputs" {

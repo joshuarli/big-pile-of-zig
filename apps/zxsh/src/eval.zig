@@ -3680,6 +3680,20 @@ const Machine = struct {
         } else job.failure = failure;
     }
 
+    // Move a fresh cursor's cleanup below any inner scope markers. The caller
+    // can then take ownership by advancing the returning frame's cleanup base.
+    fn promoteStreamCleanup(self: *Machine, stream: *StreamCursor, base: usize) bool {
+        if (stream.source != .producer or stream.finished or stream.source.producer.pc != 0) return false;
+        const entries = self.cleanups.items;
+        const index = for (entries[base..], base..) |cleanup, i| {
+            if (cleanup == .stream and cleanup.stream == stream) break i;
+        } else return false;
+        const cleanup = entries[index];
+        std.mem.copyBackwards(Cleanup, entries[base + 1 .. index + 1], entries[base..index]);
+        entries[base] = cleanup;
+        return true;
+    }
+
     fn beginUnwind(self: *Machine, mode: @FieldType(Unwind, "mode"), base: usize) Error!void {
         try self.unwinds.append(self.heap, .{ .owner = self.frames.items.len - 1, .base = base, .mode = mode });
     }
@@ -4133,7 +4147,16 @@ const Machine = struct {
                             continue;
                         }
                     };
-                    try self.beginUnwind(.{ .returned = value }, frame.cleanup_base);
+                    var cleanup_base = frame.cleanup_base;
+                    if (value == .result_ok and value.result_ok != null and value.result_ok.?.value == .stream) {
+                        const stream = value.result_ok.?.value.stream;
+                        if (self.frames.items.len < 2 or !self.promoteStreamCleanup(stream, cleanup_base)) {
+                            return self.fail(.{ .runtime_error = .{ .kind = "invalid-stream-ownership", .message = "returned stream has no transferable cleanup", .span = frame.call_span } });
+                        }
+                        cleanup_base += 1;
+                        self.frames.items[self.frames.items.len - 1].cleanup_base = cleanup_base;
+                    }
+                    try self.beginUnwind(.{ .returned = value }, cleanup_base);
                     owned = false;
                 },
                 .halt => |status| {
@@ -5210,6 +5233,9 @@ const Machine = struct {
                 .test_script_io => try self.testScript(s, inst),
                 .test_temp => try self.testTemp(s, inst),
                 .result_ok => {
+                    if (inst.b != ir.none and s[inst.b] == .stream and !self.promoteStreamCleanup(s[inst.b].stream, frame.cleanup_base)) {
+                        return self.fail(.{ .runtime_error = .{ .kind = "invalid-stream-ownership", .message = "stream result must own a fresh producer", .span = inst.span } });
+                    }
                     const result = if (inst.b == ir.none) Slot{ .result_ok = null } else try self.successValue(share(s[inst.b]));
                     self.store(&s[inst.a], result);
                 },

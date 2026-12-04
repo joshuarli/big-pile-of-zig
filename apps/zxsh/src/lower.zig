@@ -730,7 +730,8 @@ const Lowerer = struct {
         self.instance = instance;
         defer self.instance = null;
         try self.begin(instance.locals);
-        const owns_stream = for (instance.locals) |ty| {
+        const returned = self.facts.table.desc(instance.ret);
+        const owns_stream = (returned == .typed_result and self.facts.table.desc(returned.typed_result.item) == .stream) or for (instance.locals) |ty| {
             if (self.facts.table.desc(ty) == .stream) break true;
         } else false;
         if (owns_stream) {
@@ -2649,7 +2650,12 @@ const Lowerer = struct {
                     const cursor = if (direct_stream) |stream| blk: {
                         break :blk try self.openStream(stream, iterable_span);
                     } else blk: {
-                        const slot = if (bound_stream) |stream| stream.slot else try self.expr(f.iterable);
+                        const slot = if (bound_stream) |stream| stream.slot else source: {
+                            const value = try self.expr(f.iterable);
+                            const desc = self.facts.table.desc(self.slots.items[value]);
+                            const item = switch (desc) { .result => |payload| payload, .typed_result => |payload| payload.item, else => break :source value };
+                            break :source try self.propagateResult(value, item, try self.spanPair(f.iterable.span, f.iterable.span), f.iterable.span);
+                        };
                         try self.emit(.{ .op = .stream_own, .a = slot });
                         break :blk slot;
                     };
@@ -3475,7 +3481,9 @@ const Lowerer = struct {
                     if (item != ir.none and descriptor == .typed_result and descriptor.typed_result.failure == .str) {
                         item = try self.convertRecordUint(item, descriptor.typed_result.item, call.args[0].span);
                     }
-                    try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
+                    const payload = switch (descriptor) { .typed_result => |result| result.item, .result => |result| result, else => .unit };
+                    const where = if (self.facts.table.desc(payload) == .stream) try self.span(e.span) else ir.none;
+                    try self.emit(.{ .op = .result_ok, .a = dst, .b = item, .span = where });
                     return dst;
                 }
                 if (result_constructor == .construct) return self.construct(e, call.args, call.named);
@@ -3715,6 +3723,14 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
                     } else try self.emit(.{ .op = .const_null, .a = dst });
                     return dst;
+                }
+                if (target_desc == .error_family and target_desc.error_family.variants.len == 1) {
+                    for (target_desc.error_family.variants[0].fields, 0..) |field, index| {
+                        if (!std.mem.eql(u8, field.name, f.name)) continue;
+                        const dst = try self.temp(field.ty);
+                        try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = @intCast(index), .d = 0 });
+                        return dst;
+                    }
                 }
                 if (target_desc == .failure) {
                     const ty = self.typeOf(e);
