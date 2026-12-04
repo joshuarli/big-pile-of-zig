@@ -6421,3 +6421,21 @@ test "the verifier rejects invalid bytes unpack operands" {
         try expectRejected(arena, m.program(), "read before it is written");
     }
 }
+
+test "the verifier rejects invalid random byte instructions" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let value = random.bytes(1)\n");
+    {
+        var changed = try Mutable.init(arena, program);
+        const random = changed.find(0, .random_bytes);
+        changed.code[random].b = changed.code[random].a;
+        try expectRejected(arena, changed.program(), "bad random bytes");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        changed.code[changed.find(0, .random_bytes)].span = @intCast(program.spans.len);
+        try expectRejected(arena, changed.program(), "bad random bytes");
+    }
+}

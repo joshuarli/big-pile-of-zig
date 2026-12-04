@@ -221,6 +221,7 @@ pub const Builtin = enum {
     env_int,
     time_now,
     io_stdin_bytes,
+    random_bytes,
     io_write_stderr,
     io_write_stdout,
     io_write_stdout_bytes,
@@ -8039,7 +8040,7 @@ const Checker = struct {
                         return .poison;
                     }
                 }
-                try self.redundantParens(f.target, .unary);
+                try self.redundantParens(f.target, .postfix);
                 const target = try self.solver.substitute(try self.checkOperand(f.target), &.{}, &.{});
                 if (self.facts.table.isOpen(target) and !self.facts.table.view().isRecord(target)) {
                     if (try self.inferredPresence(f.target)) return self.unsupportedTypeExpr(e, "a field access under an inferred null guard");
@@ -8146,7 +8147,7 @@ const Checker = struct {
             },
             .index => |x| {
                 if (x.access == .guarded) return self.checkGuardedSelection(e, x.target);
-                try self.redundantParens(x.target, .unary);
+                try self.redundantParens(x.target, .postfix);
                 const receiver = unparen(x.target);
                 if (receiver.kind == .name) {
                     if (self.lookup(receiver.kind.name)) |binding| {
@@ -8360,7 +8361,7 @@ const Checker = struct {
     }
 
     fn checkGuardedSelection(self: *Checker, expression: *const ast.Expr, target_expr: *const ast.Expr) error{OutOfMemory}!Type {
-        try self.redundantParens(target_expr, .unary);
+        try self.redundantParens(target_expr, .postfix);
         const target = try self.solver.substitute(try self.checkOperand(target_expr), &.{}, &.{});
         if (target == .poison) return .poison;
         const view = self.facts.table.view();
@@ -10265,7 +10266,7 @@ const Checker = struct {
             try self.unsupported(e.span, if ((self.isList(receiver) and std.mem.eql(u8, m.name, "get")) or (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")))) "named arguments to this method" else "this method");
             return .poison;
         }
-        try self.redundantParens(m.receiver, .unary);
+        try self.redundantParens(m.receiver, .postfix);
         var receiver = try self.checkOperand(m.receiver);
         if (self.unknown_expressions.contains(unparen(m.receiver).id)) {
             for (m.args) |argument| _ = try self.checkExpr(argument);
@@ -11094,6 +11095,44 @@ const Checker = struct {
             try self.requireEffect(.time, e.span, "`time.now` requires the `time` effect");
             self.facts.builtins[e.id] = .time_now;
             return .int;
+        }
+        if (std.mem.eql(u8, module, "random") and std.mem.eql(u8, m.name, "bytes")) {
+            var argument: ?*const ast.Expr = null;
+            var invalid = false;
+            for (m.args, 0..) |arg, i| {
+                if (i == 0) {
+                    argument = arg;
+                    try self.checkArgAs(arg, .int);
+                } else {
+                    _ = try self.checkExpr(arg);
+                    try self.err("check.arity", "too many positional arguments", arg.span, "too many positional arguments");
+                    invalid = true;
+                }
+            }
+            for (m.named) |arg| {
+                if (!std.mem.eql(u8, arg.name, "count")) {
+                    _ = try self.checkExpr(arg.value);
+                    const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
+                    try self.err("check.named-arg", message, arg.span, message);
+                    invalid = true;
+                } else if (argument != null) {
+                    _ = try self.checkExpr(arg.value);
+                    try self.err("check.arity", "parameter `count` supplied more than once", arg.span, "parameter `count` supplied more than once");
+                    invalid = true;
+                } else {
+                    argument = arg.value;
+                    try self.checkArgAs(arg.value, .int);
+                }
+            }
+            if (argument == null and !invalid) {
+                try self.err("check.arity", "missing required parameter `count`", e.span, "missing required parameter `count`");
+                return .poison;
+            }
+            if (invalid) return .poison;
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.env, e.span, "`random.bytes` requires the `env` effect");
+            self.facts.builtins[e.id] = .random_bytes;
+            return self.facts.table.result(self.arena, .bytes);
         }
         if (std.mem.eql(u8, module, "io") and std.mem.eql(u8, m.name, "stdin_bytes") and m.args.len == 0 and m.named.len == 0) {
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
@@ -16732,6 +16771,7 @@ const Checker = struct {
     const Position = union(enum) {
         none,
         unary,
+        postfix,
         lhs: ast.BinaryOp,
         rhs: ast.BinaryOp,
     };
@@ -16968,11 +17008,12 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline or inner.kind == .buffer_adapter or inner.kind == .shape_pipeline) return position != .none;
     if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
+    if (inner.kind == .@"try" and position == .postfix) return true;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
     if (inner.kind == .is_type or inner.kind == .is_result) return switch (position) {
         .none => false,
-        .unary => true,
+        .unary, .postfix => true,
         .lhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() < op.level(),
         .rhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() <= op.level(),
     };
@@ -16982,7 +17023,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     };
     switch (position) {
         .none => return false,
-        .unary => return true,
+        .unary, .postfix => return true,
         .lhs, .rhs => |op| {
             if (op.isOrdering() and b.op.isOrdering()) return true;
             if ((op.isEquality() and b.op.isOrdering()) or (op.isOrdering() and b.op.isEquality())) return true;

@@ -199,6 +199,7 @@ pub const Op = enum(u8) {
     /// a = 0 for stdout, 1 for stderr; b = extra index (count, Str slots)
     print,
     io_stdin_bytes,
+    random_bytes,
     io_write_stderr,
     io_write_stdout,
     io_write_stdout_bytes,
