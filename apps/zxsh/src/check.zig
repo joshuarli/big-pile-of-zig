@@ -844,6 +844,7 @@ pub const Facts = struct {
     scalar_match_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
     scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
+    scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const ScalarPatternBinding) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
@@ -6435,6 +6436,21 @@ const Checker = struct {
     fn scalarMatchType(self: *Checker, expression: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const match = expression.kind.scalar_match;
         var subject = self.solver.resolve(try self.checkExpr(match.subject));
+        var mixed_error_families = false;
+        if (self.facts.table.desc(subject) == .variable) {
+            var inferred_family: ?Type = null;
+            for (match.arms) |arm| {
+                const pattern = arm.pattern orelse continue;
+                const family = (try self.localErrorPatternFamily(pattern)) orelse continue;
+                if (inferred_family) |prior| {
+                    if (prior != family) mixed_error_families = true;
+                } else inferred_family = family;
+            }
+            if (inferred_family != null and !mixed_error_families) {
+                try self.unifyTypes(subject, inferred_family.?, match.subject.span);
+                subject = self.solver.resolve(subject);
+            }
+        }
         const statement = self.ctx.statement_expr == expression.id;
         const completion = if (self.return_expression) |tail| tail.id == expression.id else false;
         const success: ?Type = if (completion and expected != null) switch (self.facts.table.desc(expected.?)) {
@@ -6445,7 +6461,7 @@ const Checker = struct {
         var has_else = false;
         var bool_patterns: [2]bool = @splat(false);
         const enum_desc = self.facts.table.desc(subject);
-        const covered = try self.arena.alloc(bool, if (enum_desc == .enumeration) enum_desc.enumeration.variants.len else 0);
+        const covered = try self.arena.alloc(bool, switch (enum_desc) { .enumeration => |value| value.variants.len, .error_family => |value| value.variants.len, else => 0 });
         @memset(covered, false);
         var joined: Type = .poison;
         for (match.arms) |*arm| {
@@ -6453,8 +6469,19 @@ const Checker = struct {
             defer self.popScope();
             var guarded_patterns: [2]bool = @splat(false);
             const coverage = if (arm.guard == null) &bool_patterns else &guarded_patterns;
-            if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
-            for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
+            if (mixed_error_families) {
+                if (arm.pattern) |pattern| {
+                    const message = "error variant pattern does not match value type";
+                    try self.err("check.pattern-type", message, pattern.span, message);
+                }
+                for (arm.alternatives) |pattern| {
+                    const message = "error variant pattern does not match value type";
+                    try self.err("check.pattern-type", message, pattern.span, message);
+                }
+            } else {
+                if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
+                for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
+            }
             var enum_variant: ?u32 = null;
             if (arm.binding) |binding| {
                 if (enum_desc == .enumeration) {
@@ -6469,7 +6496,7 @@ const Checker = struct {
                     try self.facts.scalar_match_variants.put(self.arena, arm, variant);
                     if (arm.guard == null) covered[variant] = true;
                 } else {
-                    if (enum_desc == .enumeration and binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) {
+                    if ((enum_desc == .enumeration or enum_desc == .error_family) and binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) {
                         const message = try self.diags.fmt("`{s}` would bind a new name that matches anything; write `is {s}` for an error facet, `Family.{s}` for a variant, or a lowercase name to bind", .{ binding.name, binding.name, binding.name });
                         try self.err("check.pattern-capitalized-binding", message, binding.span, message);
                     }
@@ -6497,27 +6524,50 @@ const Checker = struct {
                 try self.mismatch(arm.value.span, joined, actual);
             }
         }
-        if (enum_desc == .enumeration and !has_else) {
+        if ((enum_desc == .enumeration or enum_desc == .error_family) and !has_else) {
             var missing: std.ArrayList([]const u8) = .empty;
-            for (enum_desc.enumeration.variants, covered) |name, seen| if (!seen) try missing.append(self.arena, name);
+            if (enum_desc == .enumeration) {
+                for (enum_desc.enumeration.variants, covered) |name, seen| if (!seen) try missing.append(self.arena, name);
+            } else {
+                for (enum_desc.error_family.variants, covered) |variant, seen| if (!seen) try missing.append(self.arena, variant.name);
+            }
             if (missing.items.len != 0) {
                 const names = try std.mem.join(self.arena, ", ", missing.items);
                 const message = if (statement)
                     try self.diags.fmt("non-exhaustive match: missing variant(s) `{s}`", .{names})
                 else
                     try self.diags.fmt("value-producing match must be exhaustive: missing variant(s) `{s}`", .{names});
-                try self.diags.add(.{ .code = if (statement) "check.non-exhaustive-match" else "check.match-value-exhaustive", .message = message, .span = match.subject.span, .label = if (statement) "not every variant of this enum is handled" else message, .note = if (statement) "handle each missing variant, or end the match with `else =>` as the deliberate catch-all" else null });
+                try self.diags.add(.{ .code = if (statement) "check.non-exhaustive-match" else "check.match-value-exhaustive", .message = message, .span = match.subject.span, .label = if (!statement) message else if (enum_desc == .enumeration) "not every variant of this enum is handled" else "not every variant of this error family is handled", .note = if (statement) "handle each missing variant, or end the match with `else =>` as the deliberate catch-all" else null });
                 return .poison;
             }
             if (!statement) return expected orelse joined;
         }
         if (statement) return .unit;
+        if (mixed_error_families) return if (has_else) .poison else self.nonExhaustiveValueMatch(match.subject.span);
         if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression.span);
         return expected orelse joined;
     }
 
+    fn localErrorPatternFamily(self: *Checker, pattern: *const ast.Expr) error{OutOfMemory}!?Type {
+        if (pattern.kind != .field or pattern.kind.field.target.kind != .name) return null;
+        const index = self.module_types[self.module].get(pattern.kind.field.target.kind.name) orelse return null;
+        const ty = try self.resolveDecl(index, pattern.span);
+        return if (self.facts.table.desc(ty) == .error_family) ty else null;
+    }
+
     fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, pattern: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
         const descriptor = self.facts.table.desc(subject.*);
+        if (descriptor == .error_family) {
+            const family = (try self.localErrorPatternFamily(pattern)) orelse return self.unsupported(pattern.span, "this error match pattern");
+            if (family != subject.*) {
+                const message = "error variant pattern does not match value type";
+                return self.err("check.pattern-type", message, pattern.span, message);
+            }
+            const ordinal = errorVariantIndex(descriptor.error_family, pattern.kind.field.name) orelse return self.unsupported(pattern.span, "this error match pattern");
+            try self.facts.scalar_error_variants.put(self.arena, pattern, @intCast(ordinal));
+            if (unguarded) covered[ordinal] = true;
+            return;
+        }
         if (descriptor == .enumeration) {
             const qualified: ?struct { target: *ast.Expr, name: []const u8 } = switch (pattern.kind) {
                 .field => |field| .{ .target = field.target, .name = field.name },

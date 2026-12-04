@@ -5213,7 +5213,8 @@ const Lowerer = struct {
                 const tests = try self.arena.alloc(u32, arm.alternatives.len + 1);
                 for (tests, 0..) |*test_at, pattern_index| {
                     const pattern = if (variant != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
-                    const ordinal = variant orelse if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null;
+                    const error_variant = if (pattern) |value| self.facts.scalar_error_variants.get(value) else null;
+                    const ordinal = variant orelse (if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null) orelse error_variant;
                     if (ordinal != null and pattern != null and (pattern.?.kind == .call or pattern.?.kind == .method)) {
                         const args = if (pattern.?.kind == .call) pattern.?.kind.call.args else pattern.?.kind.method.args;
                         const failures = try self.arena.alloc(u32, args.len + 1);
@@ -5240,7 +5241,7 @@ const Lowerer = struct {
                     }
                     const matches = if (ordinal) |tag| blk: {
                         const result_slot = try self.temp(.bool);
-                        try self.emit(.{ .op = .enum_is, .a = result_slot, .b = subject, .c = tag });
+                        try self.emit(.{ .op = if (error_variant != null) .is_error_variant else .enum_is, .a = result_slot, .b = subject, .c = tag });
                         break :blk result_slot;
                     } else try self.compare(.eq, subject, try self.expr(pattern.?), match.subject.span);
                     test_at.* = self.here();
