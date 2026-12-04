@@ -870,6 +870,7 @@ pub const Facts = struct {
     scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_dynamic_enums: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
+    scalar_nonerror_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, void) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_error_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const u32) = .empty,
     scalar_error_fields: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ScalarErrorFields) = .empty,
@@ -995,6 +996,7 @@ const Binding = struct {
     ref: Ref,
     ty: Type,
     mutable: bool,
+    known_nonerror_scalar: bool = false,
     poly: ?PolyBinding = null,
     proofs: []Narrowing = &.{},
     false_proofs: []Narrowing = &.{},
@@ -5945,6 +5947,7 @@ const Checker = struct {
                     try self.facts.bindings.put(self.arena, stmt, ref);
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
                     const binding = &scope.items[scope.items.len - 1];
+                    binding.known_nonerror_scalar = !l.mutable and self.knownNonerrorScalar(l.value);
                     binding.unknown = l.ty == null and self.unknown_expressions.contains(unparen(l.value).id);
                     binding.empty_set_diagnostic = empty_set_diagnostic;
                     binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
@@ -6690,6 +6693,9 @@ const Checker = struct {
                 for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
             }
             if (arm.facet) |facet_span| {
+                if (subject == .any and self.knownNonerrorScalar(match.subject)) {
+                    try self.facts.scalar_nonerror_facets.put(self.arena, arm, {});
+                } else {
                 if (enum_desc != .error_family) return self.unsupportedTypeExpr(expression, "this match facet");
                 const name = self.source.slice(facet_span);
                 const variants = try self.errorFacetVariants(enum_desc.error_family, name);
@@ -6698,9 +6704,11 @@ const Checker = struct {
                     for (variants) |index| covered[index] = true;
                 }
                 try self.facts.scalar_error_facets.put(self.arena, arm, variants);
+                }
             }
             var enum_variant: ?u32 = null;
             if (arm.binding) |binding| {
+                if (subject == .any and binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) return self.unsupportedTypeExpr(expression, "this dynamic named pattern");
                 if (enum_desc == .enumeration) {
                     for (enum_desc.enumeration.variants, 0..) |name, index| {
                         if (!std.mem.eql(u8, name, binding.name)) continue;
@@ -6791,6 +6799,30 @@ const Checker = struct {
             }
         }
         return found;
+    }
+
+    fn knownNonerrorScalar(self: *Checker, original: *const ast.Expr) bool {
+        const value = unparen(original);
+        switch (value.kind) {
+            .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .null, .boolean => return true,
+            .name => |name| {
+                const binding = self.lookup(name) orelse return false;
+                return !binding.mutable and binding.known_nonerror_scalar;
+            },
+            .call => {
+                const function = self.facts.calls[value.id];
+                if (function == no_call or function >= self.facts.funcs.len) return false;
+                const declaration = self.facts.funcs[function].decl;
+                if (declaration.kind != .pure or declaration.body.stmts.len != 1) return false;
+                const tail = declaration.body.stmts[0];
+                if (tail.kind != .expr) return false;
+                return switch (unparen(tail.kind.expr).kind) {
+                    .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .null, .boolean => true,
+                    else => false,
+                };
+            },
+            else => return false,
+        }
     }
 
     fn errorFamilyReceiver(self: *Checker, receiver: *const ast.Expr) error{OutOfMemory}!?Type {

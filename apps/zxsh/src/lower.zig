@@ -5349,7 +5349,11 @@ const Lowerer = struct {
             const dynamic_enum = self.facts.scalar_dynamic_enums.get(arm);
             const narrowed_subject = if (dynamic_enum) |ty| try self.temp(ty) else subject;
             const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null) and (dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
-            const branch: ?u32 = if (needs_test) test_patterns: {
+            const branch: ?u32 = if (self.facts.scalar_nonerror_facets.contains(arm)) blk: {
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                break :blk skip;
+            } else if (needs_test) test_patterns: {
                 const tests = try self.arena.alloc(u32, if (facets) |items| items.len else arm.alternatives.len + 1);
                 for (tests, 0..) |*test_at, pattern_index| {
                     const pattern = if (variant != null or facets != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
