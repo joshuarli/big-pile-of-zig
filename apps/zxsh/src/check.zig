@@ -454,7 +454,7 @@ const PipelineKeyDomain = enum { sort, count };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
-    kind: enum { equality, ordering, integer_add, recursive_add, subtract, uint_div },
+    kind: enum { equality, ordering, integer_add, generic_add, recursive_add, subtract, uint_div },
     left: Type,
     right: Type,
 };
@@ -14084,6 +14084,10 @@ const Checker = struct {
                                 return self.solver.resolve(lhs);
                             }
                         }
+                        if (!try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs)) {
+                            try info.operator_requirements.append(self.arena, .{ .binary = .{ .kind = .generic_add, .left = lhs, .right = rhs } });
+                            return lhs;
+                        }
                     }
                 }
             }
@@ -18062,8 +18066,13 @@ const Checker = struct {
     fn checkBinaryRequirement(self: *Checker, requirement: BinaryRequirement, at: Span) error{OutOfMemory}!bool {
         const left = requirement.left;
         const right = requirement.right;
+        if (requirement.kind == .generic_add and (left == .uint or right == .uint)) {
+            try self.unsupported(at, "inferred addition with UInt operands");
+            return false;
+        }
         const valid = switch (requirement.kind) {
             .integer_add => (left == .int or left == .uint) and (right == .int or right == .uint),
+            .generic_add => left == right and (left == .int or left == .float or left == .str or left == .duration or self.facts.table.isList(left)),
             .uint_div => ((left == .int or left == .uint) and (right == .int or right == .uint)) or
                 (left == .duration and right == .duration),
             .recursive_add => left == right and (left == .int or left == .float),
@@ -18078,8 +18087,8 @@ const Checker = struct {
                 try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(left)})
             else
                 try self.diags.fmt("callable application requirement failed: Divide is not defined for {s} and {s}", .{ try self.typeName(left), try self.typeName(right) }),
-            .integer_add, .recursive_add, .subtract, .equality => try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{
-                switch (requirement.kind) { .integer_add, .recursive_add => "Add", .subtract => "Subtract", else => "equality" }, try self.typeName(left), try self.typeName(right),
+            .integer_add, .generic_add, .recursive_add, .subtract, .equality => try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{
+                switch (requirement.kind) { .integer_add, .generic_add, .recursive_add => "Add", .subtract => "Subtract", else => "equality" }, try self.typeName(left), try self.typeName(right),
             }),
         };
         try self.err(if (requirement.kind == .equality) "check.type-mismatch" else "check.operator-type", message, at, message);

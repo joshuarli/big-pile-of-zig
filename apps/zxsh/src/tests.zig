@@ -7,6 +7,37 @@ const process = @import("process");
 
 const testing = std.testing;
 
+test "inferred addition checks each application before execution" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure combine(left, right) { left + right }
+        \\pure relay(left, right) { combine(left, right) }
+        \\assert combine(40, 2) == 42
+        \\assert combine(1.0, 2.0) == 3.0
+        \\assert combine("one", " two") == "one two"
+        \\assert combine(1s, 2s) == 3s
+        \\assert combine([1], [2]) == [1, 2]
+        \\assert relay("a", "b") == "ab"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    for ([_][]const u8{
+        "pure combine(a, b) { a + b }\nprint \"must not run\"\nlet invalid = combine(1, true)\n",
+        "pure combine(a, b) { a + b }\nlet invalid = combine(true, false)\n",
+        "pure combine(a, b) { a + b }\nlet invalid = combine(1, 2.0)\n",
+    }) |source| {
+        const result = try zxsh.prepare(arena, "bad-add.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqualStrings("check.operator-type", result.rejected.diagnostics[0].code);
+    }
+    const unsigned = try zxsh.prepare(arena, "unsigned-add.xsh", "pure combine(a, b) { a + b }\nlet a: UInt = 2\nlet value = combine(a, a)\n", .run);
+    try testing.expect(unsigned == .rejected);
+    try testing.expectEqualStrings("zxsh.unsupported", unsigned.rejected.diagnostics[0].code);
+}
+
 const CancelFileIo = struct {
     stage: enum { open, read, create, stat, timestamps },
 
