@@ -5346,7 +5346,9 @@ const Lowerer = struct {
         for (match.arms, 0..) |*arm, index| {
             const variant = self.facts.scalar_match_variants.get(arm);
             const facets = self.facts.scalar_error_facets.get(arm);
-            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null) and (dst == ir.none or index + 1 < match.arms.len);
+            const dynamic_enum = self.facts.scalar_dynamic_enums.get(arm);
+            const narrowed_subject = if (dynamic_enum) |ty| try self.temp(ty) else subject;
+            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null) and (dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
             const branch: ?u32 = if (needs_test) test_patterns: {
                 const tests = try self.arena.alloc(u32, if (facets) |items| items.len else arm.alternatives.len + 1);
                 for (tests, 0..) |*test_at, pattern_index| {
@@ -5379,18 +5381,26 @@ const Lowerer = struct {
                     };
                     if (ordinal != null and shape != null and (shape.?.kind == .call or shape.?.kind == .method)) {
                         const args = if (shape.?.kind == .call) shape.?.kind.call.args else shape.?.kind.method.args;
-                        const failures = try self.arena.alloc(u32, args.len + 1);
+                        const failures = try self.arena.alloc(u32, args.len + 2);
                         var failure_count: usize = 0;
+                        if (dynamic_enum) |ty| {
+                            const family_matches = try self.temp(.bool);
+                            try self.emit(.{ .op = .is_type, .a = family_matches, .b = subject, .c = @intFromEnum(ty) });
+                            failures[failure_count] = self.here();
+                            failure_count += 1;
+                            try self.emit(.{ .op = .branch, .a = family_matches, .b = self.here() + 1 });
+                            try self.emit(.{ .op = .any_require, .a = narrowed_subject, .b = subject, .span = try self.spanPair(match.subject.span, match.subject.span) });
+                        }
                         const tag_matches = try self.temp(.bool);
-                        try self.emit(.{ .op = .enum_is, .a = tag_matches, .b = subject, .c = ordinal.? });
+                        try self.emit(.{ .op = .enum_is, .a = tag_matches, .b = narrowed_subject, .c = ordinal.? });
                         failures[failure_count] = self.here();
                         failure_count += 1;
                         try self.emit(.{ .op = .branch, .a = tag_matches, .b = self.here() + 1 });
-                        const enumeration = self.facts.table.desc(self.typeOf(match.subject)).enumeration;
+                        const enumeration = self.facts.table.desc(dynamic_enum orelse self.typeOf(match.subject)).enumeration;
                         for (args, 0..) |arg, field_index| {
                             if (arg.kind == .name) continue;
                             const field = try self.temp(enumeration.payloads.?[ordinal.?][field_index]);
-                            try self.emit(.{ .op = .enum_field, .a = field, .b = subject, .c = ordinal.?, .d = @intCast(field_index) });
+                            try self.emit(.{ .op = .enum_field, .a = field, .b = narrowed_subject, .c = ordinal.?, .d = @intCast(field_index) });
                             const equal = try self.compare(.eq, field, try self.expr(arg), arg.span);
                             failures[failure_count] = self.here();
                             failure_count += 1;
@@ -5445,10 +5455,10 @@ const Lowerer = struct {
             }
             if (self.facts.scalar_pattern_bindings.get(arm)) |bindings| {
                 const ordinal = self.facts.scalar_pattern_variants.get(arm.pattern.?).?;
-                const enumeration = self.facts.table.desc(self.typeOf(match.subject)).enumeration;
+                const enumeration = self.facts.table.desc(dynamic_enum orelse self.typeOf(match.subject)).enumeration;
                 for (bindings) |binding| {
                     const field = try self.temp(enumeration.payloads.?[ordinal][binding.field]);
-                    try self.emit(.{ .op = .enum_field, .a = field, .b = subject, .c = ordinal, .d = binding.field });
+                    try self.emit(.{ .op = .enum_field, .a = field, .b = narrowed_subject, .c = ordinal, .d = binding.field });
                     try self.write(binding.ref, field);
                 }
             }
