@@ -1493,7 +1493,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "export pure choose(value: Int = if true { return 7 } else { 4 }) -> Int { value }\n",
         "proc choose(value = if true { fail \"failed\" } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "pure f(a: Int) -> Int { a }\nlet values = 1\nprint ${f(...values)}\n",
-        "let fields = {a: 1}.keys()\n",
+        "let row: Record? = {a: 1}\nlet fields = row?.keys()\n",
         "let mapping = {x: x for x in [\"a\"]}\n",
         "let s = {1, 2}\n",
         "let s = {(1 + 2), 3}\n",
