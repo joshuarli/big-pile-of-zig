@@ -4107,6 +4107,75 @@ test "the verifier rejects unsigned schema propagation outside Result functions"
     try expectRejected(arena, m.program(), "bad require_uint_schema");
 }
 
+test "the verifier binds worker propagation to the parent recovery" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\error ItemError = Stop(item: Int)
+        \\pure classify(item: Int) -> Result[Int, ItemError] { Err(ItemError.Stop(item)) }
+        \\let outcome = try { [1, 2] |> par-map(jobs: 2) { |item| classify(item)? } }
+        \\
+    );
+    {
+        var m = try Mutable.init(arena, p);
+        const worker = m.code[m.find(0, .par_map)].d;
+        m.functions[worker].worker_recovery = null;
+        try expectRejected(arena, m.program(), "typed error cannot propagate to the return type");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(0, .recovery_begin)].op = .scope_enter;
+        try expectRejected(arena, m.program(), "bad recovery control flow");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const worker = m.code[m.find(0, .par_map)].d;
+        m.functions[worker].worker_recovery = .unit;
+        try expectRejected(arena, m.program(), "bad worker recovery type");
+    }
+}
+
+test "parallel nominal recovery releases worker results" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\error ItemError = Stop(message: Str)
+        \\pure classify(item: Int) -> Result[Int, ItemError] {
+        \\  if item == 2 { Err(ItemError.Stop(f"value {item}")) } else { item }
+        \\}
+        \\for iteration in [1, 2, 3, 4, 5] {
+        \\  let result = try { [1, 2, 3] |> par-map(jobs: 2) { |item| classify(item)? } }
+        \\  assert result is Err(ItemError.Stop {message: "value 2"})
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "recovered parallel callbacks refuse effects before execution" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\error ItemError = Stop(item: Int)
+        \\proc classify(item: Int) [io] -> Result[Int, ItemError] { print "effect"; Err(ItemError.Stop(item)) }
+        \\let outcome = try { [1, 2] |> par-map(jobs: 2) { |item| classify(item)? } }
+        \\
+    ;
+    const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
+    switch (result) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| {
+            var unsupported = false;
+            for (rejected.diagnostics) |diagnostic| {
+                if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) unsupported = true;
+            }
+            try testing.expect(unsupported);
+        },
+    }
+}
+
 test "indexed completion owns normalized errors across specializations" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

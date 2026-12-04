@@ -295,6 +295,7 @@ const Lowerer = struct {
         item: u32,
         result: ir.Type,
         enclosing_return: ir.Type,
+        recovery: ?ir.Type,
         span: Span,
     };
 
@@ -1210,6 +1211,10 @@ const Lowerer = struct {
         const value = try self.blockValue(callback.body);
         for (self.body.items) |*inst| {
             if (inst.op == .ret) {
+                if (callback.recovery != null) {
+                    try self.diags.add(.{ .code = "zxsh.unsupported", .message = "return out of a recovered multi-worker par-map callback is not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
+                    return error.Reported;
+                }
                 inst.d = 1;
                 continue;
             }
@@ -1224,6 +1229,7 @@ const Lowerer = struct {
         try self.finish("par-map", .proc, 0, callback.result);
         self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
         self.functions.items[function].worker_return = callback.enclosing_return;
+        self.functions.items[function].worker_recovery = callback.recovery;
         try self.extra.appendSlice(self.arena, captures.locals.items);
         self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
         try globals.appendSlice(self.arena, captures.globals.items);
@@ -1249,6 +1255,12 @@ const Lowerer = struct {
                 .item = layout.workers,
                 .result = self.facts.table.desc(result_type).list,
                 .enclosing_return = self.current_return,
+                .recovery = if (self.recovery) |recovery| blk: {
+                    if (recovery.retry or !self.facts.worker_recoveries.contains(expression.id)) break :blk null;
+                    const ty = self.slots.items[recovery.result];
+                    const desc = self.facts.table.desc(ty);
+                    break :blk if (desc == .result or (desc == .typed_result and self.facts.table.desc(desc.typed_result.failure) == .error_family)) ty else null;
+                } else null,
                 .span = expression.span,
             });
             try self.emit(.{ .op = .par_map, .a = result, .b = input, .c = jobs, .span = stage_span });

@@ -3379,7 +3379,7 @@ const Machine = struct {
                 .facets = failure.facets,
                 .kind = failure.kind,
                 .label = failure.kind_label,
-                .origin = failure.origin,
+                .origin = if (failure.typed != null) null else failure.origin,
                 .cleanup_rendered = failure.cleanup_rendered,
             },
             else => null,
@@ -5353,6 +5353,10 @@ const Machine = struct {
                         if (!control.propagated) return .{ .returned = value };
                         defer self.release(value);
                         const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
+                        if (self.p.functions[inst.d].worker_recovery != null) {
+                            std.debug.assert(frame.recovery != null);
+                            return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, call) });
+                        }
                         const return_kind = self.p.types[@intFromEnum(f.ret)];
                         if (return_kind != .result and return_kind != .typed_result) return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, call) });
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(value.result_fail, inst.span, call) } };
@@ -6890,6 +6894,13 @@ const Machine = struct {
                     try w.print("\nexecutable: {s}\n", .{self.host.executable});
                     if (annotations.cause) |cause| try self.writeErrorCause(w, cause);
                     try w.writeAll("at ");
+                } else if (e.typed) |typed| {
+                    const family = self.p.types[@intFromEnum(typed.family)].error_family;
+                    const variant = family.variants[typed.variant];
+                    if (typed.contextual_message == null and @import("types.zig").streamErrorMessageField(variant) == null and std.mem.eql(u8, message, e.kindName()))
+                        try w.print("err: {s}\nexecutable: {s}\nat ", .{ e.kindName(), self.host.executable })
+                    else
+                        try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), message, self.host.executable });
                 } else try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), message, self.host.executable });
                 try diag.writeRange(w, source, self.p.spans[e.origin.?]);
                 try w.writeByte('\n');
