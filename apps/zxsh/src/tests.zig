@@ -2245,6 +2245,41 @@ test "finite generic callable lists check every target and reject unsupported in
     try testing.expect(unresolved);
 }
 
+test "bare generic names in choice blocks are rejected before effects" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const sources = [_][]const u8{
+        \\pure first(value) { value }
+        \\pure second(value) { value }
+        \\proc select() [io] -> Bool { print "select"; false }
+        \\proc argument() [io] -> Str { print "argument"; "ok" }
+        \\let chosen = if select() { first } else { second }
+        \\print ${chosen(argument())}
+        \\
+        ,
+        \\pure first(value) { value }
+        \\pure second(value) { value }
+        \\let chosen = if true { first } else { (second) }
+        \\print ${chosen(3)}
+        \\
+        ,
+    };
+    for (sources) |source| {
+        // Pinned XSH reports check.command-pure and does not run either proc.
+        const result = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+        try testing.expect(result == .rejected);
+    }
+    const invalid_selector = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\pure first(value) { value }
+        \\pure second(value) { value }
+        \\let chosen = if 1 { (first) } else { (second) }
+        \\print ${chosen(3)}
+        \\
+    , .run);
+    try testing.expect(invalid_selector == .rejected);
+    try testing.expectEqualStrings("check.if-condition", invalid_selector.rejected.diagnostics[0].code);
+}
+
 test "the verifier rejects a closed callable targeting an incompatible function" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -3503,7 +3503,11 @@ const Checker = struct {
 
     fn polyBranchTarget(self: *Checker, block: *const ast.Block) ?u32 {
         if (block.stmts.len != 1 or block.stmts[0].kind != .expr) return null;
-        return self.callableAliasTarget(unparen(block.stmts[0].kind.expr));
+        const expression = block.stmts[0].kind.expr;
+        // A bare name in a block is command syntax in XSH. Parentheses or
+        // module selection make the same declaration an expression.
+        if (expression.kind == .name) return null;
+        return self.callableAliasTarget(unparen(expression));
     }
 
     fn bindPolyCallable(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!bool {
@@ -3531,7 +3535,7 @@ const Checker = struct {
             .equivalent => {},
             .unknown => return false,
         };
-        if (predicate) |expression| try self.checkArgAs(expression, .bool);
+        if (predicate) |expression| try self.condition(expression, "check.if-condition");
         const ref = try self.declare(name, .bool, false, stmt.span);
         self.mutableBindingInScope(name).?.poly = .{ .targets = targets.items, .selector = if (predicate != null) ref else null };
         try self.facts.bindings.put(self.arena, stmt, ref);
