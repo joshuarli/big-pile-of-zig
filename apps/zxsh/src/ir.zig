@@ -87,6 +87,7 @@ pub const Op = enum(u8) {
     any_require,
     bytes_from_text,
     bytes_from_ints,
+    bytes_unpack_be,
     bytes_utf8,
     process_command,
     process_run,
