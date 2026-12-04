@@ -79,6 +79,17 @@ pub const Solver = struct {
         return self.unifyAt(left, right, span, 0);
     }
 
+    pub fn unifyParameter(self: *Solver, left: Type, right: Type, span: Span) error{OutOfMemory}!Outcome {
+        const expected = self.resolve(left);
+        const actual = self.resolve(right);
+        if (self.table.desc(expected) == .variable) if (self.table.view().nominal(actual)) |nominal_type| {
+            const bound = self.bind(expected, nominal_type.base, span);
+            if (bound != .ok) return bound;
+            return self.conflict(expected, actual, span);
+        };
+        return self.unify(left, right, span);
+    }
+
     fn unifyAt(self: *Solver, left: Type, right: Type, span: Span, depth: usize) error{OutOfMemory}!Outcome {
         if (!self.withinDepth(depth)) return .ok;
         const a = self.resolve(left);
@@ -88,6 +99,7 @@ pub const Solver = struct {
         const bd = self.table.desc(b);
         if (ad == .variable) return self.bind(a, b, span);
         if (bd == .variable) return self.bind(b, a, span);
+        if (self.table.view().nominal(a) != null or self.table.view().nominal(b) != null) return self.conflict(left, right, span);
         if (ad == .result and bd == .typed_result) {
             const failure = try self.unifyAt(try self.table.errorValue(self.arena), bd.typed_result.failure, span, depth + 1);
             if (failure != .ok) return failure;
@@ -266,6 +278,7 @@ pub const Solver = struct {
         if (!self.withinDepth(depth)) return .poison;
         const resolved = self.resolve(t);
         for (variables, replacements) |variable, replacement| if (resolved == variable) return replacement;
+        if (self.table.view().nominal(resolved) != null) return resolved;
         if (variables.len == 0 and !self.table.isOpen(resolved)) return resolved;
         const desc = self.table.desc(resolved);
         return switch (desc) {

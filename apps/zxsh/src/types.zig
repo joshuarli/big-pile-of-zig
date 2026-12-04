@@ -99,6 +99,7 @@ pub fn streamErrorMessageField(variant: ErrorVariant) ?usize {
 }
 
 pub const TypedResult = struct { item: Type, failure: Type };
+pub const NominalRecord = struct { module: u32, name: []const u8, base: Type };
 pub const ModuleMethod = struct { contract: u32, index: u32 };
 pub const ErrorFacet = enum {
     missing_export,
@@ -139,6 +140,7 @@ pub const Desc = union(enum) {
     enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null, payloads: ?[]const []const Type = null },
     /// `T?`, whose `T` is neither optional nor `Null`.
     optional: Type,
+    nominal_record: NominalRecord,
     /// An anonymous record; fields sorted by name, names unique.
     record: []const Field,
     /// `Union[...]` of two or more distinct scalar members, in written
@@ -162,6 +164,7 @@ pub const RuntimeDesc = union(enum) {
     error_family: ErrorFamily,
     enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null, payloads: ?[]const []const Type = null },
     optional: Type,
+    nominal_record: NominalRecord,
     record: []const Field,
     @"union": []const Type,
     function_ref: u32,
@@ -202,7 +205,8 @@ pub const Table = struct {
 
     pub fn desc(self: Table, t: Type) Desc {
         const index = @intFromEnum(t);
-        return if (index & open_bit != 0) self.open_descs.items[index & ~open_bit] else self.descs.items[index];
+        const raw = if (index & open_bit != 0) self.open_descs.items[index & ~open_bit] else self.descs.items[index];
+        return if (raw == .nominal_record) self.desc(raw.nominal_record.base) else raw;
     }
 
     pub fn containsUnitData(self: Table, t: Type) bool {
@@ -212,6 +216,7 @@ pub const Table = struct {
 
     fn descriptorUsesUnitData(self: Table, d: Desc) bool {
         return switch (d) {
+            .nominal_record => |nominal_type| self.containsUnitData(nominal_type.base),
             .list, .nonempty, .optional => |child| child == .unit or self.containsUnitData(child),
             .result => |child| self.containsUnitData(child),
             .typed_result => |pair| self.containsUnitData(pair.item),
@@ -243,6 +248,10 @@ pub const Table = struct {
             .list, .nonempty, .set, .stream, .result, .optional => |t| {
                 if (t == .poison) return .poison;
                 depth = self.depthOf(t) + 1;
+            },
+            .nominal_record => |nominal_type| {
+                if (nominal_type.base == .poison) return .poison;
+                depth = self.depthOf(nominal_type.base) + 1;
             },
             .map => |m| {
                 if (m.key == .poison or m.value == .poison) return .poison;
@@ -414,6 +423,13 @@ pub const Table = struct {
         return self.intern(arena, .{ .optional = t });
     }
 
+    pub fn nominalRecord(self: *Table, arena: std.mem.Allocator, module: u32, type_name: []const u8, base: Type) error{OutOfMemory}!Type {
+        std.debug.assert(!self.isOpen(base));
+        std.debug.assert(self.view().isRecord(base));
+        std.debug.assert(self.view().nominal(base) == null);
+        return self.intern(arena, .{ .nominal_record = .{ .module = module, .name = type_name, .base = base } });
+    }
+
     /// A record of `fields`, which need not be sorted. Returns null when two
     /// fields share a name.
     pub fn record(self: *Table, arena: std.mem.Allocator, fields: []const Field) error{OutOfMemory}!?Type {
@@ -488,6 +504,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .optional => |t| .{ .optional = t },
             .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
             .record => |fields| .{ .record = fields },
+            .nominal_record => |record| .{ .nominal_record = record },
             .@"union" => |members| .{ .@"union" = members },
             .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants, .wire_values = e.wire_values, .payloads = e.payloads } },
         };
@@ -581,6 +598,13 @@ fn ViewFor(comptime Descriptor: type) type {
                     if (self.descs[@intFromEnum(t)] == .optional or self.descs[@intFromEnum(t)] == .module_handle or self.descs[@intFromEnum(t)] == .loaded_module) return "a nested optional or module handle";
                     if (self.descs[@intFromEnum(t)] == .function_ref) return "an optional function reference";
                 },
+                .nominal_record => |record| {
+                    if (record.name.len == 0 or !earlier(record.base, i) or !self.isRecord(record.base) or self.nominal(record.base) != null) return "an invalid nominal record";
+                    for (self.descs[predefined.len..i]) |prior| {
+                        const earlier_type = asDesc(prior);
+                        if (earlier_type == .nominal_record and earlier_type.nominal_record.module == record.module and std.mem.eql(u8, earlier_type.nominal_record.name, record.name)) return "a repeated nominal record identity";
+                    }
+                },
                 .record => |fields| for (fields, 0..) |f, fi| {
                     if (!earlier(f.ty, i) or f.ty == .unit or self.isOpaqueReference(f.ty)) return "a record field of an invalid type";
                     if (fi != 0 and std.mem.order(u8, fields[fi - 1].name, f.name) != .lt) return "record fields are not sorted and unique";
@@ -604,9 +628,19 @@ fn ViewFor(comptime Descriptor: type) type {
         return index < self.descs.len and t != .poison;
     }
 
-    pub fn desc(self: Self, t: Type) Descriptor {
+    pub fn rawDesc(self: Self, t: Type) Descriptor {
         const index = @intFromEnum(t);
         return if (index & open_bit != 0) self.open_descs[index & ~open_bit] else self.descs[index];
+    }
+
+    pub fn nominal(self: Self, t: Type) ?NominalRecord {
+        const raw = self.rawDesc(t);
+        return if (raw == .nominal_record) raw.nominal_record else null;
+    }
+
+    pub fn desc(self: Self, t: Type) Descriptor {
+        const raw = self.rawDesc(t);
+        return if (raw == .nominal_record) self.rawDesc(raw.nominal_record.base) else raw;
     }
 
     pub fn isList(self: Self, t: Type) bool {
@@ -773,6 +807,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     fn fitsValidatedBase(self: Self, from: Type, to: Type) bool {
         if (from == to or (from == .rel_path and to == .path)) return true;
+        if (self.nominal(to) != null) return false;
         const source = self.desc(from);
         const target = self.desc(to);
         return switch (source) {
@@ -878,6 +913,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn descriptorContainsTypedError(self: Self, descriptor: Descriptor) bool {
         return switch (asDesc(descriptor)) {
+            .nominal_record => |nominal_type| self.containsTypedError(nominal_type.base),
             .error_family, .typed_result, .failure => true,
             .list, .nonempty, .set, .stream, .result, .optional => |child| self.containsTypedError(child),
             .map => |m| self.containsTypedError(m.key) or self.containsTypedError(m.value),
@@ -906,6 +942,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn recordWidthFits(self: Self, from: Type, to: Type) bool {
+        if (self.nominal(to) != null) return false;
         if (!self.isRecord(from) or !self.isRecord(to)) return false;
         const source = self.desc(from).record;
         const target = self.desc(to).record;
@@ -939,6 +976,7 @@ fn ViewFor(comptime Descriptor: type) type {
     fn recordUintConvertibleAt(self: Self, from: Type, to: Type, depth: usize) bool {
         std.debug.assert(depth <= max_type_depth + 1);
         if (depth > max_type_depth) return false;
+        if (self.nominal(to) != null) return false;
         if (!self.isRecord(from) or !self.isRecord(to)) return false;
         const source = self.desc(from).record;
         const target = self.desc(to).record;
@@ -1004,9 +1042,13 @@ fn ViewFor(comptime Descriptor: type) type {
                         try w.writeAll(name_text);
                         continue;
                     }
+                    if (self.nominal(ty)) |nominal_type| {
+                        try w.writeAll(nominal_type.name);
+                        continue;
+                    }
                     const descriptor = asDesc(self.desc(ty));
                     switch (descriptor) {
-                        .scalar => unreachable,
+                        .scalar, .nominal_record => unreachable,
                         .failure => try w.writeAll("Error"),
                         .variable => try w.writeAll("<type needs an annotation>"),
                         .module_handle, .loaded_module => try w.writeAll("Module"),
@@ -1114,6 +1156,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
         .error_family => |e| e.module == b.error_family.module and std.mem.eql(u8, e.name, b.error_family.name),
         .enumeration => |e| e.module == b.enumeration.module and std.mem.eql(u8, e.name, b.enumeration.name),
         .optional => |t| t == b.optional,
+        .nominal_record => |record| record.module == b.nominal_record.module and std.mem.eql(u8, record.name, b.nominal_record.name),
         .record => |fields| fields.len == b.record.len and for (fields, b.record) |x, y| {
             if (x.ty != y.ty or !std.mem.eql(u8, x.name, y.name)) break false;
         } else true,

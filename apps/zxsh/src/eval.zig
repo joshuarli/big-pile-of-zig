@@ -6420,7 +6420,7 @@ const Machine = struct {
                 .map => v == .map,
                 .record => v == .record,
                 .optional => |inner| v == .none or self.holds(v, inner),
-                .scalar => unreachable,
+                .scalar, .nominal_record => unreachable,
             },
         };
     }

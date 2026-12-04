@@ -1185,6 +1185,7 @@ const OriginChecks = struct {
 
 const Checker = struct {
     solver: infer.Solver = undefined,
+    inference_conflicts: std.ArrayList(Span) = .empty,
     origins: ?*OriginChecks = null,
     depth_refused: bool = false,
     arena: std.mem.Allocator,
@@ -3014,6 +3015,13 @@ const Checker = struct {
             const message = try self.diags.fmt("unchecked List[{s}] cannot establish List[Record]; validate with `.require(Type)` or use a checked type pattern", .{actual});
             return self.err("check.dynamic-boundary", message, span, message);
         }
+        if (view.nominal(present)) |nominal_type| if (view.isRecord(found)) {
+            const actual = if (view.nominal(found)) |other| other.name else "Record";
+            const label = try self.diags.fmt("expected {s}, found {s}", .{ nominal_type.name, actual });
+            const note = try self.diags.fmt("`{s}` is a nominal type, so a record with the same fields is not one: build the value with the constructor `{s}(...)`, or convert a record with `.require({s})?`", .{ nominal_type.name, nominal_type.name, nominal_type.name });
+            try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label, .note = note });
+            return;
+        };
         if (view.isRecord(expected) and view.isRecord(found) and containsAny(self.facts.table, found, 0)) {
             const message = "unchecked Record cannot establish Record; validate with `.require(Type)` or use a checked type pattern";
             return self.err("check.dynamic-boundary", message, span, message);
@@ -3949,6 +3957,15 @@ const Checker = struct {
             }
             return .poison;
         }
+        if (done.stmt.kind.type_decl.nominal) {
+            if (done.stmt.kind.type_decl.parameters.len != 0 or value.record == null) {
+                const message = try self.diags.fmt("`nominal type {s}` must be a record schema without type parameters", .{name});
+                try self.err("check.schema", message, done.stmt.span, message);
+                ty = .poison;
+            } else if (ty != .poison) {
+                ty = try self.facts.table.nominalRecord(self.arena, done.module, name, ty);
+            }
+        }
         done.state = .ready;
         done.ty = ty;
         done.schema = schema;
@@ -3981,6 +3998,7 @@ const Checker = struct {
 
     fn typeName(self: *Checker, t: Type) error{OutOfMemory}![]const u8 {
         const view = self.facts.table.view();
+        if (view.nominal(t)) |nominal_type| return nominal_type.name;
         if (view.isRecord(t)) return "Record";
         if (view.desc(t) == .map and view.desc(t).map.key == .str) {
             return self.diags.fmt("Map[{s}]", .{try self.typeName(view.desc(t).map.value)});
@@ -5121,6 +5139,7 @@ const Checker = struct {
     }
 
     fn reportInferenceConflict(self: *Checker, conflict: infer.Conflict, span: Span) error{OutOfMemory}!void {
+        try self.inference_conflicts.append(self.arena, span);
         const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(conflict.expected), try self.typeName(conflict.found) });
         const secondary = try self.arena.dupe(diag.Secondary, &.{
             .{ .span = conflict.origin, .label = "type inference started here" },
@@ -5812,6 +5831,7 @@ const Checker = struct {
                 self.list_expected = if (context_value) null else early;
                 if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = early;
                 const diagnostics_start = self.diags.items.items.len;
+                const inference_start = self.inference_conflicts.items.len;
                 const record_expected = if (early) |expected| self.facts.table.view().present(expected) else Type.poison;
                 var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
                     self.list_expected = null;
@@ -5874,6 +5894,7 @@ const Checker = struct {
                     if (self.facts.builtins[unparen(l.value).id] == .construct and self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) {
                         const message = "expected Record, found Record";
                         try self.err("check.type-mismatch", message, l.value.span, message);
+                        if (l.name) |name| _ = try self.declare(name, declared, l.mutable, stmt.span);
                         return;
                     }
                     if (self.facts.table.isOpen(ty)) {
@@ -5884,7 +5905,12 @@ const Checker = struct {
                         } else if (!try self.refineGuardedField(l.value, ty, declared) and (declared != .uint or !try self.recordUnsignedStore(ty, l.value.span))) {
                             try self.unifyTypes(declared, ty, l.value.span);
                         }
-                    } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared) and !self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) try self.mismatch(l.value.span, declared, ty);
+                    } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared) and !self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) {
+                        const failed_nominal_inference = self.facts.table.view().nominal(declared) != null and for (self.inference_conflicts.items[inference_start..]) |conflict| {
+                            if (conflict.start >= l.value.span.start and conflict.end <= l.value.span.end) break true;
+                        } else false;
+                        if (!failed_nominal_inference) try self.mismatch(l.value.span, declared, ty);
+                    }
                     ty = declared;
                     self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
                 }
@@ -7981,7 +8007,7 @@ const Checker = struct {
             current = switch (part.kind) {
                 .field => |field| blk: {
                     const view = self.facts.table.view();
-                    if (!view.isRecord(current)) {
+                    if (!view.isRecord(current) or view.nominal(current) != null) {
                         if (self.facts.table.isOpen(current)) {
                             if (op == .set and self.facts.table.desc(current) == .variable and !try self.inferredPresence(field.target)) {
                                 if (try self.inferField(current, field.name, part.span, .{ .write = .{ .root = root_type, .nested = remaining + 1 != path.items.len } })) |ty| {
@@ -9331,7 +9357,7 @@ const Checker = struct {
                 try self.condition(i.cond, "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.isList(ty) or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty.isScalar() or self.isList(ty) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -15822,7 +15848,10 @@ const Checker = struct {
                 }
                 return actual;
             }
-            try self.unifyTypes(want, actual, arg.span);
+            if (site == .parameter) {
+                const result = try self.solver.unifyParameter(want, actual, arg.span);
+                if (result == .conflict) try self.reportInferenceConflict(result.conflict, arg.span);
+            } else try self.unifyTypes(want, actual, arg.span);
             return actual;
         }
         const found = try self.pathLiteralAs(arg, actual, want);
@@ -15840,7 +15869,8 @@ const Checker = struct {
                 return found;
             }
         }
-        if (site != .result_constructor and site != .inferred_record_store and !self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(diagnostic_span, want, found);
+        const nominal_view = site == .parameter and current.nominal(found) != null and current.recordWidthFits(found, current.present(want));
+        if (site != .result_constructor and site != .inferred_record_store and !current.recordUintConvertible(found, want) and !nominal_view) try self.mismatch(diagnostic_span, want, found);
         return found;
     }
 
