@@ -8144,6 +8144,9 @@ const Checker = struct {
                     break :blk .{ matched, alternative };
                 };
                 if (want) |ty| return ty;
+                if (then == .poison and otherwise == .poison) return self.unsupportedTypeExpr(e, "a value conditional with no completing branch");
+                if (then == .poison) return otherwise;
+                if (otherwise == .poison) return then;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
                 if (then == .null and otherwise.isScalar()) return self.facts.table.optional(self.arena, otherwise);
                 if (otherwise == .null and then.isScalar()) return self.facts.table.optional(self.arena, then);
@@ -11707,6 +11710,10 @@ const Checker = struct {
                     self.scoped_copied_store = .{ .function = current.function, .block = block, .subject = current.source, .comparison = current };
                 }
             }
+            if (diverges(block)) {
+                try self.checkBlock(block);
+                break :scope .poison;
+            }
             break :scope try self.blockValueExpected(block, position, expected);
         };
         try self.guardEffects(guard, function, start, outcome);
@@ -12053,6 +12060,10 @@ const Checker = struct {
             };
             break :blk .{ matched, alternative };
         };
+        if (then == .poison and otherwise == .poison) {
+            try self.unsupported(stmt.span, "a value conditional with no completing branch");
+            return .poison;
+        }
         if (contextual == null) if (try self.guardOptionalResult(i.cond, then, otherwise, stmt.span)) |guarded_result| {
             try self.facts.value_ifs.put(self.arena, stmt, guarded_result);
             return guarded_result;
