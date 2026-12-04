@@ -5187,16 +5187,18 @@ const Checker = struct {
                     std.mem.eql(u8, l.ty.?.name, "Result") and (l.ty.?.args.len == 1 or l.ty.?.args.len == 2);
                 const context_call = unparen(l.value).kind == .call and l.ty != null and l.ty.?.module == null and
                     std.mem.eql(u8, l.ty.?.name, "List") and l.ty.?.args.len == 1 and l.ty.?.args[0].optional;
+                var resolved_annotation: ?Type = null;
                 const pure_context = if (l.ty) |annotation| blk: {
                     const value = unparen(l.value);
+                    if ((value.kind != .name and value.kind != .field) or self.callableAliasTarget(value) == null) break :blk false;
                     const wanted = try self.resolveType(annotation);
-                    break :blk (value.kind == .name or value.kind == .field) and
-                        self.callableAliasTarget(value) != null and (wanted == .pure_handle or self.facts.table.desc(self.facts.table.view().present(wanted)) == .callable);
+                    resolved_annotation = wanted;
+                    break :blk wanted == .pure_handle or self.facts.table.desc(self.facts.table.view().present(wanted)) == .callable;
                 } else false;
                 const result_context = unparen(l.value).kind == .method and std.mem.eql(u8, unparen(l.value).kind.method.name, "context");
                 const context_value = pure_context or context_call or result_context or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value);
-                var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
+                var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
                 if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
                     early = self.ctx.sorted_initializer.?.list;
                 } else if (l.ty == null and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
@@ -5250,7 +5252,7 @@ const Checker = struct {
                     return;
                 }
                 if (l.ty) |annotation| {
-                    const declared = early orelse try self.resolveType(annotation);
+                    const declared = early orelse resolved_annotation orelse try self.resolveType(annotation);
                     if (unproduced_pipeline_list and declared != .poison and declared != .any and !self.isList(declared)) {
                         const label = try self.diags.fmt("expected {s}, found List[<unknown>]", .{try self.typeName(declared)});
                         try self.err("check.type-mismatch", "type mismatch", l.value.span, label);
