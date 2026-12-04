@@ -837,6 +837,7 @@ pub const Facts = struct {
     pattern_aliases: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_match_value_forms: std.AutoHashMapUnmanaged(*const ast.Stmt, *const ast.Expr) = .empty,
+    list_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, []const Ref) = .empty,
     if_error_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, struct { variant: u32, fields: []const BindingField }) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
@@ -13016,6 +13017,16 @@ const Checker = struct {
         const subject = try self.checkExpr(branch.value);
         if (subject == .poison) return .poison;
         const item: Type = switch (branch.pattern) {
+            .list => |pattern| blk: {
+                if (self.facts.table.desc(subject) != .list) return self.unsupportedTypeExpr(branch.value, "a list pattern on this subject");
+                if (pattern.conditional) |span| if (pattern.rest and pattern.elements.len == 0) {
+                    const message = "pattern condition cannot fail; bind the subject with `let` instead";
+                    try self.err("check.irrefutable-pattern-condition", message, span.join(branch.value.span), message);
+                };
+                const element = self.itemOf(subject);
+                for (pattern.elements) |entry| if (entry == .literal) try self.checkArgAs(entry.literal, element);
+                break :blk element;
+            },
             .ok => switch (self.facts.table.desc(subject)) {
                 .result => |value| value,
                 .typed_result => |value| value.item,
@@ -13115,6 +13126,28 @@ const Checker = struct {
                         self.scoped_copied_store = .{ .function = function, .block = branch.then, .subject = subject };
                     }
                 }
+            }
+            if (branch.pattern == .list) {
+                const pattern = branch.pattern.list;
+                var bindings: std.ArrayList(Ref) = .empty;
+                var captures: std.ArrayList(struct { name: Span, pattern: Span, ty: Type }) = .empty;
+                for (pattern.elements) |entry| if (entry == .binding) {
+                    try captures.append(self.arena, .{ .name = entry.binding, .pattern = entry.binding, .ty = item });
+                };
+                if (pattern.tail) |tail| try captures.append(self.arena, .{ .name = tail.name, .pattern = tail.pattern, .ty = subject });
+                var names: std.StringHashMapUnmanaged(void) = .empty;
+                var valid = true;
+                for (captures.items) |binding| {
+                    const entry = try names.getOrPut(self.arena, self.source.slice(binding.name));
+                    if (entry.found_existing) {
+                        try self.err("check.pattern-binding", "duplicate name in pattern", binding.pattern, "duplicate name in pattern");
+                        valid = false;
+                    }
+                }
+                if (valid) for (captures.items) |binding| {
+                    try bindings.append(self.arena, try self.declare(self.source.slice(binding.name), binding.ty, false, binding.name));
+                };
+                try self.facts.list_pattern_bindings.put(self.arena, stmt, try bindings.toOwnedSlice(self.arena));
             }
             if (branch.pattern == .error_variant) {
                 const descriptor = view.desc(item);

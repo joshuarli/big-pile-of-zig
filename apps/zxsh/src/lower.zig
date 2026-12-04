@@ -5035,6 +5035,24 @@ const Lowerer = struct {
         }
     }
 
+    fn listPatternCondition(self: *Lowerer, value: u32, pattern: ast.ListPattern, condition: u32) Error!void {
+        const length = try self.temp(.int);
+        try self.emit(.{ .op = .list_len, .a = length, .b = value });
+        const size = try self.constInt(@intCast(pattern.elements.len));
+        try self.emit(.{ .op = if (pattern.rest) .ge else .eq, .a = condition, .b = length, .c = size });
+        var misses: std.ArrayList(u32) = .empty;
+        const element_type = self.facts.table.item(self.slots.items[value]);
+        for (pattern.elements, 0..) |entry, index| if (entry == .literal) {
+            const branch = self.here();
+            try misses.append(self.arena, branch);
+            try self.emit(.{ .op = .branch, .a = condition, .b = branch + 1 });
+            const element = try self.temp(element_type);
+            try self.emit(.{ .op = .list_index, .a = element, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(entry.literal.span) });
+            try self.emit(.{ .op = .eq, .a = condition, .b = element, .c = try self.expr(entry.literal) });
+        };
+        for (misses.items) |branch| self.body.items[branch].c = self.here();
+    }
+
     fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32) Error!void {
         const pattern = stmt_node.kind.if_let;
         const value = try self.expr(pattern.value);
@@ -5052,6 +5070,7 @@ const Lowerer = struct {
         }
         const condition = try self.temp(.bool);
         switch (kind) {
+            .list => |items| try self.listPatternCondition(value, items, condition),
             .error_variant => try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(subject.typed_result.failure), .d = self.facts.if_error_variants.get(stmt_node).?.variant }),
             .ok, .err => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
             .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
@@ -5064,6 +5083,22 @@ const Lowerer = struct {
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = condition });
         const matched = self.here();
+        if (kind == .list) {
+            const items = kind.list;
+            const bindings = self.facts.list_pattern_bindings.get(stmt_node).?;
+            var next: usize = 0;
+            for (items.elements, 0..) |entry, index| if (entry == .binding) {
+                const item = try self.temp(self.facts.table.item(subject_type));
+                try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(entry.binding) });
+                try self.write(bindings[next], item);
+                next += 1;
+            };
+            if (items.tail != null) {
+                const tail = try self.temp(subject_type);
+                try self.emit(.{ .op = .list_tail, .a = tail, .b = value, .c = @intCast(items.elements.len) });
+                try self.write(bindings[next], tail);
+            }
+        }
         if (kind == .error_variant) {
             const plan = self.facts.if_error_variants.get(stmt_node).?;
             const failure = try self.temp(subject.typed_result.failure);
@@ -5074,7 +5109,7 @@ const Lowerer = struct {
         const alias = self.facts.pattern_aliases.get(stmt_node);
         if (capture != null or alias != null) {
             const item = switch (kind) {
-                .error_variant => unreachable,
+                .error_variant, .list => unreachable,
                 .ok => blk: {
                     const result = self.facts.table.desc(self.typeOf(pattern.value));
                     const ty = if (result == .result) result.result else result.typed_result.item;
@@ -5126,7 +5161,7 @@ const Lowerer = struct {
         if (pattern.otherwise) |other| {
             if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }) else try self.block(other);
         }
-        const matches_true = kind == .text or kind == .err or kind == .error_variant;
+        const matches_true = kind == .text or kind == .err or kind == .error_variant or kind == .list;
         self.body.items[branch].b = if (matches_true) matched else fallback;
         self.body.items[branch].c = if (matches_true) fallback else matched;
         self.patchTarget(skip, self.here());

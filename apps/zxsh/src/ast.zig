@@ -532,7 +532,18 @@ pub const Else = union(enum) {
     @"if": *Stmt,
 };
 
+pub const ListPattern = struct {
+    conditional: ?Span,
+    elements: []const Element,
+    rest: bool,
+    tail: ?struct { name: Span, pattern: Span },
+    span: Span,
+
+    pub const Element = union(enum) { literal: *Expr, binding: Span, discard };
+};
+
 pub const IfPattern = union(enum) {
+    list: ListPattern,
     error_variant: struct { name: []const u8, fields: []const BindingField },
     ok,
     err,
