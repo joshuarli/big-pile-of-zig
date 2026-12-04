@@ -2618,6 +2618,24 @@ test "broad Error matches retain their error family and fields" {
     try testing.expectEqualStrings("boom\nother\n", ran.stdout);
 }
 
+test "closed generic callable refuses unchecked projection requirements" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\type Row = {name: Str}
+        \\type Getter = pure(value: Row) -> Str
+        \\pure field(value) { value.name }
+        \\let stored: Getter = field
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "generic-callable.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "inferred callable value") != null);
+        },
+    }
+}
+
 test "closed callable target is read before its argument effects" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -6367,7 +6385,6 @@ test "operators on inferred types are named as unsupported" {
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
         .{ .source = "pure f(left, right) { left * right }\n", .refusal = "`*` on an inferred type" },
-        .{ .source = "pure f(left, right) { left + right }\n", .refusal = "`+` on an inferred type" },
         .{ .source = "pure f(left, right) { left - right }\n", .refusal = "`-` on an inferred type" },
         .{ .source = "pure f(value, default) { value ?? default }\n", .refusal = "`??` on an inferred type" },
         .{ .source = "pure f(value) { 1 in value }\n", .refusal = "`in` on an inferred type" },

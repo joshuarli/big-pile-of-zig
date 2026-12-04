@@ -3148,7 +3148,10 @@ const Lowerer = struct {
         }
         if (self.facts.closed_values.get(e.id)) |target| {
             const slot = try self.temp(self.typeOf(e));
-            try self.emit(.{ .op = .const_closed_callable, .a = slot, .b = self.facts.function_instances[target] + 1 });
+            const instance = if (self.facts.generic_calls.contains(e.id))
+                if (self.instance) |owner| owner.calls.get(e.id).? else self.facts.entry_instances.get(e.id).?
+            else self.facts.function_instances[target];
+            try self.emit(.{ .op = .const_closed_callable, .a = slot, .b = instance + 1 });
             return slot;
         }
         if (self.facts.closed_calls.get(e.id)) |receiver_ref| {
