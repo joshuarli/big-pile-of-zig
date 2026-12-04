@@ -3257,9 +3257,7 @@ const Parser = struct {
             defer self.bracket_depth -= 1;
             const index: ?*ast.Expr = if (self.tok.tag == .dotdot) null else try self.parseExpr();
             if (self.tok.tag == .dotdot) {
-                const operator = self.tok.span;
                 self.advance();
-                if (access != .direct) return self.unsupported(operator, "slicing");
                 const end: ?*ast.Expr = if (self.tok.tag == .rbracket) null else try self.parseExpr();
                 break :bounds .{ .index = index, .end = end, .slice = true };
             }
@@ -3268,7 +3266,7 @@ const Parser = struct {
         if (self.tok.tag != .rbracket) return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
         const close = self.tok.span;
         self.advance();
-        if (bounds.slice) return self.newExpr(target.span.join(close), .{ .slice = .{ .target = target, .start = bounds.index, .end = bounds.end } });
+        if (bounds.slice) return self.newExpr(target.span.join(close), .{ .slice = .{ .target = target, .start = bounds.index, .end = bounds.end, .access = access } });
         return self.newExpr(target.span.join(close), .{ .index = .{ .target = target, .index = bounds.index.?, .access = access } });
     }
 

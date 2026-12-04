@@ -1982,7 +1982,7 @@ test "a rejected literal, sigil or operator is named by its form" {
         .{ .source = "let a = [1] & [2]\n", .message = "`&` requires two sets, not List[Int]", .code = "check.set-operator" },
         .{ .source = "let a = [1]\nlet b = a[0](42)\n", .message = "calling an indexed value is not supported by zxsh yet" },
         .{ .source = "pure f() -> Int { 1 }\nlet a = [f]\n", .message = "a function used as a value is not supported by zxsh yet" },
-        .{ .source = "let a = [1]\nlet b = a?[0..1]\n", .message = "slicing is not supported by zxsh yet" },
+        .{ .source = "let a = [1]\nlet b = a?[0..1]\n", .code = "check.null-safe-index", .message = "guarded indexing requires a checked Optional or Result receiver" },
         .{ .source = "let a = {key: value for value in [1]}\n", .message = "comprehensions is not supported by zxsh yet" },
         .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
     };

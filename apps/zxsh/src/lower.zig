@@ -3311,12 +3311,18 @@ const Lowerer = struct {
                 return self.callFunc(e, call.args, call.named);
             },
             .slice => |slice| {
-                const source = try self.expr(slice.target);
+                const receiver = try self.expr(slice.target);
+                const guard = if (slice.access == .guarded) try self.beginGuardedSelection(receiver, self.typeOf(e), slice.target.span) else null;
+                const source = if (guard) |g| g.present else receiver;
                 const start = if (slice.start) |bound| try self.expr(bound) else ir.none;
                 const end = if (slice.end) |bound| try self.expr(bound) else ir.none;
-                const dst = try self.temp(self.typeOf(e));
+                const ty = if (guard) |g| switch (g.completion) {
+                    .optional => self.facts.table.view().present(self.typeOf(e)),
+                    .propagated => self.typeOf(e),
+                } else self.typeOf(e);
+                const dst = try self.temp(ty);
                 try self.emit(.{ .op = .slice, .a = dst, .b = source, .c = start, .d = end });
-                return dst;
+                return if (guard) |g| self.finishGuardedSelection(g, dst) else dst;
             },
             .index => |x| {
                 const target = try self.expr(x.target);

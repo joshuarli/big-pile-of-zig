@@ -7931,6 +7931,7 @@ const Checker = struct {
                 return .poison;
             },
             .slice => |slice| {
+                if (slice.access == .guarded) return self.checkGuardedSelection(e, slice.target);
                 const target = try self.checkOperand(slice.target);
                 if (slice.start) |start| try self.checkArgAs(if (unparen(start).kind == .@"try") unparen(start) else start, .int);
                 if (slice.end) |end| try self.checkArgAs(if (unparen(end).kind == .@"try") unparen(end) else end, .int);
@@ -8168,6 +8169,11 @@ const Checker = struct {
         const view = self.facts.table.view();
         if (self.facts.table.isOpen(target)) return self.unsupportedTypeExpr(expression, "guarded access on an inferred value");
         const propagates = view.desc(target) == .result or view.desc(target) == .typed_result;
+        if (target == .any) {
+            const message = "unchecked Any used as a guarded receiver must be validated; validate with `.require(Type)` or use a checked type pattern";
+            try self.err("check.dynamic-boundary", message, expression.span, message);
+            return .poison;
+        }
         if (!propagates and !view.isOptional(target)) {
             if (expression.kind == .field) {
                 const message = "`?.` requires an Optional or Result value";
@@ -8184,6 +8190,15 @@ const Checker = struct {
         } else if (propagates) try self.checkPropagationType(target, expression.span) else view.present(target);
         if (present == .poison) return .poison;
         const selected = switch (expression.kind) {
+            .slice => |slice| blk: {
+                if (slice.start) |start| try self.checkArgAs(unparen(start), .int);
+                if (slice.end) |end| try self.checkArgAs(unparen(end), .int);
+                break :blk try self.sliceResult(present) orelse {
+                    const message = "slicing requires List, Str, or Bytes";
+                    try self.err("check.slice-type", message, expression.span, message);
+                    return .poison;
+                };
+            },
             .field => |field| blk: {
                 if (!view.isRecord(present)) return self.unsupportedTypeExpr(expression, "guarded field access on this receiver");
                 const index = view.field(present, field.name) orelse {
