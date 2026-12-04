@@ -4212,6 +4212,8 @@ test "the verifier refuses malformed place updates" {
         \\record.value = 2
         \\var values = [1]
         \\values[0] += 3
+        \\var mapping: Map[Int] = {a: 1}
+        \\mapping["a"] = 2
         \\
     );
     {
@@ -4225,6 +4227,13 @@ test "the verifier refuses malformed place updates" {
         const args = m.code[at].b;
         m.extra[args + 2] = m.extra[args + 1];
         try expectRejected(arena, m.program(), "bad list_set");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const at = m.find(0, .map_set);
+        const args = m.code[at].b;
+        m.extra[args + 2] = m.extra[args + 1];
+        try expectRejected(arena, m.program(), "bad map_set");
     }
     {
         var m = try Mutable.init(arena, p);
