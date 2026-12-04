@@ -7104,13 +7104,14 @@ const Checker = struct {
                     const bindings = if (module == self.scope_module) self.scopes.items[0].items else self.module_top[module];
                     for (bindings) |candidate| if (std.mem.eql(u8, candidate.name, name)) break :binding candidate;
                     break :binding null;
-                } else self.lookup(name)) orelse return .{ .failed = .{
-                    .span = e.span,
-                    .message = if (self.declaredEarlier(name, e.span.start))
-                        "const cannot reference a runtime binding"
-                    else
-                        "const reference must resolve to a const declaration",
-                } };
+                } else self.lookup(name)) orelse {
+                    if (self.declaredEarlier(name, e.span.start)) return .{ .failed = .{ .span = e.span, .message = "const cannot reference a runtime binding" } };
+                    switch (try self.nullaryEnumVariant(self.const_default_module orelse self.module, name, e.span)) {
+                        .found => |tag| return .{ .value = .{ .enum_value = .{ .ty = tag.ty, .index = tag.index } } },
+                        .ambiguous => return unsupported_form,
+                        .missing => return .{ .failed = .{ .span = e.span, .message = "const reference must resolve to a const declaration" } },
+                    }
+                };
                 return switch (binding.ref) {
                     .constant => |index| self.constDeclaration(index),
                     .local, .global => .{ .failed = .{ .span = e.span, .message = "const cannot reference a runtime binding" } },
@@ -8109,27 +8110,13 @@ const Checker = struct {
                 }
                 const binding = self.lookup(name) orelse {
                     if (self.forward_missing != null and self.pendingGlobal(name)) return .poison;
-                    var found: ?Type = null;
-                    var declarations = self.module_types[self.module].iterator();
-                    while (declarations.next()) |entry| {
-                        const decl = self.type_decls.items[entry.value_ptr.*];
-                        if (decl.stmt.kind.type_decl.value.variants == null) continue;
-                        const ty = try self.resolveDecl(entry.value_ptr.*, e.span);
-                        if (ty == .poison) continue;
-                        const enumeration = self.facts.table.desc(ty).enumeration;
-                        for (enumeration.variants, 0..) |variant, variant_index| {
-                            if (!std.mem.eql(u8, variant, name)) continue;
-                            if (enumeration.payloads) |payloads| if (payloads[variant_index].len != 0) continue;
-                            if (found != null) {
-                                try self.unsupported(e.span, "an ambiguous enum variant");
-                                return .poison;
-                            }
-                            found = ty;
-                        }
-                    }
-                    if (found) |ty| {
-                        self.facts.builtins[e.id] = .enum_variant;
-                        return ty;
+                    switch (try self.nullaryEnumVariant(self.module, name, e.span)) {
+                        .found => |tag| {
+                            self.facts.builtins[e.id] = .enum_variant;
+                            return tag.ty;
+                        },
+                        .ambiguous => return self.unsupportedTypeExpr(e, "an ambiguous enum variant"),
+                        .missing => {},
                     }
                     if (self.module_funcs[self.module].get(name)) |index| {
                         const info = self.facts.funcs[index];
@@ -13957,6 +13944,31 @@ const Checker = struct {
         const item_name = if (self.ctx.inferred_pure) "<unknown>" else try self.typeName(item);
         const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{ try self.typeName(result), item_name, actual });
         try self.err("check.type-mismatch", "type mismatch", if (self.ctx.inferred_pure) join else span, label);
+    }
+
+    const NullaryVariant = union(enum) {
+        missing,
+        ambiguous,
+        found: struct { ty: Type, index: u32 },
+    };
+
+    fn nullaryEnumVariant(self: *Checker, module: u32, name: []const u8, span: Span) error{OutOfMemory}!NullaryVariant {
+        var result: NullaryVariant = .missing;
+        var declarations = self.module_types[module].iterator();
+        while (declarations.next()) |entry| {
+            const decl = self.type_decls.items[entry.value_ptr.*];
+            const variants = decl.stmt.kind.type_decl.value.variants orelse continue;
+            for (variants, 0..) |variant, index| {
+                if (!std.mem.eql(u8, name, variant)) continue;
+                const ty = try self.resolveDecl(entry.value_ptr.*, span);
+                if (ty == .poison) continue;
+                const enumeration = self.facts.table.desc(ty).enumeration;
+                if (enumeration.payloads) |payloads| if (payloads[index].len != 0) continue;
+                if (result != .missing) return .ambiguous;
+                result = .{ .found = .{ .ty = ty, .index = @intCast(index) } };
+            }
+        }
+        return result;
     }
 
     const EnumConstructor = struct { ty: Type, variant: u32, fields: []const Type };
