@@ -7171,7 +7171,7 @@ test "record guard and stream bindings release owned values on allocation failur
         \\type Row = {name: Str}
         \\pure row() -> Result[Row] { Ok({name: "selected"}) }
         \\stream rows() [] -> Stream[Record] { yield {name: "streamed"} }
-        \\proc main() [error] {
+        \\proc work() [error] {
         \\  guard let {name} = row() else { return }
         \\  assert name == "selected"
         \\  for item in rows() {
@@ -7180,6 +7180,7 @@ test "record guard and stream bindings release owned values on allocation failur
         \\    break
         \\  }
         \\}
+        \\work()
         \\
     ;
     const program = try zxsh.prepare(state.allocator(), "record-bindings.xsh", source, .run);
