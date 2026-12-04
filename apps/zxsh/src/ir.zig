@@ -406,6 +406,7 @@ pub const Function = struct {
     callable_effects: ?u8 = null,
     /// Return type of the enclosing function, for worker propagation.
     worker_return: ?Type = null,
+    worker_recovery: ?Type = null,
 };
 
 /// Public entry-module exports used when this verified program is loaded as a

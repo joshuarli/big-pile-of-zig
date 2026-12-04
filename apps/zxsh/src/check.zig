@@ -767,6 +767,7 @@ pub const Facts = struct {
     key_stages: std.AutoHashMapUnmanaged(u32, KeyStageLayout) = .empty,
     instances: std.ArrayList(Instance) = .empty,
     parallel_stages: std.AutoHashMapUnmanaged(u32, ParallelLayout) = .empty,
+    worker_recoveries: std.AutoHashMapUnmanaged(u32, void) = .empty,
     function_instances: []u32 = &.{},
     entry_instances: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     /// The member each `is` test checks for.
@@ -1097,6 +1098,7 @@ const Context = struct {
     parallel_scope: ?usize = null,
     pure_callback_scope: ?usize = null,
     parallel_worker: bool = false,
+    worker_recovery: ?*bool = null,
     statement_expr: ?u32 = null,
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
@@ -9750,6 +9752,10 @@ const Checker = struct {
         const previous_worker = self.ctx.parallel_worker;
         self.ctx.parallel_worker = previous_worker or workers;
         defer self.ctx.parallel_worker = previous_worker;
+        var worker_recovery = false;
+        const previous_recovery = self.ctx.worker_recovery;
+        if (workers) self.ctx.worker_recovery = &worker_recovery;
+        defer self.ctx.worker_recovery = previous_recovery;
         const mapped = try self.checkKeyCallback(callback, self.itemOf(list));
         if (mapped.ty == .poison) return .poison;
         if (mapped.ty == .unit) {
@@ -9758,6 +9764,7 @@ const Checker = struct {
             return .poison;
         }
         try self.facts.parallel_stages.put(self.arena, expression.id, if (workers) .{ .workers = mapped.local } else .{ .single_worker = mapped.local });
+        if (worker_recovery) try self.facts.worker_recoveries.put(self.arena, expression.id, {});
         return (try self.listOf(mapped.ty)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
     }
 
@@ -12670,7 +12677,23 @@ const Checker = struct {
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const operand = unparen(inner);
-        if (self.ctx.in_recovery and self.ctx.parallel_worker) return self.unsupportedTypeExpr(e, "Result propagation out of a multi-worker par-map callback");
+        if (self.ctx.in_recovery and self.ctx.parallel_worker) {
+            if (!self.ctx.in_defer and self.ctx.in_pipeline and (inner.kind == .call or inner.kind == .name)) {
+                const ty = try self.checkExpr(inner);
+                const descriptor = self.facts.table.desc(ty);
+                if (descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) {
+                    const failure = descriptor.typed_result.failure;
+                    if (self.ctx.recovery_failure) |prior| if (prior != failure) {
+                        try self.unsupported(e.span, "mixed typed error families in a try block");
+                        return .poison;
+                    };
+                    self.noteRecoveryFailure(failure);
+                    if (self.ctx.worker_recovery) |worker| worker.* = true;
+                    return descriptor.typed_result.item;
+                }
+            }
+            return self.unsupportedTypeExpr(e, "Result propagation out of a multi-worker par-map callback");
+        }
         if (self.ctx.in_default_return and operand.kind != .call and operand.kind != .name) return self.unsupportedTypeExpr(e, "this propagation in a parameter-default return");
         if (self.ctx.retry_attempt == null and (operand.kind == .call or operand.kind == .method)) try self.facts.eager_result_uses.put(self.arena, operand.id, {});
         if (inner.kind == .method) {
