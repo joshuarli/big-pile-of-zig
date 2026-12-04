@@ -4125,6 +4125,7 @@ const Machine = struct {
                     if (value.ordinal != inst.c or value.payload == null) return self.fail(.{ .rendered = "zxsh internal error: enum field projection used the wrong variant\n" });
                     self.store(&s[inst.a], share(value.payload.?.items.items[inst.d]));
                 },
+                .match_no_arm => return self.fail(.{ .runtime_error = .{ .kind = "match-no-arm", .message = "match did not match any arm", .span = inst.span } }),
                 .const_int => {
                     const ty = self.p.slot_types[f.slots.start + inst.a];
                     const view: ir.types.View = .{ .descs = self.p.types };
