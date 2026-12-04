@@ -2465,8 +2465,10 @@ const Parser = struct {
     }
 
     fn parseShapeStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
-        const kind: enum { batch, repeat, range, shuffle, zip } = if (self.isIdent("batch"))
+        const kind: enum { batch, drop, repeat, range, shuffle, zip } = if (self.isIdent("batch"))
             .batch
+        else if (self.isIdent("drop"))
+            .drop
         else if (self.isIdent("repeat"))
             .repeat
         else if (self.isIdent("range"))
@@ -2490,8 +2492,8 @@ const Parser = struct {
         const stage = name.join(args.close);
         const operator: ast.ShapeStage = switch (kind) {
             .batch => .{ .batch = try self.parseBatchOptions(args, pipe) },
-            .repeat, .shuffle, .zip => blk: {
-                const parameter = switch (kind) { .repeat => "count", .shuffle => "seed", .zip => "other", else => unreachable };
+            .drop, .repeat, .shuffle, .zip => blk: {
+                const parameter = switch (kind) { .drop, .repeat => "count", .shuffle => "seed", .zip => "other", else => unreachable };
                 const value: ?*ast.Expr = if (args.positional.len == 1)
                     args.positional[0]
                 else if (args.named.len == 1 and std.mem.eql(u8, args.named[0].name, parameter))
@@ -2501,6 +2503,7 @@ const Parser = struct {
                 else
                     return self.unsupported(pipe, "the `|>` operator");
                 break :blk switch (kind) {
+                    .drop => .{ .drop = value.? },
                     .repeat => .{ .repeat = value.? },
                     .shuffle => .{ .shuffle = value },
                     .zip => .{ .zip = value.? },
@@ -4012,12 +4015,12 @@ const Parser = struct {
         defer self.bracket_depth = saved;
         if (self.isIdent("let")) {
             const branch = try self.parsePatternBranch(start, .conditional);
-            if (branch.kind.if_let.otherwise == null) return self.unsupported(start, "an `if` expression without `else`");
+            if (branch.kind.if_let.otherwise == null) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
             return self.newExpr(branch.span, .{ .if_let_expr = branch });
         }
         const cond = try self.parseCondition();
         const then = try self.parseBlock();
-        if (!self.isIdent("else")) return self.unsupported(start, "an `if` expression without `else`");
+        if (!self.isIdent("else")) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
         self.advance();
         const otherwise = if (self.isIdent("if")) blk: {
             const nested = try self.parseIfExpr();

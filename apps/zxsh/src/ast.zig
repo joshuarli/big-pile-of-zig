@@ -240,6 +240,7 @@ pub const KeyStage = enum { group, unique };
 
 pub const ShapeStage = union(enum) {
     batch: BatchStage,
+    drop: *Expr,
     repeat: *Expr,
     range: []const RangeBound,
     shuffle: ?*Expr,
