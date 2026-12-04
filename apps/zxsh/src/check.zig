@@ -1091,6 +1091,7 @@ const OriginChecks = struct {
 
 const Checker = struct {
     solver: infer.Solver = undefined,
+    never_types: std.ArrayList(Type) = .empty,
     origins: ?*OriginChecks = null,
     depth_refused: bool = false,
     arena: std.mem.Allocator,
@@ -4251,7 +4252,12 @@ const Checker = struct {
             try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = param.name, .ref = .{ .local = @intCast(position) }, .ty = ty, .mutable = false });
             if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].failed_constructor_default = true;
         }
+        const never_start = self.never_types.items.len;
         try self.checkBody(func.body, info.ret);
+        for (self.never_types.items[never_start..]) |variable| {
+            const resolved = self.solver.resolve(variable);
+            if (resolved == variable and self.facts.table.desc(resolved) == .variable) try self.unifyTypes(resolved, .int, func.body.span);
+        }
         if (self.ctx.inferred_pure) {
             try self.validateInferredPureReturns(func);
             const inferred = self.solver.resolve(self.ctx.inferred_type orelse .unit);
@@ -6336,6 +6342,19 @@ const Checker = struct {
         return false;
     }
 
+    fn freshNeverType(self: *Checker, span: Span) error{OutOfMemory}!Type {
+        const ty = try self.solver.fresh(span);
+        try self.never_types.append(self.arena, ty);
+        return ty;
+    }
+
+    fn isNeverType(self: *Checker, ty: Type) bool {
+        const resolved = self.solver.resolve(ty);
+        if (self.facts.table.desc(resolved) != .variable) return false;
+        for (self.never_types.items) |variable| if (self.solver.resolve(variable) == resolved) return true;
+        return false;
+    }
+
     fn condition(self: *Checker, cond: *const ast.Expr, code: []const u8) error{OutOfMemory}!void {
         self.producer_contracts_required = true;
         const saved = self.implicit_path_condition;
@@ -8218,7 +8237,10 @@ const Checker = struct {
                 };
                 if (self.ctx.in_pipeline and self.hasLoopControlDiagnostic(diagnostics_start)) return .poison;
                 if (want) |ty| return ty;
-                if (then == .poison and otherwise == .poison) return self.unsupportedTypeExpr(e, "a value conditional with no completing branch");
+                if (then == .poison and otherwise == .poison) {
+                    if (self.ctx.func != null and diverges(i.then) and diverges(i.otherwise)) return self.freshNeverType(e.span);
+                    return self.unsupportedTypeExpr(e, "a value conditional with no completing branch");
+                }
                 if (then == .poison) return otherwise;
                 if (otherwise == .poison) return then;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
@@ -12129,6 +12151,15 @@ const Checker = struct {
             break :blk .{ matched, alternative };
         };
         if (then == .poison and otherwise == .poison) {
+            const other_diverges = switch (i.otherwise.?) {
+                .block => |block| diverges(block),
+                .@"if" => |nested| alwaysReturns(nested),
+            };
+            if (self.ctx.func != null and diverges(i.then) and other_diverges) {
+                const ty = if (contextual) |value| value else try self.freshNeverType(stmt.span);
+                try self.facts.value_ifs.put(self.arena, stmt, ty);
+                return ty;
+            }
             try self.unsupported(stmt.span, "a value conditional with no completing branch");
             return .poison;
         }
@@ -12448,6 +12479,19 @@ const Checker = struct {
                 try self.unifyTypes(result.result, rhs, b.rhs.span);
                 return rhs;
             }
+        }
+        if (b.op == .add and self.isNeverType(lhs) and (rhs == .int or rhs == .str)) {
+            const inferred = if (result_expected) |want| if (want == .int or want == .str) want else rhs else rhs;
+            try self.unifyTypes(lhs, inferred, b.lhs.span);
+            lhs = inferred;
+            if (lhs == .int and rhs == .str) {
+                try self.mismatch(b.rhs.span, lhs, rhs);
+                return .poison;
+            }
+        }
+        if (b.op == .add and self.isNeverType(rhs) and (lhs == .int or lhs == .str)) {
+            try self.unifyTypes(rhs, lhs, b.rhs.span);
+            rhs = lhs;
         }
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
             if (b.op.isEquality() and (lhs == .null or rhs == .null)) return .bool;

@@ -2629,11 +2629,16 @@ test "value branches preserve control transfer and cleanup" {
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("return cleanup\n7\n5\ncontinue cleanup\n5\n5\n7\n3\n", ran.stdout);
 
-    const both_transfer = "proc f(flag: Bool) [] -> Int { let x = if flag { return 1 } else { return 2 }; x }\n";
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", both_transfer, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
-    }
+    const both_transfer =
+        \\proc f(flag: Bool) [] -> Int { let x = if flag { return 1 } else { return 2 }; x + 1 }
+        \\proc g(flag: Bool) [] -> Str { let x = if flag { return "a" } else { return "b" }; let y = x + 1; "unused" }
+        \\proc h(flag: Bool) [] -> Int { let x = if flag { return 4 } else { return 5 }; 9 }
+        \\print ${f(true)} ${f(false)} ${g(true)} ${h(false)}
+        \\
+    ;
+    const both = try runCounted(arena_state.allocator(), both_transfer, &.{});
+    try testing.expectEqual(@as(u8, 0), both.status);
+    try testing.expectEqualStrings("1 2 a 5\n", both.stdout);
 }
 
 test "callback loop control reports only the originating diagnostic" {
