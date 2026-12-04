@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 160
+Next: 161
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -173,6 +173,15 @@ Next: 160
 - **Recommendation:** Find the uninitialized or dangling value read on this path (for example a stale Type or *ast.Expr from a module export or splice table), initialize or own it, and add the case to the ReleaseSafe app suite so the safety check guards it.
 - **Fix with:** root-cause
 - **Effort:** M
+
+### BPOZ-160 · P2 · zxsh accepts a parenthesized pipeline method call as a command argument
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/parser.zig command argument parsing (parseCommand args); reproduction: `let xs = ["a", "b", "c"]` then `print (xs |> drop(1)).join("")`
+- **Problem:** Rust XSH at the pinned target rejects `print (xs |> drop(1)).join("")` with parse.command-call-expr (exit 2). zxsh, on main before and after the z2 pipe slice, runs it and prints `bc`. zxsh accepts a program Rust rejects, which the compatibility rule forbids.
+- **Recommendation:** Reject a call or method postfix applied to a parenthesized command argument with parse.command-call-expr at Rust's span, and add the reproduction as a parity case.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
