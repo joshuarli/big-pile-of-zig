@@ -1604,24 +1604,19 @@ test "a place assignment retains its unchecked target refusal after a parse refu
     }
 }
 
-test "map element assignment is refused as an indexed receiver" {
+test "map element assignment preserves aliases" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const cases = [_][]const u8{
-        "proc f(m: Map[Str, Int]) [] { var x = m; x[\"x\"] = 2 }\n",
-        "type Row = {x: Int}\nproc f(m: Map[Str, Row]) [] { var x = m; x[\"x\"].x = 2 }\n",
-    };
-    for (cases) |source| {
-        const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
-        switch (result) {
-            .program => return error.TestUnexpectedResult,
-            .rejected => |rejected| {
-                try testing.expectEqual(@as(usize, 1), rejected.diagnostics.len);
-                try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code);
-                try testing.expect(std.mem.indexOf(u8, rejected.diagnostics[0].message, "assignment through this indexed receiver") != null);
-            },
-        }
-    }
+    const ran = try runCounted(arena_state.allocator(),
+        \\var original: Map[Int] = {x: 1}
+        \\var changed = original
+        \\changed["x"] = 2
+        \\print ${original.get("x")?} ${changed.get("x")?}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1 2\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
 test "compound assignment through an inferred field receiver is refused" {
