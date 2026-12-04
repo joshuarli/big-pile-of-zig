@@ -811,6 +811,8 @@ pub const Facts = struct {
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_error_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const u32) = .empty,
     scalar_error_fields: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ScalarErrorFields) = .empty,
+    scalar_error_alternative_fields: std.AutoHashMapUnmanaged(*const ast.Expr, ScalarErrorFields) = .empty,
+    common_error_fields: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     scalar_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const ScalarPatternBinding) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
@@ -6173,6 +6175,18 @@ const Checker = struct {
         for (match.arms) |*arm| {
             try self.pushScope();
             defer self.popScope();
+            if (match.pattern_test) if (arm.pattern) |original| {
+                const pattern = unparen(original);
+                const args: []const *ast.Expr = switch (pattern.kind) {
+                    .call => |call| call.args,
+                    .method => |method| method.args,
+                    else => &.{},
+                };
+                for (args) |arg| if (arg.kind == .name and !std.mem.eql(u8, arg.kind.name, "_")) {
+                    const message = "pattern tests cannot bind names; use `_` or a non-binding pattern";
+                    try self.err("check.pattern-test-binding", message, arg.span, message);
+                };
+            };
             var guarded_patterns: [2]bool = @splat(false);
             const coverage = if (arm.guard == null) &bool_patterns else &guarded_patterns;
             if (mixed_error_families) {
@@ -6185,8 +6199,8 @@ const Checker = struct {
                     try self.err("check.pattern-type", message, pattern.span, message);
                 }
             } else {
-                if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
-                for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
+                if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
+                for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
             }
             if (arm.facet) |facet_span| {
                 if (enum_desc != .error_family) return self.unsupportedTypeExpr(expression, "this match facet");
@@ -6305,7 +6319,7 @@ const Checker = struct {
         return variants.toOwnedSlice(self.arena);
     }
 
-    fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
+    fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool, pattern_condition: bool) error{OutOfMemory}!void {
         const pattern = unparen(original);
         const descriptor = self.facts.table.desc(subject.*);
         if (descriptor == .error_family) {
@@ -6318,6 +6332,20 @@ const Checker = struct {
             try self.facts.scalar_error_variants.put(self.arena, original, @intCast(ordinal));
             if (arm.error_fields) |fields| {
                 const variant = descriptor.error_family.variants[ordinal];
+                if (arm.alternatives.len != 0) if (self.facts.scalar_error_fields.get(arm)) |first| {
+                    if (arm.error_literals.len != 0 or first.bindings.len != fields.len) return self.unsupported(pattern.span, "alternative error field patterns");
+                    const bindings = try self.arena.alloc(BindingField, fields.len);
+                    for (fields, first.bindings, bindings) |field, prior, *binding| {
+                        const index = for (variant.fields, 0..) |entry, position| {
+                            if (std.mem.eql(u8, entry.name, field.name)) break position;
+                        } else return self.unsupported(field.span, "alternative error field patterns");
+                        if (variant.fields[index].ty != prior.ty) return self.unsupported(field.span, "alternative error field patterns");
+                        binding.* = .{ .index = @intCast(index), .ty = prior.ty, .ref = prior.ref };
+                    }
+                    try self.facts.scalar_error_alternative_fields.put(self.arena, original, .{ .variant = @intCast(ordinal), .bindings = bindings, .literals = &.{} });
+                    if (unguarded) covered[ordinal] = true;
+                    return;
+                };
                 var bindings: std.ArrayList(BindingField) = .empty;
                 if (!try self.bindVariantFields(pattern, variant, fields, &bindings)) return;
                 const literals = try self.arena.alloc(u32, arm.error_literals.len);
@@ -6330,7 +6358,9 @@ const Checker = struct {
                     field_index.* = @intCast(index);
                     try self.mismatch(literal.value.span, variant.fields[index].ty, try self.checkExpr(literal.value));
                 }
-                try self.facts.scalar_error_fields.put(self.arena, arm, .{ .variant = @intCast(ordinal), .bindings = try bindings.toOwnedSlice(self.arena), .literals = literals });
+                const plan: ScalarErrorFields = .{ .variant = @intCast(ordinal), .bindings = try bindings.toOwnedSlice(self.arena), .literals = literals };
+                try self.facts.scalar_error_fields.put(self.arena, arm, plan);
+                if (arm.alternatives.len != 0) try self.facts.scalar_error_alternative_fields.put(self.arena, original, plan);
             }
             if (unguarded and arm.error_literals.len == 0) covered[ordinal] = true;
             return;
@@ -6364,7 +6394,13 @@ const Checker = struct {
             };
             const ordinal = for (descriptor.enumeration.variants, 0..) |variant, index| {
                 if (std.mem.eql(u8, variant, name)) break index;
-            } else return self.unsupported(pattern.span, "this enum match pattern");
+            } else {
+                if (pattern_condition and pattern.kind == .call) {
+                    const message = "constructor patterns require a Result value";
+                    return self.err("check.pattern-type", message, pattern.span, message);
+                }
+                return self.unsupported(pattern.span, "this enum match pattern");
+            };
             const payload_count = if (descriptor.enumeration.payloads) |payloads| payloads[ordinal].len else 0;
             var total = true;
             if (pattern.kind == .call or pattern.kind == .method) {
@@ -8363,6 +8399,14 @@ const Checker = struct {
             .is_type => |x| {
                 const value = try self.checkExpr(x.value);
                 const value_desc = self.facts.table.desc(value);
+                if (value_desc == .enumeration and x.error_variant == null and x.ty.module == null) {
+                    for (value_desc.enumeration.variants, 0..) |name, index| {
+                        if (!std.mem.eql(u8, name, x.ty.name)) continue;
+                        if (value_desc.enumeration.payloads) |payloads| if (payloads[index].len != 0) return self.unsupportedTypeExpr(e, "this enum variant pattern");
+                        try self.facts.scalar_pattern_variants.put(self.arena, e, @intCast(index));
+                        return .bool;
+                    }
+                }
                 if (value_desc == .error_family and x.error_variant == null and x.ty.module == null) {
                     const variants = try self.errorFacetVariants(value_desc.error_family, x.ty.name);
                     if (variants.len != 0) {
@@ -8492,6 +8536,21 @@ const Checker = struct {
                     if (isAssertionFamily(view, target) and std.mem.eql(u8, f.name, "message")) return .str;
                     if (family.variants.len == 1 and family.variants[0].implicit_message) {
                         if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
+                    }
+                    if (family.variants.len != 0) common: {
+                        const indexes = try self.arena.alloc(u32, family.variants.len);
+                        var field_type: ?Type = null;
+                        for (family.variants, indexes) |variant, *index| {
+                            const position = for (variant.fields, 0..) |field, i| {
+                                if (std.mem.eql(u8, field.name, f.name)) break i;
+                            } else break :common;
+                            const ty = variant.fields[position].ty;
+                            if (field_type) |prior| if (prior != ty) break :common;
+                            field_type = ty;
+                            index.* = @intCast(position);
+                        }
+                        try self.facts.common_error_fields.put(self.arena, e.id, indexes);
+                        return field_type.?;
                     }
                     return self.unsupportedTypeExpr(e, "this nominal Error field");
                 }

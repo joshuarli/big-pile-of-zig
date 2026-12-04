@@ -3564,7 +3564,9 @@ const Lowerer = struct {
             .is_type => |x| {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
-                if (self.facts.tested_error_facets.get(e.id)) |variants| {
+                if (self.facts.scalar_pattern_variants.get(e)) |variant| {
+                    try self.emit(.{ .op = .enum_is, .a = dst, .b = value, .c = variant });
+                } else if (self.facts.tested_error_facets.get(e.id)) |variants| {
                     try self.emit(.{ .op = .const_bool, .a = dst, .b = 0 });
                     for (variants) |variant| {
                         const matches = try self.temp(.bool);
@@ -3605,6 +3607,27 @@ const Lowerer = struct {
                     return self.finishGuardedSelection(guard, selected);
                 }
                 const target_desc = self.facts.table.desc(self.slots.items[target]);
+                if (self.facts.common_error_fields.get(e.id)) |indexes| {
+                    const dst = try self.temp(self.typeOf(e));
+                    const exits = try self.arena.alloc(u32, indexes.len - 1);
+                    for (indexes, 0..) |index, variant| {
+                        const next: ?u32 = if (variant + 1 < indexes.len) blk: {
+                            const matches = try self.temp(.bool);
+                            try self.emit(.{ .op = .is_error_variant, .a = matches, .b = target, .c = @intCast(variant) });
+                            const branch_at = self.here();
+                            try self.emit(.{ .op = .branch, .a = matches, .b = branch_at + 1 });
+                            break :blk branch_at;
+                        } else null;
+                        try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = index, .d = @intCast(variant) });
+                        if (next) |branch_at| {
+                            exits[variant] = self.here();
+                            try self.emit(.{ .op = .jump });
+                            self.body.items[branch_at].c = self.here();
+                        }
+                    }
+                    for (exits) |exit_at| self.patchTarget(exit_at, self.here());
+                    return dst;
+                }
                 if (target_desc == .error_family and target_desc.error_family.variants.len == 1 and (target_desc.error_family.variants[0].implicit_message or (target_desc.error_family.module == null and std.mem.eql(u8, target_desc.error_family.name, "AssertionError")))) {
                     const dst = try self.temp(self.typeOf(e));
                     if (std.mem.eql(u8, f.name, "message")) {
@@ -5099,11 +5122,29 @@ const Lowerer = struct {
             if (self.facts.scalar_match_bindings.get(arm)) |ref| try self.write(ref, subject);
             if (self.facts.scalar_match_aliases.get(arm)) |ref| try self.write(ref, subject);
             if (self.facts.scalar_error_fields.get(arm)) |fields| {
-                for (fields.bindings) |binding| if (binding.ref) |ref| {
-                    const field = try self.temp(binding.ty);
-                    try self.emit(.{ .op = .error_field, .a = field, .b = subject, .c = binding.index, .d = fields.variant });
-                    try self.write(ref, field);
-                };
+                if (arm.alternatives.len == 0) {
+                    try self.bindErrorFields(fields.bindings, subject, fields.variant);
+                } else {
+                    const exits = try self.arena.alloc(u32, arm.alternatives.len);
+                    for (0..arm.alternatives.len + 1) |i| {
+                        const pattern = if (i == 0) arm.pattern.? else arm.alternatives[i - 1];
+                        const alternative = self.facts.scalar_error_alternative_fields.get(pattern).?;
+                        const next: ?u32 = if (i < arm.alternatives.len) blk: {
+                            const matches = try self.temp(.bool);
+                            try self.emit(.{ .op = .is_error_variant, .a = matches, .b = subject, .c = alternative.variant });
+                            const branch_at = self.here();
+                            try self.emit(.{ .op = .branch, .a = matches, .b = branch_at + 1 });
+                            break :blk branch_at;
+                        } else null;
+                        try self.bindErrorFields(alternative.bindings, subject, alternative.variant);
+                        if (next) |branch_at| {
+                            exits[i] = self.here();
+                            try self.emit(.{ .op = .jump });
+                            self.body.items[branch_at].c = self.here();
+                        }
+                    }
+                    for (exits) |exit_at| self.patchTarget(exit_at, self.here());
+                }
             }
             if (self.facts.scalar_pattern_bindings.get(arm)) |bindings| {
                 const ordinal = self.facts.scalar_pattern_variants.get(arm.pattern.?).?;
