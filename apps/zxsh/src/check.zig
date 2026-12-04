@@ -4887,7 +4887,8 @@ const Checker = struct {
                     break :blk self.facts.types[stmt.kind.expr.id];
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
-                    const contextual = kind == .scalar_match or (kind == .if_expr and self.facts.table.view().isOptional(ret));
+                    const contextual = kind == .scalar_match or (kind == .if_expr and self.facts.table.view().isOptional(ret)) or
+                        (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
                     break :blk try self.checkExprExpected(stmt.kind.expr, if (ret == .pure_handle or contextual) ret else null);
                 };
                 if (self.facts.table.desc(ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != ret and ty != .poison) {
@@ -5657,7 +5658,8 @@ const Checker = struct {
                             };
                             break :blk try self.checkExprExpected(v, context);
                         }
-                        const contextual_branch = node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret));
+                        const contextual_branch = (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret))) or
+                            (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
                         break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or contextual_branch) self.ctx.ret else null);
                     };
                     if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
@@ -8033,7 +8035,7 @@ const Checker = struct {
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.isList(ty) or self.facts.table.desc(ty) == .typed_result) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty.isScalar() or self.isList(ty) or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -9474,8 +9476,13 @@ const Checker = struct {
         if (!propagated and result_receiver and std.mem.eql(u8, m.name, "context")) {
             if (m.args.len > 2 or m.args.len + m.named.len > 2) return self.unsupportedTypeExpr(e, "these arguments to `Result.context`");
             const nested = unparen(m.receiver);
+            if (nested.kind == .@"try" and resultConstructor(nested.kind.@"try") and std.mem.eql(u8, unparen(nested.kind.@"try").kind.call.callee, "Err")) {
+                const message = "method `context` receiver needs an annotation";
+                try self.err("check.local-inference", message, m.receiver.span, message);
+                return .poison;
+            }
             const needs_context = resultConstructor(m.receiver) or (nested.kind == .method and std.mem.eql(u8, nested.kind.method.name, "context"));
-            const target = if (needs_context) expected orelse self.ctx.ret else null;
+            const target = if (needs_context) expected else null;
             const receiver = try self.checkExprExpected(m.receiver, target);
             const descriptor = self.facts.table.desc(receiver);
             if (descriptor != .result and descriptor != .typed_result) return self.unsupportedTypeExpr(e, "`context` on this receiver");
@@ -11618,7 +11625,7 @@ const Checker = struct {
     }
 
     fn checkResultCompletionArm(self: *Checker, expression: *const ast.Expr, result: Type, item: Type) error{OutOfMemory}!Type {
-        const actual = if (resultConstructor(expression))
+        const actual = if (contextualResultConstructor(expression))
             try self.checkExprExpected(expression, result)
         else switch (expression.kind) {
             .list, .record, .map, .variant, .variant_payload => try self.checkArgType(expression, item, .result_constructor),
@@ -11742,7 +11749,7 @@ const Checker = struct {
             return .unit;
         }
         const view = self.facts.table.view();
-        const value_type = if (expected) |ty| if (ty.isScalar() or
+        const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .result or view.desc(ty) == .typed_result or
             (branch.pattern == .present and view.desc(subject) == .variable and view.isOptional(ty) and
                 view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
         const matched = blk: {
@@ -11856,8 +11863,8 @@ const Checker = struct {
 
     fn ifValueExpected(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition, contextual: ?Type) error{OutOfMemory}!Type {
         if (stmt.kind == .if_let) {
-            const scalar = if (contextual) |ty| if (ty.isScalar()) ty else null else null;
-            return self.checkIfLet(stmt, if (position == .proc_completion) .proc_completion else .value, scalar);
+            const expected = if (contextual) |ty| if (ty.isScalar() or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result) ty else null else null;
+            return self.checkIfLet(stmt, if (position == .proc_completion) .proc_completion else .value, expected);
         }
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
@@ -12071,7 +12078,7 @@ const Checker = struct {
         try self.redundantParens(b.lhs, .{ .lhs = b.op });
         try self.redundantParens(b.rhs, .{ .rhs = b.op });
         const equality = b.op.isEquality();
-        const right_first: ?Type = if (equality and (b.lhs.kind == .variant or (freshTextErr(b.lhs) and !freshTextErr(b.rhs))))
+        const right_first: ?Type = if (equality and (b.lhs.kind == .variant or (freshTextErr(b.lhs) and !freshTextErr(b.rhs)) or (resultConstructor(b.lhs) and !resultConstructor(b.rhs))))
             try self.checkOperand(b.rhs)
         else
             null;
@@ -12080,7 +12087,7 @@ const Checker = struct {
         };
         const set_expected = if ((b.op.isSetSymbol() or b.op == .sub) and self.setContext(result_expected) != null) result_expected else null;
         const left_expected = if (right_first) |ty|
-            if (freshTextErr(b.lhs) and self.isTextFailureResult(ty)) ty else null
+            if ((freshTextErr(b.lhs) and self.isTextFailureResult(ty)) or (resultConstructor(b.lhs) and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result))) ty else null
         else set_expected;
         var lhs = try self.checkOperandExpected(b.lhs, left_expected);
         if (e.isEmptyListMembership() and !self.facts.table.isOpen(lhs)) {
@@ -12134,7 +12141,8 @@ const Checker = struct {
             const right_expected = if ((b.op.isSetSymbol() or b.op == .sub or (equality and setFromEmptyList(b.rhs))) and result == .set)
                 lhs
             else if (equality and ((freshTextErr(b.rhs) and self.isTextFailureResult(lhs)) or
-                (result == .result and namedErrorConstructor(b.rhs)))) lhs else set_expected;
+                (result == .result and namedErrorConstructor(b.rhs)) or
+                (resultConstructor(b.rhs) and (result == .result or result == .typed_result)))) lhs else set_expected;
             break :rhs if (right_first) |ty| ty else try self.checkOperandExpected(b.rhs, right_expected);
         };
         if (before_fallback) |state| self.restoreProofState(state);
@@ -12836,6 +12844,7 @@ const Checker = struct {
             return wanted;
         }
         if (wanted_desc == .typed_result and
+            (result_expected != null or !std.mem.eql(u8, call.callee, "Ok")) and
             (wanted_desc.typed_result.failure == .str or self.facts.table.desc(wanted_desc.typed_result.failure) == .error_family) and
             call.named.len == 0 and call.args.len == 1 and resultConstructor(e))
         {
@@ -12929,30 +12938,30 @@ const Checker = struct {
                 }
             }
         }
-        if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1 and self.facts.table.desc(self.ctx.ret) == .typed_result) {
-            const result = self.facts.table.desc(self.ctx.ret).typed_result;
+        if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1 and wanted_desc == .typed_result) {
+            const result = wanted_desc.typed_result;
             const actual = try self.checkExpr(call.args[0]);
             if (actual != .poison and actual != result.failure) {
                 const actual_desc = self.facts.table.desc(actual);
                 if (actual_desc == .error_family) {
-                    const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{ try self.typeName(self.ctx.ret), try self.typeName(result.item), try self.typeName(actual) });
+                    const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{ try self.typeName(wanted), try self.typeName(result.item), try self.typeName(actual) });
                     try self.err("check.type-mismatch", "type mismatch", e.span, label);
                 } else try self.mismatch(call.args[0].span, result.failure, actual);
             }
             self.facts.builtins[e.id] = .result_error;
-            return self.ctx.ret;
+            return wanted;
         }
-        if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and self.facts.table.desc(self.ctx.ret) == .typed_result) {
-            const item = self.facts.table.desc(self.ctx.ret).typed_result.item;
+        if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and result_expected != null and wanted_desc == .typed_result) {
+            const item = wanted_desc.typed_result.item;
             if (call.args.len == 1) try self.checkArgAs(call.args[0], item) else try self.mismatch(e.span, item, .unit);
             self.facts.builtins[e.id] = .result_ok;
-            return self.ctx.ret;
+            return wanted;
         }
-        if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and self.facts.table.desc(self.ctx.ret) == .result) {
-            const item = self.facts.table.desc(self.ctx.ret).result;
+        if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and result_expected != null and wanted_desc == .result) {
+            const item = wanted_desc.result;
             if (call.args.len == 1) try self.checkArgAs(call.args[0], item) else try self.mismatch(e.span, item, .unit);
             self.facts.builtins[e.id] = .result_ok;
-            return self.ctx.ret;
+            return wanted;
         }
         if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1) {
             const item: Type = if (call.args.len == 0) .unit else try self.checkExpr(call.args[0]);
@@ -13505,7 +13514,7 @@ const Checker = struct {
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
-        const context = resultConstructor(arg) or arg.kind == .if_expr or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
+        const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
             child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child);
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
@@ -16767,6 +16776,14 @@ fn namedErrorConstructor(e: *const ast.Expr) bool {
         !std.mem.eql(u8, value.kind.call.callee, "Err")) return false;
     const payload = unparen(value.kind.call.args[0]);
     return payload.kind == .method or payload.kind == .field or payload.kind == .name;
+}
+
+fn contextualResultConstructor(e: *const ast.Expr) bool {
+    var value = unparen(e);
+    while (value.kind == .method and std.mem.eql(u8, value.kind.method.name, "context")) {
+        value = unparen(value.kind.method.receiver);
+    }
+    return resultConstructor(value);
 }
 
 fn resultConstructor(e: *const ast.Expr) bool {
