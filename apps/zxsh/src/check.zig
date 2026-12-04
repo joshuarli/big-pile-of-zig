@@ -1088,6 +1088,7 @@ const Context = struct {
     inferred_returns: std.ArrayList(InferredReturnCandidate) = .empty,
     inferred_pure_propagations: std.ArrayList(Span) = .empty,
     callback_failure: ?Type = null,
+    inferred_guarded_result: bool = false,
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
@@ -4627,6 +4628,7 @@ const Checker = struct {
             const message = "callable generalization failed: Build(RecoveryType)";
             try self.err("check.local-inference", message, func.body.span, message);
         }
+        if (self.ctx.inferred_guarded_result and self.ctx.inferred_failure != null) try self.unsupported(func.body.span, "mixing inferred guarded Result propagation with another failure source");
         info.inferred_failure = self.ctx.inferred_failure;
         if (info.signature != .active) try self.checkEmptyListInitializers(info, &.{});
         if (info.signature == .active) {
@@ -9005,7 +9007,17 @@ const Checker = struct {
         const target = try self.solver.substitute(try self.checkOperand(target_expr), &.{}, &.{});
         if (target == .poison) return .poison;
         const view = self.facts.table.view();
-        if (self.facts.table.isOpen(target)) return self.unsupportedTypeExpr(expression, "guarded access on an inferred value");
+        if (self.facts.table.isOpen(target)) {
+            if (expression.kind == .field and self.facts.table.desc(target) == .variable and self.ctx.inferred_proc and !self.ctx.in_recovery and !self.ctx.in_default and !self.ctx.in_defer and !self.ctx.parallel_worker and self.ctx.inferred_failure == null and (self.ctx.callback_failure == null or self.ctx.inferred_guarded_result)) {
+                const success = (try self.inferProjection(target, target_expr.span, .{ .result_part = .success })) orelse return .poison;
+                const failure = (try self.inferProjection(target, target_expr.span, .{ .result_part = .failure })) orelse return .poison;
+                if (self.ctx.callback_failure) |prior| try self.unifyTypes(prior, failure, expression.span) else self.ctx.callback_failure = failure;
+                self.ctx.inferred_guarded_result = true;
+                try self.requireEffect(.@"error", expression.span, "`?.` requires the `error` effect for a Result receiver");
+                return (try self.inferField(success, expression.kind.field.name, expression.span, .{ .read = null })) orelse .poison;
+            }
+            return self.unsupportedTypeExpr(expression, "guarded access on an inferred value");
+        }
         const propagates = view.desc(target) == .result or view.desc(target) == .typed_result;
         if (target == .any) {
             const message = "unchecked Any used as a guarded receiver must be validated; validate with `.require(Type)` or use a checked type pattern";
@@ -15504,14 +15516,26 @@ const Checker = struct {
     }
 
     fn resolveEqualityResultHole(self: *Checker, source: Type, target: Type, at: Span) error{OutOfMemory}!void {
-        const a = self.facts.table.desc(source);
-        const b = self.facts.table.desc(target);
-        if (a != .typed_result or b != .typed_result) return;
-        if (a.typed_result.failure != b.typed_result.failure and !self.facts.table.isOpen(a.typed_result.failure) and
-            !(self.facts.table.view().present(a.typed_result.failure) == .str and self.facts.table.view().present(b.typed_result.failure) == .str)) return;
-        const item = self.solver.resolve(a.typed_result.item);
-        if (!self.equality_result_holes.contains(item) or self.facts.table.isOpen(b.typed_result.item) or containsAny(self.facts.table, b.typed_result.item, 0)) return;
-        try self.unifyTypes(item, b.typed_result.item, at);
+        var left = source;
+        var right = target;
+        while (true) {
+            const a = self.facts.table.desc(left);
+            const b = self.facts.table.desc(right);
+            if (a == .result and b == .result) {
+                left = a.result;
+                right = b.result;
+            } else if (a == .typed_result and b == .typed_result) {
+                if (a.typed_result.failure != b.typed_result.failure and !self.facts.table.isOpen(a.typed_result.failure) and
+                    !(self.facts.table.view().present(a.typed_result.failure) == .str and self.facts.table.view().present(b.typed_result.failure) == .str)) return;
+                left = a.typed_result.item;
+                right = b.typed_result.item;
+            } else return;
+            left = self.solver.resolve(left);
+            if (self.equality_result_holes.contains(left)) {
+                if (!self.facts.table.isOpen(right) and !containsAny(self.facts.table, right, 0)) try self.unifyTypes(left, right, at);
+                return;
+            }
+        }
     }
 
     fn isTextFailureResult(self: *const Checker, value: Type) bool {
