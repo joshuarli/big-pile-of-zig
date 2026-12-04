@@ -2400,3 +2400,4 @@ local/inferred-index-optional-store-invalid	local:cases/inferred-index-optional-
 local/inferred-is-empty	local:cases/inferred-is-empty.xsh	[]
 local/inferred-is-empty-invalid	local:cases/inferred-is-empty-invalid.xsh	[]
 local/inferred-optional-record-field	local:cases/inferred-optional-record-field.xsh	[]
+local/inferred-empty-record-spreads	local:cases/inferred-empty-record-spreads.xsh	[]
