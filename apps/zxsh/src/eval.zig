@@ -3971,7 +3971,7 @@ const Machine = struct {
 
     fn enterEnvironment(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!void {
         if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "an `env` scope in a parallel worker is not supported by zxsh yet", .span = span } });
-        const state = self.host.environment orelse return error.OutOfMemory;
+        const state = self.host.environment.?;
         var joined: std.ArrayList(u8) = .empty;
         defer joined.deinit(self.heap);
         const text = switch (value) {
@@ -4018,7 +4018,7 @@ const Machine = struct {
     }
 
     fn changeEnvPath(self: *Machine, inst: ir.Inst, slots: []Slot) (Error || error{Failed})!Slot {
-        const state = self.host.environment orelse return error.OutOfMemory;
+        const state = self.host.environment.?;
         const current = state.get().get("PATH") orelse "";
         var next: []u8 = undefined;
         var popped: ?Slot = null;
