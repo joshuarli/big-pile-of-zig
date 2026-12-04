@@ -78,7 +78,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
                 for (declared) |effect| bits |= @as(u8, 1) << @intCast(@intFromEnum(effect));
                 effects = bits;
             }
-            result.* = .{ .name = method.syntax.name, .kind = if (method.syntax.kind == .pure) .pure else .proc, .params = method.params, .parameter_names = names, .parameter_defaults = defaults, .parameter_rest = rests, .ret = method.ret, .effects = effects };
+            result.* = .{ .name = method.syntax.name, .kind = if (method.syntax.kind == .pure) .pure else .proc, .params = method.params, .parameter_names = names, .parameter_defaults = defaults, .parameter_rest = rests, .ret = method.ret, .effects = effects, .let_type = if (method.let_type) |ty| irType(ty) else null };
         }
         const values = try arena.alloc(ir.ModuleValue, contract.values.len);
         for (contract.values, values) |value, *result| result.* = .{

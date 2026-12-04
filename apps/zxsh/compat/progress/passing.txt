@@ -91,6 +91,7 @@ tests/xsh/callable-aliases.xsh::test_callable_alias_retains_checked_module_proje
 tests/xsh/callable-aliases.xsh::test_callable_alias_retains_inferred_proc_effect_identity
 tests/xsh/callable-aliases.xsh::test_callable_alias_retains_labels_defaults_and_alias_chain
 tests/xsh/callable-aliases.xsh::test_callable_alias_retains_stream_stage_signature
+tests/xsh/callable-aliases.xsh::test_callable_valued_export_called_through_module_contract
 tests/xsh/callable-aliases.xsh::test_long_callable_alias_chain_keeps_every_branch_producer
 tests/xsh/callable-aliases.xsh::test_long_callable_alias_chain_verifies_its_producers
 tests/xsh/callable-aliases.xsh::test_proc_alias_declared_inside_a_body_calls_the_proc

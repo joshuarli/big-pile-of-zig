@@ -614,7 +614,7 @@ tests/xsh/branch-mismatch.xsh	0
 tests/xsh/builtin-templates.xsh	1	`run`
 tests/xsh/bytes-length-scalar.xsh	0
 tests/xsh/call-depth.xsh	0
-tests/xsh/callable-aliases.xsh	1	test: this dynamic module value type
+tests/xsh/callable-aliases.xsh	0
 tests/xsh/callable-map.xsh	2	a function used as a value	calling a local value
 tests/xsh/callable-union.xsh	2	ERR check.type-mismatch	a union of these types
 tests/xsh/ceremonial-propagation.xsh	1	`run`

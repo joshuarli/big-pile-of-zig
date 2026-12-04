@@ -454,6 +454,7 @@ pub const ModuleMethod = struct {
     parameter_rest: []const bool,
     ret: Type,
     effects: ?u8,
+    let_type: ?Type = null,
 };
 
 pub const Assertion = struct {

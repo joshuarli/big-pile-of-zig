@@ -1110,6 +1110,7 @@ pub const ContractExport = struct {
     syntax: ast.ModuleExport,
     params: []Type,
     ret: Type,
+    let_type: ?Type = null,
 };
 
 const SchemaField = struct {
@@ -2277,7 +2278,8 @@ const Checker = struct {
     fn runtimeModuleContract(self: *Checker, decl_index: u32, span: Span) error{OutOfMemory}!?u32 {
         if (self.type_decls.items[decl_index].runtime_contract) |contract| return contract;
         _ = try self.resolveDecl(decl_index, span);
-        const checked = self.type_decls.items[decl_index].contract orelse return null;
+        const declared = self.type_decls.items[decl_index].contract orelse return null;
+        const checked = try self.liftCallableContractValues(declared, self.type_decls.items[decl_index].stmt.kind.type_decl.value.module_contract.?.values);
         const view = self.facts.table.view();
         for (checked.values) |entry| {
             if (!view.supportsModuleValue(entry.ty)) {
@@ -2301,6 +2303,33 @@ const Checker = struct {
         try self.facts.dynamic_contracts.append(self.arena, checked);
         self.type_decls.items[decl_index].runtime_contract = contract;
         return contract;
+    }
+
+    fn liftCallableContractValues(self: *Checker, contract: CheckedModuleContract, syntax: []const ast.ModuleValue) error{OutOfMemory}!CheckedModuleContract {
+        var methods: std.ArrayList(ContractExport) = .empty;
+        try methods.appendSlice(self.arena, contract.methods);
+        var values: std.ArrayList(ContractValue) = .empty;
+        for (contract.values, syntax) |value, written| {
+            const callable = written.ty.callable_type orelse {
+                try values.append(self.arena, value);
+                continue;
+            };
+            if (value.optional or written.ty.optional or self.facts.table.desc(value.ty) != .callable) {
+                try values.append(self.arena, value);
+                continue;
+            }
+            const signature = self.facts.table.desc(value.ty).callable;
+            const params = try self.arena.alloc(Type, signature.params.len);
+            for (signature.params, params) |param, *slot| slot.* = param.ty;
+            try methods.append(self.arena, .{
+                .syntax = .{ .name = value.name, .span = written.ty.span, .kind = callable.kind, .params = callable.params, .ret = callable.ret, .effects = callable.effects },
+                .params = params,
+                .ret = signature.ret,
+                .let_type = value.ty,
+            });
+        }
+        if (values.items.len == contract.values.len) return contract;
+        return .{ .exact = contract.exact, .methods = try methods.toOwnedSlice(self.arena), .values = try values.toOwnedSlice(self.arena) };
     }
 
     fn bindStaticContract(self: *Checker, stmt: *const ast.Stmt, index: u32, source: Binding) error{OutOfMemory}!void {

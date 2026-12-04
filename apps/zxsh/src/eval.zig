@@ -3330,8 +3330,13 @@ const Machine = struct {
     fn methodSignature(self: *Machine, arena: std.mem.Allocator, method: ir.ModuleMethod) Error![]const u8 {
         var output: std.Io.Writer.Allocating = .init(arena);
         const w = &output.writer;
-        try w.print("export {s} {s}(", .{ if (method.kind == .pure) "pure" else "proc", method.name });
         const view: ir.types.View = .{ .descs = self.p.types };
+        if (method.let_type) |ty| {
+            try w.print("export let {s}: ", .{method.name});
+            try view.format(w, ty);
+            return output.written();
+        }
+        try w.print("export {s} {s}(", .{ if (method.kind == .pure) "pure" else "proc", method.name });
         for (method.params, method.parameter_names, 0..) |ty, name, i| {
             if (i != 0) try w.writeAll(", ");
             try w.print("{s}: ", .{name});
@@ -3423,7 +3428,8 @@ const Machine = struct {
                 if (found.kind == .unsupported) return self.fail(.{ .dynamic_unsupported = .{ .message = "an inferred dynamic module export is not supported by zxsh yet", .span = span } });
                 if (found.kind == .value) {
                     const value_type = try (ir.types.View{ .descs = program.types }).name(arena, found.value_type.?);
-                    try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `export let {s}: {s}` (the contract declares a callable, the module exports a value)", .{ method.name, expected, found.name, value_type });
+                    const detail = if (method.let_type == null) "the contract declares a callable, the module exports a value" else "the value type differs";
+                    try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `export let {s}: {s}` ({s})", .{ method.name, expected, found.name, value_type, detail });
                 } else {
                     try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`", .{ method.name, expected });
                 }
