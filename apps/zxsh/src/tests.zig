@@ -139,7 +139,7 @@ test "inferred guarded fields retain optionality per application" {
     }) |source| {
         const result = try zxsh.prepare(arena, "bad-guarded-field.xsh", source, .run);
         try testing.expect(result == .rejected);
-        try testing.expectEqualStrings("zxsh.unsupported", result.rejected.diagnostics[0].code);
+        try testing.expectEqualStrings("check.null-safe-field", result.rejected.diagnostics[0].code);
     }
 }
 
