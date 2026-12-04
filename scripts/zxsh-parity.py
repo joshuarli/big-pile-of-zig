@@ -865,12 +865,15 @@ def captured_differences(reference: Path, roots: Path, finished: list[dict]) -> 
         for record in records:
             if record['expected_status'] is None or record['expected_status'] == 0:
                 continue
+            if record['inherited_environment_changed'] and not any(item['name'] == 'PATH' for item in record['environment']):
+                raise ValueError(f"{case['case_id']}: cannot replay modified inherited PATH")
+            invocation_env = {**env, **{item['name']: item['value'] for item in record['environment']}}
             source = Path(record['source'])
             candidate_stderr = bytes.fromhex(record['stderr_hex'])
             candidate_diagnostics = primary_diagnostics(candidate_stderr, root)
             codes = {d[0] for d in candidate_diagnostics if d[0] != 'zxsh.unsupported'}
             started = time.monotonic()
-            child = subprocess.Popen([str(reference), str(source), *record['argv']], cwd=workdir, env=env,
+            child = subprocess.Popen([str(reference), str(source), *record['argv']], cwd=workdir, env=invocation_env,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      start_new_session=True, restore_signals=True)
             problems: list[str] = []
@@ -1294,7 +1297,8 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     directory.mkdir(parents=True)
     cases = [('matching', 6, False, True, 2), ('wrong-line', 12, True, True, 2),
              ('unobserved-code', 12, False, False, 2), ('runtime-wrong-line', 12, True, True, 1),
-             ('message-only', 12, True, True, 2)]
+             ('message-only', 12, True, True, 2), ('module-env', 6, False, True, 2),
+             ('missing-module-env', 12, True, True, 2)]
     failures = 0
     for name, line, expected, checks_code, status in cases:
         base = directory / name
@@ -1305,16 +1309,32 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         stderr = f'err[check.type-mismatch]: mismatch\n  {source}:{line}:3\n'.encode()
         record = {'source': str(source), 'argv': ['required argument'], 'termination': 'exit', 'status': status,
                   'stderr_hex': stderr.hex(), 'expected_status': status if checks_code else None,
-                  'expected_stderr': ['mismatch'] if name == 'message-only' else (['check.type-mismatch'] if checks_code else [])}
+                  'expected_stderr': ['mismatch'] if name == 'message-only' else (['check.type-mismatch'] if checks_code else []),
+                  'environment': [], 'inherited_environment_changed': False}
+        if name == 'module-env':
+            record['environment'] = [{'name': 'XSH_MODULE_PATH', 'value': str(root / 'modules')}]
+        (root / 'modules').mkdir()
+        (root / 'modules' / 'kinds.xsh').write_text('module fixture')
         (root / 'zxsh-invocations.json').write_text(json.dumps([record]), encoding='utf-8')
         (base / 'work' / 'fixture.txt').write_text('relative fixture\n')
-        reference = fake(base, 'xsh', f'[ -f fixture.txt ] && [ "$2" = "required argument" ] || exit 99\nprintf "err[check.type-mismatch]: mismatch\n  %s:6:3\nerr[check.type-mismatch]: mismatch\n  %s:9:3\n" "$1" "$1" >&2\nexit {status}\n')
+        module_check = '[ -f "$XSH_MODULE_PATH/kinds.xsh" ] || { printf "err[check.type-mismatch]: missing module\\n  %s:30:3\\n" "$1" >&2; exit 2; }\n' if name in ('module-env', 'missing-module-env') else ''
+        reference = fake(base, 'xsh', module_check + f'[ -f fixture.txt ] && [ "$2" = "required argument" ] || exit 99\nprintf "err[check.type-mismatch]: mismatch\n  %s:6:3\nerr[check.type-mismatch]: mismatch\n  %s:9:3\n" "$1" "$1" >&2\nexit {status}\n')
         differences, _ = captured_differences(reference, root.parent,
                                                [{'case_id': 'control::test', 'outcome': 'passed'}])
         detected = bool(differences)
         ok = detected == expected
         print(f'{"ok  " if ok else "FAIL"} control capture-{name}: {"spurious" if detected else "match"}')
         failures += not ok
+    record['inherited_environment_changed'] = True
+    (root / 'zxsh-invocations.json').write_text(json.dumps([record]), encoding='utf-8')
+    try:
+        captured_differences(reference, root.parent, [{'case_id': 'control::test', 'outcome': 'passed'}])
+    except ValueError as error:
+        ok = 'cannot replay modified inherited PATH' in str(error)
+    else:
+        ok = False
+    print(f'{"ok  " if ok else "FAIL"} control capture-modified-path: {"incomplete" if ok else "accepted"}')
+    failures += not ok
     for passed in (True, False):
         root = directory / ('preparation-passed' if passed else 'preparation-failed') / 'xsh-test-123-456-0-test'
         root.mkdir(parents=True)
@@ -1323,7 +1343,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         ok = found == {'control::test'}
         print(f'{"ok  " if ok else "FAIL"} control preparation-{ "passed" if passed else "failed"}: {found}')
         failures += not ok
-    return len(cases) + 2, failures
+    return len(cases) + 3, failures
 
 
 def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> int:
