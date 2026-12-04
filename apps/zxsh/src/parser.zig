@@ -887,6 +887,7 @@ const Parser = struct {
         const name = self.tok.span;
         self.advance();
         _ = try self.expect(.eq, "`=`");
+        self.skipNewlines();
         var variants: std.ArrayList(ast.ErrorVariant) = .empty;
         var end = name;
         while (true) {
@@ -926,6 +927,7 @@ const Parser = struct {
             try variants.append(self.arena, .{ .name = self.text(variant), .fields = try fields.toOwnedSlice(self.arena), .facets = try facets.toOwnedSlice(self.arena) });
             if (self.tok.tag != .pipe) break;
             self.advance();
+            self.skipNewlines();
         }
         const value = try self.arena.create(ast.TypeExpr);
         value.* = .{ .name = "", .span = start.join(end), .args = &.{}, .error_variants = try variants.toOwnedSlice(self.arena) };
