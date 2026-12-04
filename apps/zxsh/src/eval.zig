@@ -80,6 +80,7 @@ const Environment = struct {
 
     fn deinit(self: *Environment) void {
         if (self.current) |*map| map.deinit();
+        self.* = undefined;
     }
 };
 
