@@ -5690,9 +5690,10 @@ const Checker = struct {
                 self.list_expected = if (context_value) null else early;
                 if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = early;
                 const diagnostics_start = self.diags.items.items.len;
-                var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
+                const record_expected = if (early) |expected| self.facts.table.view().present(expected) else Type.poison;
+                var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
                     self.list_expected = null;
-                    try self.checkArgAs(l.value, early.?);
+                    try self.checkArgAs(l.value, if (self.facts.table.view().isRecord(record_expected)) record_expected else early.?);
                     break :blk self.facts.types[l.value.id];
                 } else try self.checkExprExpected(l.value, if (constructor or context_value) early else null);
                 if (l.ty == null and l.value.kind == .call) {
