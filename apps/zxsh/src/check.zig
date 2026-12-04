@@ -13757,6 +13757,16 @@ const Checker = struct {
         switch (b.op) {
             .in, .not_in => {
                 if (lhs == .poison or rhs == .poison) return .bool;
+                if (rhs == .env_path_list) {
+                    if (lhs == .str and unparen(b.lhs).kind == .string) {
+                        self.facts.types[unparen(b.lhs).id] = .path;
+                        self.facts.types[b.lhs.id] = .path;
+                    } else if (!view.assignable(lhs, .path)) {
+                        const message = "env.PATH membership requires Path; write a path literal such as p\"/opt/bin\"";
+                        try self.err("check.membership-type", message, lhs_span, message);
+                    }
+                    return .bool;
+                }
                 if (rhs == .str or rhs == .erased_record or view.isRecord(rhs)) {
                     try self.mismatch(lhs_span, .str, lhs);
                     return .bool;
