@@ -334,7 +334,7 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBounded(.error_decl);
-            if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try")) {
+            if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try") and !(std.mem.eql(u8, word, "env") and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
             }
@@ -420,6 +420,11 @@ const Parser = struct {
                 return self.unsupported(saved_tok.span, if (kind == .match) "`match`" else "`error` declarations");
             },
         };
+    }
+
+    fn nextIsDot(self: *Parser) bool {
+        var probe = self.lex;
+        return probe.next().tag == .dot;
     }
 
     fn nextIsIdent(self: *Parser) bool {

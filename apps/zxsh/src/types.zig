@@ -28,6 +28,7 @@ pub const Type = enum(u32) {
     rel_path,
     pure_handle,
     proc_handle,
+    env_path_list,
     _,
 
     pub const builtin_count = @typeInfo(Type).@"enum".field_names.len;
@@ -988,7 +989,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
                         .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .command => "Command", .process_status => "Status", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
-                        .any => "Any", .erased_record => "Record", .pure_handle => "Pure", .proc_handle => "Proc", _ => null,
+                        .any => "Any", .erased_record => "Record", .pure_handle => "Pure", .proc_handle => "Proc", .env_path_list => "EnvPathList", _ => null,
                     };
                     if (scalar) |name_text| {
                         try w.writeAll(name_text);
