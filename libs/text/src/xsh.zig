@@ -112,6 +112,11 @@ fn appendChunks(
     try flushChunk(width, word[start..], chunk_width, current, current_width, output, allocator);
 }
 
+fn appendLine(output: *std.ArrayList([]const u8), allocator: std.mem.Allocator, bytes: []const u8) !void {
+    try output.ensureUnusedCapacity(allocator, 1);
+    output.appendAssumeCapacity(try allocator.dupe(u8, bytes));
+}
+
 fn flushChunk(
     width: usize,
     chunk: []const u8,
@@ -129,7 +134,7 @@ fn flushChunk(
         try current.appendSlice(allocator, chunk);
         current_width.* += 1 + chunk_width;
     } else {
-        try output.append(allocator, try allocator.dupe(u8, current.items));
+        try appendLine(output, allocator, current.items);
         current.clearRetainingCapacity();
         try current.appendSlice(allocator, chunk);
         current_width.* = chunk_width;
@@ -196,7 +201,7 @@ pub fn wrap(
                 allocator,
             );
         }
-        try lines.append(allocator, try allocator.dupe(u8, current.items));
+        try appendLine(&lines, allocator, current.items);
         current.clearRetainingCapacity();
         current_width = 0;
 
@@ -204,7 +209,7 @@ pub fn wrap(
         line_start = line_end + 1;
     }
     if (text.len > 0 and text[text.len - 1] == '\n') {
-        try lines.append(allocator, try allocator.dupe(u8, ""));
+        try appendLine(&lines, allocator, "");
     }
     return lines.toOwnedSlice(allocator);
 }
