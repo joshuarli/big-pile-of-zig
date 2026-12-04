@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 167
+Next: 168
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -298,5 +298,14 @@ Next: 167
 - **Problem:** With `proc inner() [error] -> Result[Unit] { error.fail("boom") }`, a `proc propagating(root: Path) [fs, error] -> Result[Unit] { inner()?; Ok() }` stored in a `Builder` record field and called through `run_step(...)?` at top level: Rust XSH 389b6ab57 reports `at` inner's body (2:3-3:1) with call path run_step, propagating, inner; zxsh reports `at` the `?` in propagating (5:3-5:11) with only `proc propagating` in the call path. Structural parity compares both, so any test that lets such a failure escape differs.
 - **Recommendation:** Keep the original failure origin and append each Result-returning frame as the Err crosses a closed_call boundary, matching the direct-call path; add the program as a paired case.
 - **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-167 · P3 · Early-fix refusals rewrite every type mismatch in the function body
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig refuseMismatchesAfterEarlyFixes and noteEarlyFix
+- **Problem:** After a `??` default or an integer accumulator fixes an inferred local early, refuseMismatchesAfterEarlyFixes rewrites every check.type-mismatch whose span lies in that function body into zxsh.unsupported, dropping its label and secondary. A genuine mismatch unrelated to the early fix in the same body, which Rust also reports as check.type-mismatch, becomes a refusal, so a negative test expecting `[check.` cannot pass there. The ratchet lost nothing when this landed (b539c538), but the rewrite is wider than the false rejections it targets.
+- **Recommendation:** Emit the refusal where the disagreement with the early-fixed type is detected (the store or annotation check that sees the fixed variable), and delete the after-the-fact rewrite; keep the four refusal inputs in tests.zig.
+- **Fix with:** root-cause
 - **Effort:** M
 
