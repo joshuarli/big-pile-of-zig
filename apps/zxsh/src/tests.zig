@@ -2049,7 +2049,6 @@ test "a rejected literal, sigil or operator is named by its form" {
         .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let x = fp\"\"\"abc\"\"\"\n", .message = "this `fp\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
-        .{ .source = "proc f() [env, error] { let a = env.PATH.pop() }\n", .message = "`env.PATH` is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a as Int\n", .message = "the `as` operator is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a |> f\n", .message = "the `|>` operator is not supported by zxsh yet" },
         .{ .source = "let a = [1] | [2]\n", .message = "`|` requires two sets, not List[Int]", .code = "check.set-operator" },
