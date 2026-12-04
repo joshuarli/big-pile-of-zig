@@ -48,7 +48,7 @@ Two XSH pins, moved only by the owner:
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
 | `zxsh` compatibility target | `389b6ab570f1ac8dd39645d4c909af0413895908` | The Rust implementation, standard library, commands and tests being ported |
 
-The target is XSH `95e01dd7`, 108 commits past the foundation oracle with a
+The initial target was XSH `95e01dd7`, 108 commits past the foundation oracle with a
 SQLite module, plus 11 commits that made its own suite pass on macOS (Z0, at
 the owner's request that the reference be green there first). Those commits
 fix `xsht`'s non-Linux build and tests that depended on the host, and file
@@ -63,8 +63,8 @@ reference record keeps them as failed.
 On 2026-12-01 the owner moved the target to `3b22d0a44`, 51 commits past
 `4f9f9569`. Rust now accepts top-level string compound assignment and
 stored non-null field proofs across top-level statements. It also corrects
-the contract defaults behind the seven previous macOS failures. The current
-reference run records nine failures in `dev/tests/test-gates.xsh` outside
+the contract defaults behind the seven previous macOS failures. That
+reference run recorded nine failures in `dev/tests/test-gates.xsh` outside
 the Z2 closing set.
 
 On 2026-12-03 the owner moved the target to `389b6ab57`, 434 commits past
@@ -604,7 +604,7 @@ command-reference test checks optional field and index expressions as the
 operands of `cd` scopes in nested scripts. The other three tests continue
 to match in the native inventory. The move left 136 files and 859 test ids.
 
-At pin `3b22d0a44`, Z2 now contains 135 files and 857 test ids.
+At pin `3b22d0a44`, Z2 contained 135 files and 857 test ids.
 `tests/xsh/expression-continuations.xsh` moved to Z5 because its projection
 test calls `test.run_xsht_trace` at line 34. The pinned harness starts
 `xsht trace --raw`; the test checks two module calls and two result events.

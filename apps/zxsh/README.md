@@ -294,9 +294,10 @@ and 8,192 items) and nothing is live at the end.
   `{field: T = default}`, aliases and module-qualified `alias.Name`;
   schemas are structural. Constructors take positional arguments in field
   order (refused where one value could fill two of them), then named ones
-  and puns, with constant defaults. Payload-free enum declarations and their
-  bare or target-typed variants are supported; backing types and payload
-  variants are not. Record templates such as `type Box[T] = {value: T}`
+  and puns, with constant defaults. Enums support bare or target-typed
+  variants, positional payloads and string-backed nominal variants.
+  Display of string-backed variants and named payload arguments remain open.
+  Record templates such as `type Box[T] = {value: T}`
   accept concrete type applications and concrete aliases for constructors.
   A generic alias can specialize another template, including a list of
   its own type parameter. Field types resolve in the declaring module.
