@@ -5254,7 +5254,7 @@ const Lowerer = struct {
             try self.block(i.then);
             break :blk null;
         } else blk: {
-            try self.copyIfValue(dst, try self.blockValue(i.then));
+            try self.copyIfValue(dst, try self.blockValue(i.then), i.then.span);
             const at = self.here();
             try self.emit(.{ .op = .jump });
             break :blk at;
@@ -5380,7 +5380,7 @@ const Lowerer = struct {
                         value = try self.temp(.any);
                         try self.emit(.{ .op = .const_unit, .a = value });
                     }
-                    try self.copyIfValue(dst, value);
+                    try self.copyIfValue(dst, value, arm.value.span);
                 }
                 if (branch != null or guard_branch != null or (index + 1 < match.arms.len)) {
                     skips[emitted_skips] = self.here();
@@ -5435,14 +5435,18 @@ const Lowerer = struct {
             .block => |b| if (blockTransfers(b)) {
                 try self.block(b);
             } else {
-                try self.copyIfValue(dst, try self.blockValue(b));
+                try self.copyIfValue(dst, try self.blockValue(b), b.span);
             },
-            .@"if" => |nested| try self.copyIfValue(dst, try self.ifValue(nested)),
+            .@"if" => |nested| try self.copyIfValue(dst, try self.ifValue(nested), nested.span),
         }
     }
 
-    fn copyIfValue(self: *Lowerer, dst: u32, source: u32) Error!void {
+    fn copyIfValue(self: *Lowerer, dst: u32, original: u32, at: Span) Error!void {
         const dest_type = self.slots.items[dst];
+        const source = if (original != ir.none and self.recordFieldsFlow(self.slots.items[original], dest_type))
+            try self.convertRecordUint(original, dest_type, at)
+        else
+            original;
         const view = self.facts.table.view();
         const item: ?ir.Type = switch (view.desc(dest_type)) {
             .result => |payload| payload,
@@ -5464,6 +5468,18 @@ const Lowerer = struct {
             }
         }
         try self.copyInto(dst, source);
+    }
+
+    fn recordFieldsFlow(self: *const Lowerer, source: ir.Type, target: ir.Type) bool {
+        const view = self.facts.table.view();
+        if (source == target or !view.isRecord(source) or !view.isRecord(target)) return false;
+        const from = view.desc(source).record;
+        const to = view.desc(target).record;
+        if (from.len != to.len) return false;
+        for (from, to) |a, b| {
+            if (!std.mem.eql(u8, a.name, b.name) or !view.assignable(a.ty, b.ty)) return false;
+        }
+        return true;
     }
 
     fn emptyMembership(self: *Lowerer, op: ast.BinaryOp) Error!u32 {

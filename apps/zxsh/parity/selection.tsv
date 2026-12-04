@@ -2423,3 +2423,4 @@ local/inferred-guarded-result-field	local:cases/inferred-guarded-result-field.xs
 local/inferred-guarded-result-ordinary	local:cases/inferred-guarded-result-ordinary.xsh	[]
 local/list-push-unresolved-any	local:cases/list-push-unresolved-any.xsh	[]
 local/list-push-invalid-ground	local:cases/list-push-invalid-ground.xsh	[]
+local/inferred-record-optional-match	local:cases/inferred-record-optional-match.xsh	[]
