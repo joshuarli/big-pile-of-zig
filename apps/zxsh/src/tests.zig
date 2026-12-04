@@ -3211,6 +3211,10 @@ test "later requirements fix the type of an unresolved local" {
         "pure f(u: UInt) { var s = null; let x = s ?? 4; s = u; x }\n",
         "pure f(plain: Path, relative: RelPath) { var s = null; s = relative; let a: RelPath? = s; s = plain; a }\n",
         "pure f() { var s = null; let x = s ?? p\"a\"; x }\n",
+        "pure f() { var s = null; let x = s ?? 4; let u: UInt? = s; x }\n",
+        "pure f() { var d = []; var c = 0; for i in range(d.len()) { c += d[i] * 2 }; let u: List[UInt] = d; u.len() }\n",
+        "pure f(u: UInt) { var s: Set[Int] = set.empty(); s = s.add(u); s.len() }\n",
+        "pure f(u: UInt) { var s = set.empty(); s = s.add(1); s = s.add(u); s.len() }\n",
     }) |source| try expectRefusedSource(arena, source);
 }
 
