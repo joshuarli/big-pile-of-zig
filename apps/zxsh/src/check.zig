@@ -5982,7 +5982,13 @@ const Checker = struct {
                     if (a.op == .set and try self.checkCopiedStore(stmt, binding, value_ty)) return;
                     const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
                         (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
-                    if (!list_append) {
+                    const same_item = if (a.op == .set and binding.ref == .local and !try self.inferredPresence(a.value)) item: {
+                        if (self.solver.resolve(binding.ty) == self.solver.resolve(value_ty)) break :item true;
+                        const function = self.ctx.func orelse break :item false;
+                        const info = &self.facts.funcs[function];
+                        break :item info.signature == .active and self.sameIndexedLoopItem(info, binding.ty, value_ty);
+                    } else false;
+                    if (!list_append and !same_item) {
                         self.invalidate(binding.ref);
                         return self.unsupported(stmt.span, "a var store involving an inferred type");
                     }
@@ -7935,6 +7941,17 @@ const Checker = struct {
             .list, .map, .set => true,
             else => false,
         };
+    }
+
+    fn sameIndexedLoopItem(self: *Checker, info: *const FuncInfo, left: Type, right: Type) bool {
+        for (info.projection_requirements.items) |indexed| {
+            if (indexed.selection != .list_index or self.solver.resolve(indexed.types.field_type) != self.solver.resolve(left)) continue;
+            for (info.projection_requirements.items) |iterated| {
+                if (iterated.selection == .loop_item and self.solver.resolve(iterated.types.field_type) == self.solver.resolve(right) and
+                    self.solver.resolve(iterated.types.receiver) == self.solver.resolve(indexed.types.receiver)) return true;
+            }
+        }
+        return false;
     }
 
     fn checkCopiedStore(self: *Checker, stmt: *const ast.Stmt, binding: Binding, replacement: Type) error{OutOfMemory}!bool {
