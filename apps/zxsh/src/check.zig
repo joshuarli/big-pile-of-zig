@@ -14571,7 +14571,14 @@ const Checker = struct {
             .deferred => {},
             .@"for" => |loop| {
                 const iterable = self.facts.types[loop.iterable.id];
-                const indexed = (self.isList(iterable) or iterable == .str or iterable == .bytes) and streamSimpleExpr(loop.iterable, 0);
+                const inferred = if (self.facts.table.desc(self.solver.resolve(iterable)) == .variable) blk: {
+                    const info = &self.facts.funcs[chain[stream_depth]];
+                    for (info.callProjections()) |requirement| {
+                        if (requirement.selection == .loop_item and self.solver.resolve(requirement.types.receiver) == self.solver.resolve(iterable)) break :blk true;
+                    }
+                    break :blk false;
+                } else false;
+                const indexed = (self.isList(iterable) or iterable == .str or iterable == .bytes or inferred) and streamSimpleExpr(loop.iterable, 0);
                 if (!self.facts.for_ranges.contains(part) and !self.facts.bound_stream_loops.contains(part) and !indexed) {
                     try self.unsupported(part.span, "this stream loop");
                     return false;

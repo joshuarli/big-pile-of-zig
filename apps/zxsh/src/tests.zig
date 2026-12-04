@@ -172,6 +172,32 @@ test "inferred guarded Result fields preserve failures and reject a second optio
     try testing.expectEqualStrings("check.null-safe-field", invalid.rejected.diagnostics[0].code);
 }
 
+test "inferred stream loops instantiate their iterable item domain" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\stream above(items, floor) { for item in items { if item > floor { yield item } } }
+        \\let numbers = above([1, 5, 3], 2) |> collect()
+        \\let words = above(["a", "c", "b"], "a") |> collect()
+        \\let octets = above(b"\x01\x05\x03", 2) |> collect()
+        \\assert numbers == [5, 3]
+        \\assert words == ["c", "b"]
+        \\assert octets == [5, 3]
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const invalid = try zxsh.prepare(arena, "bad-stream-loop.xsh",
+        \\stream above(items, floor) { for item in items { if item > floor { yield item } } }
+        \\print "must not run"
+        \\let values = above([true], false) |> collect()
+        \\
+    , .run);
+    try testing.expect(invalid == .rejected);
+    try testing.expectEqualStrings("check.operator-type", invalid.rejected.diagnostics[0].code);
+}
+
 const CancelFileIo = struct {
     stage: enum { open, read, create, stat, timestamps },
 
