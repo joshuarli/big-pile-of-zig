@@ -372,6 +372,7 @@ pub const FuncInfo = struct {
     empty_return_map: ?Type = null,
     dynamic_push_items: std.ArrayList(Type) = .empty,
     dynamic_push_projections: std.ArrayList(struct { item: Type, span: Span }) = .empty,
+    nullable_path_displays: std.ArrayList(struct { payload: Type, span: Span }) = .empty,
     empty_collection_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     guard_requirements: std.ArrayList(GuardRequirement) = .empty,
@@ -997,6 +998,7 @@ const Binding = struct {
     ty: Type,
     mutable: bool,
     known_nonerror_scalar: bool = false,
+    inferred_nullable_payload: ?Type = null,
     poly: ?PolyBinding = null,
     proofs: []Narrowing = &.{},
     false_proofs: []Narrowing = &.{},
@@ -5145,6 +5147,10 @@ const Checker = struct {
     }
 
     fn checkEmptyCollectionInitializers(self: *Checker, info: *FuncInfo, projections: []const infer.Solver.Projection) error{OutOfMemory}!void {
+        for (info.nullable_path_displays.items) |display| {
+            const ty = try self.solver.substitute(display.payload, &.{}, &.{});
+            if (ty != .path and ty != .rel_path) try self.unsupported(display.span, "guarded display on this inferred receiver");
+        }
         for (info.dynamic_push_items.items) |item| {
             const resolved = try self.solver.substitute(item, &.{}, &.{});
             if (!self.facts.table.isOpen(resolved) and resolved != .any and !self.diags.has()) try self.compactGroundFailure();
@@ -6039,6 +6045,13 @@ const Checker = struct {
                 }
                 if (ty == .unit and (l.name != null or l.fields != null or l.ty != null) and
                     !(l.name != null and l.fields == null and l.ty != null and !l.mutable)) try self.unsupported(l.value.span, "a Unit value used as data");
+                var inferred_nullable_payload: ?Type = null;
+                if (ty == .null and l.ty == null and l.mutable and l.name != null and self.ctx.func != null) {
+                    const payload = try self.solver.fresh(l.value.span);
+                    inferred_nullable_payload = payload;
+                    ty = try self.facts.table.optional(self.arena, payload);
+                    try self.facts.funcs[self.ctx.func.?].empty_collection_initializers.append(self.arena, .{ .item = payload, .span = l.value.span });
+                }
                 if (ty == .null and (l.mutable or l.fields != null)) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
                     const nonempty_list = !l.mutable and self.isList(ty) and self.knownNonemptyList(l.value);
@@ -6056,6 +6069,7 @@ const Checker = struct {
                     try self.facts.bindings.put(self.arena, stmt, ref);
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
                     const binding = &scope.items[scope.items.len - 1];
+                    binding.inferred_nullable_payload = inferred_nullable_payload;
                     binding.known_nonerror_scalar = !l.mutable and self.knownNonerrorScalar(l.value);
                     binding.unknown = l.ty == null and self.unknown_expressions.contains(unparen(l.value).id);
                     binding.empty_set_diagnostic = empty_set_diagnostic;
@@ -6145,6 +6159,15 @@ const Checker = struct {
                     const message = try self.diags.fmt("unresolved name `{s}`", .{a.name});
                     return self.err("check.unresolved-name", message, a.name_span, "unresolved name");
                 };
+                if (binding.inferred_nullable_payload) |payload| {
+                    if (a.op != .set) return self.unsupported(stmt.span, "compound assignment to an inferred nullable local");
+                    if (value_ty != .null) {
+                        const value = self.facts.table.view().present(value_ty);
+                        if (value == .unit or self.facts.table.isOpen(value)) return self.unsupported(a.value.span, "this inferred nullable assignment");
+                        if (self.solver.resolve(payload) == .rel_path and value == .path) return self.unsupported(a.value.span, "widening an inferred relative path");
+                        if (!(self.solver.resolve(payload) == .path and value == .rel_path)) try self.unifyTypes(payload, value, a.value.span);
+                    }
+                }
                 binding.ty = try self.solver.substitute(binding.ty, &.{}, &.{});
                 if (!binding.mutable) {
                     const message = try self.diags.fmt("cannot assign to `{s}`: it is not a `var`; declare with `var` to allow reassignment", .{a.name});
@@ -11867,7 +11890,7 @@ const Checker = struct {
             try self.err("check.arity", "too many positional arguments", m.args[1].span, "too many positional arguments");
             return .poison;
         }
-        if (self.facts.table.isOpen(receiver) and m.args.len == 0 and m.named.len == 0 and !propagated and (std.mem.eql(u8, m.name, "name") or std.mem.eql(u8, m.name, "display"))) {
+        if (self.facts.table.isOpen(receiver) and !self.facts.table.view().isOptional(receiver) and m.args.len == 0 and m.named.len == 0 and !propagated and (std.mem.eql(u8, m.name, "name") or std.mem.eql(u8, m.name, "display"))) {
             try self.unifyTypes(.path, receiver, m.receiver.span);
             receiver = .path;
             self.facts.types[m.receiver.id] = .path;
@@ -11912,6 +11935,20 @@ const Checker = struct {
                 } else try self.checkConvertedArgument(m.args[0], receiver, .expression);
                 try self.facts.inferred_methods.put(self.arena, e.id, if (push) .list_push else .list_extend);
                 return receiver;
+            }
+        }
+        if (!propagated and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "display")) {
+            if (guardedBuiltinReceiver(m)) |source| {
+                const view = self.facts.table.view();
+                if (view.isOptional(receiver)) {
+                    const payload = view.present(receiver);
+                    if (view.desc(payload) == .variable and self.ctx.func != null) {
+                        try self.facts.funcs[self.ctx.func.?].nullable_path_displays.append(self.arena, .{ .payload = payload, .span = e.span });
+                    } else if (payload != .path and payload != .rel_path) return self.unsupportedTypeExpr(e, "guarded display on this receiver");
+                    self.facts.builtins[e.id] = .path_display;
+                    try self.facts.guarded_method_receivers.put(self.arena, e.id, source);
+                    return self.facts.table.optional(self.arena, .str);
+                }
             }
         }
         if (!propagated and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "len")) {
@@ -12424,7 +12461,7 @@ const Checker = struct {
 
     fn guardedBuiltinReceiver(method: anytype) ?*const ast.Expr {
         if (method.receiver.kind != .@"try") return null;
-        if (!std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "join") and !std.mem.eql(u8, method.name, "len")) return null;
+        if (!std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "join") and !std.mem.eql(u8, method.name, "len") and !std.mem.eql(u8, method.name, "display")) return null;
         if (method.name_span.start <= method.receiver.span.end or method.name_span.start - method.receiver.span.end != 1) return null;
         return method.receiver.kind.@"try";
     }
@@ -13553,7 +13590,7 @@ const Checker = struct {
                 const view = self.facts.table.view();
                 if (view.isOptional(ty)) {
                     const item = view.present(ty);
-                    if (item == .str or item == .erased_record or view.isRecord(item) or self.isList(item)) return ty;
+                    if (item == .str or item == .path or item == .rel_path or view.desc(item) == .variable or item == .erased_record or view.isRecord(item) or self.isList(item)) return ty;
                 }
             }
             if (ty == .unit and self.facts.main_spreads.contains(inner.id)) return .unit;

@@ -4392,9 +4392,10 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_display) {
+                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
                     const dst = try self.temp(.str);
-                    try self.emit(.{ .op = .display, .a = dst, .b = receiver });
-                    return dst;
+                    try self.emit(.{ .op = .display, .a = dst, .b = if (guard) |selection| selection.present else receiver });
+                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (method_builtin == .process_exit_code) {
                     const dst = try self.temp(self.typeOf(e));
