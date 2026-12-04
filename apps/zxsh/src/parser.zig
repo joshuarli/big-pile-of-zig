@@ -3728,6 +3728,21 @@ const Parser = struct {
             },
             .string_other => {
                 const literal = self.text(t.span);
+                if (std.mem.startsWith(u8, literal, "e\"")) {
+                    self.advance();
+                    const name = literal[2 .. literal.len - 1];
+                    if (!isIdentText(name)) {
+                        const interpolation = std.mem.indexOfScalar(u8, name, '{') != null;
+                        try self.diags.add(.{
+                            .code = "parse.env-string-name",
+                            .message = if (interpolation) "e-strings do not interpolate" else "an e-string names one environment variable",
+                            .span = t.span,
+                            .label = "invalid environment variable name",
+                            .note = if (interpolation) "read a computed name with `env.get(f\"...\")`" else "write the name as an identifier on one line, such as `e\"HOME\"`",
+                        });
+                    }
+                    return self.newExpr(t.span, .{ .env_string = name });
+                }
                 if (std.mem.startsWith(u8, literal, "rx\"") and !std.mem.startsWith(u8, literal, "rx\"\"\"")) {
                     const pattern = literal[3 .. literal.len - 1];
                     switch (@import("regex_literal.zig").validate(pattern)) {

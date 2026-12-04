@@ -1996,7 +1996,7 @@ test "a rejected literal, sigil or operator is named by its form" {
     const arena = arena_state.allocator();
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
         .{ .source = "let g = g\"*.txt\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
-        .{ .source = "let e = e\"x\"\n", .message = "this `e\"` string literal is not supported by zxsh yet" },
+        .{ .source = "let pattern = g\"*.zig\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
         .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let r = rx\"(?i)a\"\n", .message = "this regex pattern is not supported by zxsh yet" },
         .{ .source = "let r = rx\"a\".find(\"a\")\n", .message = "`Regex.find` is not supported by zxsh yet" },

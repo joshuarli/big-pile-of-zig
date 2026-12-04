@@ -285,6 +285,7 @@ pub const Expr = struct {
         duration: u64,
         regex: []const u8,
         string: []const u8,
+        env_string: []const u8,
         path: []const u8,
         bytes: []const u8,
         null,

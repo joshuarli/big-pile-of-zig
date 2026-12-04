@@ -3205,6 +3205,12 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
                 return slot;
             },
+            .env_string => |key| {
+                const name = try self.constStr(key);
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .env_get, .a = dst, .b = name, .c = ir.none, .span = try self.spanPair(e.span, e.span) });
+                return dst;
+            },
             .string => |bytes| {
                 const ty = self.typeOf(e);
                 return switch (ty) {
@@ -4163,7 +4169,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .paren or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or self.facts.builtins[inner.id] == .json_get or
+                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or self.facts.builtins[inner.id] == .json_get or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const saved_retry = self.immediate_retry;

@@ -3227,7 +3227,7 @@ const Checker = struct {
             .map_collect => |rows| self.callsProc(rows),
             // Other block forms retain the conservative answer.
             .if_let_expr, .block, .error_context, .recovery, .retry_delays => true,
-            .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
+            .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
 
@@ -6711,6 +6711,7 @@ const Checker = struct {
             .uint => |v| return .{ .value = .{ .uint = v } },
             .duration => |v| return .{ .value = .{ .duration = v } },
             .regex => |v| return .{ .value = .{ .regex = v } },
+            .env_string => return outside,
             .string => |v| return .{ .value = .{ .str = v } },
             .bytes => |v| return .{ .value = .{ .bytes = v } },
             .path => |v| return .{ .value = .{ .path = v } },
@@ -7664,6 +7665,16 @@ const Checker = struct {
             },
             .null => return .null,
             .string => return .str,
+            .env_string => {
+                if (self.ctx.kind == .pure) {
+                    try self.err("check.pure-effect", "environment lookup is not allowed in pure functions", e.span, "environment lookup is not allowed in pure functions");
+                }
+                const message = "environment lookup requires the `env` effect";
+                const reported = self.ctx.kind == .proc and if (self.facts.funcs[self.ctx.func.?].declared) |effects| !allows(effects, .env) else false;
+                if (reported) try self.err("check.effect-violation", message, e.span, message);
+                try self.recordEffect(.{ .effect = .env, .span = e.span, .message = message, .reported = reported });
+                return self.facts.table.result(self.arena, .str);
+            },
             .path => |value| {
                 if (std.mem.indexOfScalar(u8, value, 0) != null) {
                     try self.unsupported(e.span, "this path literal");
@@ -11939,6 +11950,7 @@ const Checker = struct {
             self.facts.types[inner.id] = result;
             return self.checkPropagationType(result, e.span);
         }
+        if (operand.kind == .env_string) return self.checkPropagationType(try self.checkExpr(operand), e.span);
         if (operand.kind == .retry_delays) return self.checkPropagationType(try self.checkExpr(inner), e.span);
         if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name) {
             return self.unsupportedTypeExpr(e, "this Result propagation in a retry attempt");
