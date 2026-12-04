@@ -7570,7 +7570,7 @@ const Checker = struct {
             };
             self.facts.types[l.value.id] = declared.?;
             break :blk declared.?;
-        } else if (declared != null and l.value.kind == .record and self.facts.table.view().isRecord(declared.?)) blk: {
+        } else if (declared != null and l.value.kind == .record and (self.facts.table.view().isRecord(declared.?) or self.facts.table.desc(declared.?) == .map)) blk: {
             try self.checkArgAs(l.value, declared.?);
             break :blk self.facts.types[l.value.id];
         } else try self.checkExprExpected(l.value, if (setExpression(l.value)) declared else null);
