@@ -620,6 +620,8 @@ exercises the projection script and the leading-operator script in Z2.
 
 At pin `389b6ab57`, the owner assigned two additional files to Z3 after checking the scripts each native test loads. `tests/xsh/guarded-row-null-input.xsh` runs `tests/fixtures/runtime/guarded-row-null-input.xsh`, which sets `LD_PRELOAD` in a scoped `env` block and checks restoration. `tests/xsh/resource-scope-failure-tail.xsh` loads `tests/fixtures/runtime/resource-scope-failure-tail-runtime.xsh`, which uses `tempdir`, `fs.lock` and `fs.unlock` to verify the lock has already been released after failure and cleanup. The move takes Z2 from 134 files and 861 IDs to 132 files and 859 IDs. Both original IDs remain in the global native inventory and belong in the Z3 proposal.
 
+The owner also assigned `tests/xsh/generic-env-values.xsh` and `tests/xsh/resource-scope-return.xsh` to Z3. The former loads `tests/fixtures/runtime/generic-env-values.xsh`, which checks conversions inside scoped environment overrides. The latter loads `tests/fixtures/runtime/resource-scope-return.xsh`, which acquires and releases filesystem locks inside a temporary directory and checks cleanup on return. The three original IDs remain in the global inventory. The fixed Z2 closing set now has 856 IDs across 130 files.
+
 Work comes from the slice table, in order. Parent tickets are never picked
 directly: after each slice, close every parent whose acceptance now holds.
 A closed slice stays listed as a record. When no slice is open, file the
