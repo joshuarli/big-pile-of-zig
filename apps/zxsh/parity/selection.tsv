@@ -2314,3 +2314,4 @@ local/equality-generic-mixed-invalid	local:cases/equality-generic-mixed-invalid.
 local/equality-generic-resource	local:cases/equality-generic-resource.xsh	[]
 local/equality-noncomparison-resource	local:cases/equality-noncomparison-resource.xsh	[]
 local/equality-optional-result-error	local:cases/equality-optional-result-error.xsh	[]
+local/optional-record-context	local:cases/optional-record-context.xsh	[]
