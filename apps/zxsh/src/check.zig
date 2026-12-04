@@ -5775,6 +5775,8 @@ const Checker = struct {
                 var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
                 if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
                     early = self.ctx.sorted_initializer.?.list;
+                } else if (l.ty == null and l.name == null and l.fields == null and l.value.kind == .list and l.value.kind.list.len == 0) {
+                    early = try self.listOf(.any);
                 } else if (l.ty == null and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
                         const info = &self.facts.funcs[function];
@@ -6191,8 +6193,8 @@ const Checker = struct {
                 const saved_loop = self.ctx.value_loop;
                 self.ctx.value_loop = null;
                 defer self.ctx.value_loop = saved_loop;
-                const empty_pipeline = f.pipeline and unparen(f.iterable).kind == .list and unparen(f.iterable).kind.list.len == 0;
-                const item = if (empty_pipeline) blk: {
+                const empty_iterable = unparen(f.iterable).kind == .list and unparen(f.iterable).kind.list.len == 0;
+                const item = if (empty_iterable) blk: {
                     const inferred = try self.solver.fresh(f.iterable.span);
                     self.list_expected = try self.listOf(inferred);
                     _ = try self.checkExpr(f.iterable);
@@ -6231,7 +6233,7 @@ const Checker = struct {
                 const previous_scope = if (f.pipeline) self.enterPureCallback() else self.ctx.pure_callback_scope;
                 defer self.ctx.pure_callback_scope = previous_scope;
                 try self.checkBlock(f.body);
-                if (empty_pipeline) {
+                if (empty_iterable) {
                     var resolved = try self.solver.substitute(item, &.{}, &.{});
                     if (self.facts.table.isOpen(resolved)) {
                         try self.unifyTypes(.any, resolved, f.iterable.span);
