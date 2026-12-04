@@ -134,7 +134,7 @@ pub const Desc = union(enum) {
     result: Type,
     typed_result: TypedResult,
     error_family: ErrorFamily,
-    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null },
+    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null, payloads: ?[]const []const Type = null },
     /// `T?`, whose `T` is neither optional nor `Null`.
     optional: Type,
     /// An anonymous record; fields sorted by name, names unique.
@@ -158,7 +158,7 @@ pub const RuntimeDesc = union(enum) {
     result: Type,
     typed_result: TypedResult,
     error_family: ErrorFamily,
-    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null },
+    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null, payloads: ?[]const []const Type = null },
     optional: Type,
     record: []const Field,
     @"union": []const Type,
@@ -217,6 +217,12 @@ pub const Table = struct {
             .record => |fields| for (fields) |field| {
                 if (field.ty == .unit or self.containsUnitData(field.ty)) break true;
             } else false,
+            .enumeration => |enum_type| payloads: {
+                if (enum_type.payloads) |variants| for (variants) |fields| for (fields) |payload_type| {
+                    if (payload_type == .unit or self.containsUnitData(payload_type)) break :payloads true;
+                };
+                break :payloads false;
+            },
             .@"union" => |members| for (members) |member| {
                 if (member == .unit or self.containsUnitData(member)) break true;
             } else false,
@@ -239,6 +245,12 @@ pub const Table = struct {
             .map => |m| {
                 if (m.key == .poison or m.value == .poison) return .poison;
                 depth = @max(self.depthOf(m.key), self.depthOf(m.value)) + 1;
+            },
+            .enumeration => |enum_type| {
+                if (enum_type.payloads) |variants| for (variants) |fields| for (fields) |payload_type| {
+                    if (payload_type == .poison) return .poison;
+                    depth = @max(depth, self.depthOf(payload_type) + 1);
+                };
             },
             .callable => |callable| {
                 if (callable.ret == .poison) return .poison;
@@ -347,6 +359,10 @@ pub const Table = struct {
 
     pub fn enumeration(self: *Table, arena: std.mem.Allocator, module: u32, enum_name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .enumeration = .{ .module = module, .name = enum_name, .variants = variants, .wire_values = wire_values } });
+    }
+
+    pub fn payloadEnumeration(self: *Table, arena: std.mem.Allocator, module: u32, enum_name: []const u8, variants: []const []const u8, payloads: []const []const Type) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .enumeration = .{ .module = module, .name = enum_name, .variants = variants, .payloads = payloads } });
     }
 
     pub fn result(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
@@ -471,7 +487,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
             .record => |fields| .{ .record = fields },
             .@"union" => |members| .{ .@"union" = members },
-            .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants, .wire_values = e.wire_values } },
+            .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants, .wire_values = e.wire_values, .payloads = e.payloads } },
         };
     }
 
@@ -507,6 +523,12 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .enumeration => |e| {
+                    if (e.payloads) |payloads| {
+                        if (payloads.len != e.variants.len or e.wire_values != null) return "an enum with invalid payloads";
+                        for (payloads) |payload| for (payload) |ty| {
+                            if (!earlier(ty, i) or ty == .unit or self.isOpaqueReference(ty)) return "an enum with an invalid payload type";
+                        };
+                    }
                     if (e.variants.len == 0) return "an enum without variants";
                     if (e.wire_values) |values| {
                         if (values.len != e.variants.len) return "an enum with mismatched wire values";
@@ -842,6 +864,12 @@ fn ViewFor(comptime Descriptor: type) type {
             .record => |fields| for (fields) |entry| {
                 if (self.containsTypedError(entry.ty)) break true;
             } else false,
+            .enumeration => |enum_type| payloads: {
+                if (enum_type.payloads) |variants| for (variants) |fields| for (fields) |payload_type| {
+                    if (self.containsTypedError(payload_type)) break :payloads true;
+                };
+                break :payloads false;
+            },
             .@"union" => |members| for (members) |member| {
                 if (self.containsTypedError(member)) break true;
             } else false,

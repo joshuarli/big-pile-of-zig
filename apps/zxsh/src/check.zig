@@ -94,7 +94,7 @@ pub const ConstValue = union(enum) {
     str: []const u8,
     bytes: []const u8,
     path: []const u8,
-    enum_value: struct { ty: Type, index: u32 },
+    enum_value: struct { ty: Type, index: u32, payload: []const ConstValue = &.{} },
     null,
 
     pub fn typeOf(v: ConstValue) Type {
@@ -702,6 +702,7 @@ pub const Facts = struct {
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
     function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    enum_constructors: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     pure_values: std.AutoHashMapUnmanaged(u32, struct { target: u32, span: Span }) = .empty,
     closed_values: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     closed_calls: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
@@ -3492,6 +3493,19 @@ const Checker = struct {
         } else if (value.variants) |variants| {
             if (variants.len == 0) {
                 try self.unsupported(value.span, "an empty enum");
+            } else if (value.variant_payloads) |syntax| {
+                const payloads = try self.arena.alloc([]const Type, syntax.len);
+                for (syntax, payloads) |fields, *payload| {
+                    const items = try self.arena.alloc(Type, fields.len);
+                    for (fields, items) |field, *item| {
+                        item.* = try self.resolveType(field);
+                        if (item.* == .poison) return .poison;
+                        const desc = self.facts.table.desc(self.facts.table.view().present(item.*));
+                        if (item.* == .unit or self.facts.table.isOpen(item.*) or desc == .function_ref or desc == .callable or desc == .failure or desc == .module_handle or desc == .loaded_module) return self.unsupportedType(field, "this enum payload type");
+                    }
+                    payload.* = items;
+                }
+                ty = try self.facts.table.payloadEnumeration(self.arena, self.module, name, variants, payloads);
             } else ty = try self.facts.table.enumeration(self.arena, self.module, name, variants, value.wire_values);
         } else if (value.record) |fields| {
             var typed: std.ArrayList(types.Field) = .empty;
@@ -6608,6 +6622,16 @@ const Checker = struct {
             .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
+                if (try self.enumConstructor(call.callee, e.span)) |constructor| {
+                    if (call.named.len != 0 or call.args.len != constructor.fields.len) return unsupported_form;
+                    const payload = try self.arena.alloc(ConstValue, call.args.len);
+                    for (call.args, constructor.fields, payload) |arg, ty, *item| {
+                        const result = try self.constExprAs(arg, ty, depth + 1);
+                        if (result == .failed) return result;
+                        item.* = result.value;
+                    }
+                    return .{ .value = .{ .enum_value = .{ .ty = constructor.ty, .index = constructor.variant, .payload = payload } } };
+                }
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside
                 // it and are not implemented.
@@ -6680,7 +6704,7 @@ const Checker = struct {
             .str => |v| std.mem.eql(u8, v, rhs.str),
             .bytes => |v| std.mem.eql(u8, v, rhs.bytes),
             .path => |v| std.mem.eql(u8, v, rhs.path),
-            .enum_value => |v| v.ty == rhs.enum_value.ty and v.index == rhs.enum_value.index,
+            .enum_value => |v| if (v.ty != rhs.enum_value.ty or v.index != rhs.enum_value.index) false else constantListEqual(v.payload, rhs.enum_value.payload, 0),
             .null => true,
             else => null,
         };
@@ -7372,8 +7396,10 @@ const Checker = struct {
                         if (decl.stmt.kind.type_decl.value.variants == null) continue;
                         const ty = try self.resolveDecl(entry.value_ptr.*, e.span);
                         if (ty == .poison) continue;
-                        for (self.facts.table.desc(ty).enumeration.variants) |variant| {
+                        const enumeration = self.facts.table.desc(ty).enumeration;
+                        for (enumeration.variants, 0..) |variant, variant_index| {
                             if (!std.mem.eql(u8, variant, name)) continue;
+                            if (enumeration.payloads) |payloads| if (payloads[variant_index].len != 0) continue;
                             if (found != null) {
                                 try self.unsupported(e.span, "an ambiguous enum variant");
                                 return .poison;
@@ -12720,7 +12746,40 @@ const Checker = struct {
         try self.err("check.type-mismatch", "type mismatch", if (self.ctx.inferred_pure) join else span, label);
     }
 
+    const EnumConstructor = struct { ty: Type, variant: u32, fields: []const Type };
+
+    fn enumConstructor(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!?EnumConstructor {
+        if (self.lookup(name) != null or self.moduleFuncs().contains(name)) return null;
+        var declarations = self.module_types[self.module].iterator();
+        while (declarations.next()) |entry| {
+            const declaration = self.type_decls.items[entry.value_ptr.*].stmt.kind.type_decl.value;
+            const variants = declaration.variants orelse continue;
+            for (variants, 0..) |variant, index| {
+                if (!std.mem.eql(u8, variant, name)) continue;
+                const ty = try self.resolveDecl(entry.value_ptr.*, span);
+                if (ty == .poison) return null;
+                const enumeration = self.facts.table.desc(ty).enumeration;
+                const payloads = enumeration.payloads orelse return null;
+                if (payloads[index].len == 0) return null;
+                return .{ .ty = ty, .variant = @intCast(index), .fields = payloads[index] };
+            }
+        }
+        return null;
+    }
+
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
+        if (try self.enumConstructor(call.callee, e.span)) |constructor| {
+            if (call.named.len != 0) return self.unsupportedTypeExpr(e, "named enum payload arguments");
+            if (call.args.len != constructor.fields.len) {
+                for (call.args) |arg| _ = try self.checkExpr(arg);
+                const message = try self.diags.fmt("tag constructor `{s}` expects {d} argument(s), got {d}", .{ call.callee, constructor.fields.len, call.args.len });
+                try self.err("check.arity", message, e.span, message);
+                return .poison;
+            }
+            for (call.args, constructor.fields) |arg, field| try self.checkArgAs(arg, field);
+            try self.facts.enum_constructors.put(self.arena, e.id, constructor.variant);
+            return constructor.ty;
+        }
         if (self.deferred_copied_oks.get(e.id)) |pending| {
             const item = try self.checkExpr(call.args[0]);
             if (item == .poison) return .poison;

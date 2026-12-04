@@ -794,6 +794,8 @@ const Parser = struct {
         self.skipNewlines();
         var variants: std.ArrayList([]const u8) = .empty;
         var variant_spans: std.ArrayList(Span) = .empty;
+        var variant_payloads: std.ArrayList([]const *ast.TypeExpr) = .empty;
+        var has_payload = false;
         var wire_values: std.ArrayList([]const u8) = .empty;
         while (self.tok.tag != .rbrace) {
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this enum variant");
@@ -802,7 +804,22 @@ const Parser = struct {
             try variant_spans.append(self.arena, self.tok.span);
             const variant_start = self.tok.span;
             self.advance();
-            if (self.tok.tag == .lparen) return self.unsupported(self.tok.span, "an enum variant with a payload");
+            var payload: std.ArrayList(*ast.TypeExpr) = .empty;
+            if (self.tok.tag == .lparen) {
+                if (backed) return self.unsupported(self.tok.span, "a wire enum variant with a payload");
+                self.advance();
+                self.skipNewlines();
+                while (self.tok.tag != .rparen) {
+                    try payload.append(self.arena, try self.parseType());
+                    self.skipNewlines();
+                    if (self.tok.tag != .comma) break;
+                    self.advance();
+                    self.skipNewlines();
+                }
+                _ = try self.expect(.rparen, "`)`");
+                has_payload = true;
+            }
+            try variant_payloads.append(self.arena, try payload.toOwnedSlice(self.arena));
             if (backed) {
                 if (self.tok.tag != .eq) return self.fail("parse.expected-token", "every Str-backed enum variant requires `= constant_string`", self.tok.span, "every Str-backed enum variant requires `= constant_string`");
                 self.advance();
@@ -826,7 +843,7 @@ const Parser = struct {
         self.bracket_depth -= 1;
         self.advance();
         const value = try self.arena.create(ast.TypeExpr);
-        value.* = .{ .name = self.text(name), .span = start.join(end), .args = &.{}, .variants = try variants.toOwnedSlice(self.arena), .variant_spans = try variant_spans.toOwnedSlice(self.arena), .wire_values = if (backed) try wire_values.toOwnedSlice(self.arena) else null };
+        value.* = .{ .name = self.text(name), .span = start.join(end), .args = &.{}, .variants = try variants.toOwnedSlice(self.arena), .variant_spans = try variant_spans.toOwnedSlice(self.arena), .variant_payloads = if (has_payload) try variant_payloads.toOwnedSlice(self.arena) else null, .wire_values = if (backed) try wire_values.toOwnedSlice(self.arena) else null };
         return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
     }
 

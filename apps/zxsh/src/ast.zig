@@ -16,6 +16,7 @@ pub const TypeExpr = struct {
     record: ?[]const SchemaField = null,
     variants: ?[]const []const u8 = null,
     variant_spans: []const Span = &.{},
+    variant_payloads: ?[]const []const *TypeExpr = null,
     wire_values: ?[]const []const u8 = null,
     error_variants: []const ErrorVariant = &.{},
     module_contract: ?ModuleContract = null,

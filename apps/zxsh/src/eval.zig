@@ -707,7 +707,7 @@ const Slot = union(enum) {
     int: i64,
     process_status: ProcessStatus,
     command: *ListObj,
-    tag: struct { declaration: ir.Type, ordinal: i64 },
+    tag: struct { declaration: ir.Type, ordinal: i64, payload: ?*ListObj = null },
     float: f64,
     duration: u64,
     boolean: bool,
@@ -1345,6 +1345,7 @@ const Machine = struct {
                 o.refs += 1;
             },
             .list, .set, .map, .command => |l| l.refs += 1,
+            .tag => |tag| if (tag.payload) |payload| { payload.refs += 1; },
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .module_handle => |child| child.refs += 1,
@@ -1353,7 +1354,7 @@ const Machine = struct {
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
-            .none, .unit, .int, .process_status, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => {},
+            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle => {},
         }
         return v;
     }
@@ -1368,6 +1369,7 @@ const Machine = struct {
 
     fn release(self: *Machine, v: Slot) void {
         switch (v) {
+            .tag => |tag| if (tag.payload) |payload| self.release(.{ .list = payload }),
             .str, .bytes, .path, .regex => |text| if (text.obj) |o| {
                 o.refs -= 1;
                 if (o.refs == 0) {
@@ -1463,7 +1465,7 @@ const Machine = struct {
                     self.heap.destroy(failure);
                 }
             },
-            .none, .unit, .int, .process_status, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => {},
+            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle => {},
         }
     }
 
@@ -1663,7 +1665,11 @@ const Machine = struct {
 
     fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
         return switch (value) {
-            .none, .unit, .int, .process_status, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => value,
+            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle => value,
+            .tag => |tag| if (tag.payload) |payload| blk: {
+                const copy = (try self.transferSlot(.{ .list = payload }, span)).list;
+                break :blk .{ .tag = .{ .declaration = tag.declaration, .ordinal = tag.ordinal, .payload = copy } };
+            } else value,
             .str, .bytes, .path, .regex => |text| blk: {
                 const owned = try self.ownStr(try self.heap.dupe(u8, text.bytes));
                 break :blk switch (value) {
@@ -3963,6 +3969,12 @@ const Machine = struct {
                         .boolean => |boolean| .{ .boolean = boolean },
                     };
                     self.store(&s[inst.a], slot);
+                },
+                .enum_new => {
+                    const sources = self.operands(inst.c);
+                    const payload = try self.newList(&.{}, sources.len);
+                    for (sources) |operand| payload.items.appendAssumeCapacity(share(s[operand]));
+                    self.store(&s[inst.a], .{ .tag = .{ .declaration = self.p.slot_types[f.slots.start + inst.a], .ordinal = @intCast(inst.b), .payload = payload } });
                 },
                 .const_int => {
                     const ty = self.p.slot_types[f.slots.start + inst.a];
@@ -6883,7 +6895,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .int => |v| v == b.int,
         .process_status => |v| std.meta.eql(v, b.process_status),
         .command => |v| v == b.command,
-        .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal,
+        .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal and if (v.payload) |payload| if (b.tag.payload) |other| valuesEqual(.{ .list = payload }, .{ .list = other }) else false else b.tag.payload == null,
         .float => |v| v == b.float,
         .duration => |v| v == b.duration,
         .boolean => |v| v == b.boolean,
