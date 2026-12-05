@@ -3193,9 +3193,16 @@ const Parser = struct {
         return self.decodeEscapes(out, self.source.text[0..span.end], span.start, .text);
     }
 
+    const EscapeLiteral = enum { text, bytes, glob };
+
+    fn invalidStringEscape(self: *Parser, literal: EscapeLiteral, span: Span) Error {
+        if (literal == .glob) return self.fail("lex.invalid-escape", "invalid escape sequence", span, "unsupported escape sequence");
+        return self.unsupported(span, "this escape");
+    }
+
     /// Decodes the escapes in `t[start..]`; spans in errors index `t`, which
     /// is the source text or a copy of it with the same offsets.
-    fn decodeEscapes(self: *Parser, out: *std.ArrayList(u8), t: []const u8, start: u32, literal: enum { text, bytes }) Error!void {
+    fn decodeEscapes(self: *Parser, out: *std.ArrayList(u8), t: []const u8, start: u32, literal: EscapeLiteral) Error!void {
         const span: Span = .{ .start = start, .end = @intCast(t.len) };
         var i = span.start;
         while (i < span.end) {
@@ -3219,8 +3226,9 @@ const Parser = struct {
                 '0' => try out.append(self.arena, 0),
                 'x' => {
                     const hex = t[i..@min(i + 2, span.end)];
-                    const value = if (hex.len == 2) std.fmt.parseInt(u8, hex, 16) catch null else null;
-                    if (value == null) return self.unsupported(.{ .start = i - 2, .end = @min(i + 2, span.end) }, "this escape");
+                    const valid = hex.len == 2 and (literal != .glob or (std.ascii.isHex(hex[0]) and std.ascii.isHex(hex[1])));
+                    const value = if (valid) std.fmt.parseInt(u8, hex, 16) catch null else null;
+                    if (value == null) return self.invalidStringEscape(literal, if (literal == .glob) esc_span else .{ .start = i - 2, .end = @min(i + 2, span.end) });
                     try out.append(self.arena, value.?);
                     i += 2;
                 },
@@ -3234,15 +3242,21 @@ const Parser = struct {
                         });
                         continue;
                     }
-                    if (i >= span.end or t[i] != '{') return self.unsupported(esc_span, "this escape");
-                    const close = std.mem.indexOfScalarPos(u8, t[0..span.end], i, '}') orelse return self.unsupported(esc_span, "this escape");
-                    const code = std.fmt.parseInt(u21, t[i + 1 .. close], 16) catch return self.unsupported(esc_span, "this escape");
+                    if (i >= span.end or t[i] != '{') return self.invalidStringEscape(literal, esc_span);
+                    const close = if (literal == .glob) end: {
+                        var next = i + 1;
+                        while (next < span.end and std.ascii.isHex(t[next])) next += 1;
+                        if (next == span.end or t[next] != '}') return self.invalidStringEscape(literal, .{ .start = esc_span.start, .end = next });
+                        break :end next;
+                    } else std.mem.indexOfScalarPos(u8, t[0..span.end], i, '}') orelse return self.invalidStringEscape(literal, esc_span);
+                    const unicode_span: Span = if (literal == .glob) .{ .start = esc_span.start, .end = @intCast(close + 1) } else esc_span;
+                    const code = std.fmt.parseInt(u21, t[i + 1 .. close], 16) catch return self.invalidStringEscape(literal, unicode_span);
                     var encoded: [4]u8 = undefined;
-                    const n = std.unicode.utf8Encode(code, &encoded) catch return self.unsupported(esc_span, "this escape");
+                    const n = std.unicode.utf8Encode(code, &encoded) catch return self.invalidStringEscape(literal, unicode_span);
                     try out.appendSlice(self.arena, encoded[0..n]);
                     i = @intCast(close + 1);
                 },
-                else => return self.unsupported(esc_span, "this escape"),
+                else => return self.invalidStringEscape(literal, esc_span),
             }
         }
     }
@@ -5092,6 +5106,10 @@ const Parser = struct {
             },
             .string_other => {
                 const literal = self.text(t.span);
+                if (std.mem.startsWith(u8, literal, "g\"")) {
+                    self.advance();
+                    return self.parseGlobLiteral(t.span);
+                }
                 if (std.mem.startsWith(u8, literal, "e\"")) {
                     self.advance();
                     const name = literal[2 .. literal.len - 1];
@@ -5158,6 +5176,7 @@ const Parser = struct {
                 if (first == '"') return self.unterminated(t.span.start);
                 if (first == '\'') return self.singleQuoted(t.span.start);
                 if (std.mem.startsWith(u8, self.text(t.span), "rx\"")) return self.unterminatedLiteral(t.span);
+                if (std.mem.startsWith(u8, self.text(t.span), "g\"")) return self.unterminatedLiteral(t.span);
                 return self.expectedExpression();
             },
             .slash => return self.barePath(t.span.start),
@@ -5521,6 +5540,17 @@ const Parser = struct {
         return self.newExpr(span, .{ .string = try decoded.toOwnedSlice(self.arena) });
     }
 
+    fn parseGlobLiteral(self: *Parser, span: Span) Error!*ast.Expr {
+        const triple = std.mem.startsWith(u8, self.text(span), "g\"\"\"");
+        const quotes: u32 = if (triple) 3 else 1;
+        const body: Span = .{ .start = span.start + 1 + quotes, .end = span.end - quotes };
+        var pattern: std.ArrayList(u8) = .empty;
+        try self.decodeEscapes(&pattern, self.source.text[0..body.end], body.start, .glob);
+        if (!std.unicode.utf8ValidateSlice(pattern.items))
+            return self.fail("lex.invalid-string", "string literal is not valid UTF-8", span, "invalid string literal");
+        return self.newExpr(span, .{ .glob_literal = try pattern.toOwnedSlice(self.arena) });
+    }
+
     fn stringLiteralContent(self: *Parser, span: Span, raw: bool) Error![]const u8 {
         const open = span.start + @intFromBool(raw);
         const source = self.source.text;
@@ -5858,8 +5888,10 @@ fn isWordEnd(c: u8) bool {
 /// parenthesized expression, or a call written without a space before `(`.
 fn startsTypedArgument(t: []const u8, at: u32) bool {
     if (t[at] == '(') return true;
-    if (at + 1 < t.len and (t[at] == 'f' or t[at] == 'e') and t[at + 1] == '"') return true;
-    if (at + 1 < t.len and t[at] == 'p' and t[at + 1] == '"') return true;
+    if (at + 1 < t.len and t[at + 1] == '"') switch (t[at]) {
+        'f', 'e', 'p', 'g' => return true,
+        else => {},
+    };
     if (at + 2 < t.len and t[at] == 'f' and t[at + 1] == 'p' and t[at + 2] == '"') return true;
     var probe = lexer.Lexer.init(t, at, @intCast(t.len));
     var label = probe.next();
