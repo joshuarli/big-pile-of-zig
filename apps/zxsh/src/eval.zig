@@ -6168,7 +6168,7 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         for (self.frames.items[@min(1, self.frames.items.len)..]) |frame| {
             const f = self.p.functions[frame.func];
-            if (frame.ret_slot != ir.none and !view.observesFailure(f.ret)) return true;
+            if (frame.ret_slot != ir.none and !frame.completes_as_result and !view.observesFailure(f.ret)) return true;
         }
         return false;
     }

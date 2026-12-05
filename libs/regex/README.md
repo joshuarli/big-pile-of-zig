@@ -26,13 +26,14 @@ is no scheduler, clock or I/O in this module.
 
 - One pattern, leftmost-first search, first match then successive matches as
   `findAll` advances past empty matches the way Rust regex does.
-- `^` and `$` anchor to the whole haystack; `(?m)`, `(?i)`, `(?s)` and `(?x)`
-  operate as in Rust regex. Replacement templates use `$1`, `${name}` and `$$`.
+- `^` and `$` anchor to the whole haystack. Inline flags select multiline,
+  case-insensitive, dot-all, and extended modes. Replacement templates use
+  `$1`, `${name}` and `$$`.
+- Dot, literals, bracket ranges and negated bracket classes match Unicode
+  scalars. Shorthands such as `\d`, `\w` and `\s`, word boundaries and
+  case folding use ASCII definitions. The `u` flag is accepted and has no effect.
 - Offsets in `Span` are byte offsets into the UTF-8 haystack; unmatched groups
   are `null`.
-- Literals, bracket ranges and negated bracket classes match Unicode scalars.
-  Shorthands such as `\d`, `\w` and `\s`, word boundaries and `(?i)` case
-  folding use ASCII definitions. The `u` flag is accepted and has no effect.
 - Bracket classes support literal scalars, ranges and POSIX classes. Nested
   bracket classes and class set operators are rejected.
 - Resource limits are checked before compilation: pattern 64 KiB, group nesting

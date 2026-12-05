@@ -62,10 +62,10 @@ includes the empty trace summary. A script that prepares successfully receives
 `zxsh.unsupported` before execution, including scripts that would fail at runtime.
 
 `Regex.captures` returns the full match followed by its capture groups, with
-empty strings for unmatched groups and an empty list for no match. Capture
-patterns use `libs/regex`. Some Unicode scalar patterns, such as
-`[\x{300}-\x{36f}]` and `^.$`, are available only to `Regex.matches`.
-Inline flags remain unsupported.
+empty strings for unmatched groups and an empty list for no match. Captures
+and replacements use `libs/regex`. Dot and bracket classes match Unicode
+scalar values, including negated classes and ranges such as
+`[\x{300}-\x{36f}]`. Inline flags in zxsh regex literals remain unsupported.
 
 | Exit status | Meaning |
 | --- | --- |

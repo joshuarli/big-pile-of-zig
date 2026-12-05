@@ -86,8 +86,6 @@ pub const Regex = struct {
     }
 };
 
-/// regex-lite has no Unicode property classes and no lookaround. Scan escapes
-/// so `\\p{...}` (a literal backslash followed by text) stays accepted.
 const Supported = struct {
     fn check(pattern: []const u8) bool {
         var i: usize = 0;
@@ -95,7 +93,7 @@ const Supported = struct {
             if (pattern[i] != '\\') continue;
             if (i + 1 >= pattern.len) break;
             const next = pattern[i + 1];
-            if ((next == 'p' or next == 'P') and i + 2 < pattern.len and pattern[i + 2] == '{') return false;
+            if (next == 'p' or next == 'P') return false;
             i += 1;
         }
         return std.mem.indexOf(u8, pattern, "(?=") == null and
