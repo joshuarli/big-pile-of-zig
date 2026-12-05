@@ -677,6 +677,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",
         .env_enter => {
             const value = s.typeOf(inst.a) orelse return "bad environment scope";
+            if (!s.is(inst.b, .str)) return "bad environment scope";
             const listed = s.list(inst.a) and (s.item(inst.a) == .path or s.item(inst.a) == .rel_path);
             if (pure or (!listed and value != .str and value != .path and value != .rel_path)) return "bad environment scope";
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad environment scope span";
@@ -1952,7 +1953,11 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         },
         .pure_call, .closed_call => operands(p, inst.b).?,
         .match_no_arm, .const_pure_handle, .const_closed_callable, .recovery_begin, .recovery_end, .empty_stream, .set_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .scope_leave, .defer_register, .defer_end, .io_stdin_bytes, .env_path_value, .fs_cwd, .process_script_path, .resource_leave, .time_now => &.{},
-        .env_enter => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
+        .env_enter => blk: {
+            buffer[0] = inst.a;
+            buffer[1] = inst.b;
+            break :blk buffer[0..2];
+        },
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];

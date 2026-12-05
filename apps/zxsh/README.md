@@ -240,6 +240,13 @@ and 8,192 items) and nothing is live at the end.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `$call(args)`, `${expr}`, typed arguments `(expr)`,
   `f"..."` and unspaced calls; `run` with the same words, which asserts success.
+- Environment scopes: `env ({NAME: value, ...}) { ... }?` sets each listed
+  name for the body and restores the previous environment on exit, including
+  early return and failure. A value is a `Str`, a `Path` or a `List[Path]`,
+  whose entries join with `:`; an entry containing `:` or a value containing
+  NUL fails at entry. A repeated name is refused. A body ending in a value
+  makes the scope a value at the tail of a function body. An inferred
+  parameter can supply a value after a null check.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
   and `T?`. The checker interns closed types in the indexed program and
   keeps open inference types separately. Types may nest up to 256 levels;

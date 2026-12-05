@@ -621,6 +621,7 @@ const OperatorRequirement = union(enum) {
     guarded_field: struct { field_type: Type, declared: Type, span: Span },
     fallback: FallbackRequirement,
     path_operand: struct { value: Type, span: Span },
+    env_value: struct { value: Type, span: Span, guarded: bool },
     receiver_method: struct { receiver: Type, method: ReceiverMethod, span: Span, guarded: bool = false },
     byte_at: struct { receiver: Type, index: Type, span: Span },
     pipeline_key: struct { item: Type, span: Span, domain: PipelineKeyDomain },
@@ -677,6 +678,7 @@ const OperatorRequirement = union(enum) {
             else
                 .concrete,
             .path_operand => |value| if (table.isOpen(value.value)) .open else if (value.value == .poison) .poisoned else .concrete,
+            .env_value => |value| if (table.isOpen(value.value)) .open else if (value.value == .poison) .poisoned else .concrete,
             .receiver_method => |method| if (table.isOpen(method.receiver))
                 .open
             else if (method.receiver == .poison)
@@ -779,6 +781,7 @@ pub const Facts = struct {
     error_variants: []u32,
     generic_constructors: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
     guarded_displays: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    guarded_env_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
     inferred_methods: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
     guarded_inferred_methods: std.AutoHashMapUnmanaged(u32, void) = .empty,
     null_guard_tests: std.AutoHashMapUnmanaged(u32, NullGuardTest) = .empty,
@@ -873,6 +876,8 @@ pub const Facts = struct {
     /// `if` statements in value position: a body's tail, which XSH reads as
     /// an `if` expression.
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
+    /// `env` scopes whose body's tail value is the value of the scope.
+    value_env_scopes: std.AutoHashMapUnmanaged(*const ast.Stmt, void) = .empty,
     pattern_aliases: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_match_value_forms: std.AutoHashMapUnmanaged(*const ast.Stmt, *const ast.Expr) = .empty,
@@ -5578,6 +5583,7 @@ const Checker = struct {
                 .guarded_field => |field| try self.checkGuardedFieldRequirement(field.field_type, field.declared, field.span),
                 .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
                 .path_operand => |value| try self.checkPathOperand(value.value, value.span),
+                .env_value => |value| try self.checkEnvValue(value.value, value.guarded, .{ .declaration = value.span }),
                 .receiver_method => |method| try self.checkReceiverMethod(method.receiver, method.method, method.span, method.guarded),
                 .byte_at => |byte| try self.checkByteAtRequirement(byte.receiver, byte.index, byte.span),
                 .pipeline_key => |key| try self.checkPipelineKey(key.domain, key.item, key.span, .stage),
@@ -7355,10 +7361,73 @@ const Checker = struct {
         return unparen(stmts[stmts.len - 1].kind.expr).id;
     }
 
+    const env_scalar_message = "environment values must convert to one scalar argv item or be a List[Path]";
+
+    const EnvValueClass = enum { accepted, invalid, unsupported };
+
+    fn envValueClass(self: *Checker, ty: Type) EnvValueClass {
+        const view = self.facts.table.view();
+        const desc = view.desc(ty);
+        const listed = desc == .list or desc == .nonempty;
+        const paths = listed and switch (self.facts.table.item(ty)) {
+            .path, .rel_path => true,
+            else => false,
+        };
+        if (paths or ty == .str or ty == .path or ty == .rel_path or ty == .poison) return .accepted;
+        if (ty == .int or ty == .uint or ty == .bool or ty == .duration) return .unsupported;
+        if (ty == .null or ty == .float or ty == .bytes or view.isRecord(ty) or listed) return .invalid;
+        return .unsupported;
+    }
+
+    const EnvValueSite = union(enum) { declaration: Span, argument: Span, application: Span };
+
+    fn checkEnvValue(self: *Checker, ty: Type, guarded: bool, site: EnvValueSite) error{OutOfMemory}!bool {
+        const at = switch (site) { .declaration, .argument, .application => |span| span };
+        const view = self.facts.table.view();
+        const present = if (guarded and view.isOptional(ty)) view.present(ty) else ty;
+        if (guarded and ty == .null) return true;
+        switch (self.envValueClass(present)) {
+            .accepted => return true,
+            .unsupported => try self.unsupported(at, "this `env` value"),
+            .invalid => switch (site) {
+                .declaration => try self.err("check.env-value", env_scalar_message, at, env_scalar_message),
+                .argument, .application => if (guarded) {
+                    const prefix = if (site == .argument) "wrapper argument relationship failed: " else "callable application requirement failed: ";
+                    const message = try self.diags.fmt("{s}wrapper requires <type needs an annotation>, found {s}", .{ prefix, try self.typeName(present) });
+                    try self.err("check.callable-mismatch", message, at, message);
+                } else {
+                    const message = try self.diags.fmt("{s} cannot be used here: the generic parameter it is bound to is used as an environment value", .{try self.typeName(present)});
+                    try self.err("check.type-mismatch", message, at, message);
+                },
+            },
+        }
+        return false;
+    }
+
     fn checkEnvScope(self: *Checker, stmt: *const ast.Stmt, overlay: *const ast.Expr, body: *const ast.Block, propagated: bool) error{OutOfMemory}!void {
+        if (!try self.checkEnvScopeHead(stmt, overlay, propagated)) return;
+        try self.pushScope();
+        defer self.popScope();
+        try self.checkBlock(body);
+    }
+
+    fn checkEnvScopeValue(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
+        const scope = stmt.kind.env_scope;
+        if (!try self.checkEnvScopeHead(stmt, scope.overlay, scope.propagated)) return .poison;
+        try self.facts.value_env_scopes.put(self.arena, stmt, {});
+        return self.blockValueExpected(scope.body, position, expected);
+    }
+
+    fn checkEnvScopeHead(self: *Checker, stmt: *const ast.Stmt, overlay: *const ast.Expr, propagated: bool) error{OutOfMemory}!bool {
         const streaming = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
-        if (streaming or self.ctx.parallel_worker or self.ctx.in_defer) return self.unsupported(stmt.span, "an `env` scope in a stream, worker or defer");
-        if (self.ctx.in_recovery and !self.ctx.recovery_expects_any_failure) return self.unsupported(stmt.span, "an `env` scope in a try block without a `Result` annotation");
+        if (streaming or self.ctx.parallel_worker or self.ctx.in_defer) {
+            try self.unsupported(stmt.span, "an `env` scope in a stream, worker or defer");
+            return false;
+        }
+        if (self.ctx.in_recovery and !self.ctx.recovery_expects_any_failure) {
+            try self.unsupported(stmt.span, "an `env` scope in a try block without a `Result` annotation");
+            return false;
+        }
         if (self.ctx.kind == .pure) {
             const message = "context scopes are not allowed in pure functions";
             try self.err("check.pure-effect", message, stmt.span, message);
@@ -7366,25 +7435,52 @@ const Checker = struct {
         if (propagated) try self.requirePropagation(stmt.span) else try self.noteInferredFailure(.ordinary, stmt.span);
         if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
         const record = unparen(overlay);
-        if (record.kind != .record or record.kind.record.len != 1 or !std.mem.eql(u8, record.kind.record[0].name, "PATH")) return self.unsupported(overlay.span, "this `env` overlay");
-        const value = record.kind.record[0].value;
-        const literal = unparen(value);
-        const scalar_message = "environment values must convert to one scalar argv item or be a List[Path]";
-        if (literal.kind == .null or (literal.kind == .list and literal.kind.list.len == 0)) return self.err("check.env-value", scalar_message, record.span, scalar_message);
-        const ty = try self.checkExpr(value);
-        if (ty == .poison) return;
-        const desc = self.facts.table.desc(ty);
-        const paths = (desc == .list or desc == .nonempty) and switch (self.facts.table.item(ty)) {
-            .path, .rel_path => true,
-            else => false,
-        };
-        if (!paths and ty != .str and ty != .path and ty != .rel_path) {
-            if (ty == .null or ((desc == .list or desc == .nonempty) and (self.facts.table.item(ty) == .int or self.facts.table.item(ty) == .str))) return self.err("check.env-value", scalar_message, record.span, scalar_message);
-            return self.unsupported(value.span, "this `env` value");
+        if (record.kind != .record) {
+            try self.unsupported(overlay.span, "this `env` overlay");
+            return false;
         }
-        try self.pushScope();
-        defer self.popScope();
-        try self.checkBlock(body);
+        for (record.kind.record) |field| if (field.path_tail.len != 0) {
+            try self.unsupported(overlay.span, "this `env` overlay");
+            return false;
+        };
+        for (record.kind.record, 0..) |field, index| {
+            for (record.kind.record[0..index]) |earlier| if (std.mem.eql(u8, earlier.name, field.name)) {
+                try self.err("check.duplicate-record-field", "duplicate record field", field.span, "duplicate record field");
+                return false;
+            };
+        }
+        for (record.kind.record) |field| {
+            const literal = unparen(field.value);
+            if (literal.kind == .null or (literal.kind == .list and literal.kind.list.len == 0)) {
+                try self.err("check.env-value", env_scalar_message, record.span, env_scalar_message);
+                return false;
+            }
+            const ty = try self.checkExpr(field.value);
+            if (ty == .poison) return false;
+            if (self.facts.table.isOpen(ty)) {
+                const function = self.ctx.func orelse {
+                    try self.unsupported(field.value.span, "this `env` value");
+                    return false;
+                };
+                const info = &self.facts.funcs[function];
+                const guarded = self.isPresencePayload(info, ty) or try self.inferredPresence(field.value);
+                if (guarded) try self.facts.guarded_env_values.put(self.arena, field.value.id, {});
+                try info.operator_requirements.append(self.arena, .{ .env_value = .{ .value = ty, .span = field.value.span, .guarded = guarded } });
+                continue;
+            }
+            switch (self.envValueClass(ty)) {
+                .accepted => {},
+                .invalid => {
+                    try self.err("check.env-value", env_scalar_message, record.span, env_scalar_message);
+                    return false;
+                },
+                .unsupported => {
+                    try self.unsupported(field.value.span, "this `env` value");
+                    return false;
+                },
+            }
+        }
+        return true;
     }
 
     fn openProcTail(self: *Checker, expected: ?Type) bool {
@@ -15429,6 +15525,7 @@ const Checker = struct {
         for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkStmt(stmt);
         const tail = block.stmts[block.stmts.len - 1];
         if (isValueIf(tail)) return self.ifValueExpected(tail, position, expected);
+        if (isValueEnvScope(tail)) return self.checkEnvScopeValue(tail, position, expected);
         if (tail.kind == .result_match) if (tail.kind.result_match.value_form) |expression| {
             const ty = try self.checkExprExpected(expression, expected);
             try self.facts.result_match_value_forms.put(self.arena, tail, expression);
@@ -20354,6 +20451,11 @@ const Checker = struct {
                 .value = try self.solver.substitute(value.value, variables, replacements),
                 .span = value.span,
             } },
+            .env_value => |value| .{ .env_value = .{
+                .value = try self.solver.substitute(value.value, variables, replacements),
+                .span = value.span,
+                .guarded = value.guarded,
+            } },
             .receiver_method => |method| .{ .receiver_method = .{
                 .receiver = try self.solver.substitute(method.receiver, variables, replacements),
                 .method = method.method,
@@ -20408,6 +20510,7 @@ const Checker = struct {
             .guarded_field => |field| self.checkGuardedFieldRequirement(field.field_type, field.declared, at),
             .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
             .path_operand => |value| self.checkPathOperand(value.value, at),
+            .env_value => |value| self.checkEnvValue(value.value, value.guarded, .{ .application = at }),
             .receiver_method => |method| self.checkReceiverMethod(method.receiver, method.method, at, method.guarded),
             .byte_at => |byte| self.checkByteAtRequirement(byte.receiver, byte.index, at),
             .pipeline_key => |key| self.checkPipelineKey(key.domain, key.item, at, .application),
@@ -20905,6 +21008,7 @@ const Checker = struct {
                             break :projected null;
                         },
                         .path_operand => |value| self.loopItemArgumentSpan(&info, value.value, scheme.params, expression, args, named),
+                        .env_value => |value| self.requirementArgumentSpan(value.value, scheme.params, expression, args, named),
                         .binary => |binary| if (binary.kind == .grounded_membership) self.loopItemArgumentSpan(&info, binary.left, scheme.params, expression, args, named) else null,
                         .fallback => |fallback| self.requirementArgumentSpan(fallback.value, scheme.params, expression, args, named),
                         .table_rows => |rows| self.requirementArgumentSpan(rows.value, scheme.params, expression, args, named),
@@ -20914,6 +21018,7 @@ const Checker = struct {
                     const accepted = if (argument) |at| switch (requirement) {
                         .display => |display| try self.checkDisplayRequirement(display, .{ .argument = at }),
                         .path_operand => |value| try self.checkPathOperand(value.value, at),
+                        .env_value => |value| try self.checkEnvValue(value.value, value.guarded, .{ .argument = at }),
                         .binary => |binary| try self.checkGroundedMembershipArgument(binary.left, binary.right, .{
                             .call = call.span,
                             .argument = at,
@@ -21572,7 +21677,13 @@ fn resultArmHasValue(arm: *const ast.Stmt) bool {
 fn endsInValue(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
-    return tail.kind == .expr or (tail.kind == .result_match and tail.kind.result_match.value_form != null) or isValueIf(tail);
+    return tail.kind == .expr or (tail.kind == .result_match and tail.kind.result_match.value_form != null) or isValueIf(tail) or isValueEnvScope(tail);
+}
+
+fn isValueEnvScope(stmt: *const ast.Stmt) bool {
+    if (stmt.kind != .env_scope) return false;
+    const scope = stmt.kind.env_scope;
+    return scope.propagated and endsInValue(scope.body);
 }
 
 fn containsFail(block: *const ast.Block) bool {

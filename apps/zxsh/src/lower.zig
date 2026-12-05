@@ -796,7 +796,7 @@ const Lowerer = struct {
             }
             if (last and self.current_return != .unit and self.facts.value_ifs.contains(s)) {
                 var slot = try self.ifValue(s);
-                if (return_item != null and self.slots.items[slot] != ret) {
+                if (return_item != null and (slot == ir.none or self.slots.items[slot] != ret)) {
                     const result = try self.temp(ret);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
                     slot = result;
@@ -2676,13 +2676,11 @@ const Lowerer = struct {
                 loop.breaks.deinit(self.arena);
             },
             .env_scope => |scope| {
-                var overlay = scope.overlay;
-                while (overlay.kind == .paren) overlay = overlay.kind.paren;
-                const value = try self.expr(overlay.kind.record[0].value);
+                const overlay = try self.envOverlay(scope.overlay);
                 try self.emit(.{ .op = .scope_enter, .span = try self.span(s.span) });
                 self.cleanup_depth += 1;
                 defer self.cleanup_depth -= 1;
-                try self.emit(.{ .op = .env_enter, .a = value, .span = try self.spanPair(s.span, s.span) });
+                try self.enterEnvOverlay(overlay, s.span);
                 try self.block(scope.body);
                 if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
             },
@@ -5246,6 +5244,52 @@ const Lowerer = struct {
         return self.blockValueWithLabel(b, ir.none);
     }
 
+    const EnvOverlay = struct { keys: []const u32, values: []const u32 };
+
+    fn envOverlay(self: *Lowerer, overlay: *const ast.Expr) Error!EnvOverlay {
+        var record = overlay;
+        while (record.kind == .paren) record = record.kind.paren;
+        const fields = record.kind.record;
+        const keys = try self.arena.alloc(u32, fields.len);
+        const values = try self.arena.alloc(u32, fields.len);
+        var count: usize = 0;
+        for (fields) |field| {
+            var value = try self.expr(field.value);
+            if (self.facts.guarded_env_values.contains(field.value.id)) {
+                const ty = self.typeOf(field.value);
+                if (ty == .null) continue;
+                const view = self.facts.table.view();
+                if (view.isOptional(ty)) {
+                    const payload = try self.temp(view.present(ty));
+                    try self.emit(.{ .op = .unwrap, .a = payload, .b = value, .span = try self.span(field.value.span) });
+                    value = payload;
+                }
+            }
+            keys[count] = try self.constStr(field.name);
+            values[count] = value;
+            count += 1;
+        }
+        return .{ .keys = keys[0..count], .values = values[0..count] };
+    }
+
+    fn enterEnvOverlay(self: *Lowerer, overlay: EnvOverlay, at: Span) Error!void {
+        for (overlay.keys, overlay.values) |key, value| {
+            try self.emit(.{ .op = .env_enter, .a = value, .b = key, .span = try self.spanPair(at, at) });
+        }
+    }
+
+    fn envScopeValue(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
+        const scope = s.kind.env_scope;
+        const overlay = try self.envOverlay(scope.overlay);
+        try self.emit(.{ .op = .scope_enter, .span = try self.span(s.span) });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        try self.enterEnvOverlay(overlay, s.span);
+        const value = try self.blockValue(scope.body);
+        try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+        return value;
+    }
+
     fn blockValueWithLabel(self: *Lowerer, b: *const ast.Block, label: u32) Error!u32 {
         try self.emit(.{ .op = .scope_enter, .d = label, .span = try self.span(b.span) });
         self.cleanup_depth += 1;
@@ -5254,7 +5298,9 @@ const Lowerer = struct {
         if (b.stmts.len != 0) {
             for (b.stmts[0 .. b.stmts.len - 1]) |s| try self.stmt(s);
             const tail = b.stmts[b.stmts.len - 1];
-            if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (self.facts.result_match_value_forms.get(tail)) |expression| {
+            if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (self.facts.value_env_scopes.contains(tail)) {
+                value = try self.envScopeValue(tail);
+            } else if (self.facts.result_match_value_forms.get(tail)) |expression| {
                 value = try self.expr(expression);
             } else if (tail.kind != .expr) try self.stmt(tail) else value = try self.expr(tail.kind.expr);
         }
@@ -5420,7 +5466,7 @@ const Lowerer = struct {
     fn ifValue(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
         const ty = if (self.instance) |instance| instance.value_ifs.get(s) orelse self.facts.value_ifs.get(s).? else self.facts.value_ifs.get(s).?;
         std.debug.assert(!self.facts.table.isOpen(ty));
-        const dst = try self.temp(irType(ty));
+        const dst = if (s.kind != .if_let and irType(ty) == .unit) ir.none else try self.temp(irType(ty));
         if (s.kind == .if_let) {
             try self.ifLet(s, dst);
             return dst;
@@ -5702,6 +5748,7 @@ const Lowerer = struct {
     }
 
     fn copyIfValue(self: *Lowerer, dst: u32, original: u32, at: Span) Error!void {
+        if (dst == ir.none) return;
         const dest_type = self.slots.items[dst];
         const source = if (original != ir.none and self.recordFieldsFlow(self.slots.items[original], dest_type))
             try self.convertRecordUint(original, dest_type, at)
