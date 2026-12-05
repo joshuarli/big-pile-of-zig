@@ -2230,7 +2230,7 @@ const Parser = struct {
                         } else if (t[at] == '$' and at + 1 < end and (t[at + 1] == '{' or std.ascii.isAlphabetic(t[at + 1]) or t[at + 1] == '_')) {
                             if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
                             var cursor = at;
-                            const e = try self.parseDollar(&cursor);
+                            const e = try self.parseDollar(&cursor, true);
                             if (cursor > end) return self.unsupported(.{ .start = at, .end = at + 1 }, "this interpolation");
                             try parts.append(self.arena, .{ .value = e });
                             at = cursor;
@@ -2246,7 +2246,7 @@ const Parser = struct {
                     if (buffer.items.len != 0) {
                         try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
                     }
-                    const e = try self.parseDollar(pos);
+                    const e = try self.parseDollar(pos, false);
                     try parts.append(self.arena, .{ .value = e });
                 },
                 '@' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "splices"),
@@ -2271,7 +2271,7 @@ const Parser = struct {
         };
     }
 
-    fn parseDollar(self: *Parser, pos: *u32) Error!*ast.Expr {
+    fn parseDollar(self: *Parser, pos: *u32, quoted: bool) Error!*ast.Expr {
         const t = self.source.text[0..self.lex.limit];
         const start = pos.*;
         if (start + 1 < t.len and t[start + 1] == '{') {
@@ -2291,7 +2291,8 @@ const Parser = struct {
             pos.* = call.span.end;
             return call;
         }
-        var e = try self.newExpr(.{ .start = start, .end = end }, .{ .name = t[start + 1 .. end] });
+        const first = if (quoted) start + 1 else start;
+        var e = try self.newExpr(.{ .start = first, .end = end }, .{ .name = t[start + 1 .. end] });
         while (end < t.len and t[end] == '.') {
             var field_end = end + 1;
             while (field_end < t.len and (std.ascii.isAlphanumeric(t[field_end]) or t[field_end] == '_')) field_end += 1;
@@ -2305,7 +2306,7 @@ const Parser = struct {
                 return call;
             }
             const name_span: Span = .{ .start = end + 1, .end = field_end };
-            e = try self.newExpr(.{ .start = start, .end = field_end }, .{ .field = .{ .target = e, .name = field, .name_span = name_span } });
+            e = try self.newExpr(.{ .start = first, .end = field_end }, .{ .field = .{ .target = e, .name = field, .name_span = name_span } });
             end = field_end;
         }
         pos.* = end;

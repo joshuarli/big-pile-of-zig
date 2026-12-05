@@ -8069,9 +8069,22 @@ const Checker = struct {
     }
 
     /// Checks `block` with the facts `cond` proves when it is `outcome`.
+    fn dynamicDisplay(self: *const Checker, ty: Type, place: []const u8) ?[]const u8 {
+        if (ty == .any) return if (std.mem.eql(u8, place, "fmt string")) "an interpolation" else "a command word or printed value";
+        const view = self.facts.table.view();
+        if (!std.mem.eql(u8, place, "fmt string") and view.isList(ty) and view.item(ty) == .any) return "a command word or printed value";
+        return null;
+    }
+
+    fn dynamicDisplayBoundary(self: *Checker, span: Span, use: []const u8) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("unchecked Any used as {s} must be validated; validate with `.require(Type)` or use a checked type pattern", .{use});
+        return self.err("check.dynamic-boundary", message, span, message);
+    }
+
     fn displayConversion(self: *Checker, span: Span, ty: Type, place: []const u8) error{OutOfMemory}!void {
         const descriptor = self.facts.table.desc(ty);
         if (descriptor == .enumeration and descriptor.enumeration.wire_values != null) return self.unsupported(span, "displaying a Str-backed enum");
+        if (self.dynamicDisplay(ty, place)) |use| return self.dynamicDisplayBoundary(span, use);
         const shown = try self.typeName(ty);
         if (self.facts.table.view().isUnion(ty)) {
             const first = try self.typeName(self.facts.table.view().desc(ty).@"union"[0]);
@@ -8252,7 +8265,9 @@ const Checker = struct {
                     }
                     if (ty == .poison or ty.isDisplayable()) continue;
                     if (cmd.kind == .run or word.parts.len != 1) {
-                        try self.unsupported(e.span, "this command argument type");
+                        if (self.dynamicDisplay(ty, "print")) |use| {
+                            try self.dynamicDisplayBoundary(e.span, use);
+                        } else try self.unsupported(e.span, "this command argument type");
                         continue;
                     }
                     try self.displayConversion(word.span, ty, "print");
@@ -20652,6 +20667,10 @@ const Checker = struct {
 
     fn checkDisplayRequirement(self: *Checker, display: DisplayRequirement, site: DisplaySite) error{OutOfMemory}!bool {
         if (display.value == .poison or self.displayFits(display.value, display.guarded)) return true;
+        if (display.value == .any and site == .argument) {
+            try self.dynamicDisplayBoundary(site.argument, "a generic function argument");
+            return false;
+        }
         const name = try self.typeName(display.value);
         const message = switch (site) {
             .argument => try self.diags.fmt("{s} cannot be used here: the generic parameter it is bound to is used as displayed text", .{name}),
