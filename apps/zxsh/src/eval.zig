@@ -3965,7 +3965,7 @@ const Machine = struct {
         return .{ .fd = @intCast(fd) };
     }
 
-    fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+    fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         var buffer = std.heap.ArenaAllocator.init(self.heap);
         defer buffer.deinit();
         const scratch = buffer.allocator();
@@ -4301,7 +4301,7 @@ const Machine = struct {
                 const stdin: std.posix.fd_t = 0;
                 var fds = [_]std.posix.pollfd{.{ .fd = stdin, .events = std.posix.POLL.IN, .revents = 0 }};
                 while (true) {
-                    try self.checkTestDeadline();
+                    try self.checkInputWait();
                     const ready = std.c.poll(&fds, fds.len, 10);
                     const polled = std.posix.errno(ready);
                     if (polled == .INTR or ready == 0) continue;
@@ -6110,7 +6110,18 @@ const Machine = struct {
         return failure;
     }
 
-    fn stdinBytes(self: *Machine, span: u32) (Error || error{Failed})!Slot {
+    fn checkInputWait(self: *Machine) error{Failed, WithinExpired, ShutdownPending}!void {
+        if (self.shutdownRequested()) return error.ShutdownPending;
+        if (self.hook_frame != null) {
+            self.forwardOverdueHook();
+            if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) return error.ShutdownPending;
+        }
+        try self.checkWorkerStop();
+        try self.checkWithin();
+        try self.checkTestDeadline();
+    }
+
+    fn stdinBytes(self: *Machine, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         if (self.host.stdin_closed) return self.stdinFailure(error.NotOpenForReading, span);
         const fs = @import("zio").os.fs;
         var input: std.ArrayList(u8) = .empty;
@@ -6118,7 +6129,7 @@ const Machine = struct {
         var buffer: [8192]u8 = undefined;
         var fds = [_]std.posix.pollfd{.{ .fd = fs.stdin(), .events = std.posix.POLL.IN, .revents = 0 }};
         while (true) {
-            try self.checkTestDeadline();
+            try self.checkInputWait();
             const ready = std.posix.poll(&fds, 10) catch |err| return self.stdinFailure(err, span);
             if (ready == 0) continue;
             const count = fs.read(fds[0].fd, &buffer) catch |err| switch (err) {
@@ -6855,6 +6866,7 @@ const Machine = struct {
                 continue;
             }
             const event = self.step() catch |err| switch (err) {
+                error.ShutdownPending => continue,
                 error.WithinExpired => {
                     try self.unwindWithin(self.nearestWithin().?.scope);
                     continue;
@@ -7046,6 +7058,10 @@ const Machine = struct {
         for (self.p.captures[captures.start..captures.end()], hook.captures) |index, *slot| std.mem.swap(Slot, &self.globals[index], slot);
     }
 
+    fn shutdownRequested(self: *const Machine) bool {
+        return !self.shutdown_handled and self.parallel_worker == null and shutdown.requested() and !self.unwindingDeadline();
+    }
+
     fn pendingHook(self: *const Machine) ?ir.HookSignal {
         if (self.parallel_worker != null or self.shutdown_handled or self.unwindingDeadline()) return null;
         const signal: ir.HookSignal = switch (shutdown.primary.load(.acquire)) {
@@ -7056,9 +7072,9 @@ const Machine = struct {
         return if (self.signal_hooks[@intFromEnum(signal)] != null) signal else null;
     }
 
-    fn step(self: *Machine) (Error || error{Failed, WithinExpired})!Step {
+    fn step(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
-            if (!self.shutdown_handled and self.parallel_worker == null and shutdown.requested() and !self.unwindingDeadline()) {
+            if (self.shutdownRequested()) {
                 const pending = self.pendingHook();
                 self.shutdown_handled = true;
                 if (pending) |signal| {
