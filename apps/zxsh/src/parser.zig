@@ -120,6 +120,8 @@ const Parser = struct {
     parsing_cli_default: bool = false,
     run_capture_head: ?Span = null,
     run_stream_form: bool = false,
+    command_question_ends: bool = false,
+    postfix_question_ends: bool = false,
     place_assignments: std.ArrayList(Span) = .empty,
     /// Open parentheses inside the current expression; newlines inside them
     /// are insignificant.
@@ -396,6 +398,7 @@ const Parser = struct {
             }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
             if (eqlAny(word, &.{ "pure", "proc", "stream" }) or (std.mem.eql(u8, word, "cli") and !self.nextIsDot())) return self.parseFunc(word);
+            if (std.mem.eql(u8, word, "on")) return self.parseSignalHook();
             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
             if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
@@ -420,8 +423,8 @@ const Parser = struct {
                 self.advance();
                 if (self.tok.tag != .lbrace) {
                     const value = try self.parseExpr();
-                    const implicit_failure = value.kind == .call;
-                    if (!implicit_failure and (value.kind != .@"try" or value.kind.@"try".kind != .call)) return self.unsupported(start, "this defer expression");
+                    const implicit_failure = value.kind == .call or value.kind == .method;
+                    if (!implicit_failure and (value.kind != .@"try" or (value.kind.@"try".kind != .call and value.kind.@"try".kind != .method))) return self.unsupported(start, "this defer expression");
                     const action = try self.newStmt(value.span, .{ .expr = value });
                     const block = try self.arena.create(ast.Block);
                     block.* = .{ .span = value.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{action}), .deferred_call = if (implicit_failure) .implicit else .propagated };
@@ -475,7 +478,7 @@ const Parser = struct {
                 return self.removedScopeCommand(.cwd);
             }
             if (std.mem.eql(u8, word, "tempdir") and self.startsTempdirScope()) return self.parseEnvScope(.tempdir);
-            if (eqlAny(word, &unsupported_heads) and !eqlAny(word, &.{ "try", "within" }) and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
+            if (eqlAny(word, &unsupported_heads) and !eqlAny(word, &.{ "try", "within", "spawn" }) and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
             }
@@ -907,6 +910,32 @@ const Parser = struct {
         const result = try self.arena.create(ast.TypeExpr);
         result.* = .{ .name = self.text(start), .span = start.join(ret.span), .args = &.{}, .callable_type = .{ .kind = kind, .params = try params.toOwnedSlice(self.arena), .ret = ret, .effects = effects } };
         return result;
+    }
+
+    fn parseSignalHook(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const name = self.tok.span;
+        const signal: @import("ir.zig").HookSignal = if (self.isIdent("INT") or self.isIdent("SIGINT")) .interrupt
+            else if (self.isIdent("TERM") or self.isIdent("SIGTERM")) .terminate
+            else return self.unsupported(name, "this signal hook");
+        self.advance();
+        if (self.tok.tag == .minus) return self.unsupported(self.tok.span, "signal hook options");
+        if (self.tok.tag != .lbracket) {
+            const message = "signal hooks require an effect list";
+            return self.fail("parse.signal-hook", message, self.tok.span, message);
+        }
+        const effects = try self.parseEffects();
+        const saved_break = self.loop_break;
+        self.loop_break = null;
+        defer self.loop_break = saved_break;
+        const body = try self.parseBlock();
+        const func = try self.arena.create(ast.Func);
+        func.* = .{
+            .kind = .proc, .signal = signal, .name = try std.fmt.allocPrint(self.arena, "on {s} at {d}", .{ self.text(name), start.start }),
+            .name_span = name, .params = &.{}, .ret = null, .effects = effects, .body = body, .span = start.join(body.span),
+        };
+        return self.newStmt(func.span, .{ .func = func });
     }
 
     fn parseFunc(self: *Parser, word: []const u8) Error!*ast.Stmt {
@@ -2907,6 +2936,26 @@ const Parser = struct {
         return command;
     }
 
+    fn parseSpawn(self: *Parser, head: Span) Error!*ast.Expr {
+        const text_all = self.source.text[0..self.lex.limit];
+        var at = head.end;
+        while (at < text_all.len and (text_all[at] == ' ' or text_all[at] == '\t')) at += 1;
+        if (std.mem.startsWith(u8, text_all[at..], "run") and at + 3 < text_all.len and (text_all[at + 3] == ' ' or text_all[at + 3] == '\t')) {
+            const run_head: Span = .{ .start = at, .end = at + 3 };
+            const outer = self.command_question_ends;
+            self.command_question_ends = true;
+            defer self.command_question_ends = outer;
+            const scanned = try self.scanCommand(.run, run_head, run_head.end);
+            if (scanned.command.timeout) |timeout| return self.unsupported(timeout.span, "`--timeout` on `spawn run`");
+            return self.newExpr(head.join(scanned.end), .{ .spawn = .{ .command = scanned.command } });
+        }
+        self.advance();
+        const operand = try self.parsePrimary();
+        self.postfix_question_ends = true;
+        const plan = try self.parsePostfixOn(operand);
+        return self.newExpr(head.join(plan.span), .{ .spawn = .{ .plan = plan } });
+    }
+
     fn parseRunValue(self: *Parser, head: Span, form: RunValueForm) Error!*ast.Expr {
         const outer = self.run_capture_head;
         const outer_stream = self.run_stream_form;
@@ -2958,6 +3007,7 @@ const Parser = struct {
                 pos += 1;
                 break;
             }
+            if (self.command_question_ends and c == '?' and (pos + 1 >= text_all.len or isWordEnd(text_all[pos + 1]))) break;
             if (self.run_capture_head != null and !self.run_stream_form and (c == '?' or ((c == ')' or c == ']') and self.bracket_depth > 0))) break;
             if (c == '#') {
                 while (pos < text_all.len and text_all[pos] != '\n') pos += 1;
@@ -4552,6 +4602,8 @@ const Parser = struct {
     }
 
     fn parsePostfixOn(self: *Parser, primary: *ast.Expr) Error!*ast.Expr {
+        const question_ends = self.postfix_question_ends;
+        self.postfix_question_ends = false;
         var e = primary;
         while (true) {
             if (self.tok.tag == .newline) {
@@ -4633,6 +4685,7 @@ const Parser = struct {
                     } });
                 },
                 .question => {
+                    if (question_ends) return e;
                     const mark = self.tok.span;
                     self.advance();
                     if (mark.start == e.span.end and self.tok.span.start == mark.end) {
@@ -5465,6 +5518,7 @@ const Parser = struct {
                 if (std.mem.eql(u8, word, "run")) if (runValueForm(self.source.text[0..self.lex.limit], t.span.end)) |form| {
                     return self.parseRunValue(t.span, form);
                 };
+                if (std.mem.eql(u8, word, "spawn")) return self.parseSpawn(t.span);
                 if (std.mem.eql(u8, word, "with")) {
                     const scope = try self.parseWith();
                     return self.newExpr(scope.span, .{ .scope = scope });

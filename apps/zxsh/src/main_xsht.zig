@@ -98,8 +98,11 @@ const Totals = struct {
     invalid_files: std.ArrayList(InvalidFile) = .empty,
 };
 
-pub fn main(init: std.process.Init) !u8 {
-    const gpa = init.gpa;
+pub fn main(init: std.process.Init.Minimal) !u8 {
+    return @import("cli_main.zig").run(init, runMain);
+}
+
+fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.mem.Allocator) !u8 {
     var runtime = try zio.Runtime.init(gpa, .{});
     defer runtime.deinit();
     const io = runtime.io();
@@ -115,23 +118,23 @@ pub fn main(init: std.process.Init) !u8 {
     defer out.interface.flush() catch {};
     defer err.interface.flush() catch {};
 
-    const argv = try init.minimal.args.toSlice(arena);
-    if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) return check(arena, io, init.environ_map, &err.interface, argv[2..], .check);
+    const argv = try argv_source.toSlice(arena);
+    if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) return check(arena, io, env, &err.interface, argv[2..], .check);
     if (argv.len == 2 and std.mem.eql(u8, argv[1], "check")) {
-        return refuse(io, init.environ_map, &err.interface, "project discovery by `xsht check` is not supported by zxsh yet");
+        return refuse(io, env, &err.interface, "project discovery by `xsht check` is not supported by zxsh yet");
     }
     if (argv.len >= 2 and std.mem.eql(u8, argv[1], "lint")) {
-        if (argv.len == 2) return refuse(io, init.environ_map, &err.interface, "project discovery by `xsht lint` is not supported by zxsh yet");
+        if (argv.len == 2) return refuse(io, env, &err.interface, "project discovery by `xsht lint` is not supported by zxsh yet");
         if (argv.len >= 5 and std.mem.eql(u8, argv[2], "--only") and std.mem.eql(u8, argv[3], "lint.dead-code")) {
-            return check(arena, io, init.environ_map, &err.interface, argv[4..], .lint_dead_code);
+            return check(arena, io, env, &err.interface, argv[4..], .lint_dead_code);
         }
         for (argv[2..]) |arg| {
-            if (std.mem.startsWith(u8, arg, "-")) return refuse(io, init.environ_map, &err.interface, "`xsht lint` options are not supported by zxsh yet");
+            if (std.mem.startsWith(u8, arg, "-")) return refuse(io, env, &err.interface, "`xsht lint` options are not supported by zxsh yet");
         }
-        return check(arena, io, init.environ_map, &err.interface, argv[2..], .lint);
+        return check(arena, io, env, &err.interface, argv[2..], .lint);
     }
     if (argv.len >= 2 and unsupportedCommand(argv[1])) {
-        return refuse(io, init.environ_map, &err.interface, try std.fmt.allocPrint(arena, "`xsht {s}` is not supported by zxsh yet", .{argv[1]}));
+        return refuse(io, env, &err.interface, try std.fmt.allocPrint(arena, "`xsht {s}` is not supported by zxsh yet", .{argv[1]}));
     }
     if (argv.len < 2 or !std.mem.eql(u8, argv[1], "test")) {
         try err.interface.writeAll(usage);
@@ -197,7 +200,7 @@ pub fn main(init: std.process.Init) !u8 {
     }
     if (files.items.len == 0) {
         if (std.Io.Dir.cwd().statFile(io, "xsht-config.ini", .{})) |stat| {
-            if (stat.kind == .file) return refuse(io, init.environ_map, &err.interface, "configured test discovery by `xsht test` is not supported by zxsh yet");
+            if (stat.kind == .file) return refuse(io, env, &err.interface, "configured test discovery by `xsht test` is not supported by zxsh yet");
         } else |cause| switch (cause) {
             error.FileNotFound => {},
             else => {
@@ -225,7 +228,7 @@ pub fn main(init: std.process.Init) !u8 {
     const executable = std.process.executablePathAlloc(io, arena) catch "zxsht";
     // Nested scripts run with the zxsh installed beside this zxsht.
     const xsh_bin = try std.fs.path.join(arena, &.{ std.fs.path.dirname(executable) orelse ".", "zxsh" });
-    const temp_base = init.environ_map.get("TMPDIR") orelse "/tmp";
+    const temp_base = env.get("TMPDIR") orelse "/tmp";
     var totals: Totals = .{};
     const run_nanos = std.Io.Timestamp.now(io, .real).toNanoseconds();
     for (files.items) |path| {
@@ -237,7 +240,7 @@ pub fn main(init: std.process.Init) !u8 {
             .err = &err.interface,
             .events = if (events) |*writer| writer else null,
             .executable = executable,
-            .env = init.environ_map,
+            .env = env,
             .xsh_bin = xsh_bin,
             .temp_base = temp_base,
             .test_limit = limit,

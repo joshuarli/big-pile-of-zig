@@ -26,13 +26,16 @@ fn installShutdownHandlers() void {
     }
 }
 
-pub fn main(init: std.process.Init) !u8 {
+pub fn main(init: std.process.Init.Minimal) !u8 {
+    return @import("cli_main.zig").run(init, run);
+}
+
+fn run(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.mem.Allocator) !u8 {
     installShutdownHandlers();
     const stdin_closed = try descriptorClosed(0);
     if (stdin_closed and std.c.open("/dev/null", .{ .ACCMODE = .RDONLY }) != 0) return error.Unexpected;
     const stdout_absent = try descriptorClosed(1);
     if (stdout_absent and std.c.open("/dev/null", .{ .ACCMODE = .WRONLY }) != 1) return error.Unexpected;
-    const gpa = init.gpa;
     var runtime = try zio.Runtime.init(gpa, .{});
     defer runtime.deinit();
     const io = runtime.io();
@@ -41,7 +44,7 @@ pub fn main(init: std.process.Init) !u8 {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const argv = try init.minimal.args.toSlice(arena);
+    const argv = try argv_source.toSlice(arena);
 
     var out_buffer: [64 * 1024]u8 = undefined;
     var err_buffer: [16 * 1024]u8 = undefined;
@@ -69,7 +72,7 @@ pub fn main(init: std.process.Init) !u8 {
     const args = try arena.alloc([]const u8, operands.len);
     for (operands, args) |a, *slot| slot.* = a;
 
-    const observation: ?struct { file: std.Io.File, brief: bool } = if (init.environ_map.get(zxsh.eval.preparation_observation_env)) |value| observation: {
+    const observation: ?struct { file: std.Io.File, brief: bool } = if (env.get(zxsh.eval.preparation_observation_env)) |value| observation: {
         if (!std.mem.startsWith(u8, value, "fd:")) break :observation null;
         const fd = std.fmt.parseInt(std.posix.fd_t, value[3..], 10) catch break :observation null;
         const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
@@ -80,8 +83,8 @@ pub fn main(init: std.process.Init) !u8 {
         if (count != original.len) break :observation null;
         if (original.len == 0 or (original[0] != '0' and original[0] != '1') or (original[0] == '0' and original.len != 1)) break :observation null;
         if (original[0] == '0') {
-            _ = init.environ_map.swapRemove(zxsh.eval.preparation_observation_env);
-        } else try init.environ_map.put(zxsh.eval.preparation_observation_env, original[1..]);
+            _ = env.swapRemove(zxsh.eval.preparation_observation_env);
+        } else try env.put(zxsh.eval.preparation_observation_env, original[1..]);
         break :observation .{ .file = file, .brief = header.brief };
     } else null;
     return zxsh.runScript(.{
@@ -93,7 +96,7 @@ pub fn main(init: std.process.Init) !u8 {
         .path = rest[0],
         .args = args,
         .arg_number_start = 2,
-        .env = init.environ_map,
+        .env = env,
         .stdout_file = .stdout(),
         .stdin_closed = stdin_closed,
         .checked_stdout = &script_out,

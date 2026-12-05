@@ -396,6 +396,8 @@ pub const Expr = struct {
         run_capture: RunCapture,
         /// `run.stream --text WORDS`: the child's stdout lines.
         run_stream: Command,
+        /// `spawn run WORDS` or `spawn PLAN`: a started child's handle.
+        spawn: Spawn,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
         slice: struct { target: *Expr, start: ?*Expr, end: ?*Expr, access: SelectorAccess },
         record: []const RecordField,
@@ -530,6 +532,11 @@ pub const BareWord = enum { other, ident, hyphenated, dotted };
 
 pub const CommandKind = enum { print, eprint, run };
 
+pub const Spawn = union(enum) {
+    command: Command,
+    plan: *Expr,
+};
+
 pub const Command = struct {
     kind: CommandKind,
     words: []const Word,
@@ -585,6 +592,7 @@ pub const Effect = enum {
 
 pub const Func = struct {
     kind: FuncKind,
+    signal: ?@import("ir.zig").HookSignal = null,
     cli: bool = false,
     cli_path: []const []const u8 = &.{},
     cli_metadata: ?*Expr = null,

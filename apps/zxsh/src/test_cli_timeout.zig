@@ -237,14 +237,14 @@ test "native parity stops the refused case and continues past an ordinary child 
     const source =
         \\test refused { |ctx|
         \\  test.timeout(ctx, 10s)
-        \\  let script = test.temp_file(ctx, contents: b"let name = system.uname()\n")?
+        \\  let script = test.temp_file(ctx, contents: b"let report = system.memory()\n")?
         \\  let log = fp"{ctx.temp_root}/err"
         \\  let ran = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {}, b"", log, log))?
         \\  p"continued-after-refusal".write("unexpected")
         \\}
         \\test ordinary { |ctx|
         \\  test.timeout(ctx, 10s)
-        \\  let script = test.temp_file(ctx, contents: b"exit 2\n")?
+        \\  let script = test.temp_file(ctx, contents: b"let name = system.uname()\nexit 2\n")?
         \\  let log = fp"{ctx.temp_root}/err"
         \\  let ran = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {}, b"", log, log))?
         \\  assert ran.exit_code()? == 2
@@ -254,7 +254,7 @@ test "native parity stops the refused case and continues past an ordinary child 
     _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true });
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
     try expectOutcomes(arena, tmp.dir, &.{
-        .{ .case_id = "fixture.xsh::refused", .outcome = "failed", .detail = "err[zxsh.unsupported]: `system.uname` is not supported by zxsh yet\n" },
+        .{ .case_id = "fixture.xsh::refused", .outcome = "failed", .detail = "err[zxsh.unsupported]: `system.memory` is not supported by zxsh yet\n" },
         .{ .case_id = "fixture.xsh::ordinary", .outcome = "passed" },
     });
 }

@@ -28,7 +28,8 @@ All reapers defer to one `Status`. `reap` is the only `waitpid` caller and
 publishes one terminal status; `tryWait` and `wait` poll that same owner.
 `signal`, `signalGroup`, `cancel` and `cancelGroup` check the owner while a
 mutex is held, so cancellation never signals a PID that has already been
-reaped. `cancelGroup` escalates TERM to KILL for the process group even after
+reaped. For an inherited process group, `cancelGroup` signals only the child.
+For a managed group, `cancelGroup` escalates TERM to KILL even after
 the leader's status is reaped, because descendants can outlive the leader.
 Stop notifications from `WUNTRACED` are published separately without
 consuming the final status.
