@@ -1635,6 +1635,29 @@ test "the verifier checks returned stream construction" {
     try expectRejected(arena, m.program(), "bad result stream success");
 }
 
+test "the verifier confines fatal propagation to pure functions" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\pure collect_values(values: Result[List[Int]]) -> List[Int] { values |> collect }
+        \\let ok: Result[List[Int]] = Ok([1])
+        \\let items = collect_values(ok)
+    );
+    var m = try Mutable.init(arena, p);
+    const function = for (m.functions, 0..) |f, i| {
+        if (f.kind == .pure) break i;
+    } else return error.TestUnexpectedResult;
+    const unwrap = m.find(@intCast(function), .result_unwrap);
+    try testing.expectEqual(ir.fatal_propagation, m.code[unwrap].d);
+    try testing.expect((try verify.verify(arena, m.program())) == .ok);
+    m.code[unwrap].d = ir.none;
+    try expectRejected(arena, m.program(), "a pure function propagates without a Result");
+    m.code[unwrap].d = ir.fatal_propagation;
+    m.functions[function].kind = .proc;
+    try expectRejected(arena, m.program(), "bad recovery control flow");
+}
+
 test "the verifier rejects a stream result constructed inside a try block" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

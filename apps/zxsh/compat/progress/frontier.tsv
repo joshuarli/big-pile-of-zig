@@ -726,7 +726,7 @@ tests/xsh/full-inference-result-storage.xsh	0
 tests/xsh/full-inference-row-flow.xsh	0
 tests/xsh/full-inference-safety.xsh	12	test: `fs.tempdir`	test: a function used as a value	test: a generic function used as a value	test: a proc call in a try block	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: calling a local value	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this stream binding	test: this type	test: using a stream as a value
 tests/xsh/full-inference-signal-iteration.xsh	1	test: a pattern guard with a non-value branch
-tests/xsh/full-inference-stream-effects.xsh	3	test: a generic function used as a value	test: returning a stream without a fresh producer	test: using a fallible stream outside direct iteration
+tests/xsh/full-inference-stream-effects.xsh	0
 tests/xsh/full-inference-uint-arithmetic.xsh	0
 tests/xsh/generic-comprehension-list-builds.xsh	0
 tests/xsh/generic-constructors.xsh	0

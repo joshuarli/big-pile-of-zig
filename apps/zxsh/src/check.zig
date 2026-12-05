@@ -3785,7 +3785,7 @@ const Checker = struct {
         const value = unparen(binding.value);
         const target = self.callableAliasTarget(value) orelse return false;
         const decl = self.facts.funcs[target].decl;
-        if ((decl.kind != .pure and decl.kind != .proc) or decl.cli) return false;
+        if ((decl.kind != .pure and decl.kind != .proc and decl.kind != .stream) or decl.cli) return false;
         if (binding.exported and (decl.ret == null or (decl.kind == .proc and decl.effects == null))) {
             const message = "an exported callable alias requires an explicit return and effect contract on its target";
             try self.err("check.callable-alias-export", message, stmt.span, message);
@@ -16825,7 +16825,10 @@ const Checker = struct {
         const value = if (argument.kind == .take_stream) unparen(argument.kind.take_stream.source) else argument;
         const index = switch (value.kind) {
             .call => |call| index: {
-                if (self.lookup(call.callee) != null) return null;
+                if (self.lookup(call.callee)) |binding| {
+                    if (binding.ref != .callable) return null;
+                    break :index binding.ref.callable;
+                }
                 break :index self.moduleFuncs().get(call.callee) orelse return null;
             },
             .method => |method| index: {
@@ -16976,6 +16979,12 @@ const Checker = struct {
         try self.registerCollectSource(source);
         try self.facts.value_collections.put(self.arena, id, {});
         return source.item;
+    }
+
+    fn forwardsStreamResult(self: *Checker, e: *const ast.Expr, returned: Type) bool {
+        if (self.ctx.kind != .proc or self.ctx.in_defer or self.ctx.in_default or self.ctx.in_recovery or self.ctx.retry_attempt != null) return false;
+        const function = self.ctx.func orelse return false;
+        return self.ctx.ret == returned and streamResultTail(self.facts.funcs[function].decl.body, e.id, true, 0);
     }
 
     fn producerMayFail(self: *Checker, index: u32) bool {
@@ -18801,7 +18810,7 @@ const Checker = struct {
             .typed_result => |typed| typed.item,
             else => .poison,
         };
-        if (self.facts.table.desc(returned_item) == .stream and self.stream_result_iterator != e.id) {
+        if (self.facts.table.desc(returned_item) == .stream and self.stream_result_iterator != e.id and !self.forwardsStreamResult(e, info.ret)) {
             try self.unsupported(e.span, "using a fallible stream outside direct iteration");
             return .poison;
         }

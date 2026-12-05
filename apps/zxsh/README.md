@@ -213,7 +213,9 @@ and 8,192 items) and nothing is live at the end.
   from an entry or proc caller, and the function can return the cursor to
   that caller.
   A proc can return `Result[Stream[T]]`, typed or not, by ending in
-  `Ok(producer(...))`. A caller iterates the call directly, or binds the
+  `Ok(producer(...))` or in a call to another proc with the same return type.
+  An immutable alias of a stream declaration (`let create = producer`) can
+  stand in for the producer in these calls. A caller iterates the call directly, or binds the
   cursor with `let cursor = call()?` in an entry or proc. An immutable entry
   `let` annotated with `Result[Stream[T]]`, or with nested Result layers,
   can hold `Ok(producer(...))` (`Ok(Ok(producer()))` for two layers) and pass it to a
