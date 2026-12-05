@@ -2764,3 +2764,4 @@ local/generic-argument-nesting-alias-128	local:cases/generic-argument-nesting/al
 local/generic-argument-nesting-annotated-129	local:cases/generic-argument-nesting/annotated-129.xsh	[]
 local/generic-argument-nesting-second-argument-129	local:cases/generic-argument-nesting/second-argument-129.xsh	[]
 local/generic-argument-nesting-unused-129	local:cases/generic-argument-nesting/unused-129.xsh	[]
+local/bpoz173-regex-dot-scalar	local:cases/bpoz173-regex-dot-scalar.xsh	[]
