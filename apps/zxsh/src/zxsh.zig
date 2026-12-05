@@ -30,6 +30,7 @@ pub const Options = struct {
     stdin_closed: bool = false,
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
     preparation_observation: ?std.Io.File = null,
+    brief_preparation_refusal: bool = false,
 };
 
 pub const Prepared = union(enum) {
@@ -268,6 +269,7 @@ pub fn runScript(options: Options) !u8 {
             if (options.preparation_observation) |file| {
                 if (r.unsupportedReason()) |reason| {
                     try eval.markPreparationRefusal(options.io, file, reason);
+                    if (options.brief_preparation_refusal) return 2;
                 }
             }
             try diag.renderAll(w, r.source, r.diagnostics);

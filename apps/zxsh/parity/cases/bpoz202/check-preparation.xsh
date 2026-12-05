@@ -50,3 +50,17 @@ test mixed_files { |ctx|
   assert checked.status.exited_with(2)
   assert "err[check.type-mismatch]" in checked.stderr
 }
+
+test command_plan_refusal_via_path { |ctx|
+  let source = test.temp_file(ctx, name: "lookup.xsh", contents: b"proc lookup() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let command = process.command_argv("xsh", ["xsh", source.display()], timeout: 3s)
+  let status = process.run(command)?
+  assert status.exited_with(0)
+}
+
+test command_plan_exit_two_via_path { |ctx|
+  let source = test.temp_file(ctx, name: "exit.xsh", contents: b"exit 2\n")?
+  let command = process.command_argv("xsh", ["xsh", source.display()])
+  let status = process.run(command)?
+  assert status.exited_with(2)
+}

@@ -114,6 +114,7 @@ pub const ModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded) error{ O
 const Environment = struct {
     base: *const std.process.Environ.Map,
     current: ?std.process.Environ.Map = null,
+    parallel_depth: usize = 0,
 
     fn get(self: *const Environment) *const std.process.Environ.Map {
         return if (self.current) |*map| map else self.base;
@@ -159,9 +160,19 @@ pub const preparation_observation_prefix = "zxsh-test-preparation-v1\n";
 pub const preparation_observation_env_limit = 65535;
 
 const refusal_marker = "unsupported\n";
+const brief_preparation_prefix = "zxsh-test-preparation-b1\n";
+
+pub const PreparationHeader = struct {
+    size: usize,
+    brief: bool,
+
+    fn prefix(brief: bool) *const [preparation_observation_prefix.len]u8 {
+        return if (brief) brief_preparation_prefix else preparation_observation_prefix;
+    }
+};
 
 /// Observation descriptors remain identifiable after a launcher replaces its environment.
-pub fn preparationFileSize(io: std.Io, file: std.Io.File) ?usize {
+pub fn readPreparationHeader(io: std.Io, file: std.Io.File) ?PreparationHeader {
     if (file.handle < 3) return null;
     const flags = std.c.fcntl(file.handle, std.c.F.GETFL);
     if (flags < 0) return null;
@@ -172,8 +183,10 @@ pub fn preparationFileSize(io: std.Io, file: std.Io.File) ?usize {
         info.size > preparation_observation_prefix.len + 1 + preparation_observation_env_limit) return null;
     var header: [preparation_observation_prefix.len]u8 = undefined;
     const count = file.readPositionalAll(io, &header, 0) catch return null;
-    if (count != header.len or !std.mem.eql(u8, &header, preparation_observation_prefix)) return null;
-    return @intCast(info.size);
+    if (count != header.len) return null;
+    const brief = std.mem.eql(u8, &header, brief_preparation_prefix);
+    if (!brief and !std.mem.eql(u8, &header, preparation_observation_prefix)) return null;
+    return .{ .size = @intCast(info.size), .brief = brief };
 }
 
 pub fn markPreparationRefusal(io: std.Io, file: std.Io.File, reason: []const u8) !void {
@@ -1023,6 +1036,7 @@ const Slot = union(enum) {
     module_callable: struct { child: *ChildModule, ty: ir.Type, export_index: u32 },
     function_ref: u32,
     pure_handle: u32,
+    proc_handle: u32,
     list: *ListObj,
     set: *ListObj,
     map: *ListObj,
@@ -1144,6 +1158,7 @@ fn slotTypeName(slot: Slot) []const u8 {
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
         .pure_handle => "Pure",
+        .proc_handle => "Proc",
         .stream => "Stream",
     };
 }
@@ -1161,6 +1176,7 @@ const Frame = struct {
     observes_result: bool = false,
     boxes_unit: bool = false,
     completes_as_result: bool = false,
+    wraps_proc_result: bool = false,
     cleanup_base: usize,
     stream: ?*StreamCursor = null,
     machine_depth: u32 = 1,
@@ -1168,7 +1184,7 @@ const Frame = struct {
     recovery: ?Recovery = null,
 };
 
-const SavedEnvironment = struct { previous: ?std.process.Environ.Map };
+const SavedEnvironment = struct { previous: ?std.process.Environ.Map, parallel_depth: usize };
 
 const SavedCwd = struct { previous: []const u8 };
 
@@ -1202,6 +1218,7 @@ const Within = struct {
 const Cleanup = union(enum) {
     within,
     scope: ?Str,
+    parallel_item: i64,
     resource: struct { value: Slot, span: u32 },
     environment: *SavedEnvironment,
     cwd: *SavedCwd,
@@ -1707,11 +1724,14 @@ const ParallelWorker = struct {
     propagated: bool = false,
     control: ?Slot = null,
 
+    environment: Environment,
+
     fn run(worker: *ParallelWorker) void {
         const stage = worker.stage;
         const machine = &worker.machine;
         machine.arena = worker.arena.allocator();
         machine.parallel_worker = worker;
+        machine.host.environment = &worker.environment;
         var threaded: std.Io.Threaded = .init_single_threaded;
         machine.host.io = threaded.io();
         machine.host.gpa = machine.heap;
@@ -1794,6 +1814,7 @@ const Machine = struct {
     temp_paths: u32 = 0,
     children: std.ArrayList(*ChildModule) = .empty,
     parallel_worker: ?*ParallelWorker = null,
+    parallel_depth: usize = 0,
     deadlines: std.ArrayList(Deadline) = .empty,
     inherited_deadline: ?std.Io.Clock.Timestamp = null,
     test_cancel_delivered: bool = false,
@@ -1861,7 +1882,7 @@ const Machine = struct {
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
-            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle => {},
+            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
         }
         return v;
     }
@@ -1869,6 +1890,7 @@ const Machine = struct {
     fn releaseCleanup(self: *Machine, cleanup: Cleanup) void {
         switch (cleanup) {
             .scope => |label| if (label) |value| self.release(.{ .str = value }),
+            .parallel_item => self.parallel_depth -= 1,
             .stream => |stream| self.release(.{ .stream = stream }),
             .environment => |saved| self.restoreEnvironment(saved),
             .cwd => |saved| self.restoreCwd(saved),
@@ -2018,7 +2040,7 @@ const Machine = struct {
                     self.heap.destroy(failure);
                 }
             },
-            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle => {},
+            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
         }
     }
 
@@ -2298,7 +2320,7 @@ const Machine = struct {
 
     fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
         return switch (value) {
-            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle => value,
+            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => value,
             .tag => |tag| if (tag.payload) |payload| blk: {
                 const copy = (try self.transferSlot(.{ .list = payload }, span)).list;
                 break :blk .{ .tag = .{ .declaration = tag.declaration, .ordinal = tag.ordinal, .payload = copy } };
@@ -2485,13 +2507,15 @@ const Machine = struct {
         for (workers) |*worker| worker.* = .{
             .stage = &stage,
             .arena = .init(heap),
-            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null },
+            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1 },
+            .environment = .{ .base = self.activeEnv(), .parallel_depth = if (self.host.environment) |env| env.parallel_depth else 0 },
         };
         defer {
             for (output) |value| workers[0].machine.release(value);
             for (workers) |*worker| {
                 if (worker.control) |value| worker.machine.release(value);
                 worker.machine.deinit();
+                worker.environment.deinit();
                 worker.arena.deinit();
             }
         }
@@ -4409,9 +4433,9 @@ const Machine = struct {
             const file = self.host.preparation_observation orelse break :observation null;
             const value = observation_value orelse "";
             if (value.len > preparation_observation_env_limit or !try self.isSelfExecutable(scratch, executable)) break :observation null;
-            if (preparationFileSize(self.host.io, file) == null) break :observation null;
+            const header = readPreparationHeader(self.host.io, file) orelse break :observation null;
             const saved = try std.mem.concat(scratch, u8, &.{
-                preparation_observation_prefix,
+                PreparationHeader.prefix(header.brief),
                 if (observation_value != null) "1" else "0",
                 value,
             });
@@ -4497,8 +4521,12 @@ const Machine = struct {
     }
 
     fn isSelfExecutable(self: *const Machine, scratch: std.mem.Allocator, path: [:0]const u8) Error!bool {
-        if (std.mem.eql(u8, self.host.executable, path)) return true;
-        const own_path = try scratch.dupeSentinel(u8, self.host.executable, 0);
+        return sameExecutable(scratch, self.host.executable, path);
+    }
+
+    fn sameExecutable(scratch: std.mem.Allocator, reference: []const u8, path: [:0]const u8) Error!bool {
+        if (std.mem.eql(u8, reference, path)) return true;
+        const own_path = try scratch.dupeSentinel(u8, reference, 0);
         const own = hostStat(std.c.AT.FDCWD, own_path, true);
         const target = hostStat(std.c.AT.FDCWD, path, true);
         return own == .stat and target == .stat and own.stat.dev == target.stat.dev and own.stat.ino == target.stat.ino;
@@ -6011,7 +6039,11 @@ const Machine = struct {
         self.popFrame();
         if (self.frames.items.len != 0 and frame.ret_slot != ir.none) {
             const caller = self.frames.items[self.frames.items.len - 1];
-            const completed: Slot = if (frame.completes_as_result and (result == .none or result == .unit)) .{ .result_ok = null } else result;
+            const completed: Slot = if ((frame.completes_as_result or frame.wraps_proc_result) and (result == .none or result == .unit)) .{ .result_ok = null } else if (frame.wraps_proc_result and result != .result_ok and result != .result_fail) blk: {
+                const wrapped = try self.successValue(share(result));
+                self.release(result);
+                break :blk wrapped;
+            } else result;
             self.store(&self.slotsOf(caller)[frame.ret_slot], completed);
         } else if (self.capture_return) {
             self.returned = result;
@@ -6068,17 +6100,37 @@ const Machine = struct {
         return self.successValue(.{ .bytes = value.str });
     }
 
-    fn enterEnvironment(self: *Machine, value: Slot, key: []const u8, span: u32) (Error || error{Failed})!void {
-        if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "an `env` scope in a parallel worker is not supported by zxsh yet", .span = span } });
-        const state = self.host.environment.?;
-        var joined: std.ArrayList(u8) = .empty;
-        defer joined.deinit(self.heap);
+    fn capturedWrite(self: *Machine, message: []const u8, span: u32) (Error || error{Failed}) {
+        const detail = if (self.parallel_worker == null) blk: {
+            for (self.cleanups.items) |item| if (item == .parallel_item) {
+                break :blk try std.fmt.allocPrint(self.arena, "stream stage `par-map` item {d} failed: {s}", .{ item.parallel_item, message });
+            };
+            break :blk message;
+        } else message;
+        return self.fail(.{ .runtime_error = .{ .kind = "par-map-captured-write", .message = detail, .span = span } });
+    }
+
+    fn checkGlobalWrite(self: *Machine, global: u32, span: u32) (Error || error{Failed})!void {
+        if (self.parallel_depth == 0) return;
+        const message = try std.fmt.allocPrint(self.arena, "a par-map callback cannot assign to captured binding `{s}`", .{self.p.global_names[global]});
+        return self.capturedWrite(message, span);
+    }
+
+    fn checkEnvironmentWrite(self: *Machine, span: u32) (Error || error{Failed})!void {
+        if (self.parallel_depth > self.host.environment.?.parallel_depth) return self.capturedWrite("a par-map callback cannot write its caller's environment", span);
+    }
+
+    fn environmentBytes(self: *Machine, value: Slot, joined: *std.ArrayList(u8), span: u32, use: enum { assignment, overlay }) (Error || error{Failed})![]const u8 {
         const text = switch (value) {
             .str => |v| v.bytes,
             .path => |v| v.bytes,
             .list => |list| blk: {
                 for (list.items.items, 0..) |entry, i| {
-                    if (std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) return self.propagateOrdinary(.env_value, try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i}), span);
+                    if (std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) {
+                        const message = try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i});
+                        if (use == .assignment) return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = message, .span = span } });
+                        return self.propagateOrdinary(.env_value, message, span);
+                    }
                     if (i != 0) try joined.append(self.heap, ':');
                     try joined.appendSlice(self.heap, entry.path.bytes);
                 }
@@ -6086,15 +6138,28 @@ const Machine = struct {
             },
             else => unreachable,
         };
-        if (std.mem.indexOfScalar(u8, text, 0) != null) return self.propagateOrdinary(.nul_argv, "argv items cannot contain NUL bytes", span);
+        if (std.mem.indexOfScalar(u8, text, 0) != null) {
+            const message = "argv items cannot contain NUL bytes";
+            if (use == .assignment) return self.fail(.{ .runtime_error = .{ .kind = "nul-argv", .message = message, .span = span } });
+            return self.propagateOrdinary(.nul_argv, message, span);
+        }
+        return text;
+    }
+
+    fn enterEnvironment(self: *Machine, value: Slot, key: []const u8, span: u32) (Error || error{Failed})!void {
+        const state = self.host.environment.?;
+        var joined: std.ArrayList(u8) = .empty;
+        defer joined.deinit(self.heap);
+        const text = try self.environmentBytes(value, &joined, span, .overlay);
         if (!validEnvName(key)) return self.propagateOrdinary(.env_name, "environment names must be identifiers", span);
         try self.cleanups.ensureUnusedCapacity(self.heap, 1);
         var next = try state.get().clone(self.heap);
         errdefer next.deinit();
         try next.put(key, text);
         const saved = try self.heap.create(SavedEnvironment);
-        saved.* = .{ .previous = state.current };
+        saved.* = .{ .previous = state.current, .parallel_depth = state.parallel_depth };
         state.current = next;
+        state.parallel_depth = self.parallel_depth;
         self.cleanups.appendAssumeCapacity(.{ .environment = saved });
     }
 
@@ -6301,6 +6366,7 @@ const Machine = struct {
         const state = self.host.environment.?;
         if (state.current) |*map| map.deinit();
         state.current = saved.previous;
+        state.parallel_depth = saved.parallel_depth;
         self.heap.destroy(saved);
     }
 
@@ -6333,6 +6399,7 @@ const Machine = struct {
             next = if (inst.d == 0) try std.mem.concat(self.heap, u8, &.{ arg, ":", current }) else try std.mem.concat(self.heap, u8, &.{ current, ":", arg });
         }
         defer self.heap.free(next);
+        try self.checkEnvironmentWrite(inst.span);
         try (try state.mutable(self.heap)).put("PATH", next);
         const value = popped orelse Slot.unit;
         popped = null;
@@ -6522,6 +6589,7 @@ const Machine = struct {
                             if (result == .result_fail) try self.recordReleaseFailure(index, result.result_fail, resource.span);
                         },
                         .environment => |saved| self.restoreEnvironment(saved),
+                        .parallel_item => self.releaseCleanup(item),
                         .cwd => |saved| self.restoreCwd(saved),
                         .tempdir => |scoped| {
                             const span = scoped.span;
@@ -7052,6 +7120,7 @@ const Machine = struct {
                 .const_unit => self.store(&s[inst.a], .unit),
                 .const_function_ref => self.store(&s[inst.a], .{ .function_ref = inst.b }),
                 .const_pure_handle, .const_closed_callable => self.store(&s[inst.a], .{ .pure_handle = inst.b }),
+                .const_proc_handle => self.store(&s[inst.a], .{ .proc_handle = inst.b }),
                 .bytes_from_text => {
                     const shared = share(s[inst.b]);
                     self.store(&s[inst.a], .{ .bytes = shared.str });
@@ -7694,9 +7763,11 @@ const Machine = struct {
                     self.store(&s[inst.a], if (self.parallel_worker != null) try self.transferSlot(value, inst.span) else share(value));
                 },
                 .store_global => {
+                    if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
                     self.store(&self.globals[inst.a], share(s[inst.b]));
                     self.initialized[inst.a] = true;
                 },
+                .check_global_write => try self.checkGlobalWrite(inst.a, inst.span),
                 .add, .sub, .mul, .div, .rem => {
                     if (s[inst.b] == .duration or s[inst.c] == .duration) {
                         const lhs = s[inst.b];
@@ -7823,7 +7894,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .stream, .list, .set, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -7926,14 +7997,28 @@ const Machine = struct {
                     self.cleanups.appendAssumeCapacity(.within);
                 },
                 .scope_enter => {
-                    try self.cleanups.ensureUnusedCapacity(self.heap, 1);
+                    try self.cleanups.ensureUnusedCapacity(self.heap, 1 + @as(usize, inst.b));
                     const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
                     self.cleanups.appendAssumeCapacity(.{ .scope = label });
+                    if (inst.b != 0) {
+                        self.parallel_depth += 1;
+                        self.cleanups.appendAssumeCapacity(.{ .parallel_item = s[inst.a].int });
+                    }
                 },
                 .scope_leave => return .{ .scope = .{ .result = inst.d, .transfer = inst.c == ir.scope_transfer } },
                 .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = inst.a } else .{ .action = inst.a }),
                 .defer_end => return .{ .action_end = inst.span },
                 .env_enter => self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
+                .env_set => {
+                    var joined: std.ArrayList(u8) = .empty;
+                    defer joined.deinit(self.heap);
+                    const key = s[inst.b].str.bytes;
+                    if (!validEnvName(key)) return self.fail(.{ .runtime_error = .{ .kind = "env-name", .message = "environment names must be identifiers", .span = inst.span } });
+                    const value = try self.environmentBytes(s[inst.a], &joined, inst.span, .assignment);
+                    try self.checkEnvironmentWrite(inst.span);
+                    const state = self.host.environment.?;
+                    try (try state.mutable(self.heap)).put(key, value);
+                },
                 .cwd_enter => self.enterCwd(s[inst.a], inst.span) catch |err| try self.captureScopeFailure(err, inst),
                 .tempdir_enter => self.enterTempdir(s, inst) catch |err| try self.captureScopeFailure(err, inst),
                 .scope_entered => {
@@ -8207,6 +8292,10 @@ const Machine = struct {
                 .pure_call => {
                     try self.checkTestDeadline();
                     try self.callPureHandle(frame.*, inst);
+                },
+                .proc_call => {
+                    try self.checkTestDeadline();
+                    try self.callProcHandle(frame.*, inst);
                 },
                 .closed_call => {
                     try self.checkTestDeadline();
@@ -9085,12 +9174,14 @@ const Machine = struct {
                     try self.groupAppend(&s[inst.a], fields, s[inst.b], s[inst.c]);
                 },
                 .list_extend_global => {
+                    if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
                     if (!self.initialized[inst.a]) return self.fail(.{ .uninitialized = .{ .global = inst.a, .span = frame.call_span } });
                     const other = s[inst.b].list;
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
                 .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
+                .time_millis => s[inst.a] = .{ .duration = @intCast(@max(0, s[inst.b].int)) },
                 .retry_sleep => try self.sleepDuration(s[inst.a].duration, inst.span),
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
@@ -9193,6 +9284,30 @@ const Machine = struct {
         for (args, to[0..args.len]) |arg, *slot| slot.* = share(from[arg]);
     }
 
+    fn callProcHandle(self: *Machine, caller: Frame, inst: ir.Inst) (Error || error{Failed})!void {
+        const slots = self.operands(inst.b);
+        const source = self.slotsOf(caller);
+        const target = source[slots[0]].proc_handle;
+        const function = self.p.functions[target];
+        const args = slots[1..];
+        if (args.len != function.params) return self.fail(.{ .call_arity = .{ .span = inst.span, .required = function.params, .fixed = function.params, .rest = false, .found = args.len } });
+        for (args, self.p.slot_types[function.slots.start..][0..args.len]) |arg, ty| {
+            var path: SchemaPath = .{};
+            if (try self.checkSchema(source[arg], ty, &path, 0, null) != null) return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
+        }
+        if (self.parallel_worker != null and !try @import("verify.zig").workerCode(self.heap, self.p, target)) {
+            return self.fail(.{ .dynamic_unsupported = .{ .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = inst.span } });
+        }
+        try self.checkCallTarget(target, inst.span);
+        try self.newFrame(target, inst.a, inst.span);
+        const frame = &self.frames.items[self.frames.items.len - 1];
+        frame.wraps_proc_result = true;
+        frame.observes_result = true;
+        const from = self.slotsOf(caller);
+        const to = self.slotsOf(frame.*);
+        for (args, to[0..args.len]) |arg, *slot| slot.* = share(from[arg]);
+    }
+
     fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
         return switch (t) {
@@ -9210,7 +9325,7 @@ const Machine = struct {
             .unit => v == .unit,
             .any => true,
             .pure_handle => v == .pure_handle,
-            .proc_handle => false,
+            .proc_handle => v == .proc_handle,
             .env_path_list => v == .list,
             .erased_record => v == .record,
             .poison => false,
@@ -9543,11 +9658,6 @@ const Machine = struct {
             }
             try environment.put(field.name, text);
         };
-        const observation = if (self.host.scripts) |host|
-            if (std.mem.eql(u8, target, host.xsh_bin) and argv.items.len >= 2) try self.runObservation(&environment, inst.span) else null
-        else
-            null;
-        defer if (observation) |file| file.close(self.host.io);
         var input: ?std.Io.File = null;
         defer if (input) |file| file.close(self.host.io);
         if (values[4] == .path) input = try self.openCommandPlanFile(s, inst, values[4].path.bytes, .{ .ACCMODE = .RDONLY }) orelse return;
@@ -9567,6 +9677,16 @@ const Machine = struct {
         const explicit_cwd = if (values[2] == .path) try self.scopedPath(values[2].path.bytes) else null;
         defer if (explicit_cwd) |path| path.deinit(self.heap);
         const cwd = if (explicit_cwd) |path| path.bytes else self.childCwd();
+        const observation = observe: {
+            const host = self.host.scripts orelse break :observe null;
+            if (host.records == null or argv.items.len < 2) break :observe null;
+            var scratch = std.heap.ArenaAllocator.init(self.heap);
+            defer scratch.deinit();
+            const resolved = try resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
+            if (resolved != .path or !try sameExecutable(scratch.allocator(), host.xsh_bin, resolved.path)) break :observe null;
+            break :observe try self.runObservation(&environment, inst.span);
+        };
+        defer if (observation) |file| file.close(self.host.io);
         const clock = if (self.host.scripts) |host| host.clock else null;
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
@@ -10260,7 +10380,7 @@ const Machine = struct {
         const flags = std.c.fcntl(file.handle, std.c.F.GETFL);
         const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
         if (file.handle < 3 or flags < 0 or std.c.fcntl(file.handle, std.c.F.SETFL, flags | nonblocking) < 0) return self.propagate("test-observation", "failed to configure preparation observation", span);
-        file.writeStreamingAll(self.host.io, preparation_observation_prefix) catch return self.propagate("test-observation", "failed to write preparation observation", span);
+        file.writeStreamingAll(self.host.io, PreparationHeader.prefix(host.stop_on_refusal)) catch return self.propagate("test-observation", "failed to write preparation observation", span);
         if (original) |value| {
             file.writeStreamingAll(self.host.io, "1") catch return self.propagate("test-observation", "failed to write preparation observation", span);
             file.writeStreamingAll(self.host.io, value) catch return self.propagate("test-observation", "failed to write preparation observation", span);
@@ -11116,6 +11236,7 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!vo
         .unit => try w.writeAll("Unit"),
         .function_ref, .module_callable => try w.writeAll("callable"),
         .pure_handle => try w.writeAll("Pure"),
+        .proc_handle => try w.writeAll("Proc"),
         .int => |n| try w.print("{d}", .{n}),
         .float => |n| if (specialFloat(n)) |text| try w.writeAll(text) else try w.print("{d}", .{n}),
         .duration => |n| {
@@ -11379,6 +11500,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         },
         .none, .unit, .function_ref => true,
         .pure_handle => |target| target == b.pure_handle,
+        .proc_handle => |target| target == b.proc_handle,
         .result_ok => |v| valuesEqual(if (v) |value| value.value else .unit, if (b.result_ok) |other| other.value else .unit),
         .result_fail => |v| v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
