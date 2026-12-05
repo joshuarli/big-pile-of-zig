@@ -1094,7 +1094,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     };
 }
 
-const Recovery = struct { slot: u32, end: u32, cleanup_base: usize, retry: bool = false, preserve_origin: bool = false, outer: ?u32 = null };
+const Recovery = struct { slot: u32, end: u32, cleanup_base: usize, span: u32 = ir.none, retry: bool = false, preserve_origin: bool = false, outer: ?u32 = null };
 
 const Frame = struct {
     func: u32,
@@ -1386,7 +1386,7 @@ const Unwind = struct {
         convert: struct { failure: CleanupFailure, observed: ?RecoverableError = null },
         fatal: CleanupFailure,
         recovered: CleanupFailure,
-        retry_failed,
+        captured_result: ?u32,
         timed_out: ?Within,
         action_failure: struct { target: usize, failure: CleanupFailure },
         halt: u8,
@@ -3222,12 +3222,19 @@ const Machine = struct {
                 self.cleanupDiagnostic(null, failure.kind, failure.message, failure.span)
             else if (worker != null) self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span) else try self.renderFailure(),
             .stream_producer => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message orelse failure.kind, self.frames.items[self.frames.items.len - 1].stream.?.origin),
-            .result_failure => |failure| if (worker) |fault|
-                failure.cleanup_rendered orelse try self.cleanupDiagnostic(worker, failure.kindName(), (try failure.detail.display(self.arena)).bytes, fault.call_span)
-            else if (failure.origin) |span|
-                self.cleanupDiagnostic(null, failure.kindName(), (try failure.detail.display(self.arena)).bytes, span)
-            else
-                try self.renderFailure(),
+            .result_failure => |failure| blk: {
+                if (worker) |fault| {
+                    break :blk failure.cleanup_rendered orelse try self.cleanupDiagnostic(worker, failure.kindName(), (try failure.detail.display(self.arena)).bytes, fault.call_span);
+                }
+                const captured_at = if (self.activeAction()) |index| switch (self.unwinds.items[index].mode) {
+                    .captured_result => |span| span,
+                    else => null,
+                } else null;
+                if (captured_at orelse failure.origin) |span| {
+                    break :blk self.cleanupDiagnostic(null, failure.kindName(), (try failure.detail.display(self.arena)).bytes, span);
+                }
+                break :blk self.renderFailure();
+            },
             else => if (worker) |fault| self.renderCapturedWorkerFault(fault) else try self.renderFailure(),
         };
     }
@@ -5700,7 +5707,7 @@ const Machine = struct {
         return switch (job.mode) {
             .scope => false,
             .returned => |value| value == .result_fail and self.returnsResult(self.frames.items[job.owner]),
-            .convert, .fatal, .recovered, .retry_failed, .timed_out, .action_failure => true,
+            .convert, .fatal, .recovered, .captured_result, .timed_out, .action_failure => true,
             .halt, .exit => |status| status != 0,
         };
     }
@@ -6225,7 +6232,7 @@ const Machine = struct {
                             frame.recovery = scope.?.recovery;
                         }
                     },
-                    .retry_failed => {
+                    .captured_result => {
                         if (job.failure) |secondary| {
                             try self.host.err.writeAll(secondary.secondary);
                             self.releaseCapturedPayload(secondary);
@@ -7550,7 +7557,7 @@ const Machine = struct {
                         break :outer @intCast(self.outer_recoveries.items.len - 1);
                     } else null;
                     frame.recovery = .{
-                        .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len, .retry = inst.c == ir.retry_recovery, .preserve_origin = inst.d == 1, .outer = outer,
+                        .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len, .span = inst.span, .retry = inst.c == ir.retry_recovery, .preserve_origin = inst.d == 1, .outer = outer,
                     };
                 },
                 .recovery_end => {
@@ -7611,7 +7618,7 @@ const Machine = struct {
                                 failure.calls = &.{};
                             }
                             self.store(&s[recovery.slot], .{ .result_fail = failure });
-                            try self.beginUnwind(.retry_failed, recovery.cleanup_base);
+                            try self.beginUnwind(.{ .captured_result = null }, recovery.cleanup_base);
                             return .next;
                         }
                         if (worker_transfer) {
@@ -7946,15 +7953,16 @@ const Machine = struct {
                     defer temporary.deinit();
                     const body = std.mem.trimEnd(u8, self.assertionBody(temporary.allocator(), inst.b) catch return error.OutOfMemory, "\n");
                     self.store(&s[inst.a], try self.comparisonFailure(@enumFromInt(inst.c), body));
+                    const scope = frame.recovery.?;
                     if (inst.d == ir.retry_propagation) {
-                        const scope = frame.recovery.?;
                         const failure = s[inst.a].result_fail;
                         if (scope.preserve_origin) failure.origin = inst.span;
                         try self.contextualizeResult(failure, scope.cleanup_base);
                         try self.contextualizeRetryNominal(failure);
-                        try self.beginUnwind(.retry_failed, scope.cleanup_base);
-                        return .next;
                     }
+                    const captured_at = if (scope.retry) null else if (frame.call_span != ir.none) frame.call_span else if (scope.span != ir.none) scope.span else null;
+                    try self.beginUnwind(.{ .captured_result = captured_at }, scope.cleanup_base);
+                    return .next;
                 },
                 .list_join => {
                     const items = s[inst.b].list.items.items;
