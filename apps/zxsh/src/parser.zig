@@ -2709,7 +2709,11 @@ const Parser = struct {
             if (self.run_capture_head != null and !self.run_stream_form and (c == '?' or ((c == ')' or c == ']') and self.bracket_depth > 0))) break;
             if (c == '#') {
                 while (pos < text_all.len and text_all[pos] != '\n') pos += 1;
-                if (grouped) continue;
+                if (grouped) {
+                    const message = "expected command argument";
+                    const line_end: Span = .{ .start = pos, .end = pos };
+                    try self.diags.add(.{ .code = "parse.expected-command-arg", .message = message, .span = line_end, .label = message });
+                }
                 break;
             }
             if (c == '\\') {
@@ -2892,7 +2896,11 @@ const Parser = struct {
                 },
                 '>', '<', '|', '&' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "redirections and pipelines"),
                 ')', ']' => {
-                    if (grouped and c == ')') break;
+                    if (grouped and c == ')') {
+                        try buffer.append(self.arena, c);
+                        pos.* += 1;
+                        continue;
+                    }
                     if (self.run_capture_head != null and !self.run_stream_form and self.bracket_depth > 0) break;
                     return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument");
                 },
