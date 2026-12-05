@@ -1204,6 +1204,10 @@ const Parser = struct {
     fn parseResultMatch(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         const value = try self.parseMatchSubject();
+        if (self.tok.tag == .lbracket) {
+            const expression = try self.parseListMatch(start, value, .statement);
+            return self.newStmt(expression.span, .{ .expr = expression });
+        }
         if (self.startsScalarMatchArm()) {
             const expression = try self.parseScalarMatchArms(start, value, .statement);
             return self.newStmt(expression.span, .{ .expr = expression });
@@ -1345,8 +1349,29 @@ const Parser = struct {
     fn parseResultValue(self: *Parser) Error!*ast.Expr {
         const start = self.tok.span;
         const value = try self.parseMatchSubject();
+        if (self.tok.tag == .lbracket) return self.parseListMatch(start, value, .expression);
         if (self.startsScalarMatchArm()) return self.parseScalarMatchArms(start, value, .expression);
         return self.parseResultValueArms(start, value, .expression);
+    }
+
+    fn parseListMatch(self: *Parser, start: Span, value: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
+        var pattern = try self.parseListPattern(start);
+        pattern.conditional = null;
+        _ = try self.expect(.fat_arrow, "`=>`");
+        const arm = try self.parseMatchArm(context);
+        self.skipArmSeparator();
+        const close = try self.expect(.rbrace, "`}`");
+        const span = start.join(close.span);
+        const matched = try self.newStmt(span, .{ .if_let = .{
+            .pattern = .{ .list = pattern },
+            .name = null,
+            .name_span = pattern.span,
+            .value = value,
+            .then = try self.singleStatementBlock(try self.newStmt(arm.span, .{ .expr = arm })),
+            .otherwise = null,
+            .list_match = true,
+        } });
+        return self.newExpr(span, .{ .if_let_expr = matched });
     }
 
     fn parseRetrySelector(self: *Parser) Error!Span {

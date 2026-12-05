@@ -1122,12 +1122,13 @@ const no_call = std.math.maxInt(u32);
 
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
-pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List) error{ OutOfMemory, VerificationFailed }!Facts {
+pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, dead_code: ?*std.AutoArrayHashMapUnmanaged(Span, void)) error{ OutOfMemory, VerificationFailed }!Facts {
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
         .arena = arena,
         .source = source,
         .diags = diags,
+        .dead_code = dead_code,
         .facts = .{
             .types = try arena.alloc(Type, program.expr_count),
             .table = try .init(arena),
@@ -1411,6 +1412,7 @@ const OriginChecks = struct {
 };
 
 const Checker = struct {
+    dead_code: ?*std.AutoArrayHashMapUnmanaged(Span, void) = null,
     solver: infer.Solver = undefined,
     inference_conflicts: std.ArrayList(Span) = .empty,
     origins: ?*OriginChecks = null,
@@ -6285,6 +6287,7 @@ const Checker = struct {
     }
 
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
+        try self.recordDeadCode(body);
         try self.rejectBlockParameters(body);
         const return_item: ?Type = switch (self.facts.table.desc(ret)) {
             .result => |item| item,
@@ -6564,6 +6567,7 @@ const Checker = struct {
     }
 
     fn checkBlockContents(self: *Checker, block: *const ast.Block, tail: BlockTail) error{OutOfMemory}!void {
+        try self.recordDeadCode(block);
         const saved_bounds = try self.enterEffectBounds(block);
         defer self.ctx.excluded = saved_bounds;
         try self.hoistConstants(block.stmts);
@@ -6573,6 +6577,16 @@ const Checker = struct {
             const last = i + 1 == block.stmts.len;
             try self.checkListedStmt(stmt, if (!last) .command else if (tail == .unit_completion) .unit_tail else .tail);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
+        }
+    }
+
+    fn recordDeadCode(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
+        const spans = self.dead_code orelse return;
+        const targets: ControlTargets = .{ .callable = self.ctx.kind != .entry, .loop = self.ctx.loops != 0 };
+        var reachable = true;
+        for (block.stmts) |statement| {
+            if (!reachable) try spans.put(self.arena, statement.span, {});
+            reachable = reachable and !alwaysReturnsWithTargets(statement, targets);
         }
     }
 
@@ -9038,12 +9052,17 @@ const Checker = struct {
             return;
         }
         if (try self.resultCondition(cond, ty)) return;
-        if (self.facts.table.desc(ty) == .result) return self.unsupported(cond.span, "a `Result` condition");
         if (std.mem.eql(u8, code, "check.listcomp-condition") or std.mem.eql(u8, code, "check.mapcomp-condition")) {
             try self.err(code, "comprehension condition must be Bool or Status", cond.span, "comprehension condition must be Bool or Status");
         } else {
             const label = try self.diags.fmt("found {s}", .{try self.typeName(ty)});
-            try self.err(code, "condition must be Bool or Status", cond.span, label);
+            try self.diags.add(.{
+                .code = code,
+                .message = "condition must be Bool or Status",
+                .span = cond.span,
+                .label = label,
+                .note = if (self.isResultType(ty)) "unwrap the Result with `?` or `??`, then compare its value" else null,
+            });
         }
     }
 
@@ -11781,6 +11800,16 @@ const Checker = struct {
             },
             .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
+                if (branch.kind.if_let.list_match) {
+                    const subject = unparen(branch.kind.if_let.value);
+                    const exits = switch (subject.kind) {
+                        .block => |block| diverges(block),
+                        .error_context => |scope| diverges(scope.body),
+                        else => false,
+                    };
+                    if (!exits) return self.unsupportedTypeExpr(e, "`match`");
+                    return self.checkIfLet(branch, .value, result_expected);
+                }
                 if (!isValueIf(branch)) return self.unsupportedTypeExpr(e, "a pattern guard with a non-value branch");
                 return self.checkIfLet(branch, .value, result_expected);
             },
@@ -17166,6 +17195,7 @@ const Checker = struct {
             try self.checkBlock(block);
             return .poison;
         }
+        try self.recordDeadCode(block);
         try self.rejectBlockParameters(block);
         const saved_bounds = try self.enterEffectBounds(block);
         defer self.ctx.excluded = saved_bounds;
@@ -17525,7 +17555,7 @@ const Checker = struct {
             try self.checkBlock(branch.then);
             break :blk Type.unit;
         };
-        const other = branch.otherwise orelse return .unit;
+        const other = branch.otherwise orelse return if (branch.list_match) matched else .unit;
         if (position == .statement) {
             try self.checkBlock(other);
             return .unit;

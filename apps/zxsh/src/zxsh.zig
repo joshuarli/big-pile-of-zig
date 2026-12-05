@@ -52,7 +52,7 @@ pub const Prepared = union(enum) {
 
 /// What a prepared program is for. A test file may only declare at its top
 /// level, as XSH's test runner requires.
-pub const Purpose = enum { run, check, tests, module };
+pub const Purpose = enum { run, check, lint_dead_code, tests, module };
 
 /// Parses, checks, lowers and verifies `text` alone: a `use` of anything but
 /// a standard module is unresolved. A verification failure is an internal
@@ -121,9 +121,10 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
-    var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags);
+    var dead_code: std.AutoArrayHashMapUnmanaged(@import("source.zig").Span, void) = .empty;
+    var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags, if (purpose == .lint_dead_code) &dead_code else null);
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
-    if (purpose != .check and facts.reveals.count() != 0) {
+    if (purpose != .check and purpose != .lint_dead_code and facts.reveals.count() != 0) {
         const reveal = facts.reveals.values()[0];
         const message = "`reveal_type` is available only through `xsht check`";
         try diags.add(.{ .code = "check.reveal-type", .message = message, .span = reveal.call_span, .label = message });
@@ -149,13 +150,26 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
             return error.VerificationFailed;
         },
     }
-    const notes = try arena.alloc(diag.Diagnostic, facts.reveals.count());
-    for (facts.reveals.values(), notes) |reveal, *note| note.* = .{
+    const notes = try arena.alloc(diag.Diagnostic, facts.reveals.count() + dead_code.count());
+    for (facts.reveals.values(), notes[0..facts.reveals.count()]) |reveal, *note| note.* = .{
         .severity = .note,
         .code = "check.reveal-type",
         .message = try diags.fmt("revealed type: {s}", .{reveal.type_name}),
         .span = reveal.argument_span,
         .label = "expression has this type",
+    };
+    const dead_spans = dead_code.keys();
+    std.mem.sort(@import("source.zig").Span, dead_spans, {}, struct {
+        fn less(_: void, a: @import("source.zig").Span, b: @import("source.zig").Span) bool {
+            return a.start < b.start;
+        }
+    }.less);
+    for (dead_spans, notes[facts.reveals.count()..]) |span, *note| note.* = .{
+        .severity = .warn,
+        .code = "lint.dead-code",
+        .message = "unreachable code",
+        .span = span,
+        .label = "this statement can never execute",
     };
     return .{ .program = .{ .source = source, .ir = lowered, .notes = notes } };
 }

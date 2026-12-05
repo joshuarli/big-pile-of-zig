@@ -9469,7 +9469,7 @@ const Machine = struct {
 
     fn runCommandPlan(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const values = s[inst.b].command.items.items;
-        const target = switch (values[0]) { .path => |p| p.bytes, .str => |v| v.bytes, else => unreachable };
+        const target = commandWordBytes(values[0]);
         const words = values[1].list.items.items;
         if (words.len == 0) {
             self.store(&s[inst.a], try self.failureValue("argv must include argv[0]", "argv-empty", inst.span));
@@ -9478,7 +9478,7 @@ const Machine = struct {
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
         try argv.append(self.heap, target);
-        for (words[1..]) |word| try argv.append(self.heap, switch (word) { .path => |v| v.bytes, .str => |v| v.bytes, else => unreachable });
+        for (words[1..]) |word| try argv.append(self.heap, commandWordBytes(word));
         var environment = try self.activeEnv().clone(self.heap);
         defer environment.deinit();
         if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
@@ -11288,6 +11288,64 @@ fn annotationsEqual(left: ?*const FailureAnnotations, right: ?*const FailureAnno
     return true;
 }
 
+fn commandWordBytes(word: Slot) []const u8 {
+    return switch (word) {
+        .str => |value| value.bytes,
+        .path => |value| value.bytes,
+        else => unreachable,
+    };
+}
+
+fn commandEnvValueEqual(left: Slot, right: Slot) bool {
+    if ((left != .list and left != .str and left != .path) or
+        (right != .list and right != .str and right != .path))
+        return valuesEqual(left, right);
+    if (left == .list and right == .list) return valuesEqual(left, right);
+    if (left != .list and right != .list) return std.mem.eql(u8, commandWordBytes(left), commandWordBytes(right));
+    const paths = if (left == .list) left.list.items.items else right.list.items.items;
+    const text = commandWordBytes(if (left == .list) right else left);
+    if (paths.len == 0) return text.len == 0;
+    var components = std.mem.splitScalar(u8, text, ':');
+    for (paths) |path| {
+        if (!std.mem.eql(u8, path.path.bytes, components.next() orelse return false)) return false;
+    }
+    return components.next() == null;
+}
+
+fn commandEnvEqual(left: Slot, right: Slot) bool {
+    const left_count = if (left == .record) left.record.names.len else 0;
+    const right_count = if (right == .record) right.record.names.len else 0;
+    if (left_count != right_count) return false;
+    if (left_count == 0) return true;
+    for (left.record.names, left.record.values) |field, value| {
+        const other = for (right.record.names, right.record.values) |candidate, candidate_value| {
+            if (std.mem.eql(u8, candidate.name, field.name)) break candidate_value;
+        } else return false;
+        if (!commandEnvValueEqual(value, other)) return false;
+    }
+    return true;
+}
+
+fn commandsEqual(left: []const Slot, right: []const Slot) bool {
+    if (!std.mem.eql(u8, commandWordBytes(left[0]), commandWordBytes(right[0]))) return false;
+    const left_args = left[1].list.items.items[1..];
+    const right_args = right[1].list.items.items[1..];
+    if (left_args.len != right_args.len) return false;
+    for (left_args, right_args) |a, b| {
+        if (!std.mem.eql(u8, commandWordBytes(a), commandWordBytes(b))) return false;
+    }
+    if (!valuesEqual(left[2], right[2]) or !commandEnvEqual(left[3], right[3])) return false;
+    for (left[4..7], right[4..7]) |a, b| {
+        if (!valuesEqual(a, b)) return false;
+    }
+    for (5..7) |output| {
+        const left_appends = left[output + 2] == .boolean and left[output + 2].boolean;
+        const right_appends = right[output + 2] == .boolean and right[output + 2].boolean;
+        if (left[output] != .none and left_appends != right_appends) return false;
+    }
+    return valuesEqual(left[9], right[9]);
+}
+
 fn valuesEqual(a: Slot, b: Slot) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
@@ -11303,7 +11361,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .result_fail => |v| v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
         .process_status => |v| std.meta.eql(v, b.process_status),
-        .command => |v| v == b.command,
+        .command => |v| commandsEqual(v.items.items, b.command.items.items),
         .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal and if (v.payload) |payload| if (b.tag.payload) |other| valuesEqual(.{ .list = payload }, .{ .list = other }) else false else b.tag.payload == null,
         .float => |v| v == b.float,
         .duration => |v| v == b.duration,

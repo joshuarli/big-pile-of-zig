@@ -5252,7 +5252,13 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .scope_leave, .span = where });
                 return rows;
             },
-            .if_let_expr => |branch| return self.ifValue(branch),
+            .if_let_expr => |branch| {
+                if (branch.kind.if_let.list_match) {
+                    _ = try self.expr(branch.kind.if_let.value);
+                    return if (self.typeOf(e) == .unit) ir.none else self.temp(irType(self.typeOf(e)));
+                }
+                return self.ifValue(branch);
+            },
             .scope => |scope| return switch (scope.kind) {
                 .@"with" => self.withScope(scope),
                 .env_scope => if (self.facts.result_env_scopes.contains(scope)) self.envScopeResult(scope) else self.envScopeValue(scope),

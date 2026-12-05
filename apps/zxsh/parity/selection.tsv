@@ -3495,3 +3495,7 @@ local/bpoz210-scope-env-interpolation	local:cases/bpoz210/scope-env-interpolatio
 local/bpoz210-tempdir-path-name	local:cases/bpoz210/tempdir-path-name.xsh	[]
 local/bpoz210-unbraced-guard-fail	local:cases/bpoz210/unbraced-guard-fail.xsh	[]
 local/bpoz210-assertion-family-test	local:cases/bpoz210/assertion-family-test.xsh	[]
+local/bpoz210-guard-command-equality	local:cases/bpoz210/guard-command-equality.xsh	[]
+local/bpoz210-guard-nonboolean-result	local:cases/bpoz210/guard-nonboolean-result.xsh	[]
+local/bpoz210-guard-exiting-match-subject	local:cases/bpoz210/guard-exiting-match-subject.xsh	[]
+local/bpoz210-literal-guard-flow	local:cases/bpoz210/literal-guard-flow.xsh	[]

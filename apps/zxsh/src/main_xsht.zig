@@ -111,7 +111,10 @@ pub fn main(init: std.process.Init) !u8 {
     defer err.interface.flush() catch {};
 
     const argv = try init.minimal.args.toSlice(arena);
-    if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) return check(arena, io, init.environ_map, &err.interface, argv[2..]);
+    if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) return check(arena, io, init.environ_map, &err.interface, argv[2..], .check);
+    if (argv.len >= 5 and std.mem.eql(u8, argv[1], "lint") and std.mem.eql(u8, argv[2], "--only") and
+        std.mem.eql(u8, argv[3], "lint.dead-code"))
+        return check(arena, io, init.environ_map, &err.interface, argv[4..], .lint_dead_code);
     if (argv.len == 2 and std.mem.eql(u8, argv[1], "check")) {
         notePreparationRefusal(io, init.environ_map);
         try err.interface.writeAll("err[zxsh.unsupported]: project discovery by `xsht check` is not supported by zxsh yet\n");
@@ -248,7 +251,7 @@ pub fn main(init: std.process.Init) !u8 {
 
 /// Prepares each file and reports its diagnostics. Exit status 0 when all
 /// check, 2 otherwise.
-fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const [:0]const u8) !u8 {
+fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const [:0]const u8, purpose: zxsh.Purpose) !u8 {
     var status: u8 = 0;
     var only_unsupported = true;
     for (paths) |path| {
@@ -264,7 +267,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             only_unsupported = false;
             continue;
         }
-        switch (zxsh.prepareScript(arena, io, env, path, text, .check) catch |e| switch (e) {
+        switch (zxsh.prepareScript(arena, io, env, path, text, purpose) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
@@ -284,7 +287,13 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     }
                 }
             },
-            .program => |p| try zxsh.diag.renderAll(err, p.source, p.notes),
+            .program => |p| {
+                try zxsh.diag.renderAll(err, p.source, p.notes);
+                for (p.notes) |note| if (note.severity == .warn) {
+                    status = @max(status, 1);
+                    break;
+                };
+            },
         }
     }
     if (status == 2 and only_unsupported) notePreparationRefusal(io, env);
