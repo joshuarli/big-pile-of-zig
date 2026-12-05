@@ -507,8 +507,14 @@ pub const Command = struct {
     timeout: ?*Expr = null,
     /// `run --accept=EXPR`: the exit codes that complete the run.
     accept: ?*Expr = null,
+    /// `run --cpumax=EXPR`: a positive CPU percentage.
+    cpumax: ?*Expr = null,
+    /// `run NAME=WORD ...`: environment entries for the child only.
+    overlays: []const Overlay = &.{},
     redirects: []const Redirect = &.{},
 };
+
+pub const Overlay = struct { name: []const u8, value: Word };
 
 pub const Redirect = struct {
     stream: Stream,

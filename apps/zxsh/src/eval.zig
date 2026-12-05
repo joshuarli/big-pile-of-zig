@@ -1091,7 +1091,20 @@ const Failure = union(enum) {
         signal: u8,
         not_found,
         exec_format,
+        not_executable: NotExecutable,
         spawn: anyerror,
+    };
+
+    const NotExecutable = enum {
+        path,
+        search,
+
+        fn message(reason: NotExecutable) []const u8 {
+            return switch (reason) {
+                .path => "path is not an executable file",
+                .search => "executable was found but is not executable",
+            };
+        }
     };
 };
 
@@ -3005,6 +3018,10 @@ const Machine = struct {
                     .exec_format => kind: {
                         try message.writer.print("`{s}` failed to execute: executable format error", .{name});
                         break :kind "exec-format";
+                    },
+                    .not_executable => |reason| kind: {
+                        try message.writer.print("`{s}` failed to execute: {s}", .{ name, reason.message() });
+                        break :kind "not-executable";
                     },
                     .spawn => |err| kind: {
                         try message.writer.print("`{s}` failed to execute: {s}", .{ name, @errorName(err) });
@@ -8004,6 +8021,7 @@ const Machine = struct {
         var trailing = items[args.len..];
         const limit: ?u64 = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
         const accept: ?std.StaticBitSet(256) = if (flags.accept) try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span) else null;
+        if (flags.cpumax and s[takeOperand(&trailing)].int <= 0) return self.fail(.{ .runtime_error = .{ .kind = "cpu-max", .message = "cpu_max must be positive", .span = inst.span } });
         const argv = try self.heap.alloc([]const u8, args.len);
         defer self.heap.free(argv);
         for (args, argv) |slot, *arg| arg.* = s[slot].str.bytes;
@@ -8022,6 +8040,14 @@ const Machine = struct {
         const capturing = stdout == .pipe or stderr == .pipe;
         var environment: ?std.process.Environ.Map = null;
         defer if (environment) |*map| map.deinit();
+        if (flags.overlays != 0) {
+            environment = try self.activeEnv().clone(self.heap);
+            for (0..flags.overlays) |_| {
+                const name = s[takeOperand(&trailing)].str.bytes;
+                try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
+            }
+        }
+        if (try self.notExecutable(argv[0], if (environment) |*map| map else self.activeEnv())) |reason| return self.notExecutableFailed(s, inst, form, reason, argv);
         const observation = try self.runObservation(&environment, inst.span);
         defer if (observation) |file| file.close(io);
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
@@ -8226,6 +8252,39 @@ const Machine = struct {
         };
     }
 
+    /// XSH resolves the program before spawning it: a path that names no
+    /// executable file, or a PATH search that finds only such files, fails
+    /// as `not-executable`.
+    fn notExecutable(self: *Machine, name: []const u8, environment: *const std.process.Environ.Map) error{OutOfMemory}!?Failure.NotExecutable {
+        const io = self.host.io;
+        if (std.mem.indexOfScalar(u8, name, '/') != null) {
+            const stat = std.Io.Dir.cwd().statFile(io, name, .{}) catch return null;
+            return if (stat.kind != .file or stat.permissions.toMode() & 0o111 == 0) .path else null;
+        }
+        const search = environment.get("PATH") orelse return null;
+        var found = false;
+        var dirs = std.mem.splitScalar(u8, search, ':');
+        while (dirs.next()) |dir| {
+            const candidate = try std.fs.path.join(self.arena, &.{ if (dir.len == 0) "." else dir, name });
+            const stat = std.Io.Dir.cwd().statFile(io, candidate, .{}) catch |err| {
+                if (err == error.AccessDenied or err == error.PermissionDenied) found = true;
+                continue;
+            };
+            if (stat.kind == .file and stat.permissions.toMode() & 0o111 != 0) return null;
+            found = true;
+        }
+        return if (found) .search else null;
+    }
+
+    fn notExecutableFailed(self: *Machine, s: []Slot, inst: ir.Inst, form: ?ir.RunForm, reason: Failure.NotExecutable, argv: []const []const u8) (Error || error{Failed})!void {
+        const kind = form orelse return self.commandFailed(.{ .not_executable = reason }, argv, inst.span);
+        if (kind == .status) {
+            self.store(&s[inst.a], .{ .process_status = .exec });
+            return;
+        }
+        return self.fail(.{ .process = .{ .kind = "not-executable", .message = reason.message(), .span = inst.span } });
+    }
+
     /// In a native test, a child that is a zxsh refusing its script marks
     /// the test as measuring an unsupported construct, through the
     /// preparation observation the child inherits.
@@ -8249,7 +8308,7 @@ const Machine = struct {
             file.writeStreamingAll(self.host.io, "1") catch return self.propagate("test-observation", "failed to write preparation observation", span);
             file.writeStreamingAll(self.host.io, value) catch return self.propagate("test-observation", "failed to write preparation observation", span);
         } else file.writeStreamingAll(self.host.io, "0") catch return self.propagate("test-observation", "failed to write preparation observation", span);
-        environment.* = try self.activeEnv().clone(self.heap);
+        if (environment.* == null) environment.* = try self.activeEnv().clone(self.heap);
         try environment.*.?.put(preparation_observation_env, try std.fmt.allocPrint(self.arena, "fd:{d}", .{file.handle}));
         return file;
     }
@@ -8583,6 +8642,7 @@ const Machine = struct {
                         .signal => |signal| try w.print("err[runtime.error]: `{s}` was terminated by signal {d}\n", .{ name, signal }),
                         .not_found => try w.print("err[runtime.error]: `{s}` failed to execute: executable not found\n", .{name}),
                         .exec_format => try w.print("err[runtime.error]: `{s}` failed to execute: executable format error\n", .{name}),
+                        .not_executable => |reason| try w.print("err[runtime.error]: `{s}` failed to execute: {s}\n", .{ name, reason.message() }),
                         .spawn => |err| try w.print("err[runtime.error]: `{s}` failed to execute: {s}\n", .{ name, @errorName(err) }),
                     }
                     try w.writeAll(details.written());
@@ -8593,6 +8653,7 @@ const Machine = struct {
                     .signal => |signal| try w.print("err: signal: `{s}` was terminated by signal {d}\n", .{ name, signal }),
                     .not_found => try w.print("err: not-found: `{s}` failed to execute: executable not found\n", .{name}),
                     .exec_format => try w.print("err: exec-format: `{s}` failed to execute: executable format error\n", .{name}),
+                    .not_executable => |reason| try w.print("err: not-executable: `{s}` failed to execute: {s}\n", .{ name, reason.message() }),
                     .spawn => |err| try w.print("err: spawn: `{s}` failed to execute: {s}\n", .{ name, @errorName(err) }),
                 }
                 try w.writeAll(details.written());

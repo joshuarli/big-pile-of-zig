@@ -8465,6 +8465,30 @@ const Checker = struct {
         try self.err("check.accept-policy", message, accept.span, message);
     }
 
+    fn checkCpumax(self: *Checker, limit: *const ast.Expr) error{OutOfMemory}!void {
+        if (@import("builtin").os.tag == .linux) return self.unsupported(limit.span, "`--cpumax` on Linux");
+        try self.checkArgAs(limit, .int);
+        switch (unparen(limit).kind) {
+            .int => |value| if (value <= 0) try self.err("check.cpumax", "`--cpumax` must be positive", limit.span, "`--cpumax` must be positive"),
+            else => {},
+        }
+    }
+
+    fn checkRunWord(self: *Checker, word: ast.Word) error{OutOfMemory}!void {
+        for (word.parts) |part| switch (part) {
+            .text => {},
+            .value => |e| {
+                const ty = try self.checkExpr(e);
+                if (self.facts.table.isOpen(ty)) {
+                    try self.unsupported(e.span, "display of an inferred type");
+                    continue;
+                }
+                if (ty == .poison or ty.isDisplayable()) continue;
+                try self.unsupported(e.span, "this command argument type");
+            },
+        };
+    }
+
     const RunPropagation = enum { statement, status, capture };
 
     fn checkCommand(self: *Checker, span: Span, cmd: ast.Command, propagation: RunPropagation) error{OutOfMemory}!void {
@@ -8505,18 +8529,9 @@ const Checker = struct {
                 }
                 try self.checkAcceptPolicy(accept);
             }
-            for (cmd.redirects) |redirect| for (redirect.target.parts) |part| switch (part) {
-                .text => {},
-                .value => |e| {
-                    const ty = try self.checkExpr(e);
-                    if (self.facts.table.isOpen(ty)) {
-                        try self.unsupported(e.span, "display of an inferred type");
-                        continue;
-                    }
-                    if (ty == .poison or ty.isDisplayable()) continue;
-                    try self.unsupported(e.span, "this command argument type");
-                },
-            };
+            if (cmd.cpumax) |limit| try self.checkCpumax(limit);
+            for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value);
+            for (cmd.redirects) |redirect| try self.checkRunWord(redirect.target);
         }
         for (cmd.words) |word| {
             if (cmd.kind != .run) {

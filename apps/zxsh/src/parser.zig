@@ -2164,6 +2164,8 @@ const Parser = struct {
         var flush = false;
         var timeout: ?*ast.Expr = null;
         var accept: ?*ast.Expr = null;
+        var cpumax: ?*ast.Expr = null;
+        var overlays: std.ArrayList(ast.Overlay) = .empty;
         var redirects: std.ArrayList(ast.Redirect) = .empty;
         while (true) {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
@@ -2183,20 +2185,23 @@ const Parser = struct {
                 }
                 return self.unsupported(.{ .start = pos, .end = pos + 1 }, "this backslash");
             }
-            if (kind == .run and words.items.len == 0) if (runOption(text_all[pos..])) |option_kind| {
+            if (kind == .run and words.items.len == 0 and overlays.items.len == 0) if (runOption(text_all[pos..])) |option_kind| {
                 const name = switch (option_kind) {
                     .timeout => timeout_option,
                     .accept => accept_option,
+                    .cpumax => cpumax_option,
                 };
                 const slot = switch (option_kind) {
                     .timeout => &timeout,
                     .accept => &accept,
+                    .cpumax => &cpumax,
                 };
                 const option: Span = .{ .start = pos, .end = pos + @as(u32, @intCast(name.len)) };
                 if (slot.* != null) return self.unsupported(option, "a repeated `run` option");
                 const what = switch (option_kind) {
                     .timeout => "this `--timeout` value",
                     .accept => "this `--accept` value",
+                    .cpumax => "this `--cpumax` value",
                 };
                 if (option.end >= text_all.len or isWordEnd(text_all[option.end]) or text_all[option.end] == '$' or text_all[option.end] == '(') {
                     return self.unsupported(option, what);
@@ -2221,9 +2226,15 @@ const Parser = struct {
                 try redirects.append(self.arena, .{ .stream = operator.stream, .append = operator.append, .target = target });
                 continue;
             };
-            if (kind == .run and words.items.len == 0 and self.run_capture_head != null and startsRunSetting(text_all[pos..])) {
-                return self.unsupported(.{ .start = pos, .end = pos + 1 }, "this `run` option or environment overlay");
-            }
+            if (kind == .run and words.items.len == 0) if (overlayName(text_all[pos..])) |len| {
+                const name: Span = .{ .start = pos, .end = pos + len };
+                pos = name.end + 1;
+                if (pos >= text_all.len or isWordEnd(text_all[pos])) return self.unsupported(name, "an empty environment overlay value");
+                const value = try self.parseWord(&pos);
+                end = value.span;
+                try overlays.append(self.arena, .{ .name = self.text(name), .value = value });
+                continue;
+            };
             const word = try self.parseWord(&pos);
             end = word.span;
             if (kind != .run and words.items.len == 0 and !flush and std.mem.eql(u8, self.text(word.span), "--flush")) {
@@ -2241,6 +2252,8 @@ const Parser = struct {
             .flush = flush,
             .timeout = timeout,
             .accept = accept,
+            .cpumax = cpumax,
+            .overlays = try overlays.toOwnedSlice(self.arena),
             .redirects = try redirects.toOwnedSlice(self.arena),
         }, .end = end };
     }
@@ -4787,12 +4800,14 @@ fn bareWord(word: []const u8) ast.BareWord {
 
 const timeout_option = "--timeout=";
 const accept_option = "--accept=";
+const cpumax_option = "--cpumax=";
 
-const RunOption = enum { timeout, accept };
+const RunOption = enum { timeout, accept, cpumax };
 
 fn runOption(t: []const u8) ?RunOption {
     if (std.mem.startsWith(u8, t, timeout_option)) return .timeout;
     if (std.mem.startsWith(u8, t, accept_option)) return .accept;
+    if (std.mem.startsWith(u8, t, cpumax_option)) return .cpumax;
     return null;
 }
 
@@ -4813,11 +4828,12 @@ fn redirectOperator(t: []const u8) ?RedirectOperator {
     return null;
 }
 
-fn startsRunSetting(t: []const u8) bool {
-    if (std.mem.startsWith(u8, t, "--accept=") or std.mem.startsWith(u8, t, "--cpumax=")) return true;
-    var end: usize = 0;
+/// The length of the name in `NAME=` at the start of `t`, when `t` starts
+/// an environment overlay.
+fn overlayName(t: []const u8) ?u32 {
+    var end: u32 = 0;
     while (end < t.len and (std.ascii.isAlphanumeric(t[end]) or t[end] == '_')) end += 1;
-    return end > 0 and !std.ascii.isDigit(t[0]) and end < t.len and t[end] == '=';
+    return if (end > 0 and !std.ascii.isDigit(t[0]) and end < t.len and t[end] == '=') end else null;
 }
 
 const RunCaptureForm = struct { form: ast.RunForm, end: u32 };

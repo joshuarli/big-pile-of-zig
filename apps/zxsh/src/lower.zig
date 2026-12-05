@@ -3180,7 +3180,7 @@ const Lowerer = struct {
     }
 
     fn runFlags(cmd: ast.Command) u32 {
-        var flags: ir.RunFlags = .{ .timeout = cmd.timeout != null, .accept = cmd.accept != null };
+        var flags: ir.RunFlags = .{ .timeout = cmd.timeout != null, .accept = cmd.accept != null, .cpumax = cmd.cpumax != null, .overlays = @intCast(cmd.overlays.len) };
         for (cmd.redirects) |redirect| {
             const mode: ir.RunFlags.Redirect = if (redirect.append) .append else .file;
             switch (redirect.stream) {
@@ -3195,12 +3195,18 @@ const Lowerer = struct {
     fn commandOperands(self: *Lowerer, cmd: ast.Command) Error!u32 {
         const timeout = if (cmd.timeout) |limit| try self.expr(limit) else null;
         const accept = if (cmd.accept) |codes| try self.expr(codes) else null;
+        const cpumax = if (cmd.cpumax) |limit| try self.expr(limit) else null;
         var args: std.ArrayList(u32) = .empty;
         for (cmd.words) |word| try args.append(self.arena, try self.wordText(word));
         if (timeout) |slot| try args.append(self.arena, slot);
         if (accept) |slot| try args.append(self.arena, slot);
+        if (cpumax) |slot| try args.append(self.arena, slot);
         for ([_]ast.Redirect.Stream{ .stdin, .stdout, .stderr }) |stream| {
             for (cmd.redirects) |redirect| if (redirect.stream == stream) try args.append(self.arena, try self.wordText(redirect.target));
+        }
+        for (cmd.overlays) |overlay| {
+            try args.append(self.arena, try self.constStr(overlay.name));
+            try args.append(self.arena, try self.wordText(overlay.value));
         }
         return self.list(args.items);
     }

@@ -425,14 +425,17 @@ pub const RunFlags = packed struct(u32) {
     stdin: Redirect = .none,
     stdout: Redirect = .none,
     stderr: Redirect = .none,
-    unused: u24 = 0,
+    cpumax: bool = false,
+    /// Each overlay is a name operand and a value operand after the redirections.
+    overlays: u8 = 0,
+    unused: u15 = 0,
 
     pub const Redirect = enum(u2) { none, file, append };
 
     /// How many operands follow the argv.
     pub fn trailing(self: RunFlags) usize {
-        return @as(usize, @intFromBool(self.timeout)) + @intFromBool(self.accept) + @intFromBool(self.stdin != .none) +
-            @intFromBool(self.stdout != .none) + @intFromBool(self.stderr != .none);
+        return @as(usize, @intFromBool(self.timeout)) + @intFromBool(self.accept) + @intFromBool(self.cpumax) + @intFromBool(self.stdin != .none) +
+            @intFromBool(self.stdout != .none) + @intFromBool(self.stderr != .none) + 2 * @as(usize, self.overlays);
     }
 };
 

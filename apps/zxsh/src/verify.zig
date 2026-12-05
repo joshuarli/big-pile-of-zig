@@ -1490,7 +1490,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 if (accept != .list or accept.list != .int) return "run accept is not List[Int]";
                 next += 1;
             }
-            for (args[next..]) |path| if (!s.is(path, .str)) return "run redirection is not Str";
+            if (flags.cpumax) {
+                if (!s.is(args[next], .int)) return "run cpumax is not Int";
+                next += 1;
+            }
+            for (args[next..]) |word| if (!s.is(word, .str)) return "run redirection or overlay is not Str";
         },
         .status_test => {
             const query = std.enums.fromInt(ir.StatusTest, inst.c) orelse return "bad status test";
