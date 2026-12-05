@@ -14,6 +14,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const json_codec = @import("json");
 const process = @import("process");
+const regex = @import("regex");
 const sqlite = @import("sqlite");
 const rootfs = @import("rootfs");
 const Root = rootfs.Root;
@@ -2797,7 +2798,6 @@ const Machine = struct {
         if (op == .matches) {
             if (try @import("regex_literal.zig").matchesLegacy(self.heap, pattern, text)) |found| return .{ .boolean = found };
         }
-        const regex = @import("regex");
         var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
@@ -2823,7 +2823,6 @@ const Machine = struct {
     }
 
     fn regexReplace(self: *Machine, pattern: []const u8, text: []const u8, replacement: []const u8, span: u32) (Error || error{Failed})!Slot {
-        const regex = @import("regex");
         var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
@@ -3999,6 +3998,53 @@ const Machine = struct {
         return self.successValue(.{ .bytes = value.str });
     }
 
+    fn bytesChunks(self: *Machine, bytes: []const u8, length: i64, span: u32) (Error || error{Failed})!Slot {
+        if (length <= 0) return self.fail(.{ .adapter_error = .{
+            .kind = "bytes-chunks",
+            .message = "chunk size must be positive",
+            .span = span,
+        } });
+        const size = std.math.cast(usize, length) orelse bytes.len;
+        const list = try self.newList(&.{}, 0);
+        errdefer self.release(.{ .list = list });
+        var start: usize = 0;
+        while (start < bytes.len) {
+            const end = start + @min(size, bytes.len - start);
+            const chunk = try self.ownStr(try self.heap.dupe(u8, bytes[start..end]));
+            errdefer self.release(chunk);
+            try list.items.append(self.heap, .{ .bytes = chunk.str });
+            start = end;
+        }
+        return .{ .list = list };
+    }
+
+    fn unpackFloat(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-unpack-float";
+        const Format = enum { binary16, bfloat16, binary32, binary64 };
+        const format = std.meta.stringToEnum(Format, args.get(2).?.str.bytes) orelse
+            return self.failureValue("format must be binary16, bfloat16, binary32, or binary64", kind, span);
+        const endian = std.meta.stringToEnum(std.builtin.Endian, args.get(3).?.str.bytes) orelse
+            return self.failureValue("endian must be little or big", kind, span);
+        const offset = args.int(1);
+        if (offset < 0) return self.failureValue("offset cannot be negative", kind, span);
+        const start = std.math.cast(usize, offset) orelse return self.failureValue("offset is outside byte data", kind, span);
+        const bytes = args.get(0).?.bytes.bytes;
+        const width: usize = switch (format) { .binary16, .bfloat16 => 2, .binary32 => 4, .binary64 => 8 };
+        if (start > bytes.len or width > bytes.len - start) return self.failureValue("requested float extends past end of byte data", kind, span);
+        const value: f64 = switch (format) {
+            .binary16 => @floatCast(@as(f16, @bitCast(std.mem.readInt(u16, bytes[start..][0..2], endian)))),
+            .bfloat16 => @floatCast(@as(f32, @bitCast(@as(u32, std.mem.readInt(u16, bytes[start..][0..2], endian)) << 16))),
+            .binary32 => @floatCast(@as(f32, @bitCast(std.mem.readInt(u32, bytes[start..][0..4], endian)))),
+            .binary64 => @bitCast(std.mem.readInt(u64, bytes[start..][0..8], endian)),
+        };
+        return self.successValue(.{ .float = value });
+    }
+
+    fn floatToInt(self: *Machine, value: f64, span: u32) Error!Slot {
+        if (value >= -0x1p63 and value < 0x1p63) return self.successValue(.{ .int = @intFromFloat(value) });
+        return self.failureValue("Float value cannot be represented as Int", "float-conversion", span);
+    }
+
     fn hostUnit(self: *Machine, code: std.posix.E, kind: []const u8, shown: ?[]const u8, span: u32) Error!Slot {
         if (code != .SUCCESS) return self.hostFailure(kind, shown, code, span);
         return self.successValue(.unit);
@@ -4083,7 +4129,10 @@ const Machine = struct {
     fn flushDescriptor(self: *Machine, target: std.posix.fd_t, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!?Slot {
         if (target == 1) {
             if (self.host.checked_stdout) |output| if (self.host.out == &output.interface) {
-                if (output.flushChecked()) |code| return try self.hostFailure("io-flush-stdout", null, code, span);
+                if (output.flushChecked()) |code| {
+                    const failure = try self.hostFailure("io-flush-stdout", null, code, span);
+                    return failure;
+                }
             };
         } else if (target == 2) {
             const result = try self.flushStderr(span);
@@ -4467,6 +4516,25 @@ const Machine = struct {
             .io_flush_stderr => return self.flushStderr(span),
             .regex_replace => return self.regexReplace(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, args.get(2).?.str.bytes, span),
             .system_long_double_precision => return .{ .int = std.math.floatFractionalBits(c_longdouble) + 1 },
+            .float_abs => return .{ .float = @abs(args.get(0).?.float) },
+            .float_floor => return self.floatToInt(@floor(args.get(0).?.float), span),
+            .float_log => return .{ .float = @log(args.get(0).?.float) / @log(args.get(1).?.float) },
+            .bytes_chunks => return self.bytesChunks(args.get(0).?.bytes.bytes, args.int(1), span),
+            .bytes_lower => {
+                const text = try self.ownStr(try std.ascii.allocLowerString(self.heap, args.get(0).?.bytes.bytes));
+                return .{ .bytes = text.str };
+            },
+            .bytes_zero => {
+                const kind = "bytes-zero";
+                const length = args.int(0);
+                if (length < 0) return self.failureValue("length cannot be negative", kind, span);
+                const size = std.math.cast(usize, length) orelse return self.hostFailure(kind, null, .NOMEM, span);
+                const bytes = self.heap.alloc(u8, size) catch return self.hostFailure(kind, null, .NOMEM, span);
+                @memset(bytes, 0);
+                const text = try self.ownStr(bytes);
+                return self.successValue(.{ .bytes = text.str });
+            },
+            .bytes_unpack_float => return self.unpackFloat(args, span),
             .bytes_squeeze => {
                 const target = std.math.cast(u8, args.int(1)) orelse return self.failureValue("byte must be between 0 and 255", "bytes-squeeze", span);
                 const data = args.get(0).?.bytes.bytes;
@@ -7668,34 +7736,11 @@ const Machine = struct {
                 .json_decode => self.store(&s[inst.a], try self.decodeJson(s[inst.b].str.bytes, inst.span)),
                 .json_get => self.store(&s[inst.a], try self.jsonPathGet(s[inst.b], s[inst.c].list.items.items, if (inst.d == ir.none) null else s[inst.d])),
                 .json_edit => self.store(&s[inst.a], try self.editJson(s[inst.b], s[inst.c].list.items.items, if (inst.d == ir.none) null else s[inst.d], inst.span)),
-                .bytes_chunks => {
-                    const length = s[inst.c].int;
-                    if (length <= 0) return self.fail(.{ .adapter_error = .{
-                        .kind = "bytes-chunks",
-                        .message = "chunk size must be positive",
-                        .span = inst.span,
-                    } });
-                    const size: usize = @intCast(length);
-                    const bytes = textBytes(s[inst.b]);
-                    const list = try self.newList(&.{}, 0);
-                    errdefer self.release(.{ .list = list });
-                    var start: usize = 0;
-                    while (start < bytes.len) {
-                        const end = start + @min(size, bytes.len - start);
-                        const chunk = try self.ownStr(try self.heap.dupe(u8, bytes[start..end]));
-                        errdefer self.release(chunk);
-                        try list.items.append(self.heap, .{ .bytes = chunk.str });
-                        start = end;
-                    }
-                    self.store(&s[inst.a], .{ .list = list });
-                },
+                .bytes_chunks => self.store(&s[inst.a], try self.bytesChunks(textBytes(s[inst.b]), s[inst.c].int, inst.span)),
                 .int_float => s[inst.a] = .{ .float = @floatFromInt(s[inst.b].int) },
                 .float_pow => s[inst.a] = .{ .float = std.math.pow(f64, s[inst.b].float, s[inst.c].float) },
                 .float_ceil => {
-                    const rounded = @ceil(s[inst.b].float);
-                    const result = if (rounded >= -0x1p63 and rounded < 0x1p63) try self.successValue(.{ .int = @intFromFloat(rounded) })
-                        else try self.failureValue("Float value cannot be represented as Int", "float-conversion", inst.span);
-                    self.store(&s[inst.a], result);
+                    self.store(&s[inst.a], try self.floatToInt(@ceil(s[inst.b].float), inst.span));
                 },
                 .str_parse_float => {
                     const text = s[inst.b].str.bytes;

@@ -14591,6 +14591,8 @@ const Checker = struct {
             if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
             if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+            if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+            if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
             if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
@@ -14754,6 +14756,8 @@ const Checker = struct {
         var receiver = self.facts.table.view().methodReceiver(receiver_type);
         if (receiver == .fs_root) return self.checkRootMethod(e, m);
         if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (!propagated and self.facts.table.desc(receiver) == .map and !self.facts.table.isOpen(receiver)) {
             const map = self.facts.table.desc(receiver).map;
             if (m.args.len == 1 and std.mem.eql(u8, m.name, "remove")) {
@@ -24718,12 +24722,15 @@ fn declarative(stmt: *const ast.Stmt) bool {
 fn docAbove(text: []const u8, offset: u32, file_start: u32) bool {
     var line_start = offset;
     while (line_start > file_start and text[line_start - 1] != '\n') line_start -= 1;
-    if (line_start == file_start) return false;
-    const above_end = line_start - 1;
-    var above_start = above_end;
-    while (above_start > file_start and text[above_start - 1] != '\n') above_start -= 1;
-    const above = std.mem.trim(u8, text[above_start..above_end], " \t\r");
-    return std.mem.startsWith(u8, above, "##") and !std.mem.startsWith(u8, above, "##!");
+    while (line_start > file_start) {
+        const above_end = line_start - 1;
+        line_start = above_end;
+        while (line_start > file_start and text[line_start - 1] != '\n') line_start -= 1;
+        const above = std.mem.trimStart(u8, text[line_start..above_end], " \t\r");
+        if (!std.mem.startsWith(u8, above, "#")) return false;
+        if (std.mem.startsWith(u8, above, "##")) return !std.mem.startsWith(u8, above, "##!");
+    }
+    return false;
 }
 
 /// Whether one value could fill fields of both types, which makes passing

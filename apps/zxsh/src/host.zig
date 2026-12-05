@@ -50,6 +50,13 @@ pub const Call = enum(u32) {
     io_flush_stderr,
     regex_replace,
     system_long_double_precision,
+    bytes_chunks,
+    bytes_lower,
+    bytes_zero,
+    bytes_unpack_float,
+    float_abs,
+    float_floor,
+    float_log,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -59,6 +66,7 @@ pub const Call = enum(u32) {
 pub const Arg = enum {
     path,
     int,
+    float,
     bool,
     bytes,
     str,
@@ -76,6 +84,7 @@ pub const Arg = enum {
         return switch (arg) {
             .path => .path,
             .int => .int,
+            .float => .float,
             .bool => .bool,
             .bytes => .bytes,
             .str => .str,
@@ -108,7 +117,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, bool, path, bytes, str, str_list, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -118,6 +127,8 @@ pub const Owner = enum {
     path_method,
     root_method,
     regex_method,
+    bytes_method,
+    float_method,
 
     pub fn receiver(owner: Owner) ?Arg {
         return switch (owner) {
@@ -125,6 +136,8 @@ pub const Owner = enum {
             .path_method => .path,
             .root_method => .fs_root,
             .regex_method => .regex,
+            .bytes_method => .bytes,
+            .float_method => .float,
         };
     }
 };
@@ -283,6 +296,24 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "with", .arg = .str, .labeled = true },
     } },
     .system_long_double_precision = .{ .owner = .module, .module = "system", .name = "long_double_precision", .output = .int, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_chunks = .{ .owner = .bytes_method, .module = "Bytes", .name = "chunks", .output = .bytes_list, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "size", .arg = .int },
+    } },
+    .bytes_lower = .{ .owner = .bytes_method, .module = "Bytes", .name = "lower", .output = .bytes, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_zero = .{ .owner = .module, .module = "bytes", .name = "zero", .output = .bytes, .effects = &.{}, .params = &.{
+        .{ .name = "length", .arg = .int },
+    } },
+    .bytes_unpack_float = .{ .owner = .module, .module = "bytes", .name = "unpack_float", .output = .float, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "offset", .arg = .int },
+        .{ .name = "format", .arg = .str },
+        .{ .name = "endian", .arg = .str },
+    } },
+    .float_abs = .{ .owner = .float_method, .module = "Float", .name = "abs", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
+    .float_floor = .{ .owner = .float_method, .module = "Float", .name = "floor", .output = .int, .effects = &.{}, .params = &.{} },
+    .float_log = .{ .owner = .float_method, .module = "Float", .name = "log", .output = .float, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "base", .arg = .float },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -385,24 +416,26 @@ fn matchesShape(fields: []const ShapeField, view: types.RuntimeView, ty: types.T
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .int, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
         .uname => shapeType(&uname_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
         .env_entries => table.list(arena, try shapeType(&env_entry_fields, table, arena)),
         .str_list => table.list(arena, .str),
+        .bytes_list => table.list(arena, .bytes),
     };
 }
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .int, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .uname => matchesShape(&uname_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),
         .env_entries => view.desc(ty) == .list and matchesShape(&env_entry_fields, view, view.desc(ty).list),
         .str_list => view.desc(ty) == .list and view.desc(ty).list == .str,
+        .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
     };
 }

@@ -883,6 +883,10 @@ into lines without their line endings. `bytes.concat(chunks)` joins a list of by
 selected byte collapsed. Values outside 0 through 255 return a `bytes-squeeze` error.
 `Bytes.slice(offset, length:)` takes a byte range and reports invalid offsets
 and negative lengths; `Bytes.base64()` encodes with standard padding.
+`Bytes.lower()` changes ASCII uppercase bytes and preserves other bytes.
+`Bytes.chunks(size)` returns consecutive chunks up to the given positive size.
+`bytes.zero(length)` returns zero-filled bytes. `bytes.unpack_float` reads
+binary16, bfloat16, binary32, or binary64 from a byte offset in the selected byte order.
 `bytes.chunks(size)` splits Bytes into pieces of up to the
 given positive size. `json.lines()` and `json.stream()` decode
 newline-delimited JSON into `List[Any]`. These adapters begin a
