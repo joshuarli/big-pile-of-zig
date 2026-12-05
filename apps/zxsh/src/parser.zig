@@ -2815,6 +2815,15 @@ const Parser = struct {
         }
 
         while (pos.* < t.len and !isWordEnd(t[pos.*])) {
+            if (std.mem.startsWith(u8, t[pos.*..], "r\"")) {
+                var lex = lexer.Lexer.init(t, pos.*, @intCast(t.len));
+                const literal = lex.next();
+                if (literal.tag == .invalid) return self.unterminatedLiteral(literal.span);
+                try buffer.appendSlice(self.arena, try self.stringLiteralContent(literal.span, true));
+                pos.* = literal.span.end;
+                only_bare = false;
+                continue;
+            }
             const c = t[pos.*];
             switch (c) {
                 '"' => {
@@ -2864,8 +2873,15 @@ const Parser = struct {
                 },
                 '(', '[', '{', '\'', '`' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument"),
                 else => {
-                    try buffer.append(self.arena, c);
+                    const first = pos.*;
                     pos.* += 1;
+                    if (std.ascii.isAlphabetic(c) or c == '_') {
+                        while (pos.* < t.len and (std.ascii.isAlphanumeric(t[pos.*]) or t[pos.*] == '_' or t[pos.*] == '-')) pos.* += 1;
+                    } else if (std.ascii.isDigit(c)) {
+                        var lex = lexer.Lexer.init(t, first, @intCast(t.len));
+                        pos.* = lex.next().span.end;
+                    }
+                    try buffer.appendSlice(self.arena, t[first..pos.*]);
                 },
             }
         }
@@ -5295,33 +5311,29 @@ const Parser = struct {
     /// opening quotes end their line and whose closing quotes stand alone on
     /// theirs is laid out as a block (SPEC 2.6) before escapes are decoded.
     fn parseStringLiteral(self: *Parser, span: Span) Error!*ast.Expr {
-        const t = self.source.text;
-        const raw = t[span.start] == 'r';
-        const open = span.start + @intFromBool(raw);
-        const triple = std.mem.startsWith(u8, t[open..span.end], "\"\"\"");
-        const quote_len: u32 = if (triple) 3 else 1;
-        const body = t[open + quote_len .. span.end - quote_len];
-        var content: std.ArrayList(u8) = .empty;
-        if (triple) {
-            if (self.blockDelimiterIsAlone(span.end)) {
-                if (try self.blockLayout(body)) |laid_out| {
-                    try content.appendSlice(self.arena, laid_out);
-                } else {
-                    try content.appendSlice(self.arena, body);
-                }
-            } else {
-                try content.appendSlice(self.arena, body);
-            }
-        } else try content.appendSlice(self.arena, body);
-        if (raw) return self.newExpr(span, .{ .string = try content.toOwnedSlice(self.arena) });
+        const raw = self.source.text[span.start] == 'r';
+        const content = try self.stringLiteralContent(span, raw);
+        if (raw) return self.newExpr(span, .{ .string = content });
         // Escapes decode over the laid-out text; an error points at the
         // literal's start.
         var decoded: std.ArrayList(u8) = .empty;
         var padded: std.ArrayList(u8) = .empty;
         try padded.appendNTimes(self.arena, ' ', span.start);
-        try padded.appendSlice(self.arena, content.items);
+        try padded.appendSlice(self.arena, content);
         try self.decodeEscapes(&decoded, padded.items, span.start, .text);
         return self.newExpr(span, .{ .string = try decoded.toOwnedSlice(self.arena) });
+    }
+
+    fn stringLiteralContent(self: *Parser, span: Span, raw: bool) Error![]const u8 {
+        const open = span.start + @intFromBool(raw);
+        const source = self.source.text;
+        const triple = std.mem.startsWith(u8, source[open..span.end], "\"\"\"");
+        const quote_len: u32 = if (triple) 3 else 1;
+        const body = source[open + quote_len .. span.end - quote_len];
+        if (triple and self.blockDelimiterIsAlone(span.end)) {
+            if (try self.blockLayout(body)) |laid_out| return laid_out;
+        }
+        return body;
     }
 
     /// Block layout, or null when the literal does not have block shape and
