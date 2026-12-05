@@ -6797,6 +6797,31 @@ const Machine = struct {
                     }
                     self.store(&s[inst.a], .{ .list = list });
                 },
+                .int_float => s[inst.a] = .{ .float = @floatFromInt(s[inst.b].int) },
+                .time_millis => s[inst.a] = .{ .duration = @intCast(@max(0, s[inst.b].int)) },
+                .float_pow => s[inst.a] = .{ .float = std.math.pow(f64, s[inst.b].float, s[inst.c].float) },
+                .float_ceil => {
+                    const rounded = @ceil(s[inst.b].float);
+                    const result = if (rounded >= -0x1p63 and rounded < 0x1p63) try self.successValue(.{ .int = @intFromFloat(rounded) })
+                        else try self.failureValue("Float value cannot be represented as Int", "float-conversion", inst.span);
+                    self.store(&s[inst.a], result);
+                },
+                .str_parse_float => {
+                    const text = s[inst.b].str.bytes;
+                    const trimmed = trimWhitespace(text);
+                    const cleaned = if (std.mem.indexOfScalar(u8, trimmed, '_') != null)
+                        try std.mem.replaceOwned(u8, self.heap, trimmed, "_", "") else trimmed;
+                    defer if (cleaned.ptr != trimmed.ptr) self.heap.free(cleaned);
+                    const value = parseDecimalFloat(cleaned);
+                    const result = if (value) |number| try self.successValue(.{ .float = number })
+                        else if (cleaned.len == 0) try self.failureValue("expected number", "parse-float", inst.span)
+                        else invalid: {
+                            const message = try std.fmt.allocPrint(self.heap, "invalid float `{s}`", .{text});
+                            defer self.heap.free(message);
+                            break :invalid try self.failureValue(message, "parse-float", inst.span);
+                        };
+                    self.store(&s[inst.a], result);
+                },
                 .float_atan2 => s[inst.a] = .{ .float = std.math.atan2(s[inst.b].float, s[inst.c].float) },
                 .int_bitset => {
                     const value = s[inst.b].int;
@@ -10646,6 +10671,15 @@ const Machine = struct {
 fn floatText(arena: std.mem.Allocator, value: f64) std.mem.Allocator.Error![]u8 {
     if (specialFloat(value)) |text| return arena.dupe(u8, text);
     return std.fmt.allocPrint(arena, "{d}", .{value});
+}
+
+fn parseDecimalFloat(text: []const u8) ?f64 {
+    if (text.len == 0) return null;
+    const body = if (text[0] == '+' or text[0] == '-') text[1..] else text;
+    if (std.ascii.eqlIgnoreCase(body, "infinity") or std.ascii.eqlIgnoreCase(body, "inf")) return if (text[0] == '-') -std.math.inf(f64) else std.math.inf(f64);
+    if (std.ascii.eqlIgnoreCase(body, "nan")) return std.math.nan(f64);
+    for (body) |ch| if (!std.ascii.isDigit(ch) and std.mem.indexOfScalar(u8, ".eE+-", ch) == null) return null;
+    return std.fmt.parseFloat(f64, text) catch null;
 }
 
 fn specialFloat(value: f64) ?[]const u8 {

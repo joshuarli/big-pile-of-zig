@@ -180,6 +180,11 @@ pub const Builtin = enum {
     str_translate,
     str_delete,
     str_squeeze,
+    int_float,
+    float_ceil,
+    float_pow,
+    str_parse_float,
+    time_millis,
     float_atan2,
     int_bitset,
     float_format_number,
@@ -13581,13 +13586,13 @@ const Checker = struct {
             self.facts.builtins[e.id] = .int_bitset;
             return .int;
         }
-        if (std.mem.eql(u8, m.name, "format_number") or (!propagated and std.mem.eql(u8, m.name, "atan2"))) {
+        if (std.mem.eql(u8, m.name, "format_number") or (!propagated and (std.mem.eql(u8, m.name, "atan2") or std.mem.eql(u8, m.name, "pow")))) {
             const receiver = try self.checkOperand(m.receiver);
             if (receiver == .float) {
                 const formatting = std.mem.eql(u8, m.name, "format_number");
                 var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
                 const params = [_]ast.Param{
-                    .{ .name = if (formatting) "conversion" else "other", .span = e.span, .ty = null },
+                    .{ .name = if (formatting) "conversion" else if (std.mem.eql(u8, m.name, "pow")) "exp" else "other", .span = e.span, .ty = null },
                     .{ .name = "precision", .span = e.span, .ty = null, .default = &omitted },
                 };
                 const wanted = [_]Type{ if (formatting) .str else .float, .int };
@@ -13596,7 +13601,7 @@ const Checker = struct {
                 _ = try self.bindNamedArguments(e, params[0..count], wanted[0..count], .runtime, m.args, m.named);
                 self.finishTextArguments(before, m.args, m.named, params[0..count]);
                 if (self.diags.items.items.len != before) return .poison;
-                self.facts.builtins[e.id] = if (formatting) .float_format_number else .float_atan2;
+                self.facts.builtins[e.id] = if (formatting) .float_format_number else if (std.mem.eql(u8, m.name, "pow")) .float_pow else .float_atan2;
                 return if (formatting) self.facts.table.result(self.arena, .str) else .float;
             }
         }
@@ -13973,6 +13978,20 @@ const Checker = struct {
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
             try self.unsupported(e.span, try self.diags.fmt("method `{s}` on an inferred type", .{m.name}));
             return .poison;
+        }
+        if (m.args.len == 0 and m.named.len == 0) {
+            if (receiver == .int and std.mem.eql(u8, m.name, "float")) {
+                self.facts.builtins[e.id] = .int_float;
+                return .float;
+            }
+            if (receiver == .float and std.mem.eql(u8, m.name, "ceil")) {
+                self.facts.builtins[e.id] = .float_ceil;
+                return self.facts.table.result(self.arena, .int);
+            }
+            if (receiver == .str and std.mem.eql(u8, m.name, "parse_float")) {
+                self.facts.builtins[e.id] = .str_parse_float;
+                return self.facts.table.result(self.arena, .float);
+            }
         }
         if (m.args.len == 0 and m.named.len == 0) {
             const parse_builtin: ?Builtin = if (std.mem.eql(u8, m.name, "parse_int")) .str_parse_int else if (std.mem.eql(u8, m.name, "parse_uint")) .str_parse_uint else null;
@@ -15370,6 +15389,11 @@ const Checker = struct {
             return self.facts.table.result(self.arena, try self.facts.table.loadedModule(self.arena));
         }
         if (std.mem.eql(u8, module, "cli")) if (cli_schema.Operation.named(m.name)) |operation| return self.checkCliCall(e, operation, m.args, m.named);
+        if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "millis") and ((m.args.len == 1 and m.named.len == 0) or (m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "ms")))) {
+            try self.checkArgAs(if (m.args.len == 1) m.args[0] else m.named[0].value, .int);
+            self.facts.builtins[e.id] = .time_millis;
+            return .duration;
+        }
         if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "sleep") and m.args.len == 1 and m.named.len == 0) {
             try self.checkArgAs(m.args[0], .duration);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
@@ -17504,7 +17528,7 @@ const Checker = struct {
         // XSH locates an operand's type error inside its parentheses.
         const lhs_span = unparen(b.lhs).span;
         const rhs_span = unparen(b.rhs).span;
-        if ((lhs == .duration or rhs == .duration) and !b.op.isMembership()) {
+        if ((lhs == .duration or rhs == .duration) and !b.op.isMembership() and b.op != .fallback) {
             if (b.op.isEquality()) {
                 try self.mismatch(rhs_span, lhs, rhs);
                 return .bool;
