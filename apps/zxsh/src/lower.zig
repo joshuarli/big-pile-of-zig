@@ -309,6 +309,7 @@ const Lowerer = struct {
     cleanup_depth: u32 = 0,
     collect_slot: ?u32 = null,
     recovery: ?*Recovery = null,
+    condition_span: ?Span = null,
     deferred_try: ?u32 = null,
     immediate_retry: ?u32 = null,
     pending_default_return: ?*DefaultReturn = null,
@@ -2777,14 +2778,14 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .defer_end, .span = try self.span(s.span) });
                 self.patchTarget(skip, self.here());
             },
-            .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise),
+            .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise, s.span),
             .if_let => try self.ifLet(s, null, null),
             .@"while" => |w| {
                 const constant = ast.literalBool(w.cond);
                 if (constant == false) return;
                 const top = self.here();
                 const branch = if (constant == true) null else at: {
-                    const cond = try self.expr(w.cond);
+                    const cond = try self.controlCondition(w.cond, s.span);
                     const branch = self.here();
                     try self.emit(.{ .op = .branch, .a = cond });
                     break :at branch;
@@ -2884,7 +2885,8 @@ const Lowerer = struct {
                     break :bounds .{ .range = stride };
                 } else iterable: {
                     const source_type = self.typeOf(f.iterable);
-                    const value_type = switch (self.facts.table.desc(source_type)) {
+                    const source_desc = self.facts.table.desc(source_type);
+                    const value_type = switch (source_desc) {
                         .result => |item_type| item_type,
                         .typed_result => |result_type| result_type.item,
                         else => source_type,
@@ -2894,8 +2896,9 @@ const Lowerer = struct {
                         .list, .nonempty => true,
                         else => false,
                     };
+                    const text_failure = source_desc == .typed_result and self.facts.table.view().present(source_desc.typed_result.failure) == .str;
                     const value = if (source_type != value_type)
-                        try self.propagateResult(input, value_type, try self.spanPair(f.iterable.span, if (wrapped_list) s.span else f.iterable.span), f.iterable.span)
+                        try self.propagateResult(input, value_type, try self.spanPair(f.iterable.span, if (wrapped_list or text_failure) s.span else f.iterable.span), f.iterable.span)
                     else input;
                     if (self.facts.for_map_entries.get(s)) |entry_list_type| {
                         const entries = try self.temp(entry_list_type);
@@ -3126,7 +3129,7 @@ const Lowerer = struct {
         return null;
     }
 
-    fn ifStmt(self: *Lowerer, cond_expr: *const ast.Expr, then: *const ast.Block, otherwise: ?ast.Else) Error!void {
+    fn ifStmt(self: *Lowerer, cond_expr: *const ast.Expr, then: *const ast.Block, otherwise: ?ast.Else, statement_span: Span) Error!void {
         const selected = self.foldedNullGuard(cond_expr) orelse ast.literalBool(cond_expr);
         if (selected) |value| {
             if (value) return self.block(then);
@@ -3136,7 +3139,7 @@ const Lowerer = struct {
             };
             return;
         }
-        const cond = try self.expr(cond_expr);
+        const cond = try self.controlCondition(cond_expr, statement_span);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });
         self.body.items[branch].b = self.here();
@@ -3392,6 +3395,13 @@ const Lowerer = struct {
         return dst;
     }
 
+    fn controlCondition(self: *Lowerer, condition: *const ast.Expr, at: Span) Error!u32 {
+        const saved = self.condition_span;
+        self.condition_span = at;
+        defer self.condition_span = saved;
+        return self.expr(condition);
+    }
+
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
         if (self.facts.reveals.contains(e.id)) return ir.none;
         if (self.facts.status_conditions.contains(e.id)) {
@@ -3401,7 +3411,9 @@ const Lowerer = struct {
         }
         if (!self.facts.result_conditions.contains(e.id)) return self.exprValue(e);
         const value = try self.exprValue(e);
-        return self.propagateResult(value, .bool, try self.spanPair(e.span, e.span), e.span);
+        const source = self.facts.table.desc(self.slots.items[value]);
+        const at = if (source == .typed_result and source.typed_result.failure == .str) self.condition_span orelse e.span else e.span;
+        return self.propagateResult(value, .bool, try self.spanPair(e.span, at), e.span);
     }
 
     fn dataExpr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
@@ -3721,6 +3733,11 @@ const Lowerer = struct {
             },
             .regex => |bytes| return self.constRegex(bytes),
             .path => |bytes| return self.constData(bytes, self.typeOf(e)),
+            .glob_literal => |pattern| {
+                const result = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .glob_literal, .a = result, .b = try self.string(pattern), .span = try self.span(e.span) });
+                return result;
+            },
             .bytes => |bytes| return self.constData(bytes, .bytes),
             .boolean => |v| {
                 const slot = try self.temp(.bool);
@@ -5318,7 +5335,7 @@ const Lowerer = struct {
                     if (blockTransfers(selected)) try self.block(selected) else try self.copyInto(dst, try self.blockValue(selected));
                     return dst;
                 }
-                const cond = try self.expr(i.cond);
+                const cond = try self.controlCondition(i.cond, e.span);
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = cond });
                 self.body.items[branch].b = self.here();
@@ -6138,7 +6155,7 @@ const Lowerer = struct {
             try self.lowerIfValueArm(dst, if (value) .{ .block = i.then } else i.otherwise.?, chain);
             return dst;
         }
-        const cond = try self.expr(i.cond);
+        const cond = try self.controlCondition(i.cond, s.span);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });
         self.body.items[branch].b = self.here();
