@@ -1355,8 +1355,7 @@ const Parser = struct {
     }
 
     fn parseListMatch(self: *Parser, start: Span, value: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
-        var pattern = try self.parseListPattern(start);
-        pattern.conditional = null;
+        const pattern = try self.parseListPattern(.match_arm);
         _ = try self.expect(.fat_arrow, "`=>`");
         const arm = try self.parseMatchArm(context);
         self.skipArmSeparator();
@@ -2115,7 +2114,7 @@ const Parser = struct {
         const pattern: ast.IfPattern = if (self.tok.tag == .lbracket) blk: {
             if (kind == .guard) return self.unsupported(self.tok.span, "this guard list pattern");
             name_span = self.tok.span;
-            break :blk .{ .list = try self.parseListPattern(let_span) };
+            break :blk .{ .list = try self.parseListPattern(.{ .conditional = let_span }) };
         } else if (self.isIdent("Ok") or (kind != .guard and self.isIdent("Err"))) blk: {
             const matches_failure = self.isIdent("Err");
             if (matches_failure) {
@@ -2474,7 +2473,8 @@ const Parser = struct {
         if (quoted) return null;
         if (interpolation_count != 0) {
             if (interpolation_count == 1 and text_bytes.items.len == 0) return single_value;
-            return try self.diags.fmt("{s}\"{s}\"", .{ if (cwd) "fp" else "f", display.items });
+            const replacement = try self.diags.fmt("{s}\"{s}\"", .{ if (cwd) "fp" else "f", display.items });
+            return replacement;
         }
         if (cwd) {
             var segments = std.mem.splitScalar(u8, raw, '.');
@@ -2482,7 +2482,8 @@ const Parser = struct {
                 if (!isIdentText(segment)) break;
             } else return raw;
         }
-        return try self.diags.fmt("{s}\"{s}\"", .{ if (cwd) "p" else "", text_bytes.items });
+        const replacement = try self.diags.fmt("{s}\"{s}\"", .{ if (cwd) "p" else "", text_bytes.items });
+        return replacement;
     }
 
     fn removedScopeCommand(self: *Parser, kind: ast.ContextScope) Error {
@@ -2650,7 +2651,7 @@ const Parser = struct {
             else => return self.fail("parse.expected-terminator", "expected statement terminator", self.tok.span, "expected statement terminator"),
         }
         const span = statement.span.join(cond.span);
-        statement.postfix_guarded = true;
+        statement.spelling = .postfix_guard;
         const body = try self.singleStatementBlock(statement);
         if (inverted) {
             const empty = try self.arena.create(ast.Block);
@@ -4114,7 +4115,7 @@ const Parser = struct {
             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
                 self.advance();
                 if (self.tok.tag == .lbracket) {
-                    const pattern = try self.parseListPattern(null);
+                    const pattern = try self.parseListPattern(.test_only);
                     const yes = try self.newExpr(pattern.span, .{ .boolean = true });
                     const no = try self.newExpr(pattern.span, .{ .boolean = false });
                     const span = lhs.span.join(pattern.span);
@@ -4802,7 +4803,7 @@ const Parser = struct {
         return self.fail("parse.pattern-test-alternation", "group alternatives in a pattern test", start.join(end), "write `(P | Q)`");
     }
 
-    fn parseListPattern(self: *Parser, conditional: ?Span) Error!ast.ListPattern {
+    fn parseListPattern(self: *Parser, context: union(enum) { test_only, conditional: Span, match_arm }) Error!ast.ListPattern {
         const open = (try self.expect(.lbracket, "`[`")).span;
         var elements: std.ArrayList(ast.ListPattern.Element) = .empty;
         var rest = false;
@@ -4817,7 +4818,7 @@ const Parser = struct {
                 }
                 if (self.tok.tag == .ident) {
                     if (!self.isIdent("_")) {
-                        if (conditional == null or isKeyword(self.text(self.tok.span))) return self.unsupported(self.tok.span, "this list pattern binding");
+                        if (context == .test_only or isKeyword(self.text(self.tok.span))) return self.unsupported(self.tok.span, "this list pattern binding");
                         tail = .{ .name = self.tok.span, .pattern = dots.join(self.tok.span) };
                     }
                     self.advance();
@@ -4836,7 +4837,7 @@ const Parser = struct {
             else if (self.tok.tag == .ident) blk: {
                 const name = self.tok.span;
                 const discard = self.isIdent("_");
-                if (!discard and (conditional == null or isKeyword(self.text(name)) or std.ascii.isUpper(self.text(name)[0]))) return self.unsupported(name, "this list pattern binding");
+                if (!discard and (context == .test_only or isKeyword(self.text(name)) or std.ascii.isUpper(self.text(name)[0]))) return self.unsupported(name, "this list pattern binding");
                 self.advance();
                 break :blk if (discard) .discard else .{ .binding = name };
             } else return self.unsupported(self.tok.span, "this list pattern element");
@@ -4845,7 +4846,7 @@ const Parser = struct {
             self.advance();
         }
         const close = (try self.expect(.rbracket, "`]`")).span;
-        return .{ .conditional = conditional, .elements = try elements.toOwnedSlice(self.arena), .rest = rest, .tail = tail, .span = open.join(close) };
+        return .{ .conditional = if (context == .conditional) context.conditional else null, .elements = try elements.toOwnedSlice(self.arena), .rest = rest, .tail = tail, .span = open.join(close) };
     }
 
     fn parseResultPatternTest(self: *Parser, value: *ast.Expr) Error!?*ast.Expr {

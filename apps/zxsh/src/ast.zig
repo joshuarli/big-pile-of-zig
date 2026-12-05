@@ -643,7 +643,9 @@ pub const ResourceBinding = struct {
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
-    postfix_guarded: bool = false,
+    spelling: Spelling = .plain,
+
+    pub const Spelling = enum { plain, postfix_guard };
 
     pub const Kind = union(enum) {
         let: struct {

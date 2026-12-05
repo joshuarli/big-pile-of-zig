@@ -3501,3 +3501,4 @@ local/bpoz210-guard-command-equality	local:cases/bpoz210/guard-command-equality.
 local/bpoz210-guard-nonboolean-result	local:cases/bpoz210/guard-nonboolean-result.xsh	[]
 local/bpoz210-guard-exiting-match-subject	local:cases/bpoz210/guard-exiting-match-subject.xsh	[]
 local/bpoz210-literal-guard-flow	local:cases/bpoz210/literal-guard-flow.xsh	[]
+local/bpoz210-guard-inferred-match-coverage	local:cases/bpoz210/guard-inferred-match-coverage.xsh	[]

@@ -121,8 +121,7 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
-    var dead_code: std.AutoArrayHashMapUnmanaged(@import("source.zig").Span, void) = .empty;
-    var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags, if (purpose == .lint_dead_code) &dead_code else null);
+    var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags, if (purpose == .lint_dead_code) .lint_dead_code else .check);
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     if (purpose != .check and purpose != .lint_dead_code and facts.reveals.count() != 0) {
         const reveal = facts.reveals.values()[0];
@@ -150,7 +149,7 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
             return error.VerificationFailed;
         },
     }
-    const notes = try arena.alloc(diag.Diagnostic, facts.reveals.count() + dead_code.count());
+    const notes = try arena.alloc(diag.Diagnostic, facts.reveals.count() + facts.dead_code.len);
     for (facts.reveals.values(), notes[0..facts.reveals.count()]) |reveal, *note| note.* = .{
         .severity = .note,
         .code = "check.reveal-type",
@@ -158,13 +157,7 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         .span = reveal.argument_span,
         .label = "expression has this type",
     };
-    const dead_spans = dead_code.keys();
-    std.mem.sort(@import("source.zig").Span, dead_spans, {}, struct {
-        fn less(_: void, a: @import("source.zig").Span, b: @import("source.zig").Span) bool {
-            return a.start < b.start;
-        }
-    }.less);
-    for (dead_spans, notes[facts.reveals.count()..]) |span, *note| note.* = .{
+    for (facts.dead_code, notes[facts.reveals.count()..]) |span, *note| note.* = .{
         .severity = .warn,
         .code = "lint.dead-code",
         .message = "unreachable code",

@@ -7516,7 +7516,7 @@ const Machine = struct {
                 },
                 .path_name => {
                     const name = pathName(s[inst.b].path.bytes);
-                    self.store(&s[inst.a], try self.ownStr(try self.heap.dupe(u8, name)));
+                    self.store(&s[inst.a], try self.ownStr(try lossyUtf8(self.heap, name)));
                 },
                 .random_bytes => self.store(&s[inst.a], try self.randomBytes(s[inst.b].int, inst.span)),
                 .io_stdin_bytes => self.store(&s[inst.a], try self.stdinBytes(inst.span)),

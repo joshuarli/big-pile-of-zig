@@ -823,6 +823,7 @@ pub const Reveal = struct {
 };
 
 pub const Facts = struct {
+    dead_code: []const Span = &.{},
     reveals: std.AutoArrayHashMapUnmanaged(u32, Reveal) = .empty,
     types: []Type,
     assertion_error: ?Type = null,
@@ -1131,13 +1132,13 @@ const no_call = std.math.maxInt(u32);
 
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
-pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, dead_code: ?*std.AutoArrayHashMapUnmanaged(Span, void)) error{ OutOfMemory, VerificationFailed }!Facts {
+pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: enum { check, lint_dead_code }) error{ OutOfMemory, VerificationFailed }!Facts {
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
         .arena = arena,
         .source = source,
         .diags = diags,
-        .dead_code = dead_code,
+        .dead_code = if (purpose == .lint_dead_code) .empty else null,
         .facts = .{
             .types = try arena.alloc(Type, program.expr_count),
             .table = try .init(arena),
@@ -1165,6 +1166,15 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     };
     if (!diags.has()) try c.checkResultUnitTailVerification();
     if (!diags.has()) try c.facts.validateRuntimeTypes(c.entry_operands.items);
+    if (c.dead_code) |spans| {
+        const dead_spans = try arena.dupe(Span, spans.keys());
+        std.mem.sort(Span, dead_spans, {}, struct {
+            fn less(_: void, a: Span, b: Span) bool {
+                return a.start < b.start;
+            }
+        }.less);
+        c.facts.dead_code = dead_spans;
+    }
     return c.facts;
 }
 
@@ -1421,7 +1431,7 @@ const OriginChecks = struct {
 };
 
 const Checker = struct {
-    dead_code: ?*std.AutoArrayHashMapUnmanaged(Span, void) = null,
+    dead_code: ?std.AutoArrayHashMapUnmanaged(Span, void),
     solver: infer.Solver = undefined,
     inference_conflicts: std.ArrayList(Span) = .empty,
     origins: ?*OriginChecks = null,
@@ -2156,7 +2166,7 @@ const Checker = struct {
                     continue;
                 }
                 if (try self.unitBindingCommand(stmt.kind.expr, ty)) continue;
-                try self.statementValue(stmt.kind.expr, ty, stmt.postfix_guarded);
+                try self.statementValue(stmt.kind.expr, ty, stmt.spelling);
                 continue;
             }
             try self.checkListedStmt(stmt, .command);
@@ -6435,7 +6445,7 @@ const Checker = struct {
                 if (stmt.kind == .expr and (self.ctx.inferred_pure or self.ctx.inferred_proc) and !self.bareCommandName(stmt.kind.expr)) try self.allowDeclarationValue(stmt.kind.expr);
                 const ty = if (stmt.kind == .expr) try self.checkValueExpression(stmt.kind.expr, position) else try self.ifValue(stmt, position);
                 if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
-                    try self.statementValue(stmt.kind.expr, ty, stmt.postfix_guarded);
+                    try self.statementValue(stmt.kind.expr, ty, stmt.spelling);
                     continue;
                 }
                 if (self.ctx.inferred_pure or self.ctx.inferred_proc) {
@@ -6478,7 +6488,7 @@ const Checker = struct {
                     if (ty == .bool) {
                         try self.boolStatement(stmt.kind.expr.span, .expression);
                     } else if (stmt.kind.expr.kind == .name) {
-                        try self.ignoredValue(stmt.kind.expr.span, ty, if (stmt.postfix_guarded) .postfix_guard else .plain);
+                        try self.ignoredValue(stmt.kind.expr.span, ty, if (stmt.spelling == .postfix_guard) .postfix_guard else .plain);
                     } else try self.mismatch(unparen(stmt.kind.expr).span, .unit, ty);
                     continue;
                 }
@@ -6645,7 +6655,7 @@ const Checker = struct {
     }
 
     fn recordDeadCode(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
-        const spans = self.dead_code orelse return;
+        const spans = if (self.dead_code) |*entries| entries else return;
         const targets: ControlTargets = .{ .callable = self.ctx.kind != .entry, .loop = self.ctx.loops != 0 };
         var reachable = true;
         for (block.stmts) |statement| {
@@ -6671,7 +6681,7 @@ const Checker = struct {
         return true;
     }
 
-    fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type, postfix_guarded: bool) error{OutOfMemory}!void {
+    fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type, spelling: ast.Stmt.Spelling) error{OutOfMemory}!void {
         const builtin = self.facts.builtins[unparen(e).id];
         if (ty != .poison and (builtin == .test_eq or builtin == .test_ne or builtin == .test_ok)) {
             if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and (self.ctx.in_test or self.facts.table.desc(self.ctx.ret) == .result)) {
@@ -6736,7 +6746,7 @@ const Checker = struct {
         switch (ty) {
             .unit, .poison => {},
             .bool => try self.boolStatement(e.span, .expression),
-            else => try self.ignoredValue(e.span, ty, if (postfix_guarded) .postfix_guard else .discard_fix),
+            else => try self.ignoredValue(e.span, ty, if (spelling == .postfix_guard) .postfix_guard else .discard_fix),
         }
     }
 
@@ -6903,10 +6913,10 @@ const Checker = struct {
                 if (e.kind == .@"try" and self.facts.builtins[e.kind.@"try".id] == .test_script) return;
                 if (self.ctx.command_statement == e.id and try self.unitBindingCommand(e, ty)) return;
                 if (unit_tail and e.kind == .name and ty != .unit and ty != .bool and ty != .poison and !self.isResultType(ty)) {
-                    try self.ignoredValue(e.span, ty, if (stmt.postfix_guarded) .postfix_guard else .plain);
+                    try self.ignoredValue(e.span, ty, if (stmt.spelling == .postfix_guard) .postfix_guard else .plain);
                 } else if (unit_tail and ty != .bool and e.kind != .run_capture and !self.isResultType(ty)) {
                     try self.mismatch(unparen(e).span, .unit, ty);
-                } else try self.statementValue(e, ty, stmt.postfix_guarded);
+                } else try self.statementValue(e, ty, stmt.spelling);
             },
             .let => |l| {
                 if (l.pipeline_input) {
@@ -8797,7 +8807,7 @@ const Checker = struct {
                 self.ctx.statement_expr = unparen(expression).id;
                 defer self.ctx.statement_expr = saved;
                 const ty = try self.checkExpr(expression);
-                try self.statementValue(expression, ty, false);
+                try self.statementValue(expression, ty, .plain);
             }
             return .unit;
         }
@@ -11254,7 +11264,7 @@ const Checker = struct {
                 if (value == .bool and expected != null and self.facts.table.desc(expected.?) == .result and self.facts.table.desc(expected.?).result == .unit) {
                     const tail = body.stmts[body.stmts.len - 1];
                     if (tail.kind == .expr) {
-                        try self.statementValue(tail.kind.expr, value, tail.postfix_guarded);
+                        try self.statementValue(tail.kind.expr, value, tail.spelling);
                         return .poison;
                     }
                 }
@@ -17330,7 +17340,7 @@ const Checker = struct {
         {
             const value = unparen(expression);
             if (value.kind == .call or value.kind == .method) {
-                try self.statementValue(expression, actual, false);
+                try self.statementValue(expression, actual, .plain);
                 if (value != expression and self.facts.eager_result_uses.contains(value.id)) {
                     try self.facts.eager_result_uses.put(self.arena, expression.id, {});
                 }
@@ -17419,7 +17429,26 @@ const Checker = struct {
 
     fn checkIfLet(self: *Checker, stmt: *const ast.Stmt, position: enum { statement, value, proc_completion }, expected: ?Type) error{OutOfMemory}!Type {
         const branch = stmt.kind.if_let;
-        const subject = try self.checkExpr(branch.value);
+        const subject_diagnostics = self.diags.items.items.len;
+        var subject = try self.checkExpr(branch.value);
+        if (branch.list_match and subject == .poison and self.diags.items.items.len == subject_diagnostics) {
+            const body = switch (unparen(branch.value).kind) {
+                .block => |block| block,
+                .error_context => |scope| scope.body,
+                else => unreachable,
+            };
+            if (body.stmts.len != 0) {
+                const tail = body.stmts[body.stmts.len - 1];
+                if (tail.kind == .expr) subject = self.facts.types[tail.kind.expr.id];
+            }
+            if (!self.isList(subject)) return self.unsupportedTypeExpr(branch.value, "an exiting match subject without a list type");
+            const pattern = branch.pattern.list;
+            if (!pattern.rest or pattern.elements.len != 0) {
+                const message = "list match requires a catchall or complete length partition";
+                try self.err("check.non-exhaustive-match", message, branch.value.span, message);
+                return .poison;
+            }
+        }
         if (subject == .poison) return .poison;
         if (self.ctx.inferred_pure and self.facts.table.desc(subject) == .variable and (branch.pattern == .ok or branch.pattern == .err)) {
             const source = unparen(branch.value);
