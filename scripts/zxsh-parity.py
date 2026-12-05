@@ -10,7 +10,7 @@ nested helper that silently invokes either interpreter fails the case.
 
 usage: zxsh-parity.py --candidate ZXSH [--reference XSH [--reference-provenance JSON]] [--case ID ...]
        zxsh-parity.py --sweep --candidate ZXSH [--reference XSH ...]
-       zxsh-parity.py --self-test [--reference XSH ...]
+       zxsh-parity.py --self-test [--native ZXSHT] [--reference XSH ...]
 
 Verdicts:
   match        the candidate did what the reference did
@@ -49,7 +49,8 @@ execution class (default `native`), such as `linux-arm64-container`.
 
 --self-test runs negative controls: fake candidates and references whose
 verdict is known in advance. Each must produce it, and the reference compared
-with itself must match.
+with itself must match. With --native it also verifies which nested checks
+the supplied zxsht reports as preparation refusals.
 
 Ctrl-C or SIGTERM kills the running case's process group, removes the run
 directory and exits by that signal. Exit status: 0 when every case matched, 1 when any did not,
@@ -61,6 +62,7 @@ example: python3 -I scripts/zxsh-parity.py --candidate apps/zxsh/zig-out/bin/zxs
 import argparse
 import contextlib
 import datetime
+import errno
 import hashlib
 import io
 import json
@@ -263,8 +265,18 @@ USE = re.compile(rb'(?:^[ \t]*|\br"""[ \t]*)(?:export[ \t]+)?use[ \t]+([A-Za-z_]
 # A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
 PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
 XSH_OPERAND = re.compile(rb'(?<![A-Za-z0-9_./-])"?xsh"?[ \t]+"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?')
+XSHT_INVOCATION = re.compile(
+    rb'(?<![A-Za-z0-9_./-])"?xsht"?[ \t]+(check|lint|fmt|test|trace|ast|highlight|desugar|profile)[ \t]+([^\n;|]*)'
+)
+XSHT_ARGUMENT = re.compile(rb'"[^"\n]*"|[^ \t"}]+')
+XSHT_SCRIPT = re.compile(rb'(?:\./)?[A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh')
+XSHT_OPTION_VALUES = frozenset({
+    b'--compare-with', b'--candidate-root', b'--only', b'--timeout', b'--events-jsonl',
+    b'--trace-limit', b'--trace-format', b'--trace-file', b'--trace-top-syscalls',
+    b'--json', b'--folded', b'--threshold',
+})
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
-CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir\}/')
+CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
 
 
 @contextlib.contextmanager
@@ -397,7 +409,10 @@ class TargetTree:
                 literal = posixpath.normpath(posixpath.join(test_dir, literal[len(parent):]))
             from_core = CORE_DIR.match(literal)
             if from_core:
-                literal = posixpath.normpath(posixpath.join(posixpath.dirname(test_dir), literal[from_core.end():]))
+                base = posixpath.dirname(test_dir)
+                if from_core.group(1):
+                    base = posixpath.dirname(base)
+                literal = posixpath.normpath(posixpath.join(base, literal[from_core.end():]))
             prefix = literal.split('{', 1)[0]
             if from_core and literal != prefix:
                 pattern = '[^/]*'.join(re.escape(part) for part in re.split(r'\{[^{}]*\}', literal))
@@ -413,8 +428,24 @@ class TargetTree:
                     staged[path] = self.staged(path)
                     if path.endswith('.xsh'):
                         staged.update(self.closure(path))
-        for match in XSH_OPERAND.finditer(source):
-            script = match.group(1).decode('utf-8', 'replace')
+        operands = [match.group(1) for match in XSH_OPERAND.finditer(source)]
+        joined_lines = re.sub(rb'\\\r?\n', b' ', source)
+        for invocation in XSHT_INVOCATION.finditer(joined_lines):
+            command, arguments = invocation.groups()
+            args = iter(XSHT_ARGUMENT.findall(arguments))
+            for arg in args:
+                if arg in XSHT_OPTION_VALUES:
+                    next(args, None)
+                    continue
+                if arg.startswith(b'-'):
+                    continue
+                literal = arg.strip(b'"')
+                if XSHT_SCRIPT.fullmatch(literal):
+                    operands.append(literal)
+                if command in (b'trace', b'profile'):
+                    break
+        for operand in operands:
+            script = posixpath.normpath(operand.decode('utf-8', 'replace'))
             if script in self.paths and script != source_path and script not in staged:
                 staged[script] = self.staged(script)
                 staged.update(self.closure(script))
@@ -1052,13 +1083,19 @@ def captured_preparation_refusals(captures: list[tuple[Path, dict]]) -> set[str]
 def native_case_verdict(expected: str, event: dict | None, preparation_refusals: set[str]) -> str:
     if event is None:
         return 'missing'
+    if event['outcome'] == 'timed_out':
+        return 'differ'
     if event['case_id'] in preparation_refusals:
         return 'unsupported'
     outcome = event['outcome']
     if outcome == expected:
         return expected
-    if outcome == 'failed' and 'err[zxsh.unsupported]' in event.get('detail', ''):
-        return 'unsupported'
+    if outcome == 'failed':
+        detail = event.get('detail', '')
+        if isinstance(detail, list):
+            detail = bytes(detail).decode('utf-8', 'replace')
+        if 'err[zxsh.unsupported]' in detail:
+            return 'unsupported'
     return 'differ'
 
 
@@ -1103,6 +1140,19 @@ def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], b
     return verdicts, spurious, spent
 
 
+def native_tools(tool: Path, directory: Path) -> dict[str, Path]:
+    directory.mkdir()
+    tools = {'xsht': directory / 'xsht', 'xsh': directory / 'zxsh'}
+    for source, dest in [(tool, tools['xsht']), (tool.parent / 'zxsh', tools['xsh'])]:
+        try:
+            os.link(source.resolve(), dest)
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+            shutil.copy2(source, dest)
+    return tools
+
+
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
            milestone: str | None, drop: frozenset[str] = frozenset()) -> int:
     """Runs every native test file of the inventory through `zxsht test`
@@ -1121,7 +1171,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     counts = {'files': len(paths), 'tests': 0, 'passed': 0, 'skipped': 0, 'unsupported': 0, 'differ': 0,
               'rejected': 0, 'missing': 0, 'extra': 0, 'spurious': 0}
     as_recorded: set[str] = set()
-    runner = tool
+    tools = native_tools(tool, run_dir / 'tools')
+    runner = tools['xsht']
     reference = Path(receipt.data['reference']['path'])
     reference_time = 0.0
     for path in paths:
@@ -1131,8 +1182,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         files = tree.native_files(path)
         events = base / 'events.jsonl'
         case = Case(f'native/{path}', f'xsh:{path}', [])
-        observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
-                                   tools={'xsht': runner, 'xsh': runner.parent / 'zxsh'})
+        observation = observe_tool(runner, ['test', '--keep-temp', '--stop-on-unsupported', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
+                                   tools=tools)
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         reference_time += spent
         for verdict in verdicts.values():
@@ -1530,6 +1581,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         ('passed', 'passed', [{'preparation_refused': True}], 'unsupported'),
         ('failed', 'failed', [{'preparation_refused': True}], 'unsupported'),
         ('wrong-status', 'failed', [], 'differ'),
+        ('timeout-after-refusal', 'timed_out', [{'preparation_refused': True}], 'differ'),
     ]
     for name, outcome, records, expected in preparation_cases:
         root = directory / f'preparation-{name}' / 'xsh-test-123-456-0-test'
@@ -1541,6 +1593,16 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         found = native_case_verdict('passed', event, captured_preparation_refusals([(root, event)]))
         ok = found == expected
         print(f'{"ok  " if ok else "FAIL"} control preparation-{name}: {found}')
+        failures += not ok
+    binary_detail_cases = [
+        (b'tr a\xfe\xffz: err[zxsh.unsupported]: refused', 'unsupported'),
+        (b'tr a\xfe\xffz: expected a different result', 'differ'),
+    ]
+    for detail, expected in binary_detail_cases:
+        event = {'case_id': 'control::test', 'outcome': 'failed', 'detail': list(detail)}
+        found = native_case_verdict('passed', event, set())
+        ok = found == expected
+        print(f'{"ok  " if ok else "FAIL"} control native-binary-detail-{expected}: {found}')
         failures += not ok
     interrupted = directory / 'interrupted'
     (interrupted / 'work/tmp/xsh-test-123-456-0-test').mkdir(parents=True)
@@ -1561,10 +1623,56 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     ok = verdicts == {f'{path}::test': 'differ'}
     print(f'{"ok  " if ok else "FAIL"} control native-case-timeout: {verdicts}')
     failures += not ok
-    return len(cases) + 5 + len(preparation_cases), failures
+    return len(cases) + 5 + len(preparation_cases) + len(binary_detail_cases), failures
 
 
-def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> int:
+def fixture_controls(target: str) -> tuple[int, int]:
+    tree = TargetTree.at(target)
+    cases = [
+        ('tests/xsh/parser-diagnostics.xsh', 'tests/fixtures/sema/named-argument-pun-missing.xsh'),
+        ('tests/xsh/tooling-fmt.xsh', 'tests/fixtures/runtime/cli-args.xsh'),
+        ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/run-trace-argv.xsh'),
+        ('tests/xsh/tooling-commands.xsh', 'tests/fixtures/runtime/cli-trace.xsh'),
+    ]
+    failures = 0
+    for source, fixture in cases:
+        staged = tree.native_files(source)
+        ok = fixture in staged and staged[fixture] == tree.read(fixture)
+        print(f'{"ok  " if ok else "FAIL"} control stage-{Path(fixture).name}')
+        failures += not ok
+    return len(cases), failures
+
+
+def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple[int, int]:
+    path = 'tests/check-preparation.xsh'
+    case = Case('control/check-preparation', 'local:cases/bpoz202/check-preparation.xsh', [])
+    _, _, source = case.source.partition(':')
+    files = {path: (APP / 'parity' / source).read_bytes()}
+    events = base / 'events.jsonl'
+    observation = observe_tool(tool, ['test', '--keep-temp', '--events-jsonl', str(events), path],
+                               case, files, base / 'work', DEFAULT_TIMEOUT, tools={'xsht': tool})
+    controls = {
+        'dns_net': 'unsupported',
+        'dns_io': 'unsupported',
+        'dns_inferred': 'unsupported',
+        'splice': 'unsupported',
+        'checked_only': 'passed',
+        'ordinary_error': 'passed',
+        'mixed_diagnostics': 'passed',
+        'mixed_files': 'passed',
+    }
+    expected = {f'{path}::{name}': 'passed' for name in controls}
+    verdicts, _, _ = native_file_verdicts(reference, path, expected, base, observation)
+    failures = 0
+    for name, want in controls.items():
+        got = verdicts[f'{path}::{name}']
+        ok = got == want
+        print(f'{"ok  " if ok else "FAIL"} control check-preparation-{name}: {got}')
+        failures += not ok
+    return len(controls), failures
+
+
+def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, native_tool: Path | None) -> int:
     """Each control must produce its expected verdict; any other outcome
     means the runner can no longer tell a wrong candidate from a right one."""
     controls = run_dir / 'controls'
@@ -1654,11 +1762,18 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> 
     failures += selection_failures
     provenances, provenance_failures = provenance_controls(run_dir / 'provenance-controls', target)
     failures += provenance_failures
-    receipt.write({'controls': len(table) + ratchets + captures + selections + provenances, 'failed': failures})
+    fixtures, fixture_failures = fixture_controls(target)
+    failures += fixture_failures
+    count = len(table) + ratchets + captures + selections + provenances + fixtures
+    if native_tool is not None:
+        preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
+        count += preparations
+        failures += preparation_failures
+    receipt.write({'controls': count, 'failed': failures})
     if failures:
         print(f'zxsh-parity: {failures} control(s) did not produce their expected verdict', file=sys.stderr)
         return 1
-    print(f'zxsh-parity: all {len(table) + ratchets + captures + selections + provenances} controls produced their expected verdicts')
+    print(f'zxsh-parity: all {count} controls produced their expected verdicts')
     return 0
 
 
@@ -1718,8 +1833,17 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     tree = TargetTree.at(target)
     fixture = tree.native_files('tests/xsh/full-inference-callables.xsh')
     basename = tree.native_files('core/tests/test-bb-basename.xsh')
+    archive = tree.native_files('dev/tests/test-archive-discovery.xsh')
     nested_imports = tree.closure('tests/xsh/typing-imported-pure.xsh')
+    bin_dir = directory / 'bin'
+    bin_dir.mkdir()
+    fake(bin_dir, 'zxsh', 'exit 0\n')
+    runner = fake(bin_dir, 'zxsht', 'test -x "${0%/*}/zxsh" && test -x "${0%/*}/xsht"\n')
+    installed = native_tools(runner, directory / 'tools')
+    sibling_tools = subprocess.run([str(installed['xsht'])], check=False, timeout=DEFAULT_TIMEOUT)
     table = {
+        'native-sibling-tools': (sibling_tools.returncode, 0),
+        'fixture-core-dir-parent': ('xsht-config.ini' in archive and archive['xsht-config.ini'] == tree.read('xsht-config.ini'), True),
         'fixture-imported-launcher': ({'core/basename.xsh', 'core/aliases.json', 'core/tests/support/uu-launch.xsh'} <= basename.keys(), True),
         'fixture-imported-directory': ('core/tests/data/uutils/cp/hello_dir/hello.txt' in tree.native_files('core/tests/test-uu-cp-4.xsh'), True),
         'fixture-scene-core-dir': ('core/tests/data/busybox/bunzip2/foo.bz2' in tree.native_files('core/tests/test-bb-bunzip2.xsh'), True),
@@ -1783,7 +1907,8 @@ def main() -> int:
     parser.add_argument('--case', action='append', default=[])
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--sweep', action='store_true')
-    parser.add_argument('--native', type=Path, metavar='ZXSHT', help='run native tests with this zxsht')
+    parser.add_argument('--native', type=Path, metavar='ZXSHT',
+                        help='run native tests, or with --self-test run native preparation controls, with this zxsht')
     parser.add_argument('--native-only', action='append', default=[], metavar='PREFIX')
     parser.add_argument('--frontier', type=Path, metavar='ZXSHT', help='count what zxsht check refuses per native file')
     parser.add_argument('--update-baseline', action='store_true',
@@ -1826,9 +1951,9 @@ def main() -> int:
         if options.reference_provenance is not None:
             provenance = json.loads(options.reference_provenance.read_text(encoding='utf-8'))
     candidate = options.candidate.resolve() if options.candidate else None
-    if options.native is not None:
+    tool = options.native.resolve() if options.native is not None else None
+    if tool is not None and not options.self_test:
         SCRATCH.mkdir(parents=True, exist_ok=True)
-        tool = options.native.resolve()
         if not (tool.parent / 'zxsh').is_file():
             die(f'{tool} runs nested scripts with the zxsh beside it, and {tool.parent} has none')
         case_set = digest(TESTS) + (' restricted to ' + ','.join(options.native_only) if options.native_only else '')
@@ -1844,6 +1969,8 @@ def main() -> int:
             shutil.rmtree(run_dir, ignore_errors=True)
     if not options.self_test and candidate is None:
         die('--candidate is required')
+    if options.self_test and tool is not None:
+        candidate = tool
     cases = load_selection(options.selection)
     mode = 'self-test' if options.self_test else 'sweep' if options.sweep else 'selection'
     if mode == 'sweep':
@@ -1863,7 +1990,7 @@ def main() -> int:
     run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
     try:
         if options.self_test:
-            return self_test(reference, target, run_dir, receipt)
+            return self_test(reference, target, run_dir, receipt, tool)
         if options.sweep:
             return sweep(reference, candidate, target, run_dir, max(options.timeout, SWEEP_TIMEOUT), cases, receipt)
         print(f'zxsh-parity: target {target}; reference {reference}; candidate {candidate}')

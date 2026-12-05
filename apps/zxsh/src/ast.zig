@@ -1,6 +1,7 @@
 //! The arena program the parser builds. Every expression carries a dense
 //! `id` so the checker can publish facts in tables keyed by it.
 
+const std = @import("std");
 const Span = @import("source.zig").Span;
 
 pub const TypeExpr = struct {
@@ -74,6 +75,8 @@ pub const NamedArg = struct {
 
 pub const UnaryOp = enum { neg, not };
 
+pub const Comprehension = enum { list, map };
+
 pub fn literalBool(expr: *const Expr) ?bool {
     return switch (expr.kind) {
         .boolean => |value| value,
@@ -81,6 +84,13 @@ pub fn literalBool(expr: *const Expr) ?bool {
         .unary => |unary| if (unary.op == .not) if (literalBool(unary.operand)) |value| !value else null else null,
         else => null,
     };
+}
+
+pub fn negativeLiteralIndex(expr: *const Expr) ?u32 {
+    if (expr.kind != .unary or expr.kind.unary.op != .neg) return null;
+    const operand = expr.kind.unary.operand;
+    if (operand.kind != .int or operand.kind.int <= 0) return null;
+    return std.math.cast(u32, operand.kind.int);
 }
 
 pub const BinaryOp = enum {
@@ -278,6 +288,10 @@ pub const Expr = struct {
     kind: Kind,
     propagation_span: ?Span = null,
 
+    pub fn materializedSource(self: *const Expr) *const Expr {
+        return if (self.kind == .collect_stream) self.kind.collect_stream else self;
+    }
+
     pub fn isEmptyListMembership(self: *const Expr) bool {
         if (self.kind != .binary) return false;
         const binary = self.kind.binary;
@@ -313,6 +327,7 @@ pub const Expr = struct {
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         if_let_expr: *Stmt,
+        scope: *Stmt,
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr },
         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
         scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm, pattern_condition: bool = false, pattern_test: bool = false },
@@ -396,6 +411,7 @@ pub const Expr = struct {
             payload: union(enum) { ok: ?Span, err: ?Span, err_facet: Span },
             pattern: Span,
             literal: ?*Expr = null,
+            nested_ok: ?bool = null,
         },
     };
 };
@@ -485,6 +501,7 @@ pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
     excess_parameter: ?Span = null,
+    parameters: []const Span = &.{},
     comprehension: bool = false,
     excluded_effects: []const Effect = &.{},
     exclusion_head: ?Span = null,
@@ -616,6 +633,14 @@ pub const While = struct {
     }
 };
 
+pub const ContextScope = enum { env, cwd, tempdir };
+
+pub const ResourceBinding = struct {
+    name: []const u8,
+    name_span: Span,
+    value: *Expr,
+};
+
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
@@ -638,7 +663,7 @@ pub const Stmt = struct {
         expr: *Expr,
         command: Command,
         deferred: struct { body: *Block, on_error: bool },
-        @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else, comprehension_filter: bool = false },
+        @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else, comprehension_filter: ?Comprehension = null },
         if_let: struct {
             pattern: IfPattern,
             name: ?[]const u8,
@@ -648,12 +673,11 @@ pub const Stmt = struct {
             then: *Block,
             otherwise: ?*Block,
             continuation: bool = false,
-            failure_binding: ?ErrorBinding = null,
         },
         @"while": While,
-        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: bool = false },
-        @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
-        env_scope: struct { overlay: *Expr, body: *Block, propagated: bool },
+        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: ?Comprehension = null },
+        @"with": struct { bindings: []const ResourceBinding, body: *Block },
+        env_scope: struct { overlay: ?*Expr, body: *Block, propagated: bool, kind: ContextScope = .env, name: []const u8 = "" },
         @"return": ?*Expr,
         @"fail": *Expr,
         yield: struct { value: *Expr, splice: bool },

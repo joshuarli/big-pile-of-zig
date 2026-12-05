@@ -67,8 +67,10 @@ pub const Op = enum(u16) {
     defer_register,
     defer_end,
     resource_enter,
-    resource_leave,
     env_enter,
+    cwd_enter,
+    tempdir_enter,
+    scope_entered,
     stream_open,
     /// a = parameter slot, b = target when supplied, c = target when omitted.
     stream_default,
@@ -143,6 +145,7 @@ pub const Op = enum(u16) {
     env_get,
     fs_cwd,
     fs_open_root,
+    fs_lock_field,
     fs_root_read,
     fs_root_metadata,
     fs_root_readlink,
@@ -284,8 +287,8 @@ pub const Op = enum(u16) {
     /// `span + 1` (the `?`).
     list_get_try,
     list_get_result,
-    /// `list[index]`: a = dst (item), b = list, c = index (Int). A negative
-    /// index counts from the end; one outside the list fails.
+    /// `list[index]`: a = dst (item), b = list, c = index (Int).
+    /// d = list_index_from_end for a negative literal. An out-of-range index fails.
     list_index,
     list_place_get,
     list_set,
@@ -429,10 +432,13 @@ pub const ReduceOp = enum(u32) {
 };
 
 pub const call_observe_result: u32 = 0;
+pub const list_index_from_end: u32 = 0;
 /// The unsigned argument check reports at the enclosing call's use site.
 pub const constraint_caller_span: u32 = 0;
 pub const stream_delegate_pull: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
+
+pub const scope_transfer = 1;
 
 pub const RunFlags = packed struct(u32) {
     timeout: bool = false,

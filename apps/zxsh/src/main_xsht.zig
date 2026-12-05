@@ -18,7 +18,7 @@ const zxsh = @import("zxsh.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
-const usage = "usage: zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...\n       zxsht check FILE...\n";
+const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] FILE...\n       zxsht check FILE...\n";
 
 fn interruptNative(signal: std.posix.SIG) callconv(.c) void {
     const errno = std.c._errno();
@@ -58,9 +58,10 @@ fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
     std.process.exit(@intCast(128 + @intFromEnum(signal)));
 }
 
-pub const TestOption = enum { keep_temp, events_jsonl, timeout, unknown, file };
+pub const TestOption = enum { stop_on_refusal, keep_temp, events_jsonl, timeout, unknown, file };
 
 pub fn testOption(arg: []const u8) TestOption {
+    if (std.mem.eql(u8, arg, "--stop-on-unsupported")) return .stop_on_refusal;
     if (std.mem.eql(u8, arg, "--keep-temp")) return .keep_temp;
     if (std.mem.eql(u8, arg, "--events-jsonl")) return .events_jsonl;
     if (std.mem.eql(u8, arg, "--timeout")) return .timeout;
@@ -71,12 +72,9 @@ fn notePreparationRefusal(io: std.Io, environ: *const std.process.Environ.Map) v
     const value = environ.get(zxsh.eval.preparation_observation_env) orelse return;
     if (!std.mem.startsWith(u8, value, "fd:")) return;
     const fd = std.fmt.parseInt(std.posix.fd_t, value[3..], 10) catch return;
-    if (fd < 3) return;
     const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
-    var prefix: [zxsh.eval.preparation_observation_prefix.len]u8 = undefined;
-    const size = file.readPositionalAll(io, &prefix, 0) catch return;
-    if (size != prefix.len or !std.mem.eql(u8, &prefix, zxsh.eval.preparation_observation_prefix)) return;
-    file.writePositionalAll(io, "unsupported\n", 0) catch return;
+    if (zxsh.eval.preparationFileSize(io, file) == null) return;
+    zxsh.eval.markPreparationRefusal(io, file, "child xsht preparation is not supported by zxsh yet") catch return;
 }
 
 fn unsupportedCommand(command: []const u8) bool {
@@ -114,6 +112,11 @@ pub fn main(init: std.process.Init) !u8 {
 
     const argv = try init.minimal.args.toSlice(arena);
     if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) return check(arena, io, init.environ_map, &err.interface, argv[2..]);
+    if (argv.len == 2 and std.mem.eql(u8, argv[1], "check")) {
+        notePreparationRefusal(io, init.environ_map);
+        try err.interface.writeAll("err[zxsh.unsupported]: project discovery by `xsht check` is not supported by zxsh yet\n");
+        return 2;
+    }
     if (argv.len >= 2 and unsupportedCommand(argv[1])) {
         notePreparationRefusal(io, init.environ_map);
         try err.interface.print("err[zxsh.unsupported]: `xsht {s}` is not supported by zxsh yet\n", .{argv[1]});
@@ -135,11 +138,16 @@ pub fn main(init: std.process.Init) !u8 {
     }
     var events_path: ?[]const u8 = null;
     var keep_temp = false;
+    var stop_on_refusal = false;
     var limit = default_test_limit;
     var files: std.ArrayList([]const u8) = .empty;
     var i: usize = 2;
     while (i < argv.len) : (i += 1) {
         const option = testOption(argv[i]);
+        if (option == .stop_on_refusal) {
+            stop_on_refusal = true;
+            continue;
+        }
         if (option == .keep_temp) {
             keep_temp = true;
             continue;
@@ -212,6 +220,7 @@ pub fn main(init: std.process.Init) !u8 {
             .temp_base = temp_base,
             .test_limit = limit,
             .keep_temp = keep_temp,
+            .stop_on_refusal = stop_on_refusal,
             .run_nanos = run_nanos,
         }, path, &totals) catch |e| switch (e) {
             error.EventWriteFailed => {
@@ -241,21 +250,25 @@ pub fn main(init: std.process.Init) !u8 {
 /// check, 2 otherwise.
 fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const [:0]const u8) !u8 {
     var status: u8 = 0;
+    var only_unsupported = true;
     for (paths) |path| {
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |e| {
             try err.print("zxsht: cannot read {s}: {s}\n", .{ path, @errorName(e) });
             status = 2;
+            only_unsupported = false;
             continue;
         };
         if (!std.unicode.utf8ValidateSlice(text)) {
             try err.print("zxsht: {s} is not valid UTF-8\n", .{path});
             status = 2;
+            only_unsupported = false;
             continue;
         }
-        switch (zxsh.prepareScript(arena, io, env, path, text, .run) catch |e| switch (e) {
+        switch (zxsh.prepareScript(arena, io, env, path, text, .check) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
+                only_unsupported = false;
                 continue;
             },
             else => |other| return other,
@@ -263,10 +276,18 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             .rejected => |r| {
                 try zxsh.diag.renderAll(err, r.source, r.diagnostics);
                 status = 2;
+                if (r.diagnostics.len == 0) only_unsupported = false;
+                for (r.diagnostics) |diagnostic| {
+                    if (!std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) {
+                        only_unsupported = false;
+                        break;
+                    }
+                }
             },
-            .program => {},
+            .program => |p| try zxsh.diag.renderAll(err, p.source, p.notes),
         }
     }
+    if (status == 2 and only_unsupported) notePreparationRefusal(io, env);
     return status;
 }
 
@@ -284,6 +305,7 @@ const Run = struct {
     temp_base: []const u8,
     test_limit: ?std.Io.Duration,
     keep_temp: bool,
+    stop_on_refusal: bool,
     run_nanos: i96,
 };
 
@@ -445,7 +467,8 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
                 .scripts = .{
                     .xsh_bin = run.xsh_bin,
                     .temp_root = temp_root,
-                    .records = if (run.keep_temp) &records else null,
+                    .stop_on_refusal = run.stop_on_refusal,
+                    .records = if (run.keep_temp or run.stop_on_refusal) &records else null,
                     .deadline = clock.deadline(),
                     .clock = &clock,
                 },

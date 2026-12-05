@@ -17,7 +17,7 @@ If the CLI's stdout pipe closes, script output is discarded and execution
 continues, including deferred actions. Other output errors remain errors;
 embedded writers retain their own error behavior.
 
-`zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
+`zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
 native tests the files declare, each in a fresh evaluator after its file's
 top level. `--events-jsonl` creates a new file and writes each event as it
 occurs. An existing path is refused before the tests start. The default test
@@ -29,6 +29,12 @@ measured from the start of that test. Calls and loop back-edges check the
 deadline. It also bounds waits for commands and nested scripts, which are
 cancelled with their process groups. Expiry reports `timed_out`.
 A test blocked in an OS operation has six seconds to finish cancellation. If it still holds the evaluator, the runner writes the timeout event and exits before starting the next test.
+
+The parity runner uses `--stop-on-unsupported` to finish a native case on its
+first observed child preparation refusal and continue with the next case. This
+also observes a launcher that replaces itself with the same zxsh through
+`unix.exec_env`. A program's own exit status 2 and stderr retain their usual
+meaning.
 
 `--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht check FILE...` checks files without running them. Discovery
 through `xsht-config.ini` and xsht's other options are not implemented.
@@ -162,6 +168,12 @@ and 8,192 items) and nothing is live at the end.
   applies the exact mode before truncating an existing file. A mode outside
   that range fails without changing the file. Native test contexts expose
   `file` and `temp_root` as paths.
+- Filesystem resources: `fs.open_root(path)` and `fs.tempdir()` return
+  `FsRoot` handles, and `fs.lock(path, shared:, nonblocking:)` returns an
+  `FsLock`. A `with` scope acquires bindings in order and releases them in
+  reverse order after the body defers. A release failure becomes the scope's
+  error after normal completion. On early exit, it is printed as a cleanup
+  error and the original control transfer continues.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
   including early return and failure; aliases observe the same close state.
@@ -282,13 +294,16 @@ and 8,192 items) and nothing is live at the end.
   than 16 MiB of stdout fails with `capture-limit`. A file the
   kernel refuses to execute, such as a script without `#!`, fails with
   `exec-format` and is never run through `/bin/sh`.
-- Environment scopes: `env ({NAME: value, ...}) { ... }?` sets each listed
-  name for the body and restores the previous environment on exit, including
-  early return and failure. A value is a `Str`, a `Path` or a `List[Path]`,
-  whose entries join with `:`; an entry containing `:` or a value containing
-  NUL fails at entry. A repeated name is refused. A body ending in a value
-  makes the scope a value at the tail of a function body. An inferred
-  parameter can supply a value after a null check.
+- Context scopes: `cd (path) { ... }` changes the working directory for the
+  body, and `env (overlay) { ... }` applies environment overrides. Both
+  contexts apply to children launched within the body and are restored on
+  exit. Environment overrides accept strings, paths, path lists and scalar
+  values. `tempdir name { ... }` owns a temporary directory and removes it
+  after the body defers run. In a value position, including a callable
+  tail, `with`, `cd`, `env`, and `tempdir` produce a `Result` whose
+  success value comes from the body. A trailing `?` unwraps that result.
+  An early `return` exits the enclosing callable and leaves the scope
+  with no inferred success type when the body always exits.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
   and `T?`. A `Unit` value can be bound, passed, returned, compared, held
   in a list, `Unit?` or `Ok`, and read as `Any`; a record field, map value,
@@ -301,8 +316,10 @@ and 8,192 items) and nothing is live at the end.
 - Lists: literals (an empty one takes its type from a declaration or a
   sibling list item, including through nested lists and record fields),
   `+`, `+=`, `==`, `xs[i]` with negative indexes from
-  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. On a typed
-  list, `.push(item)` returns a new list with the item appended. A string
+  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. An inferred
+  list can use the narrower of two compatible concrete record shapes as its
+  item type. Wider values keep their extra fields, including nested fields.
+  On a typed list, `.push(item)` returns a new list with the item appended. A string
   list's `.join()` concatenates its items. Supply a positional separator
   or use `separator:` to put text between items. Lists are values: changing
   one never changes an alias of it. Slices `value[start..end]` accept List,
@@ -1123,7 +1140,9 @@ A proc exported from the entry module requires parameter annotations.
   those labels count features. `--update-baseline` records a run and refuses
   to record a lost pass or a file that no longer checks clean. `zxsht` runs
   nested scripts with the `zxsh` beside it, so `--native` refuses a
-  `zxsht` with no `zxsh` in its directory. The self-test's ratchet
+  `zxsht` with no `zxsh` in its directory. Preparation refusals remain
+  observable when a launcher replaces itself with the same interpreter
+  through `unix.exec_env`. The self-test's ratchet
   controls prove each failure. `docs/roadmap.md` "Progress ratchet" gives
   the workflow.
 - `./zig build gate-z0` builds zxsh from its exported package closure in a

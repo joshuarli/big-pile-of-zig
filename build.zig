@@ -100,8 +100,9 @@ pub fn build(b: *std.Build) void {
     zxsh_build.dependOn(&b.addInstallArtifact(zxsht_exe, .{}).step);
 
     const parity_step = b.step("zxsh-parity", "Compare zxsh with Rust XSH at the compatibility target on the selected cases");
-    const parity_controls = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--self-test" });
+    const parity_controls = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--self-test", "--candidate-from-build", "--native" });
     parity_controls.setCwd(b.path("."));
+    parity_controls.addArtifactArg(zxsht_exe);
     const parity_run = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--candidate-from-build", "--candidate" });
     parity_run.setCwd(b.path("."));
     parity_run.addArtifactArg(zxsh_exe);
