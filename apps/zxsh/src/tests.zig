@@ -891,9 +891,8 @@ test "dynamic module preparation rejects mutable top level" {
     }
 }
 
-test "direct module propagation in recovery and cleanup is refused" {
+test "direct module propagation in cleanup is refused" {
     const cases = [_][]const u8{
-        "type A = module { export pure f(value: Str) -> Str }\nlet r: Result[Int] = try { let m = module.load(p\"x.xsh\")?.require(A)?; 1 }\n",
         "type A = module { export pure f(value: Str) -> Str }\nproc p() [fs, error] { defer { let m = module.load(p\"x.xsh\")?.require(A)? } }\np()\n",
     };
     for (cases) |source| {
@@ -924,6 +923,28 @@ test "recovery collections refuse effectful callbacks before execution" {
         .rejected => |result| {
             try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
             try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "a proc call in a try block") != null);
+        },
+    }
+}
+
+test "typed try blocks refuse calls whose implicit error is inferred later" {
+    const source =
+        \\error LocalError = Bad(message: Str)
+        \\let data: Result[Int, LocalError] = Ok(3)
+        \\proc helper() { let _ = "x".parse_int()? }
+        \\let result = try {
+        \\  helper()
+        \\  data?
+        \\}
+        \\let _ = result
+    ;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    switch (try zxsh.prepare(state.allocator(), "test.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "a call with an implicit error in a try block with a typed failure") != null);
         },
     }
 }

@@ -264,17 +264,66 @@ fn resultHoldsStream(p: ir.Program, ty: ir.Type) bool {
     return p.types[@intFromEnum(item)] == .stream;
 }
 
+const max_recovery_depth = 64;
+
+fn insideRecovery(begin: usize, end: u32, at: usize) bool {
+    return at > begin and at <= end;
+}
+
+/// The recovery ranges a jump at `at` to `target` leaves.
+fn recoveryRangesLeft(code: []const ir.Inst, at: usize, target: u32) u32 {
+    var left: u32 = 0;
+    for (code, 0..) |inst, i| {
+        if (inst.op == .recovery_begin and insideRecovery(i, inst.b, at) and !insideRecovery(i, inst.b, target)) left += 1;
+    }
+    return left;
+}
+
+/// The early recovery exits in the run of scope exits that ends at `at`.
+fn recoveryExitsBefore(code: []const ir.Inst, at: usize) u32 {
+    var exits: u32 = 0;
+    var i = at;
+    while (i > 0) {
+        i -= 1;
+        switch (code[i].op) {
+            .scope_leave => {},
+            .recovery_end => if (code[i].d == ir.recovery_exit) {
+                exits += 1;
+            } else break,
+            else => break,
+        }
+    }
+    return exits;
+}
+
+fn endsInJump(code: []const ir.Inst, start: usize) bool {
+    for (code[start..]) |inst| switch (inst.op) {
+        .jump => return true,
+        .scope_leave => {},
+        .recovery_end => if (inst.d != ir.recovery_exit) return false,
+        else => return false,
+    };
+    return false;
+}
+
 fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
     const code = p.code[f.code.start..f.code.end()];
-    var boundary: ?ir.Inst = null;
-    for (code, 0..) |inst, i| switch (inst.op) {
+    var open: [max_recovery_depth]ir.Inst = undefined;
+    var depth: usize = 0;
+    for (code, 0..) |inst, i| {
+        const boundary: ?ir.Inst = if (depth == 0) null else open[depth - 1];
+        switch (inst.op) {
         .recovery_begin => {
-            if (boundary != null or inst.b <= i or inst.b >= code.len or code[inst.b].op != .recovery_end) return @intCast(i);
-            boundary = inst;
+            if (inst.b <= i or inst.b >= code.len or code[inst.b].op != .recovery_end or code[inst.b].d == ir.recovery_exit) return @intCast(i);
+            if (depth == max_recovery_depth or (depth != 0 and inst.b >= open[depth - 1].b)) return @intCast(i);
+            open[depth] = inst;
+            depth += 1;
             for (code, 0..) |member, j| {
                 const inside = j > i and j <= inst.b;
                 switch (member.op) {
-                    .jump => if (inside != (member.a > i and member.a <= inst.b)) return @intCast(j),
+                    .jump => if (inside != (member.a > i and member.a <= inst.b)) {
+                        if (!inside or recoveryExitsBefore(code, j) != recoveryRangesLeft(code, j, member.a)) return @intCast(j);
+                    },
                     .branch, .stream_default => if (inside != (member.b > i and member.b <= inst.b) or inside != (member.c > i and member.c <= inst.b)) return @intCast(j),
                     .defer_register => {
                         const action_starts_inside = member.a > i and member.a < inst.b;
@@ -286,11 +335,13 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
                 }
             }
         },
-        .recovery_end => {
-            if (boundary == null or boundary.?.b != i) return @intCast(i);
-            boundary = null;
+        .recovery_end => if (inst.d == ir.recovery_exit) {
+            if (depth == 0 or !endsInJump(code, i + 1)) return @intCast(i);
+        } else {
+            if (depth == 0 or open[depth - 1].b != i) return @intCast(i);
+            depth -= 1;
         },
-        .result_ok => if (boundary != null and resultHoldsStream(p, p.slot_types[f.slots.start + inst.a])) return @intCast(i),
+        .result_ok => if (depth != 0 and resultHoldsStream(p, p.slot_types[f.slots.start + inst.a])) return @intCast(i),
         .result_unwrap, .result_propagate => {
             const retry = boundary != null and boundary.?.c == ir.retry_recovery;
             if (retry) {
@@ -319,7 +370,8 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
             }
         },
         else => {},
-    };
+        }
+    }
     return null;
 }
 
@@ -643,7 +695,7 @@ fn checkRetryFailure(slots: Slots, source: ir.Type, destination: u32) ?[]const u
     const target_desc = slots.table().desc(target_type);
     return switch (source_desc) {
         .result => if (target_desc == .result) null else "bad retry failure type",
-        .typed_result => |typed| if (target_desc == .typed_result and target_desc.typed_result.failure == typed.failure) null else "bad retry failure type",
+        .typed_result => |typed| if (target_desc == .typed_result and target_desc.typed_result.failure == typed.failure) null else if (target_desc == .result and slots.table().desc(typed.failure) == .error_family) null else "bad retry failure type",
         else => "bad retry failure type",
     };
 }

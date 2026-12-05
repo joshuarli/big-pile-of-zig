@@ -21,6 +21,9 @@ pub const main_rest_arity: u32 = 1 << 30;
 pub const retry_recovery: u32 = 1;
 /// Result propagation to the current retry attempt's result slot.
 pub const retry_propagation: u32 = 2;
+/// A `recovery_end` with this `d` leaves its recovery early. It sits in the
+/// run of scope exits before a loop transfer's jump out of the range.
+pub const recovery_exit: u32 = 1;
 /// A `defer_register` that runs its action only when the scope exits with an error.
 pub const defer_on_error: u32 = 1;
 /// Result propagation that fails the program even where the enclosing pure function returns no Result.

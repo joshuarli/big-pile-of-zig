@@ -425,11 +425,17 @@ and 8,192 items) and nothing is live at the end.
   `error.fail(message)` constructs a failed `Result[Unit]` that can be stored,
   returned, or propagated.
   A `try` block can capture an assertion failure, an explicitly propagated
-  Result failure, or an aggregate producer failure as a Result. It accepts
-  local bindings, assertions and expressions, with a scalar, Unit or Result
-  success value. A called procedure runs its deferred cleanup before an
-  enclosing `try` captures its propagated error. Fatal runtime
-  errors still escape the block.
+  Result failure, a failed `Result[Unit]` statement, a called procedure's
+  implicit error, or an aggregate producer failure as a Result. It accepts
+  local bindings, assignments, assertions, expressions, `if`, `while`, `for`
+  and match statements, and nested `try` blocks, with a scalar, Unit or
+  Result success value. `break` and `continue` leave the block for their
+  loop after running its cleanup. The captured error keeps the error family
+  its failures share and is `Error` when they differ. A called procedure
+  runs its deferred cleanup before an enclosing `try` captures its
+  propagated error. Fatal runtime errors still escape the block. A typed
+  failure cannot yet join a called procedure whose implicit error is
+  inferred later in the file.
   A single-expression `try { proc_call(args)? }` also handles a
   `Result[T, Str]`, with direct positional literal or binding arguments.
   The block handles the call's error effect and retains the string in its
@@ -466,11 +472,13 @@ and 8,192 items) and nothing is live at the end.
   including a Unit success. The subject runs once.
   `retry [delay, ...] { ... }` evaluates its Duration expressions once in
   source order. A nonempty list requires the `time` effect. Each attempt
-  gets its own cleanup scope. Explicit Result propagation fails the attempt,
-  and exhaustion keeps the final error payload and type.
+  gets its own cleanup scope. Explicit Result propagation and a called
+  procedure's implicit error fail the attempt, and exhaustion keeps the final
+  error payload. Failures of one error family keep that type; mixed failures
+  join as `Error`.
   Selection patterns, backoff, nested retry or try, stream attempts,
-  implicit failures, evaluated omitted argument defaults, and control transfers
-  inside attempts remain unsupported.
+  evaluated omitted argument defaults, and control transfers inside attempts
+  remain unsupported.
   Empty schedules support one attempt and preserve outer narrowings for
   read-only use. Mutating an outer narrowed place with an empty schedule is
   unsupported because the pinned verifier can reject that combination. [XSH issue 52](https://github.com/laputa-systems/xsh/issues/52)
