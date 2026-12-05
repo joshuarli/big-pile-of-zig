@@ -515,6 +515,15 @@ const Parser = struct {
             } });
         }
         if (assignmentOp(self.tok.tag)) |assign_op| {
+            if (value.kind == .env_string) {
+                self.advance();
+                const rhs = try self.parseExpr();
+                return self.parseStatementModifier(try self.newStmt(value.span.join(rhs.span), .{ .env_assign = .{
+                    .name = value.kind.env_string,
+                    .op = assign_op,
+                    .value = rhs,
+                } }));
+            }
             var root = value;
             while (true) {
                 root = switch (root.kind) {
@@ -1521,6 +1530,7 @@ const Parser = struct {
             var binding: ?ast.ErrorBinding = null;
             var alias: ?ast.ErrorBinding = null;
             var facet: ?Span = null;
+            var type_pattern: ?*ast.TypeExpr = null;
             var error_fields: ?[]const ast.BindingField = null;
             var error_literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
             const current_else = self.isIdent("else");
@@ -1546,6 +1556,10 @@ const Parser = struct {
                 }
                 binding = .{ .name = self.text(self.tok.span), .span = self.tok.span };
                 self.advance();
+                if (self.isIdent("is")) {
+                    self.advance();
+                    type_pattern = try self.parseType();
+                }
             } else {
                 while (true) {
                     if (self.isIdent("_")) {
@@ -1597,7 +1611,7 @@ const Parser = struct {
             } else null;
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
-            try arms.append(self.arena, .{ .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
+            try arms.append(self.arena, .{ .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
             self.skipTerminators();
         }
@@ -2199,13 +2213,15 @@ const Parser = struct {
         return self.newStmt(start.join(end), .{ .@"if" = .{ .cond = cond, .then = then, .otherwise = otherwise } });
     }
 
-    fn parsePatternBranch(self: *Parser, start: Span, kind: enum { conditional, value, loop, guard }) Error!*ast.Stmt {
+    const PatternBranch = enum { conditional, value, loop, guard };
+
+    fn parsePatternBranch(self: *Parser, start: Span, kind: PatternBranch) Error!*ast.Stmt {
         const let_span = self.tok.span;
         self.advance();
         if (kind != .guard and (self.isIdent("is") or self.tok.tag == .lparen or (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
             var probe = self.lex;
             break :blk probe.next().tag == .lparen;
-        }))) return self.parseScalarPatternBranch(start, kind == .loop);
+        }))) return self.parseScalarPatternBranch(start, kind);
         var name_span: Span = undefined;
         var binding_fields: ?[]const ast.BindingField = null;
         const pattern: ast.IfPattern = if (self.tok.tag == .lbracket) blk: {
@@ -2327,7 +2343,7 @@ const Parser = struct {
         return self.singleStatementBlock(try self.newStmt(nested.span, .{ .expr = nested }));
     }
 
-    fn parseScalarPatternBranch(self: *Parser, start: Span, loop: bool) Error!*ast.Stmt {
+    fn parseScalarPatternBranch(self: *Parser, start: Span, kind: PatternBranch) Error!*ast.Stmt {
         var patterns: std.ArrayList(*ast.Expr) = .empty;
         var field_patterns: std.ArrayList(?[]const ast.BindingField) = .empty;
         var facet: ?Span = null;
@@ -2366,10 +2382,11 @@ const Parser = struct {
         const subject = try self.parseExpr();
         self.field_before_block = saved;
         const matched = try self.parseBlock();
-        const fallback = if (loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (self.isIdent("else")) blk: {
+        const fallback = if (kind == .loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (self.isIdent("else")) blk: {
             self.advance();
             break :blk try self.parseBlock();
         } else blk: {
+            if (kind == .value) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
             const empty = try self.arena.create(ast.Block);
             empty.* = .{ .span = matched.span, .stmts = &.{} };
             break :blk empty;
@@ -2806,7 +2823,7 @@ const Parser = struct {
             var at = head.end;
             while (at < text_all.len and text_all[at] == ' ') at += 1;
             if (head.end < text_all.len and text_all[head.end] == '.') return self.unsupported(head, "`run` forms");
-            if (at < text_all.len and text_all[at] == '(') return self.unsupported(head, "`run` blocks");
+            if (at < text_all.len and text_all[at] == '(' and !groupedRunStart(text_all, at)) return self.unsupported(head, "`run` blocks");
         }
         const scanned = try self.scanCommand(kind, head, head.end);
         const command = try self.newStmt(head.join(scanned.end), .{ .command = scanned.command });
@@ -2863,12 +2880,24 @@ const Parser = struct {
         var cpumax: ?*ast.Expr = null;
         var overlays: std.ArrayList(ast.Overlay) = .empty;
         var redirects: std.ArrayList(ast.Redirect) = .empty;
+        var grouped = false;
+        var closed = false;
         while (true) {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
             if (pos >= text_all.len) break;
             const c = text_all[pos];
-            if (c == '\n' or c == ';' or c == '}') break;
-            if (c == '\r' and pos + 1 < text_all.len and text_all[pos + 1] == '\n') break;
+            if (c == ';' or c == '}') break;
+            if (c == '\n' or (c == '\r' and pos + 1 < text_all.len and text_all[pos + 1] == '\n')) {
+                if (!grouped) break;
+                pos += if (c == '\r') @as(u32, 2) else 1;
+                continue;
+            }
+            if (grouped and c == ')') {
+                end = .{ .start = pos, .end = pos + 1 };
+                pos += 1;
+                closed = true;
+                break;
+            }
             if (self.run_stream_form and c == '?' and (pos + 1 >= text_all.len or isWordEnd(text_all[pos + 1]))) {
                 pos += 1;
                 break;
@@ -2877,6 +2906,11 @@ const Parser = struct {
             if (self.run_capture_head != null and !self.run_stream_form and (c == '?' or ((c == ')' or c == ']') and self.bracket_depth > 0))) break;
             if (c == '#') {
                 while (pos < text_all.len and text_all[pos] != '\n') pos += 1;
+                if (grouped) {
+                    const message = "expected command argument";
+                    const line_end: Span = .{ .start = pos, .end = pos };
+                    try self.diags.add(.{ .code = "parse.expected-command-arg", .message = message, .span = line_end, .label = message });
+                }
                 break;
             }
             if (c == '\\') {
@@ -2898,7 +2932,7 @@ const Parser = struct {
                 }
                 return self.unsupported(.{ .start = pos, .end = pos + 1 }, "this backslash");
             }
-            if (kind == .run and words.items.len == 0 and overlays.items.len == 0) if (runOption(text_all[pos..])) |option_kind| {
+            if (kind == .run and !grouped and words.items.len == 0 and overlays.items.len == 0) if (runOption(text_all[pos..])) |option_kind| {
                 if (self.run_stream_form) return self.unsupported(head, "`run`");
                 const name = switch (option_kind) {
                     .timeout => timeout_option,
@@ -2936,29 +2970,41 @@ const Parser = struct {
                 if (pos >= text_all.len or isWordEnd(text_all[pos]) or text_all[pos] == '&' or text_all[pos] == '>' or text_all[pos] == '<' or text_all[pos] == '|') {
                     return self.unsupported(at, "redirections and pipelines");
                 }
-                const target = try self.parseWord(&pos);
+                if (grouped and text_all[pos] == ')') return self.unsupported(at, "redirections and pipelines");
+                const target = try self.parseWord(&pos, grouped);
                 end = target.span;
                 try redirects.append(self.arena, .{ .stream = operator.stream, .append = operator.append, .target = target });
                 continue;
             };
-            if (kind == .run and words.items.len == 0) if (overlayName(text_all[pos..])) |len| {
+            if (kind == .run and !grouped and words.items.len == 0) if (overlayName(text_all[pos..])) |len| {
                 if (self.run_stream_form) return self.unsupported(head, "`run`");
                 const name: Span = .{ .start = pos, .end = pos + len };
                 pos = name.end + 1;
                 if (pos >= text_all.len or isWordEnd(text_all[pos])) return self.unsupported(name, "an empty environment overlay value");
-                const value = try self.parseWord(&pos);
+                const value = try self.parseWord(&pos, false);
                 end = value.span;
                 try overlays.append(self.arena, .{ .name = self.text(name), .value = value });
                 continue;
             };
+            if (kind == .run and !grouped and !self.run_stream_form and words.items.len == 0 and groupedRunStart(text_all, pos)) {
+                grouped = true;
+                pos += 1;
+                continue;
+            }
             if ((kind == .print or kind == .eprint) and guardWordAt(text_all, pos)) break;
-            const word = try self.parseWord(&pos);
+            const word = try self.parseWord(&pos, grouped);
             end = word.span;
             if (kind != .run and words.items.len == 0 and !flush and std.mem.eql(u8, self.text(word.span), "--flush")) {
                 flush = true;
                 continue;
             }
             try words.append(self.arena, word);
+        }
+        if (grouped and !closed) {
+            self.lex = .init(text_all, pos, @intCast(text_all.len));
+            self.advance();
+            const message = "expected `)` after grouped run invocation";
+            return self.fail("parse.expected-token", message, self.tok.span, message);
         }
         if (kind == .run and words.items.len == 0) return self.unsupported(head, "`run` without a command");
         self.lex = .init(text_all, pos, @intCast(text_all.len));
@@ -2989,7 +3035,7 @@ const Parser = struct {
         }
     }
 
-    fn parseWord(self: *Parser, pos: *u32) Error!ast.Word {
+    fn parseWord(self: *Parser, pos: *u32, grouped: bool) Error!ast.Word {
         const t = self.source.text[0..self.lex.limit];
         const start = pos.*;
         var parts: std.ArrayList(ast.WordPart) = .empty;
@@ -3009,7 +3055,7 @@ const Parser = struct {
                 .paren => |inner| inner,
                 else => typed,
             };
-            if (pos.* < t.len and !isWordEnd(t[pos.*])) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
+            if (pos.* < t.len and !isWordEnd(t[pos.*]) and !(grouped and t[pos.*] == ')')) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
             try parts.append(self.arena, .{ .value = e });
             return .{ .span = typed.span, .parts = try parts.toOwnedSlice(self.arena), .bare = .other };
         }
@@ -3068,6 +3114,11 @@ const Parser = struct {
                 },
                 '>', '<', '|', '&' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "redirections and pipelines"),
                 ')', ']' => {
+                    if (grouped and c == ')') {
+                        try buffer.append(self.arena, c);
+                        pos.* += 1;
+                        continue;
+                    }
                     if (self.run_capture_head != null and !self.run_stream_form and self.bracket_depth > 0) break;
                     return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument");
                 },
@@ -5558,7 +5609,7 @@ const Parser = struct {
         defer self.bracket_depth = saved;
         if (self.isIdent("let")) {
             const branch = try self.parsePatternBranch(start, .value);
-            if (branch.kind != .if_let) return self.unsupported(branch.span, "this pattern condition expression");
+            if (branch.kind == .expr) return branch.kind.expr;
             if (branch.kind.if_let.otherwise == null) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
             return self.newExpr(branch.span, .{ .if_let_expr = branch });
         }
@@ -5936,6 +5987,12 @@ fn isWordEnd(c: u8) bool {
         ' ', '\t', '\n', '\r', ';', '}', '#' => true,
         else => false,
     };
+}
+
+fn groupedRunStart(text: []const u8, at: u32) bool {
+    if (text[at] != '(') return false;
+    const next = std.mem.trimStart(u8, text[at + 1 ..], " \t");
+    return std.mem.startsWith(u8, next, "\n") or std.mem.startsWith(u8, next, "\r\n");
 }
 
 /// A command argument that is an expression: a display string, a

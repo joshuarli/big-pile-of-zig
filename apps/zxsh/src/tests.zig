@@ -1260,7 +1260,11 @@ test "an invalid env PATH value fails before the scope body" {
     }) |source| try expectFirstCode(state.allocator(), source, "check.env-value");
     try expectFirstCode(state.allocator(), "proc f() [error] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.effect-violation");
     try expectFirstCode(state.allocator(), "pure f() -> Result[Unit] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.pure-effect");
-    try expectFirstCode(state.allocator(), "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.type-mismatch");
+    const mismatched_tail = try zxsh.prepare(state.allocator(), "scope-tail.xsh", "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", .run);
+    try testing.expect(mismatched_tail == .rejected);
+    try testing.expectEqual(@as(usize, 1), mismatched_tail.rejected.diagnostics.len);
+    try testing.expectEqualStrings("check.type-mismatch", mismatched_tail.rejected.diagnostics[0].code);
+    try testing.expectEqualStrings("expected Int, found Result[Unit, Error]", mismatched_tail.rejected.diagnostics[0].label);
     const captured = try runCounted(state.allocator(),
         \\let r: Result[Unit] = env ({PATH: [p"/b:c"]}) {
         \\}
