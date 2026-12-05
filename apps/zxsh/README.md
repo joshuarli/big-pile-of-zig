@@ -1123,7 +1123,9 @@ A proc exported from the entry module requires parameter annotations.
   those labels count features. `--update-baseline` records a run and refuses
   to record a lost pass or a file that no longer checks clean. `zxsht` runs
   nested scripts with the `zxsh` beside it, so `--native` refuses a
-  `zxsht` with no `zxsh` in its directory. The self-test's ratchet
+  `zxsht` with no `zxsh` in its directory. Preparation refusals remain
+  observable when a launcher replaces itself with the same interpreter
+  through `unix.exec_env`. The self-test's ratchet
   controls prove each failure. `docs/roadmap.md` "Progress ratchet" gives
   the workflow.
 - `./zig build gate-z0` builds zxsh from its exported package closure in a

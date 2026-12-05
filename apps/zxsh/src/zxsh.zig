@@ -169,6 +169,7 @@ fn testTopLevelAllowed(stmt: *const ast.Stmt) bool {
 }
 
 pub fn runScript(options: Options) !u8 {
+    defer if (options.preparation_observation) |file| file.close(options.io);
     const w = options.err;
     const text = std.Io.Dir.cwd().readFileAlloc(options.io, options.path, options.arena, .limited(max_source_bytes)) catch |err| {
         try w.print("err: cannot read script {s}: {s}\n", .{ options.path, @errorName(err) });
@@ -191,7 +192,6 @@ pub fn runScript(options: Options) !u8 {
     switch (prepared) {
         .rejected => |r| {
             if (options.preparation_observation) |file| {
-                defer file.close(options.io);
                 if (r.hasUnsupported()) {
                     try file.writePositionalAll(options.io, "unsupported\n", 0);
                 }
@@ -201,7 +201,6 @@ pub fn runScript(options: Options) !u8 {
             return 2;
         },
         .program => |p| {
-            if (options.preparation_observation) |file| file.close(options.io);
             const types: ir.types.View = .{ .descs = p.ir.types };
             if (types.item(p.ir.global_types[0]) != .bytes) {
                 for (options.args, options.arg_number_start..) |arg, number| {
@@ -224,6 +223,7 @@ pub fn runScript(options: Options) !u8 {
                 .stdout_file = options.stdout_file,
                 .stdin_closed = options.stdin_closed,
                 .checked_stdout = options.checked_stdout,
+                .preparation_observation = options.preparation_observation,
                 .source = p.source,
                 .compile_module = prepareModule,
             }, p.ir);

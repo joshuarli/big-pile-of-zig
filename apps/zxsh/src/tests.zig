@@ -8201,6 +8201,48 @@ test "failed child status assertion records only an unsupported preparation" {
     }
 }
 
+test "replacement zxsh reports preparation refusal without exposing its observation environment" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "launcher.xsh", .data =
+        \\proc main(...args: List[Bytes]) {
+        \\  let executable = applet.current_exe()?
+        \\  let plan = process.command_argv(executable, [executable, args[0] as Path])
+        \\  let environment: Map[Str, Bytes] = {ZXSH_TEST_PREPARATION_OBSERVATION: b"replacement"}
+        \\  unix.exec_env(plan, environment)
+        \\}
+        \\
+    });
+    const source =
+        \\test through_launcher { |ctx|
+        \\  let root = ctx.temp_root
+        \\  let out = fp"{root}/out"
+        \\  let err = fp"{root}/err"
+        \\  let words = [ctx.xsh_bin, fp"{root}/launcher.xsh", fp"{root}/replacement.xsh"]
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, words, root, {ZXSH_TEST_PREPARATION_OBSERVATION: "before exec"}, b"", out, err))?
+        \\  assert status.exit_code()? == 2
+        \\}
+        \\
+    ;
+    for ([_]struct { child: []const u8, refused: bool }{
+        .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
+        .{ .child = "cd (p\".\") {}\n", .refused = true },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
+        var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
+        const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
+        try testing.expectEqualSlices(zxsh.eval.TestOutcome, &.{.passed}, outcomes);
+        try testing.expectEqualStrings(if (case.refused) "" else "replacement\n", try tmp.dir.readFileAlloc(testing.io, "out", arena, .limited(1024)));
+        try testing.expectEqual(@as(usize, if (case.refused) 1 else 0), records.items.len);
+        if (case.refused) try testing.expect(records.items[0].preparation_refused);
+    }
+}
+
 test "nested scripts keep the runner working directory and a sanitized temporary path" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
