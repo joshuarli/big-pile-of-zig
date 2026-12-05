@@ -272,7 +272,12 @@ and 8,192 items) and nothing is live at the end.
   makes the scope a value at the tail of a function body. An inferred
   parameter can supply a value after a null check.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
-  and `T?`. The checker interns closed types in the indexed program and
+  and `T?`. A `Unit` value can be bound, passed, returned, compared, held
+  in a list, `Unit?` or `Ok`, and read as `Any`; a record field, map value,
+  set item, stream item or enum payload of `Unit` is refused. As in XSH, a
+  bare name statement outside a block tail is a proc command, so a bare
+  `Unit` binding there reports `check.unresolved-proc-command`.
+  The checker interns closed types in the indexed program and
   keeps open inference types separately. Types may nest up to 256 levels;
   deeper types are refused before lowering. The verifier checks the closed table.
 - Lists: literals (an empty one takes its type from a declaration or a
@@ -954,7 +959,7 @@ recursive functions with deferred field or operator requirements, forward
 references to unchecked globals, indexing inferred maps, and storing
 generic callable values remain unsupported. A concrete call must bind
 every inferred type. Instantiation rejects nested optionals, `Null?`,
-and a `Unit` value used as data in a list, optional or parameter.
+and a `Unit` value used as data in a record, map, set or union.
 A proc exported from the entry module requires parameter annotations.
 
 ## Differences from XSH

@@ -1084,8 +1084,6 @@ const Binding = struct {
     mutable: bool,
     known_nonerror_scalar: bool = false,
     inferred_nullable_payload: ?Type = null,
-    /// Declared `Unit`, which may be read only as another Unit binding's initializer.
-    unit_data: bool = false,
     poly: ?PolyBinding = null,
     proofs: []Narrowing = &.{},
     false_proofs: []Narrowing = &.{},
@@ -1256,6 +1254,7 @@ const Context = struct {
     recursive_default_dependency: bool = false,
     origin_default: ?u32 = null,
     origin_bare_tail: ?u32 = null,
+    command_statement: ?u32 = null,
     in_default_return: bool = false,
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
@@ -1373,9 +1372,6 @@ const Checker = struct {
     constant_constructors: std.AutoHashMapUnmanaged(u32, void) = .empty,
     rejected_constants: std.AutoHashMapUnmanaged(u32, void) = .empty,
     preparing_constructors: ?*std.ArrayList(u32) = null,
-    /// The one name expression allowed to read a Unit binding: the whole
-    /// initializer of an annotated immutable binding.
-    unit_name_initializer: ?u32 = null,
     /// Expressions where naming a function produces a value that keeps its
     /// declaration: a completion of an inferred body, an argument to an
     /// inferred parameter, and a record literal field.
@@ -1730,11 +1726,9 @@ const Checker = struct {
         const parameters = info.scheme.?.variables;
         const actual = try self.arena.alloc(Type, call.arguments.len);
         for (call.arguments, actual, parameters) |argument, *out, variable| {
-            if (self.solver.needsUnitData(argument, variables, arguments, true)) {
-                if (try self.solver.substitute(argument, variables, arguments) != .unit or !self.unitCallbackResult(info, variable)) {
-                    try self.unsupported(call.span, "a Unit value used as data");
-                    return null;
-                }
+            if (self.solver.needsUnitData(argument, variables, arguments)) {
+                try self.unsupported(call.span, "a Unit value used as data");
+                return null;
             }
             if (try self.refuseDepth(call.span)) return null;
             if (self.solver.needsNestedOptional(argument, variables, arguments)) {
@@ -1782,7 +1776,7 @@ const Checker = struct {
             if (!try self.checkOperatorRequirement(requirement, call.span)) return null;
         };
         for (info.expressions.items) |id| {
-            if (self.solver.needsUnitData(self.facts.types[id], parameters, actual, false)) {
+            if (self.solver.needsUnitData(self.facts.types[id], parameters, actual)) {
                 try self.unsupported(call.span, "a Unit value used as data");
                 return null;
             }
@@ -1805,18 +1799,6 @@ const Checker = struct {
             return null;
         }
         return instance;
-    }
-
-    fn unitCallbackResult(self: *const Checker, info: FuncInfo, variable: Type) bool {
-        const callback_result = for (info.callProjections()) |requirement| {
-            if (requirement.selection != .callback) continue;
-            if (self.solver.resolve(requirement.types.field_type) == variable) break true;
-            const use = requirement.selection.callback.use;
-            if (use == .proc_tail and self.solver.resolve(use.proc_tail) == variable) break true;
-        } else false;
-        if (!callback_result) return false;
-        for (info.locals.items) |ty| if (self.solver.resolve(ty) == variable) return false;
-        return true;
     }
 
     fn closeInstances(self: *Checker) error{OutOfMemory}!void {
@@ -2058,10 +2040,11 @@ const Checker = struct {
                     self.facts.exit_value = true;
                     continue;
                 }
+                if (try self.unitBindingCommand(stmt.kind.expr, ty)) continue;
                 try self.statementValue(stmt.kind.expr, ty);
                 continue;
             }
-            try self.checkStmt(stmt);
+            try self.checkListedStmt(stmt, .command);
         }
         if (implicit_main) |main| {
             if (self.facts.funcs[main].decl.cli) {
@@ -4634,7 +4617,7 @@ const Checker = struct {
 
     /// A list of `t`, when zxsh can represent one.
     fn listOf(self: *Checker, t: Type) error{OutOfMemory}!?Type {
-        if (t == .unit or t == .poison) return null;
+        if (t == .poison) return null;
         const list = try self.facts.table.list(self.arena, t);
         return list;
     }
@@ -4891,10 +4874,6 @@ const Checker = struct {
     fn resolveTypeInner(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         const base = try self.resolveBaseType(t);
         if (!t.optional or base == .poison) return base;
-        if (base == .unit) {
-            try self.unsupported(t.span, "an optional `Unit`");
-            return .poison;
-        }
         if (t.module == null and t.args.len == 0) for (self.type_parameters) |parameter| {
             if (std.mem.eql(u8, parameter, t.name)) return self.facts.table.nestedOptional(self.arena, base);
         };
@@ -5011,7 +4990,6 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "NonEmpty") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
-            if (item == .unit) return self.unsupportedType(t, "a NonEmpty list of Unit");
             return self.facts.table.nonempty(self.arena, item);
         }
         if ((self.resolving_stream_signature or self.stream_annotation) and std.mem.eql(u8, t.name, "Stream") and t.args.len == 1) {
@@ -5850,13 +5828,8 @@ const Checker = struct {
         if (prior == .poison) return ty;
         if (ty == .poison) return prior;
         if (prior == ty) return prior;
-        if ((prior == .null and ty == .unit) or (prior == .unit and ty == .null)) {
-            try self.unsupported(span, "a Unit value used as data");
-            self.ctx.inferred_conflict = true;
-            return .poison;
-        }
-        if (prior == .null and ty != .unit) return self.facts.table.optional(self.arena, ty);
-        if (ty == .null and prior != .unit) return self.facts.table.optional(self.arena, prior);
+        if (prior == .null) return self.facts.table.optional(self.arena, ty);
+        if (ty == .null) return self.facts.table.optional(self.arena, prior);
         if (self.facts.table.isOpen(prior) or self.facts.table.isOpen(ty)) {
             try self.unifyTypes(prior, ty, span);
             return self.solver.substitute(prior, &.{}, &.{});
@@ -6284,7 +6257,7 @@ const Checker = struct {
                     .@"if" => {},
                 };
             }
-            try self.checkStmt(stmt);
+            try self.checkListedStmt(stmt, if (last) .tail else .command);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
             if (last and stmt.kind == .@"with" and self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result != .unit) {
                 const scope = stmt.kind.@"with".body;
@@ -6331,8 +6304,8 @@ const Checker = struct {
         try self.hoistConstants(block.stmts);
         const reachable = self.ctx.return_reachable;
         defer self.ctx.return_reachable = reachable;
-        for (block.stmts) |stmt| {
-            try self.checkStmt(stmt);
+        for (block.stmts, 0..) |stmt, i| {
+            try self.checkListedStmt(stmt, if (i + 1 == block.stmts.len) .tail else .command);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
         }
     }
@@ -6404,6 +6377,26 @@ const Checker = struct {
             .bool => try self.boolStatement(e.span),
             else => try self.ignoredValue(e.span, ty, "discard with `let _ =` -> let _ = "),
         }
+    }
+
+    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail }) error{OutOfMemory}!void {
+        const saved = self.ctx.command_statement;
+        defer self.ctx.command_statement = saved;
+        self.ctx.command_statement = if (position == .command and stmt.kind == .expr) stmt.kind.expr.id else null;
+        try self.checkStmt(stmt);
+    }
+
+    fn unitBindingCommand(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!bool {
+        if (ty != .unit or e.kind != .name or self.lookup(e.kind.name) == null) return false;
+        if (self.ctx.kind == .pure) try self.err("check.pure-command", "commands are not allowed in pure functions", e.span, "commands are not allowed in pure functions");
+        try self.diags.add(.{
+            .code = "check.unresolved-proc-command",
+            .message = try self.diags.fmt("unresolved proc command `{s}`", .{e.kind.name}),
+            .span = e.span,
+            .label = "unresolved proc command",
+            .note = try self.diags.fmt("XSH never looks up commands on PATH implicitly; run an external program with `run {s} ...`", .{e.kind.name}),
+        });
+        return true;
     }
 
     fn ignoredValue(self: *Checker, at: Span, value: Type, help: ?[]const u8) error{OutOfMemory}!void {
@@ -6495,6 +6488,7 @@ const Checker = struct {
                 }
                 // `test.expect(...)?`'s record is discardable.
                 if (e.kind == .@"try" and self.facts.builtins[e.kind.@"try".id] == .test_script) return;
+                if (self.ctx.command_statement == e.id and try self.unitBindingCommand(e, ty)) return;
                 try self.statementValue(e, ty);
             },
             .let => |l| {
@@ -6640,9 +6634,6 @@ const Checker = struct {
                     const found = try self.checkArgType(l.value, if (self.facts.table.view().isRecord(record_expected)) record_expected else early.?, .expression);
                     break :blk if (l.fields != null) found else self.facts.types[l.value.id];
                 } else value: {
-                    const saved_unit_name = self.unit_name_initializer;
-                    defer self.unit_name_initializer = saved_unit_name;
-                    self.unit_name_initializer = if (l.ty != null and l.name != null and l.fields == null and !l.mutable and unparen(l.value).kind == .name) unparen(l.value).id else null;
                     const expected = if (stream_alias) |source| source.ty else if (constructor or context_value) early else null;
                     break :value try self.checkExprExpected(l.value, expected);
                 };
@@ -6746,12 +6737,6 @@ const Checker = struct {
                     try self.requireClosedExport(stmt, l.value, ty);
                     ty = .poison;
                 }
-                if (l.ty != null and unparen(l.value).kind == .name and self.facts.types[unparen(l.value).id] == .unit and ty != .unit) {
-                    try self.unsupported(l.value.span, "a Unit value used as data");
-                    return;
-                }
-                if (ty == .unit and (l.name != null or l.fields != null or l.ty != null) and
-                    !(l.name != null and l.fields == null and l.ty != null and !l.mutable)) try self.unsupported(l.value.span, "a Unit value used as data");
                 var inferred_nullable_payload: ?Type = null;
                 if (ty == .null and l.ty == null and l.mutable and l.name != null and self.ctx.func != null) {
                     const payload = try self.solver.fresh(l.value.span);
@@ -6785,7 +6770,6 @@ const Checker = struct {
                         else
                             false;
                     }
-                    binding.unit_data = ty == .unit and l.ty != null;
                     binding.known_nonerror_scalar = !l.mutable and self.knownNonerrorScalar(l.value);
                     binding.unknown = l.ty == null and self.unknown_expressions.contains(unparen(l.value).id);
                     binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
@@ -9736,7 +9720,7 @@ const Checker = struct {
         const list_annotated = e.kind == .list and inference == null and self.isList(self.list_expected orelse .poison);
         const raw = try self.exprType(e, result_expected);
         if (try self.refuseDepth(e.span)) return .poison;
-        if (self.solver.needsUnitData(raw, &.{}, &.{}, false)) {
+        if (self.solver.needsUnitData(raw, &.{}, &.{})) {
             self.facts.types[e.id] = .poison;
             try self.unsupported(e.span, "a Unit value used as data");
             return .poison;
@@ -10205,10 +10189,6 @@ const Checker = struct {
                     try self.err("check.unresolved-name", message, e.span, "unresolved name");
                     return .poison;
                 };
-                if (binding.unit_data and self.unit_name_initializer != e.id) {
-                    try self.unsupported(e.span, "a Unit value used as data");
-                    return .poison;
-                }
                 if (self.narrowed(binding) == .null) try self.facts.null_effect_arguments.put(self.arena, e.id, {}) else _ = self.facts.null_effect_arguments.remove(e.id);
                 if (binding.ref == .local and self.ctx.func != null and binding.ref.local < self.facts.funcs[self.ctx.func.?].params.len and !binding.mutable) {
                     try self.facts.forwarded_parameters.put(self.arena, e.id, binding.ref.local);
@@ -15855,7 +15835,7 @@ const Checker = struct {
             return if (expected != null) .poison else .unit;
         }
         try self.hoistConstants(block.stmts);
-        for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkStmt(stmt);
+        for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkListedStmt(stmt, .command);
         const tail = block.stmts[block.stmts.len - 1];
         if (isValueIf(tail)) return self.ifValueExpected(tail, position, expected);
         if (isValueEnvScope(tail)) return self.checkEnvScopeValue(tail, position, expected);
@@ -16193,7 +16173,7 @@ const Checker = struct {
         const view = self.facts.table.view();
         if (!view.isOptional(wanted)) return null;
         const payload = view.present(wanted);
-        if (view.isList(payload) or view.desc(payload) == .enumeration) return wanted;
+        if (payload == .unit or view.isList(payload) or view.desc(payload) == .enumeration) return wanted;
         if (!payload.isScalar() or payload == .uint) return null;
         return if (self.inferredNullComparison(condition_expr) == null) null else wanted;
     }
@@ -16795,11 +16775,6 @@ const Checker = struct {
         // XSH locates an operand's type error inside its parentheses.
         const lhs_span = unparen(b.lhs).span;
         const rhs_span = unparen(b.rhs).span;
-        if (b.op.isEquality() and (lhs == .unit or rhs == .unit)) {
-            // Rust compares Unit values; lowering has no Unit operand to compare.
-            try self.unsupported(b.lhs.span.join(b.rhs.span), "a Unit value used as data");
-            return .poison;
-        }
         if ((lhs == .duration or rhs == .duration) and !b.op.isMembership()) {
             if (b.op.isEquality()) {
                 try self.mismatch(rhs_span, lhs, rhs);

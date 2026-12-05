@@ -607,7 +607,7 @@ const Slots = struct {
     /// expected: the same type, or `T` or `Null` into a `T?`.
     fn flows(self: Slots, slot: u32, want: ir.Type) bool {
         const t = self.typeOf(slot) orelse return false;
-        return t != .unit and self.table().desc(t) != .stream and self.table().desc(want) != .stream and self.table().assignable(t, want);
+        return self.table().desc(t) != .stream and self.table().desc(want) != .stream and self.table().assignable(t, want);
     }
 
     fn argument(self: Slots, slot: u32, want: ir.Type) bool {
@@ -622,7 +622,6 @@ const Slots = struct {
     fn comparable(self: Slots, a: u32, b: u32) bool {
         const ta = self.typeOf(a) orelse return false;
         const tb = self.typeOf(b) orelse return false;
-        if (ta == .unit or tb == .unit) return false;
         if (ta == .null and tb == .null) return false;
         if (self.table().desc(ta) == .function_ref or self.table().desc(tb) == .function_ref) return false;
         const view = self.table();
@@ -834,7 +833,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             const t = s.typeOf(inst.a) orelse return "bad result destination";
             const item = switch (s.table().desc(t)) { .result => |v| v, .typed_result => |v| v.item, else => return "bad result destination" };
             if (item == .unit) {
-                if (inst.b != ir.none) return "bad result success";
+                if (inst.b != ir.none and !s.is(inst.b, .unit)) return "bad result success";
             } else if (s.table().desc(item) == .stream) {
                 if (!s.is(inst.b, item) or (f.kind != .proc and f.kind != .entry) or inst.span == ir.none or inst.span >= p.spans.len) return "bad result stream success";
             } else if (!s.flows(inst.b, item)) return "bad result success";
@@ -1258,10 +1257,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (s.table().desc(ty) != .stream or !s.is(inst.b, ty)) return "bad stream copy source";
         },
         .copy => {
-            const t = s.typeOf(inst.b) orelse return "bad copy source";
-            if (t == .unit) {
-                if (!s.is(inst.a, .unit)) return "copy between different types";
-            } else if (s.typeOf(inst.a) == null or !s.flows(inst.b, s.typeOf(inst.a).?)) return "copy between different types";
+            const t = s.typeOf(inst.a) orelse return "bad copy destination";
+            if (!s.flows(inst.b, t)) return "copy between different types";
         },
         .record_view => {
             const source = s.typeOf(inst.b) orelse return "bad record view source";
@@ -1274,7 +1271,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         },
         .store_global => {
             if (pure) return "a pure function writes a global";
-            if (inst.a >= p.global_types.len or !(p.global_types[inst.a] == .unit and s.is(inst.b, .unit)) and !s.flows(inst.b, p.global_types[inst.a])) return "bad store_global";
+            if (inst.a >= p.global_types.len or !s.flows(inst.b, p.global_types[inst.a])) return "bad store_global";
             if (!captured(p, f, inst.a)) return "a function accesses a global it does not capture";
         },
         .add, .sub, .mul, .div, .rem => {

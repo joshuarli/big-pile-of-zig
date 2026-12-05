@@ -222,7 +222,7 @@ pub const Table = struct {
     fn descriptorUsesUnitData(self: Table, d: Desc) bool {
         return switch (d) {
             .nominal_record => |nominal_type| self.containsUnitData(nominal_type.base),
-            .list, .nonempty, .optional => |child| child == .unit or self.containsUnitData(child),
+            .list, .nonempty, .optional => |child| self.containsUnitData(child),
             .result => |child| self.containsUnitData(child),
             .typed_result => |pair| self.containsUnitData(pair.item),
             .map => |pair| pair.key == .unit or pair.value == .unit or self.containsUnitData(pair.key) or self.containsUnitData(pair.value),
@@ -617,12 +617,12 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .failure => {},
-                .list, .nonempty => |t| if (!earlier(t, i) or t == .unit or (self.isOpaqueReference(t) and self.desc(t) != .callable)) return "a list of an invalid item type",
+                .list, .nonempty => |t| if (!earlier(t, i) or (self.isOpaqueReference(t) and self.desc(t) != .callable)) return "a list of an invalid item type",
                 .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
                 .optional => |t| {
-                    if (!earlier(t, i) or t == .unit or t == .null) return "an optional of an invalid type";
+                    if (!earlier(t, i) or t == .null) return "an optional of an invalid type";
                     if (self.descs[@intFromEnum(t)] == .module_handle or self.descs[@intFromEnum(t)] == .loaded_module) return "an optional module handle";
                     if (self.descs[@intFromEnum(t)] == .function_ref) return "an optional function reference";
                 },

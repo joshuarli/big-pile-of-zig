@@ -271,18 +271,18 @@ pub const Solver = struct {
         return resolved;
     }
 
-    pub fn needsUnitData(self: *const Solver, t: Type, variables: []const Type, replacements: []const Type, value_position: bool) bool {
-        return self.needsUnitDataAt(t, variables, replacements, value_position, 0);
+    pub fn needsUnitData(self: *const Solver, t: Type, variables: []const Type, replacements: []const Type) bool {
+        return self.needsUnitDataAt(t, variables, replacements, false, 0);
     }
 
-    fn needsUnitDataAt(self: *const Solver, t: Type, variables: []const Type, replacements: []const Type, value_position: bool, depth: usize) bool {
+    fn needsUnitDataAt(self: *const Solver, t: Type, variables: []const Type, replacements: []const Type, contained: bool, depth: usize) bool {
         if (!self.withinDepth(depth)) return false;
         const resolved = self.mapped(t, variables, replacements);
-        if (resolved == .unit) return value_position;
+        if (resolved == .unit) return contained;
         if (variables.len == 0 and !self.table.isOpen(resolved)) return self.table.containsUnitData(resolved);
         return switch (self.table.desc(resolved)) {
-            .list, .nonempty, .set, .optional => |inner| self.needsUnitDataAt(inner, variables, replacements, true, depth + 1),
-            .result => |inner| self.needsUnitDataAt(inner, variables, replacements, false, depth + 1),
+            .list, .nonempty, .optional, .result => |inner| self.needsUnitDataAt(inner, variables, replacements, false, depth + 1),
+            .set => |inner| self.needsUnitDataAt(inner, variables, replacements, true, depth + 1),
             .typed_result => |r| self.needsUnitDataAt(r.item, variables, replacements, false, depth + 1),
             .map => |m| self.needsUnitDataAt(m.key, variables, replacements, true, depth + 1) or self.needsUnitDataAt(m.value, variables, replacements, true, depth + 1),
             .record => |fields| for (fields) |field| {
