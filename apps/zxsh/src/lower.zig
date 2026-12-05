@@ -5669,6 +5669,13 @@ const Lowerer = struct {
         return self.ifValueIn(s, null);
     }
 
+    /// Whether the checker typed `s` as a value `if`; an `else if` whose
+    /// branches all leave is lowered as a statement.
+    fn isValueIf(self: *const Lowerer, s: *const ast.Stmt) bool {
+        if (self.instance) |instance| if (instance.value_ifs.contains(s)) return true;
+        return self.facts.value_ifs.contains(s);
+    }
+
     /// Lowers a value `if`. With `tail`, the `if` is in a function's tail and
     /// each branch returns its value from inside its own scope, as Rust XSH
     /// does, so an `Err` leaves that scope with an error and runs its
@@ -5998,7 +6005,9 @@ const Lowerer = struct {
             } else {
                 try self.copyIfValue(dst, try self.blockValue(b), b.span);
             },
-            .@"if" => |nested| if (tail) |chain| {
+            .@"if" => |nested| if (!self.isValueIf(nested)) {
+                try self.stmt(nested);
+            } else if (tail) |chain| {
                 _ = try self.ifValueIn(nested, .{ .outer = chain, .span = nested.span });
             } else try self.copyIfValue(dst, try self.ifValue(nested), nested.span),
         }
