@@ -599,7 +599,7 @@ const StoreRequirement = struct {
     when_present: ?Type = null,
 };
 
-const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, inferred_record_store };
+const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, grouped_block_tail, inferred_record_store };
 
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
 const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest, subject_on_left: bool };
@@ -8300,7 +8300,7 @@ const Checker = struct {
             self.facts.types[expression.id] = ty;
             return ty;
         }
-        if (success) |item| return self.checkResultCompletionArm(expression, expected.?, item);
+        if (success) |item| return self.checkResultCompletionArm(expression, expected.?, item, .branch_value);
         if (expected) |want| return self.checkArgType(expression, want, .branch_value);
         return self.checkExpr(expression);
     }
@@ -16367,24 +16367,28 @@ const Checker = struct {
             return if (expected != null) .poison else .unit;
         }
         const expression = tail.kind.expr;
+        const grouped_name = expression.kind == .paren and expression.kind.paren.kind == .name;
         if (expected) |want| {
+            const site: ArgumentSite = if (grouped_name) .grouped_block_tail else .branch_value;
             if (position == .proc_completion) {
                 const item: ?Type = switch (self.facts.table.desc(want)) {
                     .result => |result| result,
                     .typed_result => |result| result.item,
                     else => null,
                 };
-                if (item) |success| return self.checkResultCompletionArm(expression, want, success);
+                if (item) |success| return self.checkResultCompletionArm(expression, want, success, site);
             }
-            _ = try self.checkArgType(expression, want, .branch_value);
+            _ = try self.checkArgType(expression, want, site);
             return want;
         }
-        if (expression.kind == .paren and expression.kind.paren.kind == .name) return self.checkOperand(expression);
+        if (grouped_name) return self.checkOperand(expression);
         return self.checkValueExpression(expression, position);
     }
 
-    fn checkResultCompletionArm(self: *Checker, expression: *const ast.Expr, result: Type, item: Type) error{OutOfMemory}!Type {
-        const actual = if (contextualResultConstructor(expression))
+    fn checkResultCompletionArm(self: *Checker, expression: *const ast.Expr, result: Type, item: Type, site: ArgumentSite) error{OutOfMemory}!Type {
+        const actual = if (site == .grouped_block_tail)
+            try self.checkOperand(expression)
+        else if (contextualResultConstructor(expression))
             try self.checkExprExpected(expression, result)
         else switch (expression.kind) {
             .list, .record, .map, .variant, .variant_payload => try self.checkArgType(expression, item, .result_constructor),
@@ -19142,7 +19146,7 @@ const Checker = struct {
 
     fn recordNullableArgument(self: *Checker, arg: *const ast.Expr, want: Type, actual: Type, site: ArgumentSite) error{OutOfMemory}!bool {
         if (!self.facts.table.view().isOptional(want)) return false;
-        if (site == .branch_value) {
+        if (site == .branch_value or site == .grouped_block_tail) {
             const scope = self.scoped_null_guard orelse return false;
             if (!scope.subject_on_left or self.solver.resolve(scope.source) != self.solver.resolve(actual)) return false;
             return self.recordNullableStore(.{ .destination = want, .value = actual, .span = arg.span, .kind = .nullable_branch });
@@ -19272,7 +19276,8 @@ const Checker = struct {
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);
         const closed_callable = view.desc(view.present(want)) == .callable;
         if (site == .parameter and view.desc(self.solver.resolve(want)) == .variable) try self.allowDeclarationValue(arg);
-        const actual = try self.checkExprExpected(arg, if (context or call_result or checked_handle or closed_callable or want == .pure_handle) want else null);
+        const expected = if (context or call_result or checked_handle or closed_callable or want == .pure_handle) want else null;
+        const actual = if (site == .grouped_block_tail) try self.checkOperandExpected(arg, expected) else try self.checkExprExpected(arg, expected);
         if (site == .parameter and self.facts.table.isOpen(want)) {
             const current = self.facts.table.view();
             if (current.isOptional(want)) {
@@ -19289,7 +19294,7 @@ const Checker = struct {
             }
             if (self.facts.table.view().isOptional(want) and self.facts.table.isOpen(actual)) {
                 if (!try self.recordNullableArgument(arg, want, actual, site)) {
-                    try self.unsupported(arg.span, if (site == .branch_value) "an inferred value in a nullable branch" else "an open argument to a nullable parameter");
+                    try self.unsupported(arg.span, if (site == .branch_value or site == .grouped_block_tail) "an inferred value in a nullable branch" else "an open argument to a nullable parameter");
                 }
                 return actual;
             }

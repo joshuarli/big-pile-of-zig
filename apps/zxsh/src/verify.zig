@@ -400,8 +400,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
             .branch, .stream_default => blk: { targets[0] = inst.b; targets[1] = inst.c; break :blk 2; },
             .defer_register => blk: { targets[0] = at + 1; targets[1] = inst.a; break :blk 2; },
             .recovery_begin => blk: { targets[0] = at + 1; targets[1] = inst.b; break :blk 2; },
-            .assert_capture => if (inst.d == ir.retry_propagation) 0 else blk: { targets[0] = at + 1; break :blk 1; },
-            .ret, .exit, .halt, .assert, .match_no_arm, .test_stop, .defer_end => 0,
+            .ret, .exit, .halt, .assert, .assert_capture, .match_no_arm, .test_stop, .defer_end => 0,
             else => blk: { targets[0] = at + 1; break :blk 1; },
         };
         for (targets[0..count]) |target| {
@@ -2503,8 +2502,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
                 successors[1] = inst.b;
                 count = 2;
             },
-            .assert_capture => if (inst.d != ir.retry_propagation) { successors[0] = at + 1; count = 1; },
-            .ret, .exit, .halt, .assert, .match_no_arm, .test_stop, .defer_end => {},
+            .ret, .exit, .halt, .assert, .assert_capture, .match_no_arm, .test_stop, .defer_end => {},
             else => {
                 successors[0] = at + 1;
                 count = 1;

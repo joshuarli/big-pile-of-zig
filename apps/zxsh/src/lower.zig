@@ -334,7 +334,6 @@ const Lowerer = struct {
         result: u32,
         outer: ?*Recovery,
         retry: bool = false,
-        exits: std.ArrayList(u32) = .empty,
         returns: std.ArrayList(u32) = .empty,
         return_flag: u32 = ir.none,
         return_value: u32 = ir.none,
@@ -3146,10 +3145,6 @@ const Lowerer = struct {
     fn emitAssertion(self: *Lowerer, info: u32, at: Span) Error!void {
         if (self.recovery) |recovery| {
             try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .d = if (recovery.retry) ir.retry_propagation else ir.none, .c = @intFromEnum(self.facts.assertion_error.?), .span = try self.span(at) });
-            if (recovery.retry) return;
-            for (recovery.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
-            try recovery.exits.append(self.arena, self.here());
-            try self.emit(.{ .op = .jump });
         } else try self.emit(.{ .op = .assert, .b = info, .span = try self.span(at) });
     }
 
@@ -4995,7 +4990,7 @@ const Lowerer = struct {
                 self.recovery = &recovery;
                 defer self.recovery = outer;
                 const recovery_start = self.here();
-                try self.emit(.{ .op = .recovery_begin, .a = result });
+                try self.emit(.{ .op = .recovery_begin, .a = result, .span = try self.span(self.statement_span orelse e.span) });
                 const result_type = self.facts.table.desc(self.typeOf(e));
                 var value = if (self.facts.guarded_recoveries.get(e.id)) |selection| value: {
                     const field = selection.kind.field;
@@ -5014,7 +5009,6 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .result_ok, .a = result, .b = value });
                 const end = self.here();
                 self.body.items[recovery_start].b = end;
-                for (recovery.exits.items) |exit| self.patchTarget(exit, end);
                 try self.emit(.{ .op = .recovery_end });
                 return result;
             },

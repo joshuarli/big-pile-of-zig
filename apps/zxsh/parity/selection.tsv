@@ -3038,3 +3038,6 @@ local/bpoz199-later-variant-family-left	local:cases/bpoz199/later-variant-family
 local/bpoz199-later-variant-family-invalid	local:cases/bpoz199/later-variant-family-invalid.xsh	[]
 local/bpoz199-later-variant-family-wrong-family	local:cases/bpoz199/later-variant-family-wrong-family.xsh	[]
 local/bpoz199-later-variant-family-overlap	local:cases/bpoz199/later-variant-family-overlap.xsh	[]
+local/bpoz199-paren-block-cleanup-primary	local:cases/bpoz199/paren-block-cleanup-primary.xsh	[]
+local/bpoz199-paren-block-cleanup-in-proc	local:cases/bpoz199/paren-block-cleanup-in-proc.xsh	[]
+local/bpoz199-paren-block-tail-list	local:cases/bpoz199/paren-block-tail-list.xsh	[]
