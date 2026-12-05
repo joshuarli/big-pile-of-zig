@@ -8154,15 +8154,34 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\  assert status.exit_code()? == 0
         \\  assert out.read_text()? == "kept\n"
         \\}
+        \\test replacement { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let launcher = fp"{dir}/launcher.xsh"
+        \\  let leaf = fp"{dir}/leaf.xsh"
+        \\  launcher.write(r"""
+        \\let shell = applet.current_exe()?
+        \\let environment: Map[Str, Bytes] = {ZXSH_TEST_PREPARATION_OBSERVATION: b"replacement"}
+        \\unix.exec_env(process.command_argv(shell, [shell, p"leaf.xsh"]), environment)
+        \\""")
+        \\  leaf.write("let name = system.uname()\n")
+        \\  let quiet = process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, launcher], dir, {}, b"", p"/dev/null", p"/dev/null")
+        \\  assert process.run(quiet)?.exit_code()? == 2
+        \\  leaf.write("print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n")
+        \\  let out = fp"{dir}/out"
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, launcher], dir, {}, b"", out))?
+        \\  assert status.exit_code()? == 2
+        \\  assert out.read_text()? == "replacement\n"
+        \\}
         \\
     ;
     var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
     const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
-    try testing.expectEqual(@as(usize, 8), outcomes.len);
+    try testing.expectEqual(@as(usize, 9), outcomes.len);
     for (outcomes) |outcome| try testing.expect(outcome == .passed);
-    try testing.expectEqual(@as(usize, 2), records.items.len);
+    try testing.expectEqual(@as(usize, 3), records.items.len);
     try testing.expect(records.items[0].preparation_refused);
     try testing.expect(records.items[1].preparation_refused);
+    try testing.expect(records.items[2].preparation_refused);
     try testing.expectEqual(@as(i64, 2), records.items[0].status);
 }
 

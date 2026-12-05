@@ -78,7 +78,7 @@ pub fn main(init: std.process.Init) !u8 {
         if (flags < 0 or flags & nonblocking == 0) break :observation null;
         const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
         const info = file.stat(io) catch break :observation null;
-        if (info.kind != .file or info.size > 65536 + zxsh.eval.preparation_observation_prefix.len) break :observation null;
+        if (info.kind != .file or info.size > zxsh.eval.preparation_observation_prefix.len + 1 + zxsh.eval.preparation_observation_env_limit) break :observation null;
         const saved = try arena.alloc(u8, @intCast(info.size));
         const size = file.readPositionalAll(io, saved, 0) catch break :observation null;
         if (size != saved.len or !std.mem.startsWith(u8, saved, zxsh.eval.preparation_observation_prefix)) break :observation null;
