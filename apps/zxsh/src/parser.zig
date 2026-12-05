@@ -2078,13 +2078,15 @@ const Parser = struct {
         return self.newStmt(start.join(end), .{ .@"if" = .{ .cond = cond, .then = then, .otherwise = otherwise } });
     }
 
-    fn parsePatternBranch(self: *Parser, start: Span, kind: enum { conditional, loop, guard }) Error!*ast.Stmt {
+    const PatternBranch = enum { conditional, value, loop, guard };
+
+    fn parsePatternBranch(self: *Parser, start: Span, kind: PatternBranch) Error!*ast.Stmt {
         const let_span = self.tok.span;
         self.advance();
         if (kind != .guard and (self.isIdent("is") or self.tok.tag == .lparen or (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
             var probe = self.lex;
             break :blk probe.next().tag == .lparen;
-        }))) return self.parseScalarPatternBranch(start, kind == .loop);
+        }))) return self.parseScalarPatternBranch(start, kind);
         var name_span: Span = undefined;
         var binding_fields: ?[]const ast.BindingField = null;
         const pattern: ast.IfPattern = if (self.tok.tag == .lbracket) blk: {
@@ -2097,7 +2099,7 @@ const Parser = struct {
                 var probe = self.lex;
                 const open = probe.next();
                 const first = probe.next();
-                if (kind == .conditional and open.tag == .lparen and first.tag == .dot and probe.next().tag == .ident and probe.next().tag == .lbrace) {
+                if ((kind == .conditional or kind == .value) and open.tag == .lparen and first.tag == .dot and probe.next().tag == .ident and probe.next().tag == .lbrace) {
                     self.advance();
                     self.advance();
                     self.advance();
@@ -2193,7 +2195,7 @@ const Parser = struct {
         } });
     }
 
-    fn parseScalarPatternBranch(self: *Parser, start: Span, loop: bool) Error!*ast.Stmt {
+    fn parseScalarPatternBranch(self: *Parser, start: Span, kind: PatternBranch) Error!*ast.Stmt {
         var patterns: std.ArrayList(*ast.Expr) = .empty;
         var field_patterns: std.ArrayList(?[]const ast.BindingField) = .empty;
         var facet: ?Span = null;
@@ -2232,7 +2234,7 @@ const Parser = struct {
         const subject = try self.parseExpr();
         self.field_before_block = saved;
         const matched = try self.parseBlock();
-        const fallback = if (loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (self.isIdent("else")) blk: {
+        const fallback = if (kind == .loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (self.isIdent("else")) blk: {
             self.advance();
             break :blk try self.parseBlock();
         } else blk: {
@@ -2241,6 +2243,7 @@ const Parser = struct {
             break :blk empty;
         };
         const values = try patterns.toOwnedSlice(self.arena);
+            if (kind == .value) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
         if (values.len > 1) if (field_patterns.items[0]) |first| {
             for (field_patterns.items[1..]) |maybe_fields| {
                 const fields = maybe_fields orelse return self.unsupported(start, "alternative error field patterns");
@@ -5297,8 +5300,8 @@ const Parser = struct {
         self.bracket_depth = 0;
         defer self.bracket_depth = saved;
         if (self.isIdent("let")) {
-            const branch = try self.parsePatternBranch(start, .conditional);
-            if (branch.kind != .if_let) return self.unsupported(branch.span, "this pattern condition expression");
+            const branch = try self.parsePatternBranch(start, .value);
+            if (branch.kind == .expr) return branch.kind.expr;
             if (branch.kind.if_let.otherwise == null) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
             return self.newExpr(branch.span, .{ .if_let_expr = branch });
         }
