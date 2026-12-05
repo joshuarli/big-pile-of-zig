@@ -5050,7 +5050,7 @@ const Lowerer = struct {
             },
             .spawn => |spawned| {
                 const operands = switch (spawned) {
-                    .command => |cmd| try self.commandOperands(cmd),
+                    .run => |segments| try self.commandOperands(segments[0].command),
                     .plan => |plan| try self.list(&.{try self.expr(plan)}),
                 };
                 const dst = try self.temp(self.typeOf(e));

@@ -11577,11 +11577,20 @@ const Checker = struct {
             },
             .spawn => |spawned| {
                 switch (spawned) {
-                    .command => |command| {
+                    .run => |segments| {
                         const saved = self.command_spawned;
                         self.command_spawned = true;
                         defer self.command_spawned = saved;
-                        try self.checkCommand(e.span, command, .statement);
+                        for (segments) |segment| try self.checkCommand(e.span, segment.command, .statement);
+                        const first = segments[0];
+                        if (segments.len != 1) {
+                            const message = "`spawn run` requires exactly one run segment";
+                            try self.err("check.spawn-run-shape", message, first.span.join(segments[segments.len - 1].span), message);
+                        }
+                        if (first.kind == .other) {
+                            const message = "`spawn run` supports only `run` and `run.status` forms";
+                            try self.err("check.spawn-run-kind", message, first.span, message);
+                        }
                     },
                     .plan => |plan| {
                         try self.checkArgAs(plan, .command);

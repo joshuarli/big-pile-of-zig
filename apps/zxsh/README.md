@@ -1073,7 +1073,8 @@ A proc exported from the entry module requires parameter annotations.
   with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
   `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
   unsupported. Command pipelines and descriptor redirections are unsupported.
-- `spawn run` and `spawn plan` return `Result[ProcessHandle]`. A plan built
+- `spawn run`, `spawn run.status`, and `spawn plan` return `Result[ProcessHandle]`.
+  A spawned run accepts one command segment. A plan built
   by `process.command_argv` keeps its working directory, environment and
   deadline. `wait handle` consumes a live handle and returns its `Status` in
   a `Result`, including a nonzero exit status. `wait handles` consumes a list
