@@ -58,8 +58,8 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
         if (!ir.isTerminator(p.code[f.code.end() - 1].op)) {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
-        for (p.code[f.code.start..f.code.end()], 0..) |inst, ii| {
-            if (try checkInst(gpa, p, f, inst, typed_errors, module_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
+        for (0..f.code.len) |ii| {
+            if (try checkInst(gpa, p, f, ii, typed_errors, module_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
         }
         if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (deferTemporaryUse(p, f)) |at| return fail(index, at, "defer temporary used outside its action");
@@ -731,7 +731,8 @@ fn checkRetryFailure(slots: Slots, source: ir.Type, destination: u32) ?[]const u
     };
 }
 
-fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const bool, module_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
+fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, module_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
+    const inst = p.code[f.code.start + offset];
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
     if (f.worker_slots != null and ir.escapesWorker(inst)) return "a worker propagates control out of its callback";
@@ -1138,7 +1139,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 return null;
             }
             if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";
-            if (inst.d == ir.none and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
+            if (inst.d == ir.none and s.table().desc(enclosing_return) == .typed_result) {
+                const in_action = for (p.code[f.code.start..f.code.start + offset]) |registration| {
+                    if (registration.op == .defer_register and offset >= registration.a and offset < registration.b) break true;
+                } else false;
+                if (!in_action) return "untyped error cannot propagate to a typed return";
+            }
             if (f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
             if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
