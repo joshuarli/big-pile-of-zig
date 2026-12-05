@@ -662,6 +662,7 @@ pub const Stmt = struct {
             value: *Expr,
         },
         assign: struct { name: []const u8, name_span: Span, target: ?*Expr = null, op: AssignOp, value: *Expr },
+        env_assign: struct { name: []const u8, op: AssignOp, value: *Expr },
         expr: *Expr,
         command: Command,
         deferred: struct { body: *Block, on_error: bool },
