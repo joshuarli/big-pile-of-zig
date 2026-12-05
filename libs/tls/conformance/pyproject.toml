@@ -9,6 +9,9 @@ dependencies = [
   "tlslite-ng @ git+https://github.com/tlsfuzzer/tlslite-ng.git@02d1506badb16473faf50ebc3a413c6d789fe31f",
 ]
 
+[tool.uv]
+environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
+
 [dependency-groups]
 dev = [
   "ruff>=0.15.16",
