@@ -3033,3 +3033,8 @@ local/bpoz199-inferred-pure-annotated	local:cases/bpoz199/inferred-pure-annotate
 local/bpoz199-inferred-pure-mismatch	local:cases/bpoz199/inferred-pure-mismatch.xsh	[]
 local/bpoz199-inferred-pure-same-family	local:cases/bpoz199/inferred-pure-same-family.xsh	[]
 local/bpoz199-inferred-pure-ordinary	local:cases/bpoz199/inferred-pure-ordinary.xsh	[]
+local/bpoz199-later-variant-family	local:cases/bpoz199/later-variant-family.xsh	[]
+local/bpoz199-later-variant-family-left	local:cases/bpoz199/later-variant-family-left.xsh	[]
+local/bpoz199-later-variant-family-invalid	local:cases/bpoz199/later-variant-family-invalid.xsh	[]
+local/bpoz199-later-variant-family-wrong-family	local:cases/bpoz199/later-variant-family-wrong-family.xsh	[]
+local/bpoz199-later-variant-family-overlap	local:cases/bpoz199/later-variant-family-overlap.xsh	[]

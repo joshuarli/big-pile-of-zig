@@ -359,6 +359,15 @@ const CallbackEffectApplication = struct {
 const GuardRequirement = struct { source: Type, present: Type, absent: Type };
 const GuardedRequirement = struct { kind: enum { operator, projection, guard, call }, index: usize, source: Type, present: bool };
 
+const TargetVariantComparison = struct {
+    variant: *const ast.Expr,
+    subject: Type,
+    result: Type,
+    variant_on_left: bool = false,
+    constraining_call: ?Span = null,
+    application_error: ?[]const u8 = null,
+};
+
 pub const FuncInfo = struct {
     decl: *const ast.Func,
     module: u32,
@@ -399,6 +408,7 @@ pub const FuncInfo = struct {
     self_calls: std.ArrayList(u32) = .empty,
     recursive_result_subjects: std.ArrayList(Span) = .empty,
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
+    target_variant_comparisons: std.ArrayList(TargetVariantComparison) = .empty,
     empty_return_item: ?Type = null,
     empty_return_map: ?Type = null,
     dynamic_push_items: std.ArrayList(Type) = .empty,
@@ -5651,6 +5661,7 @@ const Checker = struct {
                 _ = try self.resolveProjection(requirement, receiver, field_types.field_type, .{ .declaration = requirement.span });
             }
         }
+        try self.closeTargetVariantComparisons(info);
         try self.checkEmptyCollectionInitializers(info, projections.items);
         if (try self.checkUndeterminedRecordOverrides(info)) return;
         const scheme = self.solver.generalize(info.params, info.stream_item orelse info.ret, projections.items) catch |failure| switch (failure) {
@@ -10312,28 +10323,26 @@ const Checker = struct {
             .uint => return .uint,
             .duration => return .duration,
             .regex => return .regex,
-            .variant => |name| {
-                const expected = self.variant_expected;
+            .variant => {
+                const expected = self.variant_expected orelse result_expected;
                 self.variant_expected = null;
-                if (expected) |want| {
-                    const actual = self.facts.table.view().present(want);
-                    const desc = self.facts.table.desc(actual);
-                    if (desc == .enumeration) {
-                        for (desc.enumeration.variants) |variant| if (std.mem.eql(u8, name, variant)) return actual;
-                        var note: std.Io.Writer.Allocating = .init(self.diags.arena);
-                        note.writer.writeAll("its variants are ") catch return error.OutOfMemory;
-                        for (desc.enumeration.variants, 0..) |variant, i| {
-                            if (i != 0) note.writer.writeAll(", ") catch return error.OutOfMemory;
-                            note.writer.print("`{s}`", .{variant}) catch return error.OutOfMemory;
+                if (expected) |subject| {
+                    if (result_expected != null and self.facts.table.desc(subject) == .variable) {
+                        if (self.ctx.func) |function| {
+                            const info = &self.facts.funcs[function];
+                            if (info.signature == .active) {
+                                const result = if (self.hasVisibleNullaryVariant(e.kind.variant)) try self.solver.fresh(e.span) else invalid: {
+                                    const message = try self.diags.fmt("`.{s}` needs an expected type that is already known", .{e.kind.variant});
+                                    try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = "annotate the binding or qualify the variant" });
+                                    break :invalid .poison;
+                                };
+                                try info.target_variant_comparisons.append(self.arena, .{ .variant = e, .subject = subject, .result = result });
+                                return result;
+                            }
                         }
-                        const message = try self.diags.fmt("`{s}` has no variant `{s}`", .{ desc.enumeration.name, name });
-                        try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = note.written() });
-                        return .poison;
                     }
                 }
-                const message = try self.diags.fmt("`.{s}` has no expected enum or error family type to select a variant from", .{name});
-                try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = "give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block" });
-                return .poison;
+                return self.targetVariantType(e, expected);
             },
             .variant_payload => |payload| {
                 const expected = self.variant_expected;
@@ -16885,6 +16894,80 @@ const Checker = struct {
         try self.err("check.set-operator", message, at, message);
     }
 
+    fn targetVariantType(self: *Checker, e: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
+        const name = e.kind.variant;
+        if (expected) |want| {
+            const actual = self.facts.table.view().present(want);
+            const desc = self.facts.table.desc(actual);
+            if (desc == .enumeration) {
+                for (desc.enumeration.variants) |variant| if (std.mem.eql(u8, name, variant)) return actual;
+                var note: std.Io.Writer.Allocating = .init(self.diags.arena);
+                note.writer.writeAll("its variants are ") catch return error.OutOfMemory;
+                for (desc.enumeration.variants, 0..) |variant, i| {
+                    if (i != 0) note.writer.writeAll(", ") catch return error.OutOfMemory;
+                    note.writer.print("`{s}`", .{variant}) catch return error.OutOfMemory;
+                }
+                const message = try self.diags.fmt("`{s}` has no variant `{s}`", .{ desc.enumeration.name, name });
+                try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = note.written() });
+                return .poison;
+            }
+        }
+        const message = try self.diags.fmt("`.{s}` has no expected enum or error family type to select a variant from", .{name});
+        try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = "give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block" });
+        return .poison;
+    }
+
+    fn hasVisibleNullaryVariant(self: *const Checker, name: []const u8) bool {
+        for (self.type_decls.items) |declaration| {
+            const syntax = declaration.stmt.kind.type_decl.value;
+            const variants = syntax.variants orelse continue;
+            const index = for (variants, 0..) |variant, index| {
+                if (std.mem.eql(u8, variant, name)) break index;
+            } else continue;
+            if (syntax.variant_payloads) |payloads| if (payloads[index].len != 0) continue;
+            if (declaration.module == self.module) return true;
+            if (declaration.exported) for (self.scopes.items[0].items) |binding| {
+                if (binding.ref == .module and binding.ref.module == declaration.module) return true;
+            };
+        }
+        return false;
+    }
+
+    fn closeTargetVariantComparisons(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
+        for (info.target_variant_comparisons.items) |*comparison| {
+            const subject = try self.solver.substitute(comparison.subject, &.{}, &.{});
+            if (self.facts.table.isOpen(subject)) {
+                if (comparison.result != .poison) _ = try self.targetVariantType(comparison.variant, null);
+                continue;
+            }
+            if (subject == .poison) continue;
+            const family = self.facts.table.view().present(subject);
+            const desc = self.facts.table.desc(family);
+            const name = comparison.variant.kind.variant;
+            if (comparison.result != .poison and desc == .enumeration) {
+                const enumeration = desc.enumeration;
+                for (enumeration.variants, 0..) |variant, index| {
+                    if (!std.mem.eql(u8, variant, name)) continue;
+                    if (enumeration.payloads) |payloads| if (payloads[index].len != 0) break;
+                    try self.unifyTypes(comparison.result, family, comparison.variant.span);
+                    break;
+                }
+                if (self.solver.resolve(comparison.result) == family) continue;
+            }
+            const type_name = try self.typeName(subject);
+            const application_code, const message = if (comparison.result == .poison)
+                .{ "check.type-mismatch", try self.diags.fmt("callable application requirement failed: equality is not defined for {s} and {s}", .{
+                    if (comparison.variant_on_left) "<invalid>" else type_name,
+                    if (comparison.variant_on_left) type_name else "<invalid>",
+                }) }
+            else
+                .{ "check.inferred-variant", try self.diags.fmt("callable application requirement failed: {s} has no visible zero-field variant `{s}`", .{ type_name, name }) };
+            if (comparison.constraining_call) |call| try self.err(application_code, message, call, message);
+            try self.err("check.callable-mismatch", message, info.decl.body.span, message);
+            comparison.application_error = message;
+        }
+    }
+
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
         if (b.op == .fallback and b.rhs.kind == .block and b.rhs.kind.block.fallback_handler) return self.transferFallbackType(b.lhs, b.rhs);
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
@@ -16923,14 +17006,17 @@ const Checker = struct {
             try self.checkOperand(b.rhs)
         else
             null;
-        if (b.lhs.kind == .variant) if (right_first) |ty| {
-            self.variant_expected = ty;
-        };
         const set_expected = if ((b.op.isSetSymbol() or b.op == .sub) and self.setContext(result_expected) != null) result_expected else null;
         const left_expected = if (right_first) |ty|
-            if ((freshTextErr(b.lhs) and self.isTextFailureResult(ty)) or (resultConstructor(b.lhs) and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result))) ty else null
+            if (b.lhs.kind == .variant or (freshTextErr(b.lhs) and self.isTextFailureResult(ty)) or (resultConstructor(b.lhs) and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result))) ty else null
         else set_expected;
         var lhs = try self.checkOperandExpected(b.lhs, left_expected);
+        if (equality and b.lhs.kind == .variant and self.ctx.func != null) {
+            const comparisons = self.facts.funcs[self.ctx.func.?].target_variant_comparisons.items;
+            if (comparisons.len != 0 and comparisons[comparisons.len - 1].variant == b.lhs) {
+                comparisons[comparisons.len - 1].variant_on_left = true;
+            }
+        }
         if (e.isEmptyListMembership() and !self.facts.table.isOpen(lhs)) {
             self.list_expected = try self.facts.table.list(self.arena, .any);
             _ = try self.checkOperand(b.rhs);
@@ -16944,7 +17030,7 @@ const Checker = struct {
             break :blk .{ .effects = info.effects, .sites = info.sites.items.len };
         } else null;
         if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = if (self.facts.table.desc(lhs) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(lhs)) else lhs;
-        if ((b.rhs.kind == .variant or b.rhs.kind == .variant_payload) and b.op.isEquality()) self.variant_expected = lhs;
+        if (equality and b.rhs.kind == .variant_payload and right_first == null) self.variant_expected = lhs;
         // The right operand of `and` runs only where the left held, and of
         // `or` only where it failed, so it sees those facts.
         var rhs = rhs: {
@@ -16994,7 +17080,9 @@ const Checker = struct {
             const nested_result: ?Type = if (b.op != .fallback or !resultConstructor(b.rhs)) null else if (self.facts.table.view().fallbackPayload(lhs)) |payload|
                 (if (self.facts.table.desc(payload) == .result or self.facts.table.desc(payload) == .typed_result) payload else null)
             else null;
-            const right_expected = if (nested_result) |payload| payload else if ((b.op.isSetSymbol() or b.op == .sub or (equality and setFromEmptyList(b.rhs))) and result == .set)
+            const right_expected = if (equality and b.rhs.kind == .variant)
+                lhs
+            else if (nested_result) |payload| payload else if ((b.op.isSetSymbol() or b.op == .sub or (equality and setFromEmptyList(b.rhs))) and result == .set)
                 lhs
             else if (equality and ((freshTextErr(b.rhs) and self.isTextFailureResult(lhs)) or
                 (result == .result and namedErrorConstructor(b.rhs)) or
@@ -19757,6 +19845,10 @@ const Checker = struct {
         }
         if (contract == null) try self.provideParameterContexts(index, args, named);
         var info = self.facts.funcs[index];
+        for (info.target_variant_comparisons.items) |comparison| if (comparison.application_error) |message| {
+            const code = if (comparison.result == .poison) "check.type-mismatch" else "check.inferred-variant";
+            try self.err(code, message, e.span, message);
+        };
         if (info.decl.kind == .stream) {
             if (self.ctx.kind == .pure) {
                 const message = "stream producer is not allowed in pure functions";
@@ -20124,6 +20216,7 @@ const Checker = struct {
         }
         if (literals != null) self.facts.generic_calls.getPtr(e.id).?.empty_literals = inferred_literals.empty.items;
         self.recordErrorProjectionAnchor(e.span, args, named);
+        self.recordTargetVariantAnchor(e.span, args, named);
         const result = try self.checkCallRequirements(e, info.ret, args, named);
         if (literals != null and (poisoned or result == .poison or self.diags.items.items.len != call_diagnostics_start)) {
             self.facts.generic_calls.getPtr(e.id).?.empty_literals = &.{};
@@ -20146,6 +20239,25 @@ const Checker = struct {
             }
             for (named) |argument| {
                 if (self.facts.types[unparen(argument.value).id] == receiver) requirement.error_anchor = span;
+            }
+        }
+    }
+
+    fn recordTargetVariantAnchor(self: *Checker, span: Span, args: []const *ast.Expr, named: []const ast.NamedArg) void {
+        const owner = self.ctx.func orelse return;
+        const info = &self.facts.funcs[owner];
+        if (info.signature != .active) return;
+        for (info.target_variant_comparisons.items) |*comparison| {
+            if (comparison.constraining_call != null) continue;
+            const receiver = for (info.projection_requirements.items) |requirement| {
+                if (requirement.types.field_type == comparison.subject) break requirement.types.receiver;
+            } else comparison.subject;
+            if (self.facts.table.isOpen(self.solver.resolve(receiver))) continue;
+            for (args) |argument| {
+                if (self.facts.types[unparen(argument).id] == receiver) comparison.constraining_call = span;
+            }
+            for (named) |argument| {
+                if (self.facts.types[unparen(argument.value).id] == receiver) comparison.constraining_call = span;
             }
         }
     }
