@@ -257,7 +257,7 @@ pub const Lexer = struct {
         var depth: u32 = 0;
         while (self.pos < self.limit) {
             const b = self.text[self.pos];
-            if (b == '\n' and !triple) return .invalid;
+            if (b == '\n' and !triple and depth == 0) return .invalid;
             if (depth == 0) {
                 if (b == '"') {
                     if (!triple or (self.peekByte(1) == '"' and self.peekByte(2) == '"')) {
@@ -284,13 +284,16 @@ pub const Lexer = struct {
             switch (b) {
                 '{' => depth += 1,
                 '}' => depth -= 1,
-                '#' => {
-                    while (self.pos < self.limit and self.text[self.pos] != '\n') self.pos += 1;
-                    continue;
-                },
                 '"' => {
+                    const quote = self.pos;
                     self.pos += 1;
-                    if (self.string(false) == .invalid) return .invalid;
+                    if (self.string(false) == .invalid) {
+                        if (!triple or std.mem.startsWith(u8, self.text[quote..self.limit], "\"\"\"")) {
+                            self.pos = quote + if (triple) @as(u32, 3) else 1;
+                            return .fstring;
+                        }
+                        return .invalid;
+                    }
                     continue;
                 },
                 else => {},

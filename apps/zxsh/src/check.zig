@@ -22865,6 +22865,7 @@ const Checker = struct {
             else => return self.ambiguousGrouping(e, position),
         };
         if (parensRequired(inner, position)) return;
+        if (e.span.start != 0 and self.source.text[e.span.start - 1] == '{' and self.source.text[inner.span.start] == '{') return;
         try self.diags.add(.{
             .phase = phase_grouping,
             .code = "check.redundant-parens",
