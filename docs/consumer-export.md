@@ -14,7 +14,8 @@ library under `zig-out/export/<name>/`. Each package contains:
 - production build inputs outside `src/`: `encoding/gen/`,
   `utf/build/pools.zig`, `tracy/vendor/tracy/`, `tls/include/`, the three
   `tls/integrations/*/src` trees, `compress/donor/aegis/src`,
-  `dirs/known-folders.zig`, `patch/aegis.zig`, `regex/deps/*/src`,
+  `dirs/known-folders.zig`, `patch/aegis.zig`, `posix-regex/include`,
+  `posix-regex/vendor/musl-regex`, `regex/deps/*/src`,
   `regex/donor/src` and `walk/include`,
 - its license, readme, and third-party notices, plus every donor license or
   notice under `donor/`, `deps/` and `tb-donor/` (at most two levels deep),
@@ -46,11 +47,10 @@ Every package used by M0–M4 except `process` already returned before resolving
 development dependencies; `process` was the exception and is fixed here.
 `net` keeps a non-lazy `testingx` manifest entry but resolves it only behind
 its development guard, which the M3 gate proves with `testingx` physically
-absent. Three libraries remain outside the exported gate closures and need
-their own build-script changes: `sys` resolves `testingx` unconditionally and
-names test files outside its package, `yaml` registers test files without a
-development guard, and `posix-regex` compiles C sources from outside its
-package root. No exported package's production module imports a development
+absent. Two libraries remain outside the exported gate closures and need
+their own build-script changes. `sys` resolves `testingx` unconditionally and
+names test files outside its package. `yaml` registers test files without a
+development guard. No exported package's production module imports a development
 package.
 
 48 packages are generated, including `vendor/zio` and `vendor/sqlite3`, about 54 MiB on disk on this

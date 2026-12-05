@@ -12,8 +12,11 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const datetime = @import("datetime");
 const json_codec = @import("json");
+const posix_regex = @import("posix-regex");
 const process = @import("process");
+const regex = @import("regex");
 const sqlite = @import("sqlite");
 const rootfs = @import("rootfs");
 const Root = rootfs.Root;
@@ -145,6 +148,7 @@ pub const Host = struct {
     environment: ?*Environment = null,
     source: Source,
     stdout_file: ?std.Io.File = null,
+    stderr_file: ?std.Io.File = null,
     stdin_closed: bool = false,
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
     preparation_observation: ?std.Io.File = null,
@@ -512,6 +516,7 @@ const RecordObj = struct {
     /// The type's fields, for reports; program data.
     names: []const ir.types.Field,
     owned_names: ?*RecordNames = null,
+    without_metadata: bool = false,
     values: []Slot,
 };
 
@@ -962,7 +967,16 @@ const StreamCursor = struct {
         },
         file_lines: *FileLines,
         process_lines: *ProcessLines,
+        directory: *DirectoryEntries,
+        directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
     },
+};
+
+const DirectoryEntries = struct {
+    handle: ?*std.c.DIR,
+    path: []u8,
+    fields: []const ir.types.Field,
+    stat: bool,
 };
 
 /// The child of a `run.stream --text` and the stdout it has not yet split
@@ -2029,6 +2043,12 @@ const Machine = struct {
                     self.heap.free(lines.name);
                     self.heap.destroy(lines);
                 },
+                .directory => |entries| {
+                    closeDirectory(stream);
+                    self.heap.free(entries.path);
+                    self.heap.destroy(entries);
+                },
+                .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
             }
             self.heap.destroy(stream);
         }
@@ -2375,6 +2395,7 @@ const Machine = struct {
 
     fn cloneRecord(self: *Machine, record: *const RecordObj) Error!*RecordObj {
         const copy = try self.newRecord(record.names, record.values);
+        copy.without_metadata = record.without_metadata;
         if (record.owned_names) |names| {
             names.refs += 1;
             copy.owned_names = names;
@@ -2455,7 +2476,7 @@ const Machine = struct {
                     for (values) |field| self.release(field);
                     self.heap.free(values);
                 }
-                copy.* = .{ .refs = 1, .names = record.names, .values = values };
+                copy.* = .{ .refs = 1, .names = record.names, .without_metadata = record.without_metadata, .values = values };
                 if (record.owned_names != null) {
                     const names = try self.heap.create(RecordNames);
                     errdefer self.heap.destroy(names);
@@ -2811,7 +2832,6 @@ const Machine = struct {
         if (op == .matches) {
             if (try @import("regex_literal.zig").matchesLegacy(self.heap, pattern, text)) |found| return .{ .boolean = found };
         }
-        const regex = @import("regex");
         var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
@@ -2834,6 +2854,54 @@ const Machine = struct {
             list.items.appendAssumeCapacity(value);
         };
         return .{ .list = list };
+    }
+
+    fn regexReplace(self: *Machine, pattern: []const u8, text: []const u8, replacement: []const u8, span: u32) (Error || error{Failed})!Slot {
+        var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
+        };
+        defer compiled.deinit();
+        var cache = try compiled.cache(self.heap);
+        defer cache.deinit();
+        const groups = try self.heap.alloc(?regex.Span, compiled.captureCount());
+        defer self.heap.free(groups);
+        var output: std.Io.Writer.Allocating = .init(self.heap);
+        defer output.deinit();
+        _ = compiled.replace(&cache, &output.writer, text, replacement, groups, null) catch |err| switch (err) {
+            error.WriteFailed => return error.OutOfMemory,
+            else => return self.propagate("RegexError", "regular expression input is too large", span),
+        };
+        return self.ownStr(try output.toOwnedSlice());
+    }
+
+    fn regexFindBytes(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const matches = posix_regex.find(scratch, args.get(0).?.str.bytes, args.get(1).?.bytes.bytes, .{
+            .extended = args.flag(2, false),
+            .ignore_case = args.flag(3, false),
+        }) catch |err| {
+            const message = switch (err) {
+                error.NulInPattern => "NUL in regular expression",
+                error.NulInInput => "POSIX regular expressions do not support NUL input on this platform",
+                error.UnsupportedWordBoundary => "GNU word-boundary regex escapes are unsupported by the POSIX byte matcher",
+                error.BadPattern => "Invalid regexp",
+                error.OffsetOutOfRange => "match offset outside input",
+                error.OutOfMemory => return error.OutOfMemory,
+            };
+            return self.failureValue(message, "regex-match", span);
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const list = items: {
+            const output = try self.newList(&.{}, matches.len);
+            errdefer self.release(.{ .list = output });
+            for (matches) |match| {
+                const values = [_]Slot{ .{ .int = @intCast(match.end) }, .{ .int = @intCast(match.start) } };
+                output.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &values) });
+            }
+            break :items output;
+        };
+        return self.successValue(.{ .list = list });
     }
 
     fn jsonFailureKind(problem: json_codec.Kind) []const u8 {
@@ -3986,6 +4054,53 @@ const Machine = struct {
         return self.successValue(.{ .bytes = value.str });
     }
 
+    fn bytesChunks(self: *Machine, bytes: []const u8, length: i64, span: u32) (Error || error{Failed})!Slot {
+        if (length <= 0) return self.fail(.{ .adapter_error = .{
+            .kind = "bytes-chunks",
+            .message = "chunk size must be positive",
+            .span = span,
+        } });
+        const size = std.math.cast(usize, length) orelse bytes.len;
+        const list = try self.newList(&.{}, 0);
+        errdefer self.release(.{ .list = list });
+        var start: usize = 0;
+        while (start < bytes.len) {
+            const end = start + @min(size, bytes.len - start);
+            const chunk = try self.ownStr(try self.heap.dupe(u8, bytes[start..end]));
+            errdefer self.release(chunk);
+            try list.items.append(self.heap, .{ .bytes = chunk.str });
+            start = end;
+        }
+        return .{ .list = list };
+    }
+
+    fn unpackFloat(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-unpack-float";
+        const Format = enum { binary16, bfloat16, binary32, binary64 };
+        const format = std.meta.stringToEnum(Format, args.get(2).?.str.bytes) orelse
+            return self.failureValue("format must be binary16, bfloat16, binary32, or binary64", kind, span);
+        const endian = std.meta.stringToEnum(std.builtin.Endian, args.get(3).?.str.bytes) orelse
+            return self.failureValue("endian must be little or big", kind, span);
+        const offset = args.int(1);
+        if (offset < 0) return self.failureValue("offset cannot be negative", kind, span);
+        const start = std.math.cast(usize, offset) orelse return self.failureValue("offset is outside byte data", kind, span);
+        const bytes = args.get(0).?.bytes.bytes;
+        const width: usize = switch (format) { .binary16, .bfloat16 => 2, .binary32 => 4, .binary64 => 8 };
+        if (start > bytes.len or width > bytes.len - start) return self.failureValue("requested float extends past end of byte data", kind, span);
+        const value: f64 = switch (format) {
+            .binary16 => @floatCast(@as(f16, @bitCast(std.mem.readInt(u16, bytes[start..][0..2], endian)))),
+            .bfloat16 => @floatCast(@as(f32, @bitCast(@as(u32, std.mem.readInt(u16, bytes[start..][0..2], endian)) << 16))),
+            .binary32 => @floatCast(@as(f32, @bitCast(std.mem.readInt(u32, bytes[start..][0..4], endian)))),
+            .binary64 => @bitCast(std.mem.readInt(u64, bytes[start..][0..8], endian)),
+        };
+        return self.successValue(.{ .float = value });
+    }
+
+    fn floatToInt(self: *Machine, value: f64, span: u32) Error!Slot {
+        if (value >= -0x1p63 and value < 0x1p63) return self.successValue(.{ .int = @intFromFloat(value) });
+        return self.failureValue("Float value cannot be represented as Int", "float-conversion", span);
+    }
+
     fn hostUnit(self: *Machine, code: std.posix.E, kind: []const u8, shown: ?[]const u8, span: u32) Error!Slot {
         if (code != .SUCCESS) return self.hostFailure(kind, shown, code, span);
         return self.successValue(.unit);
@@ -4039,6 +4154,96 @@ const Machine = struct {
         if (fd < 0 or fd > std.math.maxInt(c_int)) return .{ .failure = try self.failureValue(range_message, range_kind, span) };
         if (fd == 0 and self.host.stdin_closed) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
         return .{ .fd = @intCast(fd) };
+    }
+
+    fn flushStderr(self: *Machine, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = "io-flush-stderr";
+        const file = self.host.stderr_file orelse return self.successValue(.unit);
+        const writer = self.host.err;
+        var remaining = writer.buffered();
+        defer _ = writer.consumeAll();
+        while (remaining.len != 0) {
+            try self.checkInputWait();
+            const count = std.c.write(file.handle, remaining.ptr, remaining.len);
+            switch (std.c.errno(count)) {
+                .SUCCESS => {
+                    if (count == 0) return self.hostFailure(kind, null, .IO, span);
+                    remaining = remaining[@intCast(count)..];
+                },
+                .INTR => continue,
+                .AGAIN => {
+                    var fd: std.posix.pollfd = .{ .fd = file.handle, .events = std.posix.POLL.OUT, .revents = 0 };
+                    const code = std.c.errno(std.c.poll(@ptrCast(&fd), 1, 10));
+                    if (code != .SUCCESS and code != .INTR) return self.hostFailure(kind, null, code, span);
+                },
+                else => |code| return self.hostFailure(kind, null, code, span),
+            }
+        }
+        return self.successValue(.unit);
+    }
+
+    fn flushDescriptor(self: *Machine, target: std.posix.fd_t, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!?Slot {
+        if (target == 1) {
+            if (self.host.checked_stdout) |output| if (self.host.out == &output.interface) {
+                if (output.flushChecked()) |code| {
+                    const failure = try self.hostFailure("io-flush-stdout", null, code, span);
+                    return failure;
+                }
+            };
+        } else if (target == 2) {
+            const result = try self.flushStderr(span);
+            if (result == .result_fail) return result;
+            self.release(result);
+        }
+        return null;
+    }
+
+    fn pollDescriptor(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = "unix-poll-fd";
+        const fd = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
+            .fd => |value| value,
+            .failure => |failure| return failure,
+        };
+        const timeout = if (args.get(2)) |value| value.int else 0;
+        if (timeout < -1) return self.failureValue("timeout_ms must be -1 or non-negative", kind, span);
+        const poll = std.posix.POLL;
+        var descriptor: std.posix.pollfd = .{ .fd = fd, .events = 0, .revents = 0 };
+        for (args.get(1).?.list.items.items) |item| {
+            const name = item.str.bytes;
+            descriptor.events |= if (std.mem.eql(u8, name, "readable")) poll.IN else if (std.mem.eql(u8, name, "writable")) poll.OUT else {
+                const message = try std.fmt.allocPrint(scratch, "unknown requested event {s}; expected readable or writable", .{name});
+                return self.failureValue(message, kind, span);
+            };
+        }
+        const io = self.host.io;
+        const started = std.Io.Clock.Timestamp.now(io, .awake);
+        const duration: i96 = @as(i96, timeout) * std.time.ns_per_ms;
+        const invalid = std.c.errno(std.c.fcntl(fd, std.c.F.GETFD)) == .BADF;
+        const fifo = if (builtin.os.tag == .macos) switch (hostStat(fd, null, false)) {
+            .stat => |stat| stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO,
+            .errno => false,
+        } else false;
+        while (true) {
+            try self.checkInputWait();
+            const elapsed = started.durationTo(.now(io, .awake)).raw.nanoseconds;
+            const left = @max(0, duration - elapsed);
+            const slice: c_int = if (timeout < 0) 10 else @intCast(@min(10, @divTrunc(left + std.time.ns_per_ms - 1, std.time.ns_per_ms)));
+            const pipe_error = fifo and descriptor.events & poll.IN == 0 and std.c.errno(std.c.write(fd, "", 0)) == .PIPE;
+            const count = std.c.poll(@ptrCast(&descriptor), 1, if (invalid or pipe_error) 0 else slice);
+            const code = std.c.errno(count);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure("unix-poll-fds", null, code, span);
+            if (invalid) descriptor.revents |= poll.NVAL;
+            if (pipe_error) descriptor.revents |= poll.ERR;
+            if (fifo and descriptor.events & poll.IN != 0 and descriptor.revents == 0) descriptor.revents = host_process.darwinFifoReadiness(fd);
+            if (descriptor.revents != 0 or (timeout >= 0 and elapsed >= duration)) break;
+        }
+        const names = .{ .{ poll.IN, "readable" }, .{ poll.OUT, "writable" }, .{ poll.ERR, "error" }, .{ poll.HUP, "hangup" }, .{ poll.NVAL, "invalid" } };
+        const list = try self.newList(&.{}, names.len);
+        inline for (names) |item| if (descriptor.revents & item[0] != 0) {
+            list.items.appendAssumeCapacity(staticText(item[1]));
+        };
+        return self.successValue(.{ .list = list });
     }
 
     fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
@@ -4101,38 +4306,11 @@ const Machine = struct {
                 const format = stat.mode & std.posix.S.IFMT;
                 if (call == .path_is_file) return self.successValue(.{ .boolean = format == std.posix.S.IFREG });
                 if (call == .path_is_symlink) return self.successValue(.{ .boolean = format == std.posix.S.IFLNK });
-                const leaf = if (rootLeaf(path)) |entry| entry.name else "";
-                const name = try self.ownStr(try lossyUtf8(self.heap, leaf));
-                defer self.release(name);
-                const dot = std.mem.lastIndexOfScalar(u8, leaf, '.') orelse 0;
-                const ext = try self.ownStr(try lossyUtf8(self.heap, if (dot == 0) "" else leaf[dot + 1 ..]));
-                defer self.release(ext);
-                const shown = try self.ownPath(try self.heap.dupe(u8, path));
-                defer self.release(shown);
-                const mode = stat.mode;
-                const values = std.enums.EnumArray(fs_root_contract.MetadataField, Slot).init(.{
-                    .accessed = .{ .int = stat.atime },
-                    .blocks_512 = .{ .int = stat.blocks },
-                    .executable = .{ .boolean = mode & 0o111 != 0 },
-                    .ext = ext,
-                    .gid = .{ .int = stat.gid },
-                    .group_executable = .{ .boolean = mode & 0o010 != 0 },
-                    .kind = staticText(hostKind(mode, false)),
-                    .mode = .{ .int = mode },
-                    .modified = .{ .int = stat.mtime },
-                    .name = name,
-                    .other_executable = .{ .boolean = mode & 0o001 != 0 },
-                    .owner_executable = .{ .boolean = mode & 0o100 != 0 },
-                    .path = shown,
-                    .setgid = .{ .boolean = mode & 0o2000 != 0 },
-                    .setuid = .{ .boolean = mode & 0o4000 != 0 },
-                    .size = .{ .int = stat.size },
-                    .sticky = .{ .boolean = mode & 0o1000 != 0 },
-                    .uid = .{ .int = stat.uid },
-                    .world_writable = .{ .boolean = mode & 0o002 != 0 },
-                });
-                return self.rootObservationRecord(result_type, &values.values);
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(result_type).result).record;
+                return self.successValue(try self.metadataEntry(fields, path, stat, hostKind(stat.mode, false)));
             },
+            .fs_children => return self.openDirectory(scratch, args, result_type, span),
             .path_readlink => {
                 const path = try self.hostPath(scratch, args.path(0));
                 return switch (try hostReadlink(scratch, path)) {
@@ -4337,7 +4515,92 @@ const Machine = struct {
                     },
                 }
             },
-            .unix_redirect_fd => return self.redirectDescriptor(scratch, args, span),
+            .unix_redirect_fd => {
+                if (std.math.cast(std.posix.fd_t, args.int(0))) |target| {
+                    if (try self.flushDescriptor(target, span)) |failure| return failure;
+                }
+                return self.redirectDescriptor(scratch, args, span);
+            },
+            .unix_dup_fd => {
+                const kind = "unix-dup-fd";
+                const range_message = "fd must be between 0 and 2147483647";
+                const target = std.math.cast(std.posix.fd_t, args.int(1)) orelse return self.failureValue(range_message, kind, span);
+                if (try self.flushDescriptor(target, span)) |failure| return failure;
+                const source = switch (try self.hostDescriptor(args.int(0), kind, range_message, kind, span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                if (target < 0) return self.failureValue(range_message, kind, span);
+                const code = duplicateDescriptor(source, target);
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                self.replacedDescriptor(target);
+                return self.successValue(.unit);
+            },
+            .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
+            .unix_isatty => {
+                const number = if (args.get(0)) |value| value.int else 0;
+                const fd = std.math.cast(std.posix.fd_t, number) orelse return .{ .boolean = false };
+                return .{ .boolean = fd >= 0 and std.c.isatty(fd) == 1 };
+            },
+            .io_flush_stderr => return self.flushStderr(span),
+            .regex_replace => return self.regexReplace(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, args.get(2).?.str.bytes, span),
+            .regex_find_bytes => return self.regexFindBytes(scratch, args, result_type, span),
+            .time_format => {
+                const format = args.get(1).?.str.bytes;
+                const bytes = datetime.time.format(self.heap, args.int(0), format, args.flag(2, false)) catch |err| {
+                    const message = switch (err) {
+                        error.FormatContainsNul, error.FormatTooLarge => "date format too large or contains NUL",
+                        error.FormatWidthTooLarge => "date format width too large",
+                        error.TimestampOutOfRange => "timestamp is outside the host time range",
+                        error.FormatNotRepresentable => "formatted date too large",
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => @errorName(err),
+                    };
+                    return self.failureValue(message, "time-format", span);
+                };
+                return self.successValue(try self.ownStr(bytes));
+            },
+            .system_long_double_precision => return .{ .int = std.math.floatFractionalBits(c_longdouble) + 1 },
+            .process_signal_action, .process_set_signal_action => {
+                const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|
+                    return self.failureValue(host_process.signalMessage(err), "invalid-signal", span);
+                if (signal.number == 0) return self.failureValue("signal 0 has no disposition", "invalid-signal", span);
+                const number: std.posix.SIG = @enumFromInt(signal.number);
+                if (call == .process_signal_action) {
+                    var current: std.posix.Sigaction = undefined;
+                    const code = std.c.errno(std.c.sigaction(number, null, &current));
+                    if (code != .SUCCESS) return self.hostFailure("process-signal-action", null, code, span);
+                    const handler = current.handler.handler;
+                    const name = if (handler == std.posix.SIG.IGN) "ignore" else if (handler == std.posix.SIG.DFL or number == .PIPE) "default" else "handler";
+                    return self.successValue(staticText(name));
+                }
+                const action = args.get(1).?.str.bytes;
+                const handler = if (std.mem.eql(u8, action, "ignore")) std.posix.SIG.IGN else if (std.mem.eql(u8, action, "default")) std.posix.SIG.DFL else {
+                    const message = try std.fmt.allocPrint(scratch, "action must be `ignore` or `default`, found `{s}`", .{action});
+                    return self.failureValue(message, "invalid-argument", span);
+                };
+                const disposition: std.posix.Sigaction = .{ .handler = .{ .handler = handler }, .mask = std.posix.sigemptyset(), .flags = 0 };
+                return self.hostUnit(std.c.errno(std.c.sigaction(number, &disposition, null)), "process-set-signal-action", null, span);
+            },
+            .float_abs => return .{ .float = @abs(args.get(0).?.float) },
+            .float_floor => return self.floatToInt(@floor(args.get(0).?.float), span),
+            .float_log => return .{ .float = @log(args.get(0).?.float) / @log(args.get(1).?.float) },
+            .bytes_chunks => return self.bytesChunks(args.get(0).?.bytes.bytes, args.int(1), span),
+            .bytes_lower => {
+                const text = try self.ownStr(try std.ascii.allocLowerString(self.heap, args.get(0).?.bytes.bytes));
+                return .{ .bytes = text.str };
+            },
+            .bytes_zero => {
+                const kind = "bytes-zero";
+                const length = args.int(0);
+                if (length < 0) return self.failureValue("length cannot be negative", kind, span);
+                const size = std.math.cast(usize, length) orelse return self.hostFailure(kind, null, .NOMEM, span);
+                const bytes = self.heap.alloc(u8, size) catch return self.hostFailure(kind, null, .NOMEM, span);
+                @memset(bytes, 0);
+                const text = try self.ownStr(bytes);
+                return self.successValue(.{ .bytes = text.str });
+            },
+            .bytes_unpack_float => return self.unpackFloat(args, span),
             .bytes_squeeze => {
                 const target = std.math.cast(u8, args.int(1)) orelse return self.failureValue("byte must be between 0 and 255", "bytes-squeeze", span);
                 const data = args.get(0).?.bytes.bytes;
@@ -4817,8 +5080,15 @@ const Machine = struct {
         const code = duplicateDescriptor(source, target);
         if (source != target or code != .SUCCESS) _ = std.c.close(source);
         if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
-        if (target == 0) self.host.stdin_closed = false;
+        self.replacedDescriptor(target);
         return self.successValue(.unit);
+    }
+
+    fn replacedDescriptor(self: *Machine, target: std.posix.fd_t) void {
+        if (target == 0) self.host.stdin_closed = false;
+        if (target == 1) {
+            if (self.host.checked_stdout) |output| output.absent = false;
+        }
     }
 
     const HostOpened = union(enum) { fd: std.posix.fd_t, errno: std.posix.E };
@@ -6687,6 +6957,166 @@ const Machine = struct {
         cursor.finished = true;
     }
 
+    fn metadataEntry(self: *Machine, fields: []const ir.types.Field, path: []const u8, stat: ?HostStat, kind: []const u8) Error!Slot {
+        const leaf = if (rootLeaf(path)) |entry| entry.name else "";
+        const name = try self.ownStr(try lossyUtf8(self.heap, leaf));
+        defer self.release(name);
+        const dot = std.mem.lastIndexOfScalar(u8, leaf, '.') orelse 0;
+        const ext = try self.ownStr(try lossyUtf8(self.heap, if (dot == 0) "" else leaf[dot + 1 ..]));
+        defer self.release(ext);
+        const shown = try self.ownPath(try self.heap.dupe(u8, path));
+        defer self.release(shown);
+        var values: std.enums.EnumArray(fs_root_contract.MetadataField, Slot) = .initFill(.none);
+        if (stat) |info| {
+            const mode = info.mode;
+            values.set(.accessed, .{ .int = info.atime });
+            values.set(.blocks_512, .{ .int = info.blocks });
+            values.set(.executable, .{ .boolean = mode & 0o111 != 0 });
+            values.set(.gid, .{ .int = info.gid });
+            values.set(.group_executable, .{ .boolean = mode & 0o010 != 0 });
+            values.set(.mode, .{ .int = mode });
+            values.set(.modified, .{ .int = info.mtime });
+            values.set(.other_executable, .{ .boolean = mode & 0o001 != 0 });
+            values.set(.owner_executable, .{ .boolean = mode & 0o100 != 0 });
+            values.set(.setgid, .{ .boolean = mode & 0o2000 != 0 });
+            values.set(.setuid, .{ .boolean = mode & 0o4000 != 0 });
+            values.set(.size, .{ .int = info.size });
+            values.set(.sticky, .{ .boolean = mode & 0o1000 != 0 });
+            values.set(.uid, .{ .int = info.uid });
+            values.set(.world_writable, .{ .boolean = mode & 0o002 != 0 });
+        }
+        values.set(.ext, ext);
+        values.set(.kind, staticText(kind));
+        values.set(.name, name);
+        values.set(.path, shown);
+        const record = try self.newRecord(fields, &values.values);
+        record.without_metadata = stat == null;
+        return .{ .record = record };
+    }
+
+    fn directoryRecordPath(record: *const RecordObj) []const u8 {
+        return record.values[@intFromEnum(fs_root_contract.MetadataField.path)].path.bytes;
+    }
+
+    fn openDirectory(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const path = try self.hostPath(scratch, args.path(0));
+        const value: Slot = directory: {
+            const handle = std.c.opendir(path) orelse {
+                const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                return self.hostFailure("fs-ls", try lossyUtf8(scratch, path), code, span);
+            };
+            errdefer _ = std.c.closedir(handle);
+            const entries = try self.heap.create(DirectoryEntries);
+            errdefer self.heap.destroy(entries);
+            const cursor = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(cursor);
+            const copied = try self.heap.dupe(u8, path);
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const fields = view.desc(view.desc(view.desc(result_type).result).stream).record;
+            entries.* = .{ .handle = handle, .path = copied, .fields = fields, .stat = args.flag(1, true) };
+            cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory = entries } };
+            break :directory .{ .stream = cursor };
+        };
+        const cursor = value.stream;
+        if (!args.flag(2, true)) return self.successValue(value);
+        defer self.release(value);
+        const records = try self.newList(&.{}, 0);
+        var own_records = true;
+        defer if (own_records) self.release(.{ .list = records });
+        while (true) {
+            try self.checkInputWait();
+            const entry = try self.readDirectoryEntry(scratch, cursor);
+            switch (entry) {
+                .none => break,
+                .result_fail => return entry,
+                else => {
+                    errdefer self.release(entry);
+                    try records.items.append(self.heap, entry);
+                },
+            }
+        }
+        std.mem.sort(Slot, records.items.items, {}, struct {
+            fn lessThan(_: void, left: Slot, right: Slot) bool {
+                return std.mem.lessThan(u8, directoryRecordPath(left.record), directoryRecordPath(right.record));
+            }
+        }.lessThan);
+        const snapshot = try self.heap.create(StreamCursor);
+        snapshot.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+        own_records = false;
+        return self.successValue(.{ .stream = snapshot });
+    }
+
+    fn closeDirectory(cursor: *StreamCursor) void {
+        const entries = cursor.source.directory;
+        if (entries.handle) |handle| {
+            _ = std.c.closedir(handle);
+            entries.handle = null;
+        }
+        cursor.finished = true;
+    }
+
+    fn readDirectoryEntry(self: *Machine, scratch: std.mem.Allocator, cursor: *StreamCursor) Error!Slot {
+        const entries = cursor.source.directory;
+        const handle = entries.handle orelse return .none;
+        while (true) {
+            std.c._errno().* = 0;
+            const entry = std.c.readdir(handle) orelse {
+                const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                closeDirectory(cursor);
+                if (code == .SUCCESS) return .none;
+                return self.hostFailure("fs-ls", null, code, cursor.origin);
+            };
+            const name = std.mem.sliceTo(&entry.name, 0);
+            if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
+            const separator = if (std.mem.endsWith(u8, entries.path, "/")) "" else "/";
+            const path = try std.fmt.allocPrintSentinel(scratch, "{s}{s}{s}", .{ entries.path, separator, name }, 0);
+            defer scratch.free(path);
+            const stat = if (entries.stat or entry.type == std.c.DT.UNKNOWN) switch (hostStat(-1, path, false)) {
+                .stat => |info| info,
+                .errno => |code| return self.hostFailure("fs-ls", null, code, cursor.origin),
+            } else null;
+            const kind = if (stat) |info| hostKind(info.mode, false) else switch (entry.type) {
+                std.c.DT.DIR => "dir",
+                std.c.DT.REG => "file",
+                std.c.DT.LNK => "symlink",
+                else => "other",
+            };
+            return self.metadataEntry(entries.fields, path, if (entries.stat) stat else null, kind);
+        }
+    }
+
+    fn nextDirectoryEntry(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        if (cursor.finished or cursor.remaining == 0) {
+            if (cursor.source == .directory) closeDirectory(cursor);
+            return .none;
+        }
+        const value = if (cursor.source == .directory) direct: {
+            try self.checkInputWait();
+            var buffer = std.heap.ArenaAllocator.init(self.heap);
+            defer buffer.deinit();
+            break :direct try self.readDirectoryEntry(buffer.allocator(), cursor);
+        } else snapshot: {
+            const snapshot = &cursor.source.directory_snapshot;
+            if (snapshot.next == snapshot.entries.items.items.len) {
+                cursor.finished = true;
+                return .none;
+            }
+            const entry = share(snapshot.entries.items.items[snapshot.next]);
+            snapshot.next += 1;
+            break :snapshot entry;
+        };
+        if (value == .result_fail) {
+            defer self.release(value);
+            closeDirectory(cursor);
+            const message = try self.arena.dupe(u8, value.result_fail.detail.text.bytes);
+            return self.fail(.{ .adapter_error = .{ .kind = "fs-ls", .message = message, .span = span } });
+        }
+        if (value != .none) if (cursor.remaining) |*remaining| {
+            remaining.* -= 1;
+        };
+        return value;
+    }
+
     fn nextFileLine(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
         if (cursor.finished or cursor.remaining == 0) {
             self.closeFileLines(cursor);
@@ -6822,6 +7252,8 @@ const Machine = struct {
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source == .file_lines) self.closeFileLines(stream);
                             if (stream.source == .process_lines) self.closeProcessLines(stream);
+                            if (stream.source == .directory) closeDirectory(stream);
+                            if (stream.source == .directory_snapshot) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
                                 owned = false;
@@ -7592,34 +8024,11 @@ const Machine = struct {
                 .json_decode => self.store(&s[inst.a], try self.decodeJson(s[inst.b].str.bytes, inst.span)),
                 .json_get => self.store(&s[inst.a], try self.jsonPathGet(s[inst.b], s[inst.c].list.items.items, if (inst.d == ir.none) null else s[inst.d])),
                 .json_edit => self.store(&s[inst.a], try self.editJson(s[inst.b], s[inst.c].list.items.items, if (inst.d == ir.none) null else s[inst.d], inst.span)),
-                .bytes_chunks => {
-                    const length = s[inst.c].int;
-                    if (length <= 0) return self.fail(.{ .adapter_error = .{
-                        .kind = "bytes-chunks",
-                        .message = "chunk size must be positive",
-                        .span = inst.span,
-                    } });
-                    const size: usize = @intCast(length);
-                    const bytes = textBytes(s[inst.b]);
-                    const list = try self.newList(&.{}, 0);
-                    errdefer self.release(.{ .list = list });
-                    var start: usize = 0;
-                    while (start < bytes.len) {
-                        const end = start + @min(size, bytes.len - start);
-                        const chunk = try self.ownStr(try self.heap.dupe(u8, bytes[start..end]));
-                        errdefer self.release(chunk);
-                        try list.items.append(self.heap, .{ .bytes = chunk.str });
-                        start = end;
-                    }
-                    self.store(&s[inst.a], .{ .list = list });
-                },
+                .bytes_chunks => self.store(&s[inst.a], try self.bytesChunks(textBytes(s[inst.b]), s[inst.c].int, inst.span)),
                 .int_float => s[inst.a] = .{ .float = @floatFromInt(s[inst.b].int) },
                 .float_pow => s[inst.a] = .{ .float = std.math.pow(f64, s[inst.b].float, s[inst.c].float) },
                 .float_ceil => {
-                    const rounded = @ceil(s[inst.b].float);
-                    const result = if (rounded >= -0x1p63 and rounded < 0x1p63) try self.successValue(.{ .int = @intFromFloat(rounded) })
-                        else try self.failureValue("Float value cannot be represented as Int", "float-conversion", inst.span);
-                    self.store(&s[inst.a], result);
+                    self.store(&s[inst.a], try self.floatToInt(@ceil(s[inst.b].float), inst.span));
                 },
                 .str_parse_float => {
                     const text = s[inst.b].str.bytes;
@@ -8683,7 +9092,9 @@ const Machine = struct {
                     try self.checkCallTarget(inst.b, inst.span);
                     const caller = frame.*;
                     try self.newFrame(inst.b, inst.a, inst.span);
-                    self.frames.items[self.frames.items.len - 1].observes_result = inst.d == ir.call_observe_result;
+                    const callee = &self.frames.items[self.frames.items.len - 1];
+                    callee.observes_result = inst.d == ir.call_observe_result;
+                    callee.completes_as_result = self.p.functions[inst.b].ret == .unit and inst.a != ir.none;
                     const from = self.slotsOf(caller);
                     const to = self.slotsOf(self.frames.items[self.frames.items.len - 1]);
                     for (self.operands(inst.c), 0..) |arg, i| {
@@ -8812,6 +9223,10 @@ const Machine = struct {
                     }
                     if (cursor.source == .process_lines) {
                         self.store(&s[inst.a], try self.nextProcessLine(cursor));
+                        continue;
+                    }
+                    if (cursor.source == .directory or cursor.source == .directory_snapshot) {
+                        self.store(&s[inst.a], try self.nextDirectoryEntry(cursor, inst.span));
                         continue;
                     }
                     const producer_state = &cursor.source.producer;
@@ -9211,7 +9626,12 @@ const Machine = struct {
                     };
                     const checked = inst.op == .record_get or inst.op == .field_get_result;
                     const value: Slot = for (record.names, record.values) |field, item| {
-                        if (std.mem.eql(u8, field.name, key)) break if (checked) try self.successValue(share(item)) else share(item);
+                        if (!std.mem.eql(u8, field.name, key)) continue;
+                        if (record.without_metadata and item == .none) {
+                            const message = try std.fmt.allocPrint(self.arena, "filesystem entry field `{s}` requires stat=true; this entry was created with stat=false", .{key});
+                            return self.fail(.{ .runtime_error = .{ .kind = "metadata-unavailable", .message = message, .span = inst.span } });
+                        }
+                        break if (checked) try self.successValue(share(item)) else share(item);
                     } else missing: {
                         if (!checked) return self.fail(.{ .missing_field = .{ .name = try self.arena.dupe(u8, key), .span = inst.span } });
                         const failure = try self.arena.create(ResultFailure);

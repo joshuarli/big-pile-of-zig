@@ -167,7 +167,8 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 }
             },
             .host_call => switch (std.enums.fromInt(host.Call, inst.c) orelse return false) {
-                .fs_lock, .fs_unlock, .bytes_squeeze => {},
+                .fs_lock, .fs_unlock, .bytes_squeeze, .regex_replace, .system_long_double_precision,
+                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .float_abs, .float_floor, .float_log, .regex_find_bytes => {},
                 else => return false,
             },
             .process_call => switch (std.enums.fromInt(ir.ProcessCall, inst.c) orelse return false) {
@@ -848,8 +849,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const call = std.enums.fromInt(host.Call, inst.c) orelse return "bad host call";
             const signature = call.signature();
             const view = s.table();
-            const result = view.desc(s.typeOf(inst.a) orelse return "bad host call result");
-            if ((pure and signature.effects.len != 0) or result != .result or !host.matchesOutput(signature.output, view, result.result) or
+            const result = s.typeOf(inst.a) orelse return "bad host call result";
+            const payload = if (signature.fallible) switch (view.desc(result)) {
+                .result => |item| item,
+                else => return "bad host call result",
+            } else result;
+            if ((pure and signature.effects.len != 0) or !host.matchesOutput(signature.output, view, payload) or
                 p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad host call";
             const args = operands(p, inst.b) orelse return "bad host call operands";
             if (args.len != host.operandCount(call)) return "bad host call arity";
@@ -1494,7 +1499,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (callee.kind == .stream) return "a direct call to a stream";
             if (callee.worker_slots != null) return "a direct call to a worker";
             if (callee.kind == .@"test") return "a call to a test";
-            if (inst.d != ir.none and (inst.d != ir.call_observe_result or !s.table().observesFailure(callee.ret))) return "invalid call result observation";
+            const destination = s.typeOf(inst.a);
+            const completion = if (destination) |ty| s.table().desc(ty) else null;
+            const unit_result = callee.kind == .proc and callee.ret == .unit and completion != null and completion.? == .result and completion.?.result == .unit;
+            if (inst.d != ir.none and (inst.d != ir.call_observe_result or !(unit_result or s.table().observesFailure(callee.ret)))) return "invalid call result observation";
             if (pure and callee.kind == .proc) return "a pure function calls a proc";
             const args = operands(p, inst.c) orelse return "call operands out of bounds";
             if (args.len != callee.params) return "call arity does not match the callee";
@@ -1503,8 +1511,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 if (!s.argument(arg, want)) return "call argument type does not match the parameter";
             }
             if (callee.ret == .unit) {
-                if (inst.a != ir.none) return "a Unit call writes a slot";
-            } else if (s.typeOf(inst.a) == null or !s.table().assignable(callee.ret, s.typeOf(inst.a).?)) return "call result slot does not match the return type";
+                if (inst.a != ir.none and !unit_result) return "a Unit call writes a slot";
+            } else if (destination == null or !s.table().assignable(callee.ret, destination.?)) return "call result slot does not match the return type";
         },
         .module_load => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad module load result");
