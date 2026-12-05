@@ -3737,7 +3737,7 @@ const Checker = struct {
             .is_result => |x| self.callsProc(x.value),
             .fstring, .fpath => |parts| for (parts) |part| switch (part) {
                 .expr => |inner| if (self.callsProc(inner)) break true,
-                .text, .dollar_name => {},
+                .text, .dollar_name, .pad => {},
             } else false,
             .if_expr => |branch| self.callsProc(branch.cond) or self.recoveryBlockCallsProc(branch.then) or self.recoveryBlockCallsProc(branch.otherwise),
             .collect => |body| self.recoveryBlockCallsProc(body),
@@ -10153,7 +10153,7 @@ const Checker = struct {
             .boolean => return .bool,
             .fstring, .fpath => |parts| {
                 for (parts) |part| switch (part) {
-                    .text => {},
+                    .text, .pad => {},
                     .dollar_name => |d| if (self.lookup(d.name) != null) {
                         try self.diags.add(.{
                             .code = "check.fmt-dollar-name",
@@ -18775,6 +18775,7 @@ const Checker = struct {
         for (parts, 0..) |part, i| switch (part) {
             .text => |bytes| try written.appendSlice(self.arena, bytes),
             .dollar_name => |name| try written.appendSlice(self.arena, self.source.slice(name.span)),
+            .pad => unreachable,
             .expr => |value| {
                 const ty = self.facts.types[value.id];
                 if (ty == .poison) return false;

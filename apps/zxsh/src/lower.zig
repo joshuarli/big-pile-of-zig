@@ -3543,12 +3543,20 @@ const Lowerer = struct {
             },
             .fstring => |parts| {
                 var result: ?u32 = null;
-                for (parts) |part| {
-                    const piece = switch (part) {
+                for (parts, 0..) |part, index| {
+                    const shown = switch (part) {
                         .text => |t| try self.constStr(t),
                         .dollar_name => |d| try self.constStr(self.source.slice(d.span)),
                         .expr => |inner| try self.displayed(inner),
+                        .pad => continue,
                     };
+                    const piece = if (index + 1 < parts.len and parts[index + 1] == .pad) padded: {
+                        const pad = parts[index + 1].pad;
+                        const dst = try self.temp(.str);
+                        try self.ints.append(self.arena, pad.width);
+                        try self.emit(.{ .op = .str_pad, .a = dst, .b = shown, .c = @intCast(self.ints.items.len - 1), .d = @intFromEnum(pad.kind) });
+                        break :padded dst;
+                    } else shown;
                     result = if (result) |acc| blk: {
                         const joined = try self.temp(.str);
                         try self.emit(.{ .op = .concat, .a = joined, .b = acc, .c = piece });
@@ -3564,6 +3572,7 @@ const Lowerer = struct {
                         .text => |t| try self.constStr(t),
                         .dollar_name => |d| try self.constStr(self.source.slice(d.span)),
                         .expr => |inner| if (self.typeOf(inner) == .path or self.typeOf(inner) == .rel_path) try self.expr(inner) else try self.displayed(inner),
+                        .pad => unreachable,
                     };
                     try operands.append(self.arena, value);
                 }

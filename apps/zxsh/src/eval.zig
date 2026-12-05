@@ -5661,6 +5661,35 @@ const Machine = struct {
                     const text = try self.ownStr(try self.heap.dupe(u8, trimmed));
                     self.store(&s[inst.a], if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
                 },
+                .str_pad => {
+                    const shown = s[inst.b].str.bytes;
+                    const width: usize = @intCast(self.p.ints[inst.c]);
+                    const length = std.unicode.utf8CountCodepoints(shown) catch shown.len;
+                    if (length >= width) {
+                        self.store(&s[inst.a], share(s[inst.b]));
+                        continue;
+                    }
+                    const fill = width - length;
+                    const kind: @FieldType(@import("ast.zig").Pad, "kind") = @enumFromInt(inst.d);
+                    const padded = try self.heap.alloc(u8, shown.len + fill);
+                    switch (kind) {
+                        .right => {
+                            @memset(padded[0..fill], ' ');
+                            @memcpy(padded[fill..], shown);
+                        },
+                        .left => {
+                            @memcpy(padded[0..shown.len], shown);
+                            @memset(padded[shown.len..], ' ');
+                        },
+                        .zero => {
+                            const sign: usize = @intFromBool(shown.len != 0 and shown[0] == '-');
+                            @memcpy(padded[0..sign], shown[0..sign]);
+                            @memset(padded[sign..][0..fill], '0');
+                            @memcpy(padded[sign + fill ..], shown[sign..]);
+                        },
+                    }
+                    self.store(&s[inst.a], try self.ownStr(padded));
+                },
                 .str_upper => {
                     const bytes = unicode_text.xsh.upper(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
                         error.OutOfMemory => return error.OutOfMemory,

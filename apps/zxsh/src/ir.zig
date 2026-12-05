@@ -100,6 +100,8 @@ pub const Op = enum(u16) {
     str_starts_with,
     str_replace,
     str_trim,
+    /// a = dst Str, b = displayed Str, c = int pool index of the width, d = `ast.Pad` kind
+    str_pad,
     str_upper,
     str_lower,
     const_unit,

@@ -4616,9 +4616,19 @@ const Parser = struct {
                     return error.Reported;
                 }
                 var inner = lexer.Lexer.init(t, i + 1, close);
+                var depth: usize = 0;
+                var spec_colon: ?u32 = null;
                 while (inner.pos < close) {
                     const before = inner.pos;
-                    _ = inner.next();
+                    const token = inner.next();
+                    switch (token.tag) {
+                        .lparen, .lbracket, .lbrace => depth += 1,
+                        .rparen, .rbracket, .rbrace => depth -|= 1,
+                        .colon => if (depth == 0 and spec_colon == null) {
+                            spec_colon = token.span.start;
+                        },
+                        else => {},
+                    }
                     var at = before;
                     while (at < inner.pos and (t[at] == ' ' or t[at] == '\t' or t[at] == '\r' or t[at] == '\n')) : (at += 1) {}
                     if (at < inner.pos and t[at] == '#') {
@@ -4627,12 +4637,20 @@ const Parser = struct {
                         return self.fail("parse.fmt-interpolation-comment", "comments are not allowed inside an f-string interpolation", .{ .start = at, .end = comment_end }, "comment inside `{...}`");
                     }
                 }
-                if (std.mem.indexOfScalar(u8, t[i + 1 .. close], ':') != null) {
-                    return self.unsupported(.{ .start = i, .end = close + 1 }, "interpolation width specs");
-                }
+                const expression_end = spec_colon orelse close;
+                const pad: ?ast.Pad = if (spec_colon) |colon| pad: {
+                    if (path) return self.unsupported(.{ .start = i, .end = close + 1 }, "interpolation width specs");
+                    const spec = std.mem.trimEnd(u8, t[colon + 1 .. close], " \t\r\n");
+                    const parsed = formatSpec(spec) catch return self.unsupported(.{ .start = colon, .end = close }, "this interpolation width");
+                    break :pad parsed orelse {
+                        try self.diags.add(.{ .code = "parse.fmt-spec", .message = "invalid f-string format spec", .span = .{ .start = colon, .end = colon + 1 + @as(u32, @intCast(spec.len)) }, .label = "expected `:>N`, `:<N`, or `:0N` with a width of at least 1" });
+                        return error.Reported;
+                    };
+                } else null;
                 if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
-                const e = try self.parseEmbedded(i + 1, close, false);
+                const e = try self.parseEmbedded(i + 1, expression_end, false);
                 try parts.append(self.arena, .{ .expr = e });
+                if (pad) |spec| try parts.append(self.arena, .{ .pad = spec });
                 i = close + 1;
             } else if (c == '}') {
                 try self.diags.add(.{ .code = "parse.fmt-lone-brace", .message = "unmatched `}` in f-string", .span = .{ .start = i, .end = i + 1 }, .label = "a literal brace is written `}}`", .help = "write `}}` -> }}" });
@@ -4667,6 +4685,25 @@ const Parser = struct {
         return self.newExpr(span, if (path) .{ .fpath = result } else .{ .fstring = result });
     }
 };
+
+fn formatSpec(text: []const u8) error{Overflow}!?ast.Pad {
+    const kind: @FieldType(ast.Pad, "kind"), const digits = if (std.mem.startsWith(u8, text, ">"))
+        .{ .right, text[1..] }
+    else if (std.mem.startsWith(u8, text, "<"))
+        .{ .left, text[1..] }
+    else if (std.mem.startsWith(u8, text, "0"))
+        .{ .zero, text[1..] }
+    else
+        return null;
+    if (digits.len == 0) return null;
+    for (digits) |digit| if (!std.ascii.isDigit(digit)) return null;
+    const width = std.fmt.parseInt(u32, digits, 10) catch |err| switch (err) {
+        error.Overflow => return error.Overflow,
+        error.InvalidCharacter => unreachable,
+    };
+    if (width == 0) return null;
+    return .{ .kind = kind, .width = width };
+}
 
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
