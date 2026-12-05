@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 222
+Next: 234
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -46,6 +46,87 @@ Next: 222
 - **Problem:** Found by the full native and paired runs on 29819665 at 2c92eebef (receipts 20261205T215624Z-native-76312.json and 20261205T221329Z-selection-50607.json). tests/xsh/assertions.xsh::test_assertion_defers_preserve_primary_failure and ::test_unit_tail_and_non_tail_asserts_fail matched their recorded outcome at 57859281 and are now spurious passes (Z3 closing set). tests/xsh/ceremonial-propagation.xsh::test_a_deferred_result_fails_the_same_with_and_without_propagation differs. The paired case local/try-retry-module-proc differs: zxsh prints an extra `err[runtime.error]: invalid integer` diagnostic before the uncaught-error report that Rust prints alone. The lanes merged between the two heads are BPOZ-192, 213 (second commit), 215, 216 and 219 (second commit). The native gate fails on any differing, spurious or rejected test.
 - **Recommendation:** Bisect over the merges between 57859281 and 29819665, fix the rule that changed, and pair each regression.
 - **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-222 · P1 · `spawn run` passes env overlays, redirection targets and flag values to the child as argv
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/lower.zig:3301-3318, apps/zxsh/src/eval.zig spawnChild (about 10429)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). lower.zig puts every operand of `spawn run` into one list and spawnChild turns each into an argv word; Rust (src/runtime/eval/lower/commands.rs:479-500) lowers spawn through the same operands as a plain run. `spawn run VALUE=underlay /bin/sh -c 'echo $VALUE'`: Rust prints `underlay`, zxsh an empty line. `spawn run /bin/echo hello > log`: Rust writes the file, zxsh prints `hello log`. `--accept=[7]` panics at lower.zig:211 and `--cpumax=1` exits 70 with an internal verifier error. core/xargs.xsh:424 and core/lib/awk.xsh:2914 use these forms.
+- **Recommendation:** Lower spawn through the run operand model (overlays, redirections, flags) and pair each operand kind, including the flags zxsh must refuse as unsupported rather than crash on.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-223 · P1 · Block-scope exit does not release locks, spawned children or stream producers, and releases after the defers
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig (value release about 2117, popFrame about 3321, scope exit)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (src/runtime/eval.rs:7541, 7604-7630) unlocks every lock a scope owns and cancels the scope's children before its deferred actions run, at the exit of every block scope. zxsh frees a lock only on unlock, a `with` scope or interpreter teardown, and stops a spawned child or an unconsumed `run.stream` producer only when its slot is overwritten or the function frame ends, after the defers. Witnesses: a loop taking the same lock each iteration exits 3 with "fs-lock: Resource temporarily unavailable" in zxsh and 0 in Rust; a child spawned in an `if` block is still alive after the block; a defer that probes the child finds it alive; an unconsumed `run.stream` in a block runs to completion and creates its file; a child spawned in a `tempdir` scope outlives the directory.
+- **Recommendation:** Give each block scope ownership of the resources created in it and release them in Rust's order at every exit path (fallthrough, break, continue, return, ?, fail, cancellation); pair each witness and each exit path.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-224 · P1 · Shutdown by signal: a running defer is abandoned, `time.sleep` is not interruptible, and an interrupted `wait h?` exits silently
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig:7731 (shutdown check), 7582-7601 (sleep), waitHandle about 10594
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (eval.rs:4456-4462) lets deferred cleanup run to completion on a non-forced shutdown; zxsh checks for shutdown before every instruction, including inside cleanup, so a TERM during a defer skips the rest of it (Rust prints `cleanup done` and writes the file, zxsh does neither; both exit 3). Rust sleeps in short slices and handles pending signals (lowered_run.rs:5962-5975); zxsh sleeps the whole duration, so `sleep 3s` with TERM exits after 3.0 s instead of 0.27 s, a TERM hook runs late and a spawned child's side effect happens. `wait h?` interrupted by TERM exits 3 with no message; Rust prints "err: canceled: process work was canceled by signal 15" with the location (waitHandle does not mark the cancellation as a shutdown cancellation, unlike eval.zig:10916).
+- **Recommendation:** Match Rust's shutdown state machine: non-forced shutdown defers to cleanup completion, a second signal forces; make every blocking primitive (sleep, wait, wait_timeout) observe pending signals and hooks; pair each with signals delivered at controlled moments.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-225 · P1 · A redirection target is truncated before the executable is resolved, and `unix.exec_env` ignores the enclosing `cd` scope
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig:11216-11240 and 10794-10800 (redirections), 4844 (exec_env cwd)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). `run.status /missing > log` with an existing `log`: Rust (process.rs:4052-4079, 4151) resolves the executable before opening any redirection and leaves the file intact; zxsh opens and truncates it first, in the direct path and the plan path (a comment at eval.zig:10925 claims this matches Rust). `unix.exec_env` inside a `cd` scope: Rust (module_unix.rs:447-449) uses the scope's cwd and prints `inner`; zxsh changes directory only when the plan names a cwd and prints `outer`. The front-end review adds: the app test at apps/zxsh/src/tests.zig:7763-7767 (changed in 6ffb3b29) uses p"/bin/true", which does not exist on macOS, and so encodes zxsh opening the redirect before the lookup; Rust xsht fails that test with "executable not found" (src/runtime/process.rs:4345-4348, 4769-4773). For `process.run` with a missing executable, script mode: Rust returns Ok(status) with exit_code Err "status was not an exit", zxsh returns Err with ENOENT; xsht mode: Rust returns Err "executable not found: …", zxsh returns Ok or ENOENT (the `missing` test at tests.zig:7748 depends on this too).
+- **Recommendation:** Resolve before opening in both paths, fix the comment, and apply the scope cwd in exec_env; pair not-found, not-executable and directory targets with truncating and appending redirections.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-226 · P1 · zxsh accepts uses of a released resource and `exit` without the `process` effect, which Rust rejects at check time
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/check.zig (no resource-state tracking; effect check about 7877)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (src/sema/check/resource.rs) reports `check.use-after-release` for a double `wait h`, `wait` after `cancel`, and `lock.path` after `fs.unlock`, and exits 2; zxsh runs the programs and exits 0. Rust also rejects `exit` in a proc without the `process` effect with `check.effect-violation`; zxsh requires the effect only in signal-hook procs and runs the proc.
+- **Recommendation:** Port the resource-state analysis (released, moved, maybe-released across branches and loops) with its diagnostics and spans, and the `exit` effect rule; pair every branch of resource.rs.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-228 · P1 · A failed `run` inside a proc that returns `Result` is fatal; Rust returns `Err` to the caller
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig:6165-6220 (recoverable, observed_error), 6387-6398 (routeFailure)
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). `proc f() -> Result[Unit] { run false; Ok() }` then `match f() { Ok(_) => print "ok"; Err(e) => print "err" }`: Rust exits 0 and prints `err` (src/runtime/run.rs:13-23, RunErrorBoundary::propagates); zxsh exits 3 with the uncaught command failure. observed_error handles only worker_fault, assertion and propagated; command and process failures fall to `else => null` and routeFailure treats them as fatal, although `recoverable` handles them. The same holds for `let r = f()`, `f() is Err(_)`, `f()?` inside another Result proc, `run.text false`, and all of these inside `with`, `cd` and `env` scopes and under defer. `proc f() { run false }` is also not inferred as fallible (zxsh reports check.pattern-type).
+- **Recommendation:** Route command and process failures through the Result boundary as Rust does, infer fallibility for procs whose body runs commands, and pair every form in the finding plus `within` and `retry` around a failing run.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-229 · P1 · The parser accepts source Rust rejects: command-word characters, `run` words closed by `]` and `)`, interpolation in expression strings, and `as _`
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/parser.zig:3335-3360 (command words), 1666 (match-arm alias); no rule for expression-string interpolation
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). In each case Rust exits 2 and zxsh runs the program. (1) The command-word scanner adds any byte to a word (Rust src/syntax/lexer.rs:320-395): `run echo a^b`, `print a ^ b`, `run echo ~`, `run echo ~/x`, `run echo a\b`, `run echo héllo` (lex errors) and `run echo =x` (parse.expected-command-arg). (2) Inside brackets or call arguments zxsh ends a `run` word at `]` and `)` (commits b2ba446b, d00ec437): `[run.text echo a]`, `ok(run.status true)`, `[run.status true, run.status false]`, a comprehension filter `if run.status true` (Rust: parse.expected-token). (3) Interpolation in an expression string (Rust src/syntax/parser/expr.rs:1657-1676, parse.expr-string-interpolation): `let s = "a ${1}"`, in call arguments, lists and `fail`. (4) A match-arm alias `as _` (Rust src/syntax/parser/pattern.rs:270, parse.pattern-alias-name): parser.zig:1666 drops the `_`. Also: a line continuation without a space is lex.unexpected-character in Rust and parse.line-continuation in zxsh.
+- **Recommendation:** Port each lexer and parser rule with its diagnostic code and span; pair every witness and the accepted neighbors of each rule so nothing valid is newly rejected; rerun the paired selection rows that use command words.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-230 · P1 · The checker rejects programs Rust accepts: a braceless `fail` match arm at a Unit tail, nested mixed value-`if`, and a value after `return`
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/check.zig:9059 (checkMatchArm), 18360-18424 (ifValueExpected), 25136-25155 (isValueIf); apps/zxsh/src/tests.zig value-conditional test
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). `proc g() { let r: Result[Int] = Ok(1); match r { Ok(c) => fail "code"; Err(e) => fail "y" } }; g()`: Rust exits 3 with "validation: code"; zxsh exits 2 with check.type-mismatch "expected Unit, found Result[<unknown>, Error]" (scalar matches, mixed arms and `test` bodies too, so tests/xsh/fail.xsh, stdlib/source_locks.xsh and parser-diagnostics.xsh are affected). `pure f(n: Int) -> Int { if n > 0 { if n > 5 { return 1 } else { 2 } } else { 3 } }` and `pure f(flag: Bool) -> Int { if flag { return 1; 5 } else { 6 } }`: Rust exits 0; zxsh exits 2 with check.ignored-result (and check.missing-return). The app test "a value conditional with no completing branch is named as unsupported" was loosened from checking the first diagnostic to accepting any diagnostic, which hides two spurious check.ignored-result errors on a source Rust accepts.
+- **Recommendation:** Fix the completion and value-position rules, restore the test to assert the exact outcome Rust gives, and pair each witness with its neighbors.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-232 · P1 · A nested `xsht check` that is partly refused counts as passed, and four runner paths have no self-test control
+
+- **Area:** XSH campaign Z4
+- **Where:** scripts/zxsh-parity.py (nested check refusal recording from 7f5830b8, judge, self-test controls)
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). The control `check-preparation-mixed_files` expects "passed" for `xsht check lookup.xsh invalid.xsh` although zxsh refused lookup.xsh, so a test can enter the passing ratchet with half its subject unchecked; nested script runs treat the same mix as refused (2a91dae9), and captured_differences does not replay nested checks. Controls are missing for: a differing trace summary in xsht-trace mode (should be differ), a missing trace tool, the test-preparation descriptor passing through a non-zxsh process or a grandchild, and the older rule that turns a failed result containing `err[zxsh.unsupported]` into unsupported. Also recorded: judge() never looks at the Rust exit status, so a construct Rust rejects and zxsh refuses scores unsupported, and the native mode compares neither message text nor span ends.
+- **Recommendation:** Make a partly refused nested check refuse the test, as nested runs do, and regenerate nothing by hand: any id that leaves passing.txt because of it is listed in the commit. Add the four controls. Decide and document the two recorded limits in docs/roadmap.md "Progress ratchet".
+- **Fix with:** reference-parity
 - **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
@@ -425,6 +506,33 @@ Next: 222
 - **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-227 · P2 · Group cancellation kills descendants after the leader has exited, and an unclosed temporary root is deleted by pathname
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/process/src/status.zig:133-141 (cancelGroup), apps/zxsh/src/eval.zig:2103-2106 and 3592-3600
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (process.rs:3127-3150) SIGKILLs the process group after the grace period only if the leader is still alive; cancelGroup always does, so a grandchild that ignores TERM survives par-map cancellation and `within` expiry in Rust and is killed by zxsh. A `fs.tempdir()` root that is never closed: Rust (fs.rs:2435-2446) leaves the directory in place if the root was moved or replaced; zxsh deletes whatever now sits at the path, including a new directory holding other files.
+- **Recommendation:** Match the leader check in cancelGroup (libs/process contract test and a zxsh paired case); identify the temporary root by its directory identity before removing it.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-231 · P2 · Diagnostic codes, locations and message text differ from Rust in eleven places
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/check.zig, parser.zig, eval.zig diagnostics
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Codes or locations: `proc f() -> Int { print "x" }` (Rust check.type-mismatch at 1:19, src/sema/check/stmt.rs:4912; zxsh check.missing-return at 1:17); `spawn` in `pure` (Rust check.pure-run, src/sema/check/expr.rs:620; zxsh check.pure-command plus check.try-context); `fs.mkdir` (Rust check.removed-fs-function; zxsh check.unknown-module-api); check.match-value-exhaustive placement (Rust src/sema/check/pattern.rs:1272: scalar match at the subject 1:31, zxsh at `match` 1:25; enum match at the whole match 3:9, zxsh at the subject 3:15). Message or span text: the not-found message lacks `: "name"`; the with-resource message; the `as` label; the inferred-variant message; `.Count` instead of `Count`; spawn and wait types printed as `Result[…, Error]` instead of `ProcessError`; the assert span end (13 instead of 12 characters).
+- **Recommendation:** Match each against the Rust source with --diagnostics exact paired cases.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-233 · P2 · Verifier gaps for `wait_timeout` and `signal`, and two refusal tests use constructs Rust rejects
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/verify.zig:2000-2001, apps/zxsh/src/tests.zig refusal tests
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). `.wait_timeout` does not check that args[0] is a List[ProcessHandle] or the shape of its payload record; `.signal` checks only that the result is a record. Two refusal tests use constructs Rust rejects rather than ones it accepts: `B =>` on a payload variant (Rust: check.pattern-capitalized-binding) and `atomically {}` (Rust: parse.expected-expression).
+- **Recommendation:** Add the verifier checks with ill-formed IR tests; replace the two refusal examples with constructs Rust accepts and zxsh still refuses, and pair the two Rust rejections.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 

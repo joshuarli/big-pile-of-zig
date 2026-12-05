@@ -1,8 +1,8 @@
 //! Text regular expressions for XSH's regex-lite dialect.
 //!
 //! The engine is vendored from pedronaugusto/spectra (Rust regex syntax, linear
-//! time). This module selects scalar-value matching with ASCII shorthands,
-//! boundaries and case folding, and rejects Unicode properties and lookaround.
+//! time). It matches Unicode scalars with ASCII shorthand classes, boundaries
+//! and case folding, and exposes a small allocation-explicit API.
 
 const std = @import("std");
 const spectra = @import("spectra");
@@ -34,10 +34,10 @@ pub const Regex = struct {
         return .{ .inner = try spectra.Regex.compile(gpa, .init(pattern), .{
             .syntax = .{
                 .dialect = .rust,
-                .ascii_properties = true,
                 .case_insensitive = options.case_insensitive,
                 .multi_line = options.multi_line,
                 .dot_matches_new_line = options.dot_matches_new_line,
+                .regex_lite = true,
                 .utf8 = true,
             },
             .limits = options.limits,

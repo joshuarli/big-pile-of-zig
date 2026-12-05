@@ -574,6 +574,7 @@ test "filesystem adapters preserve host cancellation" {
 
 test {
     _ = @import("cli_main.zig");
+    _ = @import("handler_format.zig");
     _ = @import("test_cli_timeout.zig");
 }
 

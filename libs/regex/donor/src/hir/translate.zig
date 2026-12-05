@@ -70,7 +70,7 @@ pub fn translateCounted(arena: Allocator, ast: *const Ast, syntax: Syntax, limit
         .sets = charged.allocator(),
         .ast = ast,
         .utf8 = syntax.utf8,
-        .ascii_properties = syntax.ascii_properties,
+        .regex_lite = syntax.dialect == .rust and syntax.regex_lite,
         .diagnostic = diagnostic,
         .dialect = switch (syntax.dialect) {
             .rust => .rust,
@@ -144,7 +144,7 @@ const Translator = struct {
     sets: Allocator,
     ast: *const Ast,
     utf8: bool,
-    ascii_properties: bool,
+    regex_lite: bool,
     diagnostic: ?*Diagnostic,
     dialect: Dialect,
     flags: Flags,
@@ -169,17 +169,18 @@ const Translator = struct {
         return index;
     }
 
+    /// Whether classes hold code points: only standard Rust without `u` uses byte classes.
     fn codePoints(t: *const Translator) bool {
-        return t.dialect != .rust or t.flags.unicode or t.ascii_properties;
+        return t.regex_lite or t.dialect != .rust or t.flags.unicode;
     }
 
-    fn unicodeProperties(t: *const Translator) bool {
-        return t.flags.unicode and !t.ascii_properties;
+    fn unicodeClasses(t: *const Translator) bool {
+        return !t.regex_lite and t.flags.unicode;
     }
 
     fn folding(t: *const Translator) ranges.Folding {
         return switch (t.dialect) {
-            .rust => if (t.unicodeProperties()) .simple else .ascii,
+            .rust => if (t.unicodeClasses()) .simple else .ascii,
             .annex_b => .ecma_uppercase,
             .unicode, .sets => .simple,
         };
@@ -397,7 +398,7 @@ const Translator = struct {
     }
 
     fn byte(t: *Translator, b: u8, span: Ast.Span) Error!Hir.Index {
-        if (t.flags.unicode or t.ascii_properties) return t.literal(b, span);
+        if (t.regex_lite or t.flags.unicode) return t.literal(b, span);
         if (t.utf8) return t.fail(span, .invalid_utf8_class);
         return t.add(.{ .literal = try t.arena.dupe(u8, &.{b}) });
     }
@@ -423,7 +424,7 @@ const Translator = struct {
     }
 
     fn look(t: *const Translator, a: Ast.Assertion) Hir.Look {
-        const uni = t.dialect == .rust and t.unicodeProperties();
+        const uni = t.dialect == .rust and t.unicodeClasses();
         return switch (a) {
             .start_text => .start_text,
             .end_text => .end_text,
@@ -483,7 +484,7 @@ const Translator = struct {
             }
             // `v` closes before the complement; what is not negated closes with its class.
             if (t.dialect == .sets and p.negated) try t.close(&set);
-        } else if (t.unicodeProperties()) {
+        } else if (t.unicodeClasses()) {
             switch (p.class) {
                 .digit => try addAll(t.sets, &set, properties.generalCategoryRanges(.decimal_number)),
                 .space => try addAll(t.sets, &set, properties.whiteSpaceRanges()),
@@ -511,6 +512,7 @@ const Translator = struct {
 
     /// What `u` names, found but not yet read into a set.
     fn named(t: *Translator, u: Ast.Unicode, span: Ast.Span) Error!Named {
+        if (t.regex_lite) return t.unsupported(span, .unsupported_unicode_property);
         if (!t.codePoints()) return t.fail(span, .unicode_not_allowed);
         return if (t.dialect == .rust) t.rustProperty(u, span) else t.ecmaProperty(u, span);
     }
@@ -650,6 +652,7 @@ const Translator = struct {
             if (frame.at < frame.items.len) {
                 const it = frame.items[frame.at];
                 frame.at += 1;
+                if (t.regex_lite and (it == .nested or it == .operation)) return t.fail(span, .syntax_not_in_dialect);
                 switch (it) {
                     .nested => |n| try stack.append(t.arena, .{ .items = t.ast.itemsOf(n.items), .done = .{ .nested = n.negated } }),
                     .operation => |o| try stack.append(t.arena, .{ .items = t.ast.itemsOf(o.lhs), .done = .{ .lhs = o } }),

@@ -36,11 +36,11 @@ fn parseTrusted(c: Context, pattern: []const u8) Error!Ast {
     }
     switch (c.syntax.dialect) {
         .ecmascript => {
-            if (c.syntax.ignore_whitespace or c.syntax.swap_greed or !c.syntax.utf8 or c.syntax.ascii_properties) return notInDialect(c);
+            if (c.syntax.ignore_whitespace or c.syntax.swap_greed or !c.syntax.utf8 or c.syntax.regex_lite) return notInDialect(c);
             const mode: ecma.Mode = if (c.syntax.unicode_sets) .unicode_sets else if (c.syntax.unicode) .unicode else .annex_b;
             return ecma.read(c.arena, pattern, mode, c.limits, c.diagnostic);
         },
-        .rust => if (c.syntax.unicode_sets or (c.syntax.ascii_properties and !c.syntax.utf8)) return notInDialect(c),
+        .rust => if (c.syntax.unicode_sets or (c.syntax.regex_lite and !c.syntax.utf8)) return notInDialect(c),
     }
     var p: Parser = .{ .arena = c.arena, .pattern = pattern, .limits = c.limits, .diagnostic = c.diagnostic };
     return p.run(c.syntax.ignore_whitespace);

@@ -1,6 +1,8 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
+const handler_format = @import("handler_format.zig");
 const diag = zxsh.diag;
+const unsupported_format: Result = .{ .unsupported = "formatting outside the supported guard error-handler layout" };
 
 pub const Command = enum { lint_fix, fmt };
 
@@ -38,10 +40,23 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
         try err.print("xsht: failed to read '{s}': {s}\n", .{ path, @errorName(cause) });
         return .{ .status = .rejected };
     };
+    if (command == .fmt) {
+        if (!std.unicode.utf8ValidateSlice(original)) return unsupported_format;
+        const source = try zxsh.Source.init(arena, path, original);
+        const edits = try zxsh.parser.handlerHeaderEdits(arena, source);
+        if (edits.len == 0) return unsupported_format;
+        const formatted = (try applyEdits(arena, original, edits)) orelse return unsupported_format;
+        const formatted_source = try zxsh.Source.init(arena, path, formatted);
+        if (!try handler_format.isCanonical(arena, formatted_source)) return unsupported_format;
+        if (!try usesDefaultFormat(arena, io, cwd, path)) return unsupported_format;
+        const checked = try zxsh.prepareScript(arena, io, env, path, formatted, .check);
+        if (checked != .prepared or checked.prepared != .program) return unsupported_format;
+        return install(arena, io, cwd, err, path, original, formatted);
+    }
     const prepared = (try prepare(arena, io, env, err, path, original)) orelse return .{ .status = .rejected };
     const edits = switch (prepared) {
         .rejected => |r| legacy: {
-            if (command != .lint_fix or !migrationOnly(r.diagnostics)) {
+            if (!migrationOnly(r.diagnostics)) {
                 try diag.renderAll(err, r.source, r.diagnostics);
                 return .{ .status = .rejected };
             }
@@ -58,14 +73,10 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
             }
             break :legacy legacy_edits.items;
         },
-        .program => |p| modern: {
+        .program => |p| {
             const modern_edits = try zxsh.parser.handlerHeaderEdits(arena, p.source);
-            if (modern_edits.len == 0) return .{ .unsupported = switch (command) {
-                .fmt => "formatting beyond guard error-handler headers is not supported by zxsh yet",
-                .lint_fix => "lint fixes beyond guard error-handler headers are not supported by zxsh yet",
-            } };
-            if (command == .lint_fix) return .{ .status = .ok };
-            break :modern modern_edits;
+            if (modern_edits.len == 0) return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
+            return .{ .status = .ok };
         },
     };
     const rewritten = (try applyEdits(arena, original, edits)) orelse {
@@ -77,6 +88,36 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
         try diag.renderAll(err, checked.rejected.source, checked.rejected.diagnostics);
         return .{ .status = .rejected };
     }
+    return install(arena, io, cwd, err, path, original, rewritten);
+}
+
+fn usesDefaultFormat(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, path: []const u8) error{OutOfMemory}!bool {
+    const absolute = cwd.realPathFileAlloc(io, path, arena) catch |cause| switch (cause) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return false,
+    };
+    const working_directory = std.process.currentPathAlloc(io, arena) catch |cause| switch (cause) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return false,
+    };
+    const written = try std.fs.path.resolve(arena, &.{ working_directory, path });
+    for ([_][]const u8{ written, absolute }) |candidate| {
+        var current = std.fs.path.dirname(candidate);
+        while (current) |directory| {
+            const config = try std.fs.path.join(arena, &.{ directory, "xsht-config.ini" });
+            if (cwd.statFile(io, config, .{})) |_| {
+                return false;
+            } else |cause| {
+                if (cause != error.FileNotFound) return false;
+            }
+            current = std.fs.path.dirname(directory);
+        }
+    }
+    return true;
+}
+
+fn install(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, err: *std.Io.Writer, path: []const u8, original: []const u8, rewritten: []const u8) !Result {
+    if (std.mem.eql(u8, original, rewritten)) return .{ .status = .ok };
     replaceFile(arena, io, cwd, path, original, rewritten) catch |cause| {
         try err.print("xsht: failed to write '{s}': {s}\n", .{ path, @errorName(cause) });
         return .{ .status = .write_failed };

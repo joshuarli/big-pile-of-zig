@@ -50,8 +50,10 @@ error-handler headers with `lint.block-header`. The full lint ruleset is
 unsupported.
 `zxsht lint --fix FILE` moves legacy guard error-handler parameters after the
 opening brace and rechecks the rewritten file before replacing it.
-`zxsht fmt FILE` currently formats single-parameter guard error-handler headers.
-Other formatting rules, directory discovery and edits to imported files remain
+`zxsht fmt FILE` normalizes single-parameter guard error-handler headers in
+simple procedures whose surrounding layout already follows the default
+formatter. It refuses files outside that subset and files governed by a project
+configuration. Directory discovery and edits to imported files remain
 unsupported. The lint commands omit Rust XSH's timing summary.
 `zxsht lint --only lint.dead-code FILE...` also reports unreachable statements.
 It exits 1 when it reports a warning and 2 when preparation rejects a file.

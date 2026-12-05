@@ -15397,12 +15397,15 @@ const Checker = struct {
     }
 
     fn rejectUnknownStrMethod(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
+        const length = std.mem.eql(u8, name, "len") or std.mem.eql(u8, name, "length");
         var methods = ApiNames.init("method.Str.");
         var suggestions: std.ArrayList([]const u8) = .empty;
-        while (methods.next()) |method| {
-            if (std.mem.eql(u8, method, name)) return false;
-            if (try nearbyDistance(self.arena, name, method) != null) {
-                try suggestions.append(self.arena, try self.diags.fmt("`{s}()`", .{method}));
+        if (!length) {
+            while (methods.next()) |method| {
+                if (std.mem.eql(u8, method, name)) return false;
+                if (try nearbyDistance(self.arena, name, method) != null) {
+                    try suggestions.append(self.arena, try self.diags.fmt("`{s}()`", .{method}));
+                }
             }
         }
         try self.diags.add(.{
@@ -15410,7 +15413,9 @@ const Checker = struct {
             .message = try self.diags.fmt("unknown method `{s}` on Str", .{name}),
             .span = span,
             .label = try self.diags.fmt("`{s}` is not defined for Str", .{name}),
-            .note = if (suggestions.items.len != 0)
+            .note = if (length)
+                "available methods include: `byte_len()`, `count_chars()`"
+            else if (suggestions.items.len != 0)
                 try self.diags.fmt("available methods include: {s}", .{try std.mem.join(self.arena, ", ", suggestions.items)})
             else
                 null,
@@ -16607,6 +16612,9 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "write")) {
+            return self.rejectRemovedFsWrite(e, m.args, m.named, propagated);
+        }
         const removed_test_membership = std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "contains") or std.mem.eql(u8, m.name, "not_contains"));
         if (removed_test_membership or (std.mem.eql(u8, module, "set") and std.mem.eql(u8, m.name, "has"))) {
             const message = "standard membership API was removed; use `in` or `not in`";
@@ -17051,6 +17059,11 @@ const Checker = struct {
     }
 
     fn rejectUnknownFsApi(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
+        for ([_][]const u8{ "chmod", "copy", "exists", "metadata", "mkdir", "read_text", "remove", "rename", "write_atomic" }) |removed| {
+            if (!std.mem.eql(u8, removed, name)) continue;
+            try self.unsupported(span, try self.diags.fmt("the migration diagnostic for `fs.{s}`", .{name}));
+            return true;
+        }
         var APIs = ApiNames.init("module.fs.");
         var nearest: NearestName = .{ .unknown = name };
         while (APIs.next()) |api| {
@@ -17065,6 +17078,60 @@ const Checker = struct {
             .note = if (nearest.name) |api| try self.diags.fmt("did you mean `fs.{s}`?", .{api}) else null,
         });
         return true;
+    }
+
+    fn rejectRemovedFsWrite(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg, propagated: bool) error{OutOfMemory}!Type {
+        if (args.len != 2 or named.len != 0 or args[0].kind == .spread or args[1].kind == .spread) {
+            return self.unsupportedTypeExpr(e, "the migration diagnostic for these `fs.write` arguments");
+        }
+        const path = args[0];
+        const path_type = try self.checkExprExpected(path, .path);
+        const data_type = try self.checkExpr(args[1]);
+        if (path_type != .path and path_type != .rel_path and path_type != .str and path_type != .poison) {
+            try self.mismatch(path.span, .path, path_type);
+        }
+        if (data_type != .str and data_type != .bytes and data_type != .poison) {
+            try self.mismatch(args[1].span, .str, data_type);
+        }
+        try self.diags.add(.{
+            .code = "check.removed-fs-function",
+            .message = "`fs.write` was removed; call the `Path` method `write`",
+            .span = e.span,
+            .label = "`fs.write` is no longer a function",
+            .note = if (path_type == .str and path.kind != .string)
+                "`write` is a method of `Path`, and this argument is a `Str`; convert it first with `Path(text)`"
+            else
+                null,
+            .help = try self.removedFsWriteHelp(e.span, path, path_type),
+        });
+        return if (propagated) .unit else self.facts.table.result(self.arena, .unit);
+    }
+
+    fn removedFsWriteHelp(self: *Checker, call: Span, receiver: *const ast.Expr, ty: Type) error{OutOfMemory}!?[]const u8 {
+        const open = std.mem.trimStart(u8, self.source.text[call.start..receiver.span.start], " \t");
+        const gap = if (std.mem.startsWith(u8, open, "fs.write(")) open["fs.write(".len..] else return null;
+        if (std.mem.trim(u8, gap, " \t\r\n").len != 0) return null;
+        const rest = self.source.text[receiver.span.end..call.end];
+        if (rest.len == 0 or rest[0] != ',') return null;
+        const next = std.mem.trimStart(u8, rest[1..], " \t\r\n");
+        if (next.len == 0 or next[0] == '#') return null;
+        const written = self.source.slice(receiver.span);
+        const shown = switch (receiver.kind) {
+            .string => blk: {
+                if (!std.mem.startsWith(u8, written, "\"") or std.mem.startsWith(u8, written, "\"\"\"") or
+                    std.mem.indexOfAny(u8, written, "$\n") != null) return null;
+                break :blk try self.diags.fmt("p{s}", .{written});
+            },
+            .path => blk: {
+                if (std.mem.startsWith(u8, written, "p\"")) break :blk written;
+                if (!std.mem.eql(u8, receiver.kind.path, written) or std.mem.indexOfAny(u8, written, "\"\\\n") != null) return null;
+                break :blk try self.diags.fmt("p\"{s}\"", .{written});
+            },
+            .fpath, .name, .field, .index, .call, .method, .@"try", .paren => if (ty == .path or ty == .rel_path) written else return null,
+            else => if (ty == .path or ty == .rel_path) try self.diags.fmt("({s})", .{written}) else return null,
+        };
+        const help = try self.diags.fmt("call the `Path` method `write` -> {s}.write({s}", .{ shown, gap });
+        return help;
     }
 
     fn rewrappedFailure(self: *Checker, argument: *const ast.Expr) bool {

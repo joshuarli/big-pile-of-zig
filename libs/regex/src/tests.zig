@@ -60,6 +60,30 @@ fn findAllFirst(re: *const regex.Regex, cache: *regex.Cache, haystack: []const u
     return .{ .count = count, .first = first };
 }
 
+test "regex-lite scalar classes retain ASCII shorthands and folding" {
+    const samples = [_]struct { pattern: []const u8, text: []const u8, matched: bool }{
+        .{ .pattern = "[\\x00-\\x7f☀-♮]", .text = "♩", .matched = true },
+        .{ .pattern = "[^\\x00-\\x7f🌀-🏺]", .text = "🌀", .matched = false },
+        .{ .pattern = "[^\\x00-\\x7f🌀-🏺]", .text = "é", .matched = true },
+        .{ .pattern = "\\xFF", .text = "ÿ", .matched = true },
+        .{ .pattern = "(?-u)[☀-♮]", .text = "♩", .matched = true },
+        .{ .pattern = "(?u)\\w", .text = "é", .matched = false },
+        .{ .pattern = "(?u)\\ba", .text = "éa", .matched = true },
+        .{ .pattern = "\\S", .text = " ", .matched = true },
+        .{ .pattern = "(?i)[^aé]", .text = "A", .matched = false },
+        .{ .pattern = "(?i)[^aé]", .text = "É", .matched = true },
+    };
+    for (samples) |sample| {
+        var re = try regex.Regex.compile(testing.allocator, sample.pattern, .{});
+        defer re.deinit();
+        var cache = try re.cache(testing.allocator);
+        defer cache.deinit();
+        try testing.expectEqual(sample.matched, try re.isMatch(&cache, sample.text));
+    }
+    try testing.expectError(error.Invalid, regex.Regex.compile(testing.allocator, "[[☀-♮]]", .{}));
+    try testing.expectError(error.Invalid, regex.Regex.compile(testing.allocator, "[a&&b]", .{}));
+}
+
 test "ported XSH case regex/module-basics matches the recorded observation" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

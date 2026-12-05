@@ -29,11 +29,13 @@ is no scheduler, clock or I/O in this module.
 - `^` and `$` anchor to the whole haystack. Inline flags select multiline,
   case-insensitive, dot-all, and extended modes. Replacement templates use
   `$1`, `${name}` and `$$`.
-- Dot and bracket classes match Unicode scalar values. `\d`, `\w`, `\s`,
-  word boundaries and case folding use ASCII definitions, including inside
-  an inline `u` or `-u` scope.
+- Dot, literals, bracket ranges and negated bracket classes match Unicode
+  scalars. Shorthands such as `\d`, `\w` and `\s`, word boundaries and
+  case folding use ASCII definitions. The `u` flag is accepted and has no effect.
 - Offsets in `Span` are byte offsets into the UTF-8 haystack; unmatched groups
   are `null`.
+- Bracket classes support literal scalars, ranges and POSIX classes. Nested
+  bracket classes and class set operators are rejected.
 - Resource limits are checked before compilation: pattern 64 KiB, group nesting
   250, repetition bound 1000, NFA 10 MiB, per-search cache 32 MiB. Patterns over
   a limit fail with `error.TooLarge`; invalid syntax fails with `error.Invalid`
