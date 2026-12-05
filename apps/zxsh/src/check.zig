@@ -4794,6 +4794,9 @@ const Checker = struct {
             try self.unsupported(t.span, "an optional `Unit`");
             return .poison;
         }
+        if (t.module == null and t.args.len == 0) for (self.type_parameters) |parameter| {
+            if (std.mem.eql(u8, parameter, t.name)) return self.facts.table.nestedOptional(self.arena, base);
+        };
         return self.facts.table.optional(self.arena, base);
     }
 
@@ -21489,6 +21492,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
             if (op.isOrdering() and b.op.isOrdering()) return true;
             if ((op.isEquality() and b.op.isOrdering()) or (op.isOrdering() and b.op.isEquality())) return true;
             if (op.isLogical() and b.op.isLogical() and op != b.op) return true;
+            if (op == .fallback and b.op == .fallback) return position == .lhs;
             return switch (position) {
                 .lhs => b.op.level() < op.level(),
                 .rhs => b.op.level() <= op.level(),
