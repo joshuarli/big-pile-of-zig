@@ -6594,7 +6594,8 @@ const Checker = struct {
     }
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
-        const builtin = self.facts.builtins[unparen(e).id];
+        const value = unparen(e);
+        const builtin = self.facts.builtins[value.id];
         if (ty != .poison and (builtin == .test_eq or builtin == .test_ne or builtin == .test_ok)) {
             if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and (self.ctx.in_test or self.facts.table.desc(self.ctx.ret) == .result)) {
                 try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
@@ -6652,13 +6653,13 @@ const Checker = struct {
         if (try self.discardedCopyUpdate(e, ty)) return;
         if (self.facts.table.desc(ty) == .result) {
             const label = try self.diags.fmt("this {s} is dropped; handle it with `?` or `??`, or discard it with `let _ = ...`", .{try self.typeName(ty)});
-            try self.err("check.ignored-result", "ignored Result value", e.span, label);
+            try self.err("check.ignored-result", "ignored Result value", value.span, label);
             return;
         }
         switch (ty) {
             .unit, .poison => {},
-            .bool => try self.boolStatement(e.span, .expression),
-            else => try self.ignoredValue(e.span, ty, "discard with `let _ =` -> let _ = "),
+            .bool => try self.boolStatement(e.span, if (e != value) .{ .grouped_expression = value.span } else .expression),
+            else => try self.ignoredValue(value.span, ty, "discard with `let _ =` -> let _ = "),
         }
     }
 
@@ -6733,13 +6734,17 @@ const Checker = struct {
         });
     }
 
-    fn boolStatement(self: *Checker, at: Span, source: enum { expression, named_callback }) error{OutOfMemory}!void {
+    fn boolStatement(self: *Checker, at: Span, source: union(enum) { expression, grouped_expression: Span, named_callback }) error{OutOfMemory}!void {
         try self.diags.add(.{
             .code = "check.bool-statement",
             .message = "Bool expression statement is not an assertion",
             .span = at,
             .label = "use `assert <expr>` to assert it, or `let _ = <expr>` to discard it",
-            .help = if (source == .expression) "insert `assert` -> assert " else null,
+            .help = switch (source) {
+                .expression => "insert `assert` -> assert ",
+                .grouped_expression => |value| try self.diags.fmt("insert `assert` -> assert {s}", .{self.source.slice(value)}),
+                .named_callback => null,
+            },
         });
     }
 
@@ -17875,6 +17880,15 @@ const Checker = struct {
             if (b.lhs.kind == .variant or (freshTextErr(b.lhs) and self.isTextFailureResult(ty)) or (resultConstructor(b.lhs) and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result))) ty else null
         else set_expected;
         var lhs = try self.checkOperandExpected(b.lhs, left_expected);
+        if (b.op.isMembership()) {
+            const container = unparen(b.rhs);
+            if (container.kind == .call and self.builtinRange(container.kind.call.callee)) {
+                _ = try self.checkRangeBounds(container, container.kind.call);
+                const message = "membership requires List, Set, Map, Record, Str, Bytes, Path, or env.PATH";
+                try self.err("check.membership-type", message, container.span, message);
+                return .bool;
+            }
+        }
         if (e.isEmptyListMembership() and !self.facts.table.isOpen(lhs)) {
             self.list_expected = try self.facts.table.list(self.arena, .any);
             _ = try self.checkOperand(b.rhs);
@@ -23936,6 +23950,7 @@ const Checker = struct {
             .paren => |inner| inner,
             else => return self.ambiguousGrouping(e, position),
         };
+        if (position == .none and self.ctx.statement_root == e.id and inner.kind == .name) return;
         if (parensRequired(inner, position)) return;
         if (e.span.start != 0 and self.source.text[e.span.start - 1] == '{' and self.source.text[inner.span.start] == '{') return;
         try self.diags.add(.{
