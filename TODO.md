@@ -1,7 +1,16 @@
 Prefix: BPOZ
-Next: 182
+Next: 189
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
+
+### BPOZ-182 · P1 · Make the lane build and test loop efficient across worktrees
+
+- **Area:** Campaign tooling
+- **Where:** zig launcher, build.zig, apps/zxsh/build.zig, scripts/zxsh-parity.py
+- **Problem:** Measured 2026-12-05 on a 10-core Mac with a dozen lanes: a fresh worktree at the commit the integration checkout had built, sharing ZIG_LOCAL_CACHE_DIR, took 147 s for its first zxsh build against 5 s for an in-place rebuild, so identical sources in another worktree miss the Zig cache. Every edit recompiles zxsh as one unit. Load average reached 80 and the full gate took over 25 minutes instead of 14. The owner asks whether `kache` can cache Zig compilation and whether the worktree optimizations of the custom git build apply.
+- **Recommendation:** Measure the loop (first build, rebuild after one edit, test binary, app tests, paired selection, progress gate), find why a second worktree misses and make it hit, evaluate the self-hosted backend and incremental compilation for the development loop, evaluate kache for Zig, and parallelize or reuse runner work where that is safe. Gates keep building and checking exactly what they do now.
+- **Fix with:** make-it-fast
+- **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -111,24 +120,6 @@ Next: 182
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-176 · P2 · Match try-block Result propagation and retry attempt failures
-
-- **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/check.zig try/retry checking; lower.zig, eval.zig
-- **Problem:** Z3 closing-set files refuse try-block and retry constructs in their nested test scripts: "Result propagation in a try block", "`?` on this expression", "a proc call in a try block", "this statement in a try block", "a call with an implicit error in a retry attempt", "mixed retry failure types". Owners: tests/xsh/assert.xsh, defer-blocks.xsh, ground-producer-contracts.xsh, statement-value-contracts.xsh, assertions.xsh.
-- **Recommendation:** Implement each refused form as Rust XSH 2c92eebef does, with paired cases first, until those labels leave the frontier and the affected native IDs match unchanged.
-- **Fix with:** reference-parity
-- **Effort:** L
-
-### BPOZ-177 · P2 · Match defer, loop-exit and guarded control flow forms
-
-- **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/check.zig control-flow checking; lower.zig
-- **Problem:** Z3 closing-set files refuse: "control flow escaping a defer block", "control flow in a defer block", "`break` or `continue` outside a loop", "a break value outside a value loop", "statement modifiers", "a `guard` whose `else` can fall through", "a value branch paired with an early return". Owners: tests/xsh/defer-blocks.xsh, guarded-control.xsh, sugar-conditionals.xsh, statement-value-contracts.xsh.
-- **Recommendation:** Match Rust XSH diagnostics and behavior for each form (several are Rust rejections that zxsh must report with the same codes), paired cases first.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-178 · P2 · Match test declarations and assertion helper surface
 
 - **Area:** XSH campaign Z3
@@ -138,23 +129,32 @@ Next: 182
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-179 · P2 · Match remaining Z3 language refusals
+### BPOZ-183 · P2 · Frontier and native runs time out under load on slow test files
 
-- **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/check.zig, parser.zig
-- **Problem:** Z3 closing-set files refuse: "an empty enum" (enum-declarations.xsh), "`range`" and "`Err`" (operand-order-collections.xsh, statement-value-contracts.xsh), "this dynamic named pattern" (statement-route-oracles.xsh), "ERR check.redundant-parens" and "propagating this typed error" (statement-value-contracts.xsh), "interpolation width specs" and "an empty list without a declared type" (ground-producer-contracts.xsh), "this command argument type" (command-operation-boundaries.xsh).
-- **Recommendation:** Match each against Rust XSH 2c92eebef with paired cases, then confirm the owning native IDs match unchanged.
-- **Fix with:** reference-parity
-- **Effort:** L
-
-### BPOZ-181 · P2 · Match run.stream line delivery
-
-- **Area:** XSH campaign Z3
-- **Where:** tests/xsh/process-stream-proof.xsh; apps/zxsh/src/parser.zig run forms; eval.zig
-- **Problem:** The Z3 closing file tests/xsh/process-stream-proof.xsh has 2 macOS-reference IDs and no zxsh matches: its nested scripts use `run.stream --text`, which zxsh refuses as a `run` form. No other ticket names this file.
-- **Recommendation:** Implement `run.stream` as Rust XSH 2c92eebef does (incremental delivery, failure and early-exit behavior), paired cases first, and match both IDs unchanged.
-- **Fix with:** reference-parity
+- **Area:** Campaign tooling
+- **Where:** scripts/zxsh-parity.py CHECK_TIMEOUT, TEST_TIMEOUT; core/tests/test-uniq.xsh; tests/xsh/diagnostic-rendering.xsh
+- **Problem:** With the machine saturated, the 2026-12-05 gate on main failed only because `zxsht` exceeded the 60 s per-file limit on core/tests/test-uniq.xsh and tests/xsh/diagnostic-rendering.xsh, which recorded a false gap. Run alone at load 30, test-uniq takes 44 to 52 s, so it sits close to the limit even without contention. A lane also saw `native: cannot map captured test root` on test-uniq with TMPDIR inside its worktree.
+- **Recommendation:** Find why zxsht needs 44 s for test-uniq (compare Rust xsht on the same file) and fix the cause in zxsh if it is a product cost. Make the runner distinguish a load timeout from a result so it cannot write a gap from one. Reproduce and fix the test-root mapping error.
+- **Fix with:** root-cause
 - **Effort:** M
+
+### BPOZ-184 · P2 · A typed error constructor is refused as the failure of an [error] proc
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig; dev/source_metrics.xsh:63
+- **Problem:** Found by BPOZ-177 at 2c92eebef: `proc invalid(...) [error] { Err(MetricError.Invalid(...)) }` gets check.type-mismatch "expected Error, found MetricError" in zxsh; Rust accepts it. It became visible in dev/source_metrics.xsh once `when`/`unless` modifiers stopped ending the check early, and reproduces on a minimal script.
+- **Recommendation:** Pair the minimal script and its variants (typed error enum, error family, nested Result) and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-187 · P2 · A ctx match arm with a list literal is refused against List[Str?]
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/check.zig; tests/xsh/ground-producer-contracts.xsh::test_checked_list_storage_accepts_conditional_arms_with_null_and_empty_lists
+- **Problem:** Exposed by BPOZ-176 at 2c92eebef: the test now runs and differs with ERR check.type-mismatch. The cause is a `ctx "label" { ["c"] }` match arm checked against `List[Str?]`; it fails outside a try block as well. Rust accepts it. The file is in the Z3 closing set.
+- **Recommendation:** Pair the arm shape (ctx block, list literal, optional element type, null and empty-list sibling arms) and match Rust; then run the file unchanged.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
@@ -199,5 +199,32 @@ Next: 182
 - **Problem:** Found by BPOZ-136 at 2c92eebef: a bare non-Unit name statement gives check.ignored-result (or exit 1 as the last line) where Rust gives check.unresolved-proc-command; a `(name)` statement gives check.redundant-parens, which Rust does not report; `foo bar` is a parse error in zxsh but a check error in Rust. Each case is refused in both (or accepted by Rust); none produces a wrong result.
 - **Recommendation:** Add paired cases for each and match Rust codes and spans.
 - **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-185 · P3 · Match Rust on typed-error propagation and enum pattern diagnostics left by BPOZ-179
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, parser.zig
+- **Problem:** Checked against Rust 2c92eebef by BPOZ-179 and left: propagating a Str typed error into an untyped Result is refused where Rust reports check.try-error; a typed `?` in a proc returning a non-Result value other than Unit is refused where Rust accepts it; a duplicate name in an enum payload pattern gives check.duplicate-name where Rust gives check.pattern-binding; negative literals in payload patterns are refused; on an Any subject a capitalized name that is a payload variant or no variant is refused where Rust reports check.pattern-capitalized-binding; `Err(null)` and `Err(Err(..))` without a declared type are refused where Rust accepts them.
+- **Recommendation:** One paired case per item, then match Rust codes, spans and behavior.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-186 · P3 · Match the remaining run.stream forms
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/parser.zig run forms; check.zig; eval.zig
+- **Problem:** BPOZ-181 landed `run.stream --text`. Still refused as `run` where Rust 2c92eebef accepts: `run.stream --bytes`, `run.stream --text --timeout=...`, environment overlays, `run.stream` in parentheses, as a `for` iterable directly, and followed by a stage pipeline. Rust reports check.pipeline-capture for `| run cat` after run.stream; zxsh refuses it as `run`.
+- **Recommendation:** Extend the shared run-form grammar after BPOZ-171 lands, with a paired case per form.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-188 · P3 · zxsh accepts a try-block shape Rust refuses with compact.indexed-build
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/README.md Differences from XSH; laputa-systems/xsh
+- **Problem:** Found by BPOZ-176 at 2c92eebef: a try block that assigns a `var` inside an `if` and ends with an f-string reading it fails in Rust with compact.indexed-build ("ground producer operand has no checked contract"). zxsh runs it. The paired cases avoid the shape. This is the same class as BPOZ-175: an internal-only refusal of Rust's compact IR.
+- **Recommendation:** Reduce it, confirm it at the tip of the XSH default branch, and file it in laputa-systems/xsh per the bug-report skill. Integrator recommendation under the owner's 2026-12-05 standing approval: record it as a deliberate difference in the README, as BPOZ-175 was, since reproducing a compact-IR contract gap has no user value.
+- **Fix with:** bug-report
 - **Effort:** S
 
