@@ -55,7 +55,7 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
         };
         try stmts.append(arena, stmt);
         if (endsWithBlock(stmt)) continue;
-        p.expectTerminator(false) catch |err| switch (err) {
+        p.expectTerminator(stmt.span, false) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Reported => if (!p.resumeAfterTerminator()) p.recover(),
         };
@@ -247,13 +247,43 @@ const Parser = struct {
         }
     }
 
-    fn expectTerminator(self: *Parser, in_block: bool) error{ OutOfMemory, Reported }!void {
+    fn expectTerminator(self: *Parser, statement: Span, in_block: bool) error{ OutOfMemory, Reported }!void {
         switch (self.tok.tag) {
             .newline, .semicolon, .eof => return,
             .rbrace => if (in_block) return,
             else => {},
         }
+        if (self.foreignStatementContinuation(statement)) |diagnostic| {
+            try self.diags.add(diagnostic);
+            self.recoverFromToken();
+            return;
+        }
         return self.fail("parse.expected-terminator", "expected statement terminator", self.tok.span, "expected statement terminator");
+    }
+
+    fn foreignStatementContinuation(self: *Parser, statement: Span) ?diag.Diagnostic {
+        const last = self.source.text[statement.end - 1];
+        if (last == '}' and (self.isIdent("catch") or self.isIdent("except"))) {
+            return .{
+                .code = "parse.foreign-syntax",
+                .message = "XSH has no `catch`: `try { ... }` produces a Result",
+                .span = self.tok.span,
+                .label = "handle the Result with `??`, `match`, or `if let Err(error) = ...`",
+            };
+        }
+        if (last != '?' and self.tok.tag != .question) return null;
+        var probe = self.lex;
+        var token = self.tok;
+        while (true) : (token = probe.next()) switch (token.tag) {
+            .colon => return .{
+                .code = "parse.foreign-syntax",
+                .message = "XSH has no `? :` conditional operator",
+                .span = if (self.tok.tag == .question) self.tok.span else .{ .start = statement.end - 1, .end = statement.end },
+                .label = "write `if condition { a } else { b }`",
+            },
+            .newline, .semicolon, .lbrace, .rbrace, .eof => return null,
+            else => {},
+        };
     }
 
     fn expect(self: *Parser, tag: Tag, what: []const u8) Error!Token {
@@ -307,8 +337,9 @@ const Parser = struct {
         if (self.tok.tag == .pipe_gt) return self.unsupported(start, "the `|>` operator");
         if (self.tok.tag == .ident) {
             const word = self.text(start);
-            if (std.mem.eql(u8, word, "fn") and self.nextIsFunctionHead()) {
-                try self.diags.add(.{ .code = "parse.foreign-syntax", .message = "XSH declares functions with `proc` (or `pure`), not `fn`", .span = start, .label = "write `proc name(param: Type) { ... }`", .help = "replace with `proc` -> proc" });
+            if (eqlAny(word, &.{ "fn", "def", "func", "function" }) and self.nextIsFunctionHead()) {
+                const message = try self.diags.fmt("XSH declares functions with `proc` (or `pure`), not `{s}`", .{word});
+                try self.diags.add(.{ .code = "parse.foreign-syntax", .message = message, .span = start, .label = "write `proc name(param: Type) { ... }`", .help = "replace with `proc` -> proc" });
                 return error.Reported;
             }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
@@ -733,6 +764,7 @@ const Parser = struct {
         self.advance();
         _ = try self.expect(.lparen, "`(`");
         var params: std.ArrayList(ast.Param) = .empty;
+        var reported_untyped = false;
         self.skipNewlines();
         while (self.tok.tag != .rparen) {
             const rest = self.tok.tag == .dotdot;
@@ -749,6 +781,17 @@ const Parser = struct {
                 self.advance();
                 break :blk try self.parseExpr();
             } else null;
+            if (ty == null and default == null) {
+                const message = "expected `:` or default value after parameter name";
+                if (self.tok.tag != .comma and self.tok.tag != .rparen) {
+                    return self.fail("parse.expected-param-type", message, self.tok.span, message);
+                }
+                if (!reported_untyped) {
+                    const label = try self.diags.fmt("parameters declare their types: write `{s}: Type`", .{self.text(name)});
+                    try self.diags.add(.{ .code = "parse.expected-param-type", .message = message, .span = name, .label = label });
+                    reported_untyped = true;
+                }
+            }
             try params.append(self.arena, .{ .name = self.text(name), .span = name, .ty = ty, .default = default, .rest = rest });
             self.skipNewlines();
             if (self.tok.tag != .comma) break;
@@ -1780,7 +1823,7 @@ const Parser = struct {
                 if (self.tok.tag == .question) return self.unsupported(self.tok.span, "`?` after this block");
                 continue;
             }
-            self.expectTerminator(true) catch |err| switch (err) {
+            self.expectTerminator(stmt.span, true) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Reported => if (!self.resumeAfterTerminator()) self.recoverInBlock(),
             };

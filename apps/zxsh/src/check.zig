@@ -6469,6 +6469,7 @@ const Checker = struct {
             return;
         }
         if (e.kind == .run_capture) return;
+        if (try self.discardedCopyUpdate(e, ty)) return;
         if (self.facts.table.desc(ty) == .result) {
             const label = try self.diags.fmt("this {s} is dropped; handle it with `?` or `??`, or discard it with `let _ = ...`", .{try self.typeName(ty)});
             try self.err("check.ignored-result", "ignored Result value", e.span, label);
@@ -6479,6 +6480,26 @@ const Checker = struct {
             .bool => try self.boolStatement(e.span),
             else => try self.ignoredValue(e.span, ty, "discard with `let _ =` -> let _ = "),
         }
+    }
+
+    fn discardedCopyUpdate(self: *Checker, expression: *const ast.Expr, ty: Type) error{OutOfMemory}!bool {
+        if (expression.kind != .method or expression.kind.method.receiver.kind != .name) return false;
+        const method = expression.kind.method;
+        const name = method.receiver.kind.name;
+        const collection, const repair = switch (self.facts.table.desc(ty)) {
+            .list => if (std.mem.eql(u8, method.name, "push"))
+                .{ "list", try self.diags.fmt("append in place with `{s} += [value]` on a `var`", .{name}) }
+            else if (std.mem.eql(u8, method.name, "extend"))
+                .{ "list", try self.diags.fmt("append in place with `{s} += other` on a `var`", .{name}) }
+            else return false,
+            .map => if (std.mem.eql(u8, method.name, "push") or std.mem.eql(u8, method.name, "set") or std.mem.eql(u8, method.name, "remove"))
+                .{ "map", try self.diags.fmt("assign the result back with `{s} = {s}.{s}(...)` on a `var`", .{ name, name, method.name }) }
+            else return false,
+            else => return false,
+        };
+        const message = try self.diags.fmt("`.{s}` returns a new {s} and leaves `{s}` unchanged; this statement discards it", .{ method.name, collection, name });
+        try self.diags.add(.{ .code = "check.ignored-result", .message = message, .span = expression.span, .label = message, .note = repair });
+        return true;
     }
 
     fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail }) error{OutOfMemory}!void {
@@ -10517,7 +10538,22 @@ const Checker = struct {
                         return .poison;
                     }
                     const message = try self.diags.fmt("unresolved name `{s}`", .{name});
-                    try self.err("check.unresolved-name", message, e.span, "unresolved name");
+                    const literal: ?[]const u8 = if (std.mem.eql(u8, name, "None") or std.mem.eql(u8, name, "Null") or
+                        std.mem.eql(u8, name, "NULL") or std.mem.eql(u8, name, "nil") or std.mem.eql(u8, name, "undefined"))
+                        "null"
+                    else if (std.mem.eql(u8, name, "True") or std.mem.eql(u8, name, "TRUE"))
+                        "true"
+                    else if (std.mem.eql(u8, name, "False") or std.mem.eql(u8, name, "FALSE"))
+                        "false"
+                    else
+                        null;
+                    try self.diags.add(.{
+                        .code = "check.unresolved-name",
+                        .message = message,
+                        .span = e.span,
+                        .label = "unresolved name",
+                        .help = if (literal) |replacement| try self.diags.fmt("XSH spells it `{s}` -> {s}", .{ replacement, replacement }) else null,
+                    });
                     return .poison;
                 };
                 if (self.narrowed(binding) == .null) try self.facts.null_effect_arguments.put(self.arena, e.id, {}) else _ = self.facts.null_effect_arguments.remove(e.id);
@@ -13608,6 +13644,7 @@ const Checker = struct {
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
+            if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
             if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
@@ -13912,6 +13949,7 @@ const Checker = struct {
                 }
             }
         }
+        if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
         if (self.isList(receiver) and self.facts.table.isOpen(receiver) and m.args.len == 1 and m.named.len == 0 and !propagated) {
             const push = std.mem.eql(u8, m.name, "push");
             if (push or std.mem.eql(u8, m.name, "extend")) {
@@ -14475,6 +14513,19 @@ const Checker = struct {
         if (found == .poison) return;
         if (!self.facts.table.isOpen(found) and !found.isSetItem()) return self.rejectSetElement(found, argument.span);
         try self.unifyTypes(item, found, argument.span);
+    }
+
+    fn unknownListUpdate(self: *Checker, expression: *const ast.Expr, name: []const u8, receiver: Type) error{OutOfMemory}!bool {
+        if ((!std.mem.eql(u8, name, "append") and !std.mem.eql(u8, name, "add")) or !self.isList(receiver)) return false;
+        const ty = try self.typeName(receiver);
+        try self.diags.add(.{
+            .code = "check.unknown-method",
+            .message = try self.diags.fmt("unknown method `{s}` on {s}", .{ name, ty }),
+            .span = expression.span,
+            .label = try self.diags.fmt("`{s}` is not defined for {s}", .{ name, ty }),
+            .note = "lists are values: append to a `var` with `items += [value]`, or build a new list with `.push(value)`",
+        });
+        return true;
     }
 
     fn listPushType(self: *Checker, expression: *const ast.Expr, argument: *const ast.Expr, receiver: Type) error{OutOfMemory}!Type {
@@ -18468,7 +18519,8 @@ const Checker = struct {
                 try self.unsupported(e.span, "calling a local value");
                 return .poison;
             }
-            if (std.ascii.isUpper(call.callee[0]) or isXshName(call.callee)) {
+            const length_call = std.mem.eql(u8, call.callee, "len");
+            if (std.ascii.isUpper(call.callee[0]) or (!length_call and isXshName(call.callee))) {
                 const what = try self.diags.fmt("`{s}`", .{call.callee});
                 try self.unsupported(e.span, what);
                 return .poison;
@@ -18478,6 +18530,26 @@ const Checker = struct {
                 return .poison;
             }
             const message = try self.diags.fmt("unresolved pure function call `{s}`", .{call.callee});
+            if (length_call and call.args.len == 1 and call.named.len == 0) {
+                const arg = call.args[0];
+                const method = if (self.facts.types[arg.id] == .str) "count_chars" else "len";
+                const text = self.source.slice(arg.span);
+                const receiver = for (text) |byte| {
+                    if (!std.ascii.isAlphanumeric(byte) and byte != '_' and byte != '.') {
+                        break try self.diags.fmt("({s})", .{text});
+                    }
+                } else text;
+                const replacement = try self.diags.fmt("{s}.{s}()", .{ receiver, method });
+                try self.diags.add(.{
+                    .code = "check.unresolved-call",
+                    .message = message,
+                    .span = e.span,
+                    .label = "unresolved pure function call",
+                    .note = try self.diags.fmt("sizes are methods in XSH: `{s}`", .{replacement}),
+                    .help = try self.diags.fmt("call `.{s}()` -> {s}", .{ method, replacement }),
+                });
+                return .poison;
+            }
             if (std.mem.eql(u8, call.callee, "print") or std.mem.eql(u8, call.callee, "eprint")) {
                 const single_argument = call.args.len == 1 and call.named.len == 0;
                 try self.diags.add(.{
