@@ -284,6 +284,7 @@ pub const Expr = struct {
     id: u32,
     span: Span,
     kind: Kind,
+    propagation_span: ?Span = null,
 
     pub fn isEmptyListMembership(self: *const Expr) bool {
         if (self.kind != .binary) return false;
@@ -362,6 +363,7 @@ pub const Expr = struct {
             invalid_arity: bool = false,
         },
         recovery: *Block,
+        within_scope: struct { limit: *Expr, body: *Block },
         retry_delays: struct { delays: *Expr, selector: ?Span = null, body: *Block },
         pipeline: struct {
             stage: PipelineStage,
@@ -490,6 +492,7 @@ pub const ErrorFieldPattern = struct {
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
+    parameters: []const Span = &.{},
     comprehension: bool = false,
     excluded_effects: []const Effect = &.{},
     exclusion_head: ?Span = null,
@@ -652,7 +655,6 @@ pub const Stmt = struct {
             then: *Block,
             otherwise: ?*Block,
             continuation: bool = false,
-            failure_binding: ?ErrorBinding = null,
         },
         @"while": While,
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: bool = false },

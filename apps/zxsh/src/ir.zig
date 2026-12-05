@@ -307,6 +307,7 @@ pub const Op = enum(u16) {
     record_new,
     /// a = dst (field type), b = record, c = field position
     field_get,
+    field_get_result,
     record_get,
     record_read,
     field_set,
@@ -362,6 +363,7 @@ pub const Op = enum(u16) {
     failure_message,
     stream_limit,
     stream_propagate,
+    within_begin,
     /// For retry recovery, d = 1 preserves the attempt origin for an
     /// immediately propagated retry; otherwise d = none.
     recovery_begin,
@@ -453,7 +455,7 @@ pub const RunFlags = packed struct(u32) {
     }
 };
 
-pub const StatusTest = enum(u32) { ok, exited, signaled, exited_with };
+pub const StatusTest = enum(u32) { condition, ok, exited, signaled, exited_with };
 
 /// What `run_capture` produces: a Status, stdout as Str or Bytes, or a
 /// record of the status and both streams.
@@ -461,6 +463,7 @@ pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes
 
 pub const Inst = struct {
     op: Op,
+    checkpoint: bool = false,
     a: u32 = 0,
     b: u32 = 0,
     c: u32 = 0,
@@ -487,6 +490,7 @@ pub const Function = struct {
     /// The first `params` slots hold the arguments.
     params: u32,
     ret: Type,
+    explicit_plain_return: bool = false,
     slots: Range,
     code: Range,
     /// Into `Program.captures`: the globals the function may access, each

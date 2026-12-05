@@ -126,8 +126,10 @@ pub const ErrorFacet = enum {
     missing_export,
     mismatched_export,
     unexpected_export,
+    timeout,
 
     pub fn fromName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "Timeout")) return .timeout;
         if (std.mem.eql(u8, name, "MissingExport")) return .missing_export;
         if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
         if (std.mem.eql(u8, name, "UnexpectedExport")) return .unexpected_export;
@@ -809,6 +811,18 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.pureHandleArgumentFits(ty, 0);
     }
 
+    pub fn supportsPureErasure(self: Self, signature: Callable) bool {
+        if (!signature.pure or !self.assignable(signature.ret, .any)) return false;
+        for (signature.params) |param| if (!self.supportsPureHandleArgument(param.ty)) return false;
+        return true;
+    }
+
+    pub fn isDisplayable(self: Self, ty: Type) bool {
+        if (ty.isDisplayable()) return true;
+        const descriptor = self.desc(ty);
+        return descriptor == .enumeration and descriptor.enumeration.wire_values != null;
+    }
+
     fn pureHandleArgumentFits(self: Self, ty: Type, depth: usize) bool {
         if (depth > max_type_depth) return false;
         if (ty.isScalar() or ty == .null or ty == .pure_handle or ty == .any or ty == .erased_record) return true;
@@ -934,9 +948,13 @@ fn ViewFor(comptime Descriptor: type) type {
         const target = self.desc(to);
         const wanted = if (target == .optional) self.desc(target.optional) else target;
         if (from == .null and target == .optional) return true;
-        if (source == .result and target == .result and self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
+        if (source == .result and target == .result) {
+            if (self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
+            if (target.result == .erased_record and self.isRecord(source.result) and !self.containsTypedError(source.result)) return true;
+        }
         if (source == .typed_result and target == .typed_result and source.typed_result.failure == target.typed_result.failure and
             self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
+        if (source == .callable and self.present(to) == .pure_handle) return self.supportsPureErasure(source.callable);
         if (source == .callable and wanted == .callable) {
             const actual = source.callable;
             const expected = wanted.callable;

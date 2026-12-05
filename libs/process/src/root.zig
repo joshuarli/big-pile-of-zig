@@ -91,6 +91,9 @@ pub const Enforcement = enum {
     /// child is reaped, so an unbounded writer cannot hold the caller. This
     /// is XSH's capture-limit and timeout policy.
     kill_group,
+    /// Kill the group on overflow. On timeout leave the output pipes open
+    /// on the child so the caller can terminate it without breaking its writes.
+    kill_on_overflow,
 };
 
 /// When a capture that neither overflowed nor timed out is complete.
@@ -518,8 +521,12 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     var captures: [2]?Capture = .{ null, null };
     if (child.takeStdout()) |file| captures[0] = .{ .file = file, .discard = &discard[0] };
     if (child.takeStderr()) |file| captures[1] = .{ .file = file, .discard = &discard[1] };
-    defer for (&captures) |*slot| if (slot.*) |*capture| {
-        capture.file.close(io);
+    var keep_pipes = false;
+    defer for (&captures, 0..) |*slot, index| if (slot.*) |*capture| {
+        if (keep_pipes) {
+            const pipe = if (index == 0) &child.stdout else &child.stderr;
+            pipe.* = capture.file;
+        } else capture.file.close(io);
         capture.bytes.deinit(gpa);
     };
 
@@ -589,7 +596,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
             const capture = &captures[completion.index].?;
             if (completion.result.file_read_streaming) |count| {
                 capture.record(count);
-                if (capture.truncated and options.enforcement == .kill_group) break :collecting;
+                if (capture.truncated and options.enforcement != .report) break :collecting;
             } else |err| switch (err) {
                 error.EndOfStream => {
                     active -= 1;
@@ -620,7 +627,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     const overflowed = for (captures) |slot| {
         if (slot) |capture| if (capture.truncated) break true;
     } else false;
-    const enforce = options.enforcement == .kill_group and (timed_out or overflowed);
+    const enforce = (options.enforcement == .kill_group and timed_out) or (options.enforcement != .report and overflowed);
     if (enforce) child.status.sendGroupKill();
     // Pending reads target capture buffers that `take` shrinks; they must
     // finish or be cancelled first.
@@ -646,6 +653,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     const stdout_bytes: []u8 = if (captures[0]) |*capture| try capture.take(gpa) else &.{};
     errdefer gpa.free(stdout_bytes);
     const stderr_bytes: []u8 = if (captures[1]) |*capture| try capture.take(gpa) else &.{};
+    keep_pipes = timed_out and !enforce and options.enforcement == .kill_on_overflow;
     return .{
         .term = term,
         .stdout = stdout_bytes,
