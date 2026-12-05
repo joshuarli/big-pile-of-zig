@@ -194,6 +194,31 @@ fn blockReturns(block: *const ast.Block) bool {
     return false;
 }
 
+fn assignmentFree(e: *const ast.Expr) bool {
+    return switch (e.kind) {
+        .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .bytes, .null, .boolean, .name, .variant => true,
+        .fstring, .fpath => |parts| for (parts) |part| {
+            if (part == .expr and !assignmentFree(part.expr)) break false;
+        } else true,
+        .unary => |u| assignmentFree(u.operand),
+        .binary => |b| assignmentFree(b.lhs) and assignmentFree(b.rhs),
+        .paren, .spread, .named_spread, .@"try", .path_conversion, .text_conversion => |inner| assignmentFree(inner),
+        .call => |c| argumentsAssignmentFree(c.args, c.named),
+        .method => |m| assignmentFree(m.receiver) and argumentsAssignmentFree(m.args, m.named),
+        .variant_payload => |v| argumentsAssignmentFree(v.args, v.named),
+        .list => |items| argumentsAssignmentFree(items, &.{}),
+        .index => |i| assignmentFree(i.target) and assignmentFree(i.index),
+        .field => |f| assignmentFree(f.target),
+        else => false,
+    };
+}
+
+fn argumentsAssignmentFree(positional: []const *ast.Expr, named: []const ast.NamedArg) bool {
+    for (positional) |argument| if (!assignmentFree(argument)) return false;
+    for (named) |argument| if (!assignmentFree(argument.value)) return false;
+    return true;
+}
+
 fn blockTransfers(block: *const ast.Block) bool {
     if (blockReturns(block)) return true;
     for (block.stmts) |stmt| {
@@ -3276,6 +3301,15 @@ const Lowerer = struct {
         return self.propagateResult(value, .bool, try self.spanPair(e.span, e.span), e.span);
     }
 
+    fn preserveRead(self: *Lowerer, value: u32, existing_slots: usize, overwritten: bool) Error!u32 {
+        if (!overwritten or value == ir.none or value >= existing_slots) return value;
+        const ty = self.slots.items[value];
+        if (ty == .unit or self.facts.table.desc(ty) == .stream) return value;
+        const snapshot = try self.temp(ty);
+        try self.copyInto(snapshot, value);
+        return snapshot;
+    }
+
     // A call returned directly forwards a failure instead of observing it as data.
     fn returnExpression(self: *Lowerer, expression: *const ast.Expr) Error!struct { u32, u32 } {
         var operand = expression;
@@ -4312,7 +4346,8 @@ const Lowerer = struct {
                 const record_get = self.facts.record_gets.get(e.id);
                 const guarded_receiver = self.facts.guarded_method_receivers.get(e.id);
                 const checked_receiver = if (guarded_receiver) |value| value else if (record_get) |get| get.optional_receiver orelse m.receiver else m.receiver;
-                const receiver = try self.expr(checked_receiver);
+                const existing_slots = self.slots.items.len;
+                const receiver = try self.preserveRead(try self.expr(checked_receiver), existing_slots, !argumentsAssignmentFree(m.args, m.named));
                 if (self.facts.builtins[e.id] == .any_require) {
                     return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
                 }
@@ -6167,6 +6202,7 @@ const Lowerer = struct {
             return dst;
         }
         if (b.op == .fallback) return self.lowerFallback(e, b.lhs, b.rhs);
+        const existing_slots = self.slots.items.len;
         const left = try self.expr(b.lhs);
         if (e.isEmptyListMembership()) return self.emptyMembership(b.op);
         const t = self.typeOf(e);
@@ -6175,7 +6211,7 @@ const Lowerer = struct {
             const snapshot = try self.temp(self.slots.items[left]);
             try self.copyInto(snapshot, left);
             break :blk snapshot;
-        } else left;
+        } else try self.preserveRead(left, existing_slots, !assignmentFree(b.rhs));
         if (b.op.isMembership()) lhs = try self.membershipNeedle(lhs, b.rhs, b.lhs.span);
         const rhs = try self.expr(b.rhs);
         if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) return self.compare(b.op, lhs, rhs);

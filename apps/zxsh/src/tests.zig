@@ -1125,6 +1125,48 @@ test "block expressions in a try block assign in source order" {
     try testing.expectEqualStrings("101 11\n", ran.stdout);
 }
 
+test "an operand is read before a right side that assigns its variable" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc main() {
+        \\  var spelled = 1
+        \\  spelled = spelled + (if true {
+        \\    spelled = 10
+        \\    5
+        \\  } else {
+        \\    0
+        \\  })
+        \\  var a = 1
+        \\  let b = a * (if true {
+        \\    a = 10
+        \\    3
+        \\  } else {
+        \\    0
+        \\  })
+        \\  var s = "a"
+        \\  s = s + (if true {
+        \\    s = "z"
+        \\    "b"
+        \\  } else {
+        \\    ""
+        \\  })
+        \\  var pushed = ["old"]
+        \\  pushed = pushed.push(if true {
+        \\    pushed = ["new"]
+        \\    "added"
+        \\  } else {
+        \\    ""
+        \\  })
+        \\  print "${spelled} ${b} ${a} ${s} ${pushed.len()} ${pushed[0]}"
+        \\}
+        \\main()
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("6 3 10 ab 2 old\n", ran.stdout);
+}
+
 test "env PATH scopes nest and restore on every exit" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
