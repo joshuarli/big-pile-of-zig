@@ -4082,15 +4082,14 @@ const Parser = struct {
         self.bracket_depth -= 1;
         self.advance();
         const yield_stmt = try self.newStmt(item.span, .{ .yield = .{ .value = item, .splice = false } });
-        const comprehension: ast.Comprehension = if (close_tag == .rbrace) .map else .list;
         var inner = try self.arena.create(ast.Block);
         inner.* = .{ .span = item.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{yield_stmt}) };
         var index = clauses.items.len;
         while (index > 0) {
             index -= 1;
             const stmt = switch (clauses.items[index]) {
-                .iteration => |loop| try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = loop.binding, .iterable = loop.iterable, .body = inner, .comprehension = comprehension } }),
-                .filter => |cond| try self.newStmt(open.join(close), .{ .@"if" = .{ .cond = cond, .then = inner, .otherwise = null, .comprehension_filter = comprehension } }),
+                .iteration => |loop| try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = loop.binding, .iterable = loop.iterable, .body = inner, .comprehension = true } }),
+                .filter => |cond| try self.newStmt(open.join(close), .{ .@"if" = .{ .cond = cond, .then = inner, .otherwise = null, .comprehension_filter = true } }),
             };
             const body = try self.arena.create(ast.Block);
             body.* = .{ .span = open.join(close), .stmts = try self.arena.dupe(*ast.Stmt, &.{stmt}) };

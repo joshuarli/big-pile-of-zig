@@ -1296,7 +1296,6 @@ const Context = struct {
     direct_recovery: ?*const ast.Expr = null,
     recovery_failure: ?Type = null,
     recovery_broad: bool = false,
-    unit_tail: ?*const ast.Stmt = null,
     recovery_expects_any_failure: bool = false,
     recovery_expected_failure: ?Type = null,
     recovery_invalid_failure: bool = false,
@@ -6287,8 +6286,7 @@ const Checker = struct {
                 try self.checkTailGuard(stmt, ret);
                 continue;
             }
-            const declared_unit = ret == .unit and self.facts.funcs[self.ctx.func.?].decl.ret != null;
-            try self.checkListedStmt(stmt, if (!last) .command else if (declared_unit) .unit_tail else .tail);
+            try self.checkListedStmt(stmt, if (last) .tail else .command);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
             if (last and stmt.kind == .@"with" and self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result != .unit) {
                 const scope = stmt.kind.@"with".body;
@@ -6336,19 +6334,12 @@ const Checker = struct {
         const reachable = self.ctx.return_reachable;
         defer self.ctx.return_reachable = reachable;
         for (block.stmts, 0..) |stmt, i| {
-            try self.checkListedStmt(stmt, if (i + 1 == block.stmts.len)
-                (if (tail == .unit_tail) .unit_tail else .tail)
-            else
-                .command);
+            try self.checkListedStmt(stmt, if (i + 1 == block.stmts.len) .tail else .command);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
         }
     }
 
     fn isResultType(self: *Checker, ty: Type) bool {
-        return self.checkBlockWithTail(block, .tail);
-    }
-
-    fn checkBlockWithTail(self: *Checker, block: *const ast.Block, tail: enum { tail, unit_tail }) error{OutOfMemory}!void {
         return switch (self.facts.table.desc(ty)) {
             .result, .typed_result => true,
             else => false,
@@ -6430,7 +6421,7 @@ const Checker = struct {
         }
     }
 
-    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail, unit_tail }) error{OutOfMemory}!void {
+    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail }) error{OutOfMemory}!void {
         const saved = self.ctx.command_statement;
         defer self.ctx.command_statement = saved;
         self.ctx.command_statement = if (position == .command and stmt.kind == .expr) stmt.kind.expr.id else null;
@@ -6448,9 +6439,6 @@ const Checker = struct {
             .note = try self.diags.fmt("XSH never looks up commands on PATH implicitly; run an external program with `run {s} ...`", .{e.kind.name}),
         });
         return true;
-        const saved_unit_tail = self.ctx.unit_tail;
-        defer self.ctx.unit_tail = saved_unit_tail;
-        self.ctx.unit_tail = if (position == .unit_tail) stmt else null;
     }
 
     fn ignoredValue(self: *Checker, at: Span, value: Type, help: ?[]const u8) error{OutOfMemory}!void {
@@ -6527,7 +6515,7 @@ const Checker = struct {
                     return;
                 }
                 if (e.kind == .block) {
-                    try self.checkBlockWithTail(e.kind.block, if (self.ctx.unit_tail == stmt) .unit_tail else .tail);
+                    try self.checkBlock(e.kind.block);
                     self.facts.types[e.id] = .unit;
                     return;
                 }
@@ -6544,9 +6532,7 @@ const Checker = struct {
                 // `test.expect(...)?`'s record is discardable.
                 if (e.kind == .@"try" and self.facts.builtins[e.kind.@"try".id] == .test_script) return;
                 if (self.ctx.command_statement == e.id and try self.unitBindingCommand(e, ty)) return;
-                if (self.ctx.unit_tail == stmt and ty != .bool and e.kind != .run_capture and !self.isResultType(ty)) {
-                    try self.mismatch(valueBlockMismatchSpan(e), .unit, ty);
-                } else try self.statementValue(e, ty);
+                try self.statementValue(e, ty);
             },
             .let => |l| {
                 if (l.pipeline_input) {
@@ -7072,10 +7058,7 @@ const Checker = struct {
                 try self.checkBlock(block);
             },
             .@"if" => |i| {
-                try self.condition(i.cond, if (i.comprehension_filter) |kind| switch (kind) {
-                    .list => "check.listcomp-condition",
-                    .map => "check.mapcomp-condition",
-                } else "check.if-condition");
+                try self.condition(i.cond, if (i.comprehension_filter) "check.listcomp-condition" else "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
                 const before = try self.saveProofState();
                 const guard = self.inferredNullComparison(i.cond);
@@ -7086,8 +7069,7 @@ const Checker = struct {
                 if (self.ctx.in_pipeline and self.hasLoopControlDiagnostic(diagnostics_start)) return;
                 try self.guardEffects(guard, function, site_count, true);
                 try self.guardCallbacks(guard, i.cond, then_marks, true);
-                const targets: ControlTargets = .{ .callable = self.ctx.kind != .entry, .loop = self.ctx.loops != 0 };
-                const then_leaves = divergesWithTargets(i.then, targets);
+                const then_leaves = diverges(i.then);
                 if (then_leaves) self.restoreProofState(before);
                 const after_then = try self.saveProofState();
                 const else_site_count = if (function) |index| self.facts.funcs[index].sites.items.len else 0;
@@ -7107,8 +7089,8 @@ const Checker = struct {
                 try self.guardEffects(guard, function, else_site_count, false);
                 try self.guardCallbacks(guard, i.cond, else_marks, false);
                 const else_leaves = if (i.otherwise) |o| switch (o) {
-                    .block => |b| divergesWithTargets(b, targets),
-                    .@"if" => |nested| alwaysReturnsWithTargets(nested, targets),
+                    .block => |b| diverges(b),
+                    .@"if" => |nested| alwaysReturns(nested),
                 } else false;
                 if (else_leaves) self.restoreProofState(after_then);
                 if (then_leaves and !else_leaves) try self.assume(i.cond, false);
@@ -7216,7 +7198,7 @@ const Checker = struct {
                     if (function.ret == null or self.facts.table.isOpen(self.ctx.ret) or function.exported or function.cli or (function.kind != .pure and function.kind != .proc)) return self.unsupported(stmt.span, "a return in this parameter default");
                 }
                 if (self.ctx.kind == .entry) {
-                    try self.err(
+                    return self.err(
                         "check.return-outside-callable",
                         "`return` is valid only inside a callable body",
                         stmt.span,
@@ -7241,8 +7223,6 @@ const Checker = struct {
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
-                    if (value) |v| _ = try self.checkExpr(v);
-                    return;
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
                     } else if (self.recordAsReturnedMap(v, self.ctx.ret)) |map| blk: {
@@ -8596,7 +8576,7 @@ const Checker = struct {
         }
         if (try self.resultCondition(cond, ty)) return;
         if (self.facts.table.desc(ty) == .result) return self.unsupported(cond.span, "a `Result` condition");
-        if (std.mem.eql(u8, code, "check.listcomp-condition") or std.mem.eql(u8, code, "check.mapcomp-condition")) {
+        if (std.mem.eql(u8, code, "check.listcomp-condition")) {
             try self.err(code, "comprehension condition must be Bool or Status", cond.span, "comprehension condition must be Bool or Status");
         } else {
             const label = try self.diags.fmt("found {s}", .{try self.typeName(ty)});
@@ -17392,6 +17372,11 @@ const Checker = struct {
             try self.unsupported(e.span, "an operator on a typed error or Result");
             return .poison;
         }
+        if (b.op == .add and view.desc(lhs) == .map) {
+            const shown = try self.typeName(lhs);
+            try self.err("check.operator-type", try self.diags.fmt("`+` is not defined for {s}", .{shown}), b.lhs.span, try self.diags.fmt("this operand is {s}", .{shown}));
+            return .poison;
+        }
         if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean() and !b.op.isMembership()) {
             for ([_]struct { *const ast.Expr, Type }{ .{ b.lhs, lhs }, .{ b.rhs, rhs } }) |operand| {
                 if (!view.isOptional(operand[1]) and operand[1] != .null) continue;
@@ -17554,29 +17539,6 @@ const Checker = struct {
                 const want: Type = if (b.op != .rem and lhs == .float) .float else if (lhs == .uint) .uint else .int;
                 try self.mismatch(b.lhs.span, want, lhs);
                 if (lhs == want or lhs == .poison or (b.op == .rem and lhs == .float)) try self.mismatch(b.rhs.span, want, rhs);
-        if (b.op == .add or b.op == .sub or b.op == .mul or b.op == .div or b.op == .rem) {
-            const descriptor = view.desc(lhs);
-            const invalid = lhs == .path or lhs == .rel_path or lhs == .bool or lhs == .bytes or
-                lhs == .process_status or lhs == .erased_record or
-                (lhs == .str and b.op != .add) or (self.isList(lhs) and b.op != .add) or
-                descriptor == .set or descriptor == .map or descriptor == .record or descriptor == .result;
-            if (invalid) {
-                const shown = try self.typeName(lhs);
-                try self.diags.add(.{
-                    .code = "check.operator-type",
-                    .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ b.op.text(), shown }),
-                    .span = lhs_span,
-                    .label = try self.diags.fmt("this operand is {s}", .{shown}),
-                    .note = if (lhs == .path or lhs == .rel_path)
-                        "operators never join paths; build the path with an `fp\"...\"` literal"
-                    else if (descriptor == .result)
-                        "unwrap the Result with `?` or `??` before using its value"
-                    else
-                        null,
-                });
-                return .poison;
-            }
-        }
                 return want;
             },
         }
@@ -18118,13 +18080,9 @@ const Checker = struct {
             try self.unsupported(iterable.span, "iterating a fallible iterable value");
         } else if (self.facts.table.desc(ty) == .map or self.facts.table.desc(ty) == .set) {
             try self.unsupported(iterable.span, "iterating this value");
-        } else if (stmt != null and stmt.?.kind.@"for".comprehension != null and ty != .poison and !self.facts.table.isOpen(ty)) {
+        } else if (stmt != null and stmt.?.kind.@"for".comprehension and ty != .poison and !self.facts.table.isOpen(ty)) {
             const message = "comprehension iterates over List, Stream, Set, Map, Str, or Bytes values";
-            const code = switch (stmt.?.kind.@"for".comprehension.?) {
-                .list => "check.listcomp-iterator",
-                .map => "check.mapcomp-iterator",
-            };
-            try self.err(code, message, iterable.span, message);
+            try self.err("check.listcomp-iterator", message, iterable.span, message);
         } else if (self.facts.table.isOpen(ty)) {
             try self.unsupported(iterable.span, "iteration over an inferred type");
         } else if (ty != .poison) try self.unsupported(iterable.span, "iterating this value");
@@ -23366,43 +23324,42 @@ fn statementContains(stmt: *const ast.Stmt, comptime matches: fn (*const ast.Stm
 
 fn alwaysReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
-        .@"return", .@"fail" => targets.callable,
-        .exit => true,
+        .@"return", .@"fail", .exit => true,
         .@"while" => |loop| loop.neverFallsThrough(),
         .expr => |e| switch (e.kind) {
-            .block => |b| divergesWithTargets(b, targets),
-            .error_context => |scope| divergesWithTargets(scope.body, targets),
+            .block => |b| diverges(b),
+            .error_context => |scope| diverges(scope.body),
             else => false,
         },
-        .result_match => |m| alwaysReturnsWithTargets(m.success, targets) and alwaysReturnsWithTargets(m.failure, targets),
-        .@"with" => |scope| divergesWithTargets(scope.body, targets),
-        .env_scope => |scope| divergesWithTargets(scope.body, targets),
-        .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and divergesWithTargets(guard.otherwise, targets) else false,
+        .result_match => |m| alwaysReturns(m.success) and alwaysReturns(m.failure),
+        .@"with" => |scope| diverges(scope.body),
+        .env_scope => |scope| diverges(scope.body),
+        .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and diverges(guard.otherwise) else false,
         .@"if" => |i| {
             if (ast.literalBool(i.cond)) |value| {
-                if (value) return divergesWithTargets(i.then, targets);
+                if (value) return diverges(i.then);
                 const otherwise = i.otherwise orelse return false;
                 return switch (otherwise) {
-                    .block => |b| divergesWithTargets(b, targets),
-                    .@"if" => |nested| alwaysReturnsWithTargets(nested, targets),
+                    .block => |b| diverges(b),
+                    .@"if" => |nested| alwaysReturns(nested),
                 };
             }
             const otherwise = i.otherwise orelse return false;
-            if (!divergesWithTargets(i.then, targets)) return false;
+            if (!diverges(i.then)) return false;
             return switch (otherwise) {
-                .block => |b| divergesWithTargets(b, targets),
-                .@"if" => |nested| alwaysReturnsWithTargets(nested, targets),
+                .block => |b| diverges(b),
+                .@"if" => |nested| alwaysReturns(nested),
             };
         },
-        .if_let => |i| if (i.otherwise) |otherwise| divergesWithTargets(i.then, targets) and divergesWithTargets(otherwise, targets) else false,
+        .if_let => |i| if (i.otherwise) |otherwise| diverges(i.then) and diverges(otherwise) else false,
         else => false,
     };
 }
 
 fn diverges(block: *const ast.Block) bool {
     for (block.stmts) |stmt| {
-        if (alwaysReturnsWithTargets(stmt, targets)) return true;
-        if (targets.loop and (stmt.kind == .@"break" or stmt.kind == .break_value or stmt.kind == .@"continue")) return true;
+        if (alwaysReturns(stmt)) return true;
+        if (stmt.kind == .@"break" or stmt.kind == .break_value or stmt.kind == .@"continue") return true;
     }
     return false;
 }
@@ -23530,13 +23487,7 @@ fn streamResultTail(block: *const ast.Block, id: u32, tail: bool, depth: usize) 
             },
             .expr => |expression| if (last) {
                 const value = unparen(expression);
-const ControlTargets = struct { callable: bool = true, loop: bool = true };
-
                 if (value.id == id) return true;
-    return alwaysReturnsWithTargets(stmt, .{});
-}
-
-fn alwaysReturnsWithTargets(stmt: *const ast.Stmt, targets: ControlTargets) bool {
                 if (value.kind == .if_expr and (streamResultTail(value.kind.if_expr.then, id, true, depth + 1) or streamResultTail(value.kind.if_expr.otherwise, id, true, depth + 1))) return true;
             },
             .@"if" => |branch| {
@@ -23571,10 +23522,6 @@ fn namedErrorConstructor(e: *const ast.Expr) bool {
 
 fn contextualResultConstructor(e: *const ast.Expr) bool {
     var value = unparen(e);
-    return divergesWithTargets(block, .{});
-}
-
-fn divergesWithTargets(block: *const ast.Block, targets: ControlTargets) bool {
     while (value.kind == .method and std.mem.eql(u8, value.kind.method.name, "context")) {
         value = unparen(value.kind.method.receiver);
     }
