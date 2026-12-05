@@ -10604,7 +10604,11 @@ const Checker = struct {
                 const always_fails = for (body.stmts) |stmt| {
                     if (stmt.kind == .assert and constantBoolean(stmt.kind.assert.cond, 0) == false) break true;
                 } else false;
-                if (always_fails and (expected == null or (self.facts.table.desc(expected.?) != .result and self.facts.table.desc(expected.?) != .typed_result))) {
+                const has_expected_result = if (expected) |ty| switch (self.facts.table.desc(ty)) {
+                    .result, .typed_result => true,
+                    else => false,
+                } else false;
+                if (always_fails and !has_expected_result) {
                     if (self.ctx.ret == .poison and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.ret != null) return .poison;
                     const message = "cannot infer try success type; annotate Result success type";
                     try self.err("check.try-success-type", message, e.span, message);
@@ -10641,6 +10645,17 @@ const Checker = struct {
                 const value = try self.blockValue(body, .expression);
                 if (self.ctx.recovery_invalid_failure) return .poison;
                 if (value == .poison) return .poison;
+                if (!has_expected_result and body.stmts.len != 0) {
+                    const tail = body.stmts[body.stmts.len - 1];
+                    if (tail.kind == .expr) {
+                        const expression = unparen(tail.kind.expr);
+                        if (expression.kind == .@"try" and self.facts.builtins[unparen(expression.kind.@"try").id] == .result_error) {
+                            const message = "cannot infer try success type; annotate Result success type";
+                            try self.err("check.try-success-type", message, e.span, message);
+                            return .poison;
+                        }
+                    }
+                }
                 if (self.ctx.direct_recovery) |propagation| {
                     const call = propagation.kind.@"try";
                     const result = self.facts.types[call.id];
