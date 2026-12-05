@@ -1259,7 +1259,7 @@ test "an invalid env PATH value fails before the scope body" {
     }) |source| try expectFirstCode(state.allocator(), source, "check.env-value");
     try expectFirstCode(state.allocator(), "proc f() [error] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.effect-violation");
     try expectFirstCode(state.allocator(), "pure f() -> Result[Unit] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.pure-effect");
-    try expectRefusedSource(state.allocator(), "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n");
+    try expectFirstCode(state.allocator(), "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.type-mismatch");
     const captured = try runCounted(state.allocator(),
         \\let r: Result[Unit] = env ({PATH: [p"/b:c"]}) {
         \\}

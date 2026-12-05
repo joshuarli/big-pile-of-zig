@@ -3533,3 +3533,4 @@ local/bpoz209-project-module-path-section	local:cases/bpoz209/section-config/ent
 local/bpoz209-missing-module-search	local:cases/bpoz209/missing-root/entry.xsh	[]	{}	missing-module
 local/bpoz209-path-parent	local:cases/bpoz209/script-path/parent.xsh	[]
 local/bpoz209-module-initializer-script-path	local:cases/bpoz209/script-path/entry.xsh	[]
+local/bpoz172-tail-env-empty-value	local:cases/bpoz172-tail-env-empty-value.xsh	[]
