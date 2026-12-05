@@ -1,4 +1,4 @@
-FROM ghcr.io/joshuarli/musl-toolchain@sha256:f088acc11e8573ebee6a0b15c151c1f172ad5dfe902eea0d821830048035b8dd AS build
+FROM ghcr.io/joshuarli/musl-toolchain@sha256:38625d7a9d0fdba8721e580bea01247719f06aa121c6d126f449f68ba330b607 AS build
 RUN apk add --no-cache zlib-dev zlib-static
 ADD --checksum=sha256:4063e659bc79573146d0faab01ad28762f5141acdc39df29247fc255aadf187c https://cdn.openbsd.org/pub/OpenBSD/LibreSSL/libressl-4.2.3.tar.gz /src/libressl.tar.gz
 ADD --checksum=sha256:ccc42c0419937959263fa1dbd16dafc18c56b984c03562d2937ce56a60f798b2 https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.2p1.tar.gz /src/openssh.tar.gz
