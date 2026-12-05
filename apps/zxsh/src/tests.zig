@@ -3570,28 +3570,28 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         "let text = run.text printf hi ?\nlet status = run.status --accept=[0, 1] false 2> err.txt\nlet both = run.capture --text cat < in.txt\nlet plain = run true\nprint \"${text} ${status.exited_with(1)} ${both.stdout} ${plain.ok}\"\n",
         "run --accept=[3] sh -c \"exit 3\" > out.txt\n",
         "let out = run.bytes FOO=bar printenv FOO\n",
+        "let out = run.bytes FOO= printenv FOO\n",
         "run PATH=bin LC_ALL=C true\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     };
-    const cases = [_]struct { source: []const u8, message: []const u8 }{
+    const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
         .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let argv = [\"echo\"]\nlet out = run.bytes @argv\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes FOO= printenv FOO\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
         .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=1s --cpumax=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "run --timeout=$limit true\n", .message = "this `--timeout` value is not supported by zxsh yet" },
         .{ .source = "run --timeout=1s --timeout=2s true\n", .message = "a repeated `run` option is not supported by zxsh yet" },
-        .{ .source = "run --timeout=1s\n", .message = "`run` without a command is not supported by zxsh yet" },
+        .{ .source = "run --timeout=1s\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| {
-                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expectEqualStrings(case.code, r.diagnostics[0].code);
                 try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
             },
         }
@@ -3610,19 +3610,23 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     };
-    const cases = [_][]const u8{
-        "let rows = run.stream --bytes printf hi\n",
-        "let rows = run.stream --text --timeout=1s printf hi\n",
-        "let rows = run.stream --text FOO=bar printenv FOO\n",
-        "let rows = run.stream --text\n",
-        "let rows = run.stream --text printf hi |> take(1) |> collect()\n",
+    const cases = [_]struct {
+        source: []const u8,
+        code: []const u8 = "zxsh.unsupported",
+        message: []const u8 = "`run` is not supported by zxsh yet",
+    }{
+        .{ .source = "let rows = run.stream --bytes printf hi\n" },
+        .{ .source = "let rows = run.stream --text --timeout=1s printf hi\n" },
+        .{ .source = "let rows = run.stream --text FOO=bar printenv FOO\n" },
+        .{ .source = "let rows = run.stream --text\n", .code = "parse.expected-command-arg", .message = "expected command argument" },
+        .{ .source = "let rows = run.stream --text printf hi |> take(1) |> collect()\n" },
     };
-    for (cases) |source| {
-        switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| {
-                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-                try testing.expectEqualStrings("`run` is not supported by zxsh yet", r.diagnostics[0].message);
+                try testing.expectEqualStrings(case.code, r.diagnostics[0].code);
+                try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
             },
         }
     }
@@ -8226,7 +8230,10 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\  leaf.write("let report = system.memory()\n")
         \\  let quiet = process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, launcher], dir, {}, b"", p"/dev/null", p"/dev/null")
         \\  assert process.run(quiet)?.exit_code()? == 2
-        \\  leaf.write("print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n")
+        \\  leaf.write(r"""
+        \\print ${env.get("ZXSH_TEST_PREPARATION_OBSERVATION")?}
+        \\exit 2
+        \\""")
         \\  let out = fp"{dir}/out"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, launcher], dir, {}, b"", out))?
         \\  assert status.exit_code()? == 2
