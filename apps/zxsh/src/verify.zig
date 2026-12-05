@@ -657,7 +657,7 @@ const Slots = struct {
 
     fn scalar(self: Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
-        return t.isDisplayable();
+        return self.table().isDisplayable(t);
     }
 
     /// Whether a value of the slot's type may be stored where `want` is

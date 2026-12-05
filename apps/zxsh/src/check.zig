@@ -8461,8 +8461,6 @@ const Checker = struct {
     }
 
     fn displayConversion(self: *Checker, span: Span, ty: Type, place: []const u8) error{OutOfMemory}!void {
-        const descriptor = self.facts.table.desc(ty);
-        if (descriptor == .enumeration and descriptor.enumeration.wire_values != null) return self.unsupported(span, "displaying a Str-backed enum");
         if (self.dynamicDisplay(ty, place)) |use| return self.dynamicDisplayBoundary(span, use);
         const shown = try self.typeName(ty);
         if (self.facts.table.view().isUnion(ty)) {
@@ -8628,7 +8626,7 @@ const Checker = struct {
                     try self.unsupported(e.span, "display of an inferred type");
                     continue;
                 }
-                if (ty == .poison or ty.isDisplayable()) continue;
+                if (ty == .poison or self.facts.table.view().isDisplayable(ty)) continue;
                 try self.unsupported(e.span, "this command argument type");
             },
         };
@@ -8729,7 +8727,7 @@ const Checker = struct {
                         try self.unsupported(e.span, "display of an inferred type");
                         continue;
                     }
-                    if (ty == .poison or ty.isDisplayable()) continue;
+                    if (ty == .poison or self.facts.table.view().isDisplayable(ty)) continue;
                     if (cmd.kind == .run or word.parts.len != 1) {
                         if (self.dynamicDisplay(ty, "print")) |use| {
                             try self.dynamicDisplayBoundary(e.span, use);
@@ -10424,7 +10422,7 @@ const Checker = struct {
                             if (e.kind == .fstring and self.facts.table.desc(ty) == .variable and self.ctx.func != null) {
                                 try self.recordDisplayRequirement(inner, ty, .format);
                             } else try self.unsupported(inner.span, "display of an inferred type");
-                        } else if (ty != .poison and !ty.isDisplayable()) try self.displayConversion(inner.span, ty, "fmt string");
+                        } else if (ty != .poison and !self.facts.table.view().isDisplayable(ty)) try self.displayConversion(inner.span, ty, "fmt string");
                     },
                 };
                 return if (e.kind == .fpath) .path else .str;
@@ -22287,8 +22285,9 @@ const Checker = struct {
     }
 
     fn displayFits(self: *Checker, value: Type, guarded: bool) bool {
-        if (!guarded) return value.isDisplayable();
-        return value == .null or self.facts.table.view().present(value).isDisplayable();
+        const view = self.facts.table.view();
+        if (!guarded) return view.isDisplayable(value);
+        return value == .null or view.isDisplayable(view.present(value));
     }
 
     fn checkDisplayRequirement(self: *Checker, display: DisplayRequirement, site: DisplaySite) error{OutOfMemory}!bool {

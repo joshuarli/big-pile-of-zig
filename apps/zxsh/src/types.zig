@@ -817,6 +817,12 @@ fn ViewFor(comptime Descriptor: type) type {
         return true;
     }
 
+    pub fn isDisplayable(self: Self, ty: Type) bool {
+        if (ty.isDisplayable()) return true;
+        const descriptor = self.desc(ty);
+        return descriptor == .enumeration and descriptor.enumeration.wire_values != null;
+    }
+
     fn pureHandleArgumentFits(self: Self, ty: Type, depth: usize) bool {
         if (depth > max_type_depth) return false;
         if (ty.isScalar() or ty == .null or ty == .pure_handle or ty == .any or ty == .erased_record) return true;
