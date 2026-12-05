@@ -814,7 +814,7 @@ def refused_unsupported(candidate: Observation) -> bool:
 
 
 def module_searches(stderr: bytes) -> list[bytes]:
-    return re.findall(rb'module search tried [^\r\n]+', stderr)
+    return re.findall(rb'^ +[-]+ (module search tried [^\r\n]+)', stderr, flags=re.M)
 
 
 def judge(reference: Observation, candidate: Observation, allow_unsupported: bool, missing_module: bool = False) -> Outcome:
@@ -1763,6 +1763,9 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         elapsed = time.monotonic() - started
         joined = '\n'.join(outcome.differences)
         ok = outcome.verdict == expected and (text is None or text in joined)
+        if label == 'directory-module':
+            observed = outcome.reference
+            ok = ok and observed is not None and observed.exited(2) and b'err[parse.module-read]' in observed.stderr
         # Every case is bounded: two watchdogs, two settle periods and the
         # final drain, with slack for a loaded host.
         if elapsed > 2 * (timeout + 2 * SETTLE) + 2:

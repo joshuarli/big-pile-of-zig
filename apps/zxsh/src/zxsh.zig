@@ -144,7 +144,7 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
         for (modules) |module| for (module.program.stmts) |stmt| {
-            if (stmt.kind != .let or literalInitializer(stmt.kind.let.value) or aliasCandidate(stmt.kind.let.value)) continue;
+            if (stmt.kind != .let or literalInitializer(stmt.kind.let.value) or aliasCandidate(stmt.kind.let.value) or scriptPathInitializer(stmt.kind.let.value) != null) continue;
             try unsupportedInitializer(&diags, stmt.kind.let.value);
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
@@ -160,6 +160,10 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
     if (purpose == .module) {
         for (modules) |module| for (module.program.stmts) |stmt| {
             if (stmt.kind != .let or literalInitializer(stmt.kind.let.value)) continue;
+            const value = stmt.kind.let.value;
+            if (scriptPathInitializer(value)) |operand| {
+                if (facts.builtins[value.id] == .path_display and facts.builtins[operand.id] == .process_script_path) continue;
+            }
             const bound = facts.bindings.get(stmt) orelse null;
             if (bound == null or bound.? != .callable) try unsupportedInitializer(&diags, stmt.kind.let.value);
         };
@@ -188,13 +192,22 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
     return .{ .program = .{ .source = source, .ir = lowered, .notes = notes } };
 }
 
-/// A dynamic module runs no initializer code: its bindings are literals or
-/// aliases of functions, which the checker resolves without a slot.
 fn literalInitializer(value: *const ast.Expr) bool {
     return switch (value.kind) {
         .int, .uint, .float, .duration, .regex, .string, .path, .bytes, .boolean, .null => true,
         else => false,
     };
+}
+
+fn scriptPathInitializer(value: *const ast.Expr) ?*const ast.Expr {
+    if (value.kind != .method) return null;
+    const display = value.kind.method;
+    if (!std.mem.eql(u8, display.name, "display") or display.receiver.kind != .@"try") return null;
+    const operand = display.receiver.kind.@"try";
+    if (operand.kind != .method) return null;
+    const method = operand.kind.method;
+    if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "process")) return null;
+    return if (std.mem.eql(u8, method.name, "script_path")) operand else null;
 }
 
 fn aliasCandidate(value: *const ast.Expr) bool {
