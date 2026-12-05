@@ -796,9 +796,11 @@ test "contextual module read failures retain path and cause through worker trans
 
 test "discarded sqlite failures retain bounded runtime storage" {
     const testing = std.testing;
+    var heap = @import("test_heap.zig").init();
+    defer _ = heap.deinit();
     var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
     defer runtime.deinit();
-    var counted: Counting = .{ .child = testing.allocator };
+    var counted: Counting = .{ .child = heap.allocator() };
     var machine: Machine = .{ .arena = runtime.allocator(), .heap = counted.allocator(), .p = undefined, .host = undefined };
     var capacity: usize = 0;
     var live_bytes: u64 = 0;
@@ -833,10 +835,12 @@ test "sqlite failure allocation cleans up on error" {
 
 test "discarded module failures retain bounded runtime storage" {
     const testing = std.testing;
+    var heap = @import("test_heap.zig").init();
+    defer _ = heap.deinit();
     var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
     defer runtime.deinit();
     const arena = runtime.allocator();
-    var counted: Counting = .{ .child = testing.allocator };
+    var counted: Counting = .{ .child = heap.allocator() };
     const source = try Source.init(arena, "test.xsh", "load?\n");
     var output: std.Io.Writer.Allocating = .init(arena);
     const env: std.process.Environ.Map = .init(arena);
@@ -2275,6 +2279,20 @@ const Machine = struct {
             for (part) |v| l.items.appendAssumeCapacity(share(v));
         }
         return l;
+    }
+
+    fn expandGlobLiteral(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!Slot {
+        var buffer = std.heap.ArenaAllocator.init(self.heap);
+        defer buffer.deinit();
+        const paths = @import("glob_literal.zig").expand(buffer.allocator(), self.host.io, self.cwd, pattern) catch |err| switch (err) {
+            error.OutOfMemory, error.Canceled => |failure| return failure,
+            error.InvalidGlobPattern => return self.fail(.{ .runtime_error = .{ .kind = "glob-pattern", .message = "glob patterns cannot contain NUL", .span = span } }),
+            else => return self.fail(.{ .runtime_error = .{ .kind = "glob-read", .message = (try fileErrorDetail(self.arena, err)).message, .span = span } }),
+        };
+        const result = try self.newList(&.{}, paths.len);
+        errdefer self.release(.{ .list = result });
+        for (paths) |path| result.items.appendAssumeCapacity(try self.ownPath(try self.heap.dupe(u8, path)));
+        return .{ .list = result };
     }
 
     fn combineSets(self: *Machine, op: ir.Op, left: []const Slot, right: []const Slot) Error!*ListObj {
@@ -7296,6 +7314,7 @@ const Machine = struct {
                         else => .{ .str = text },
                     });
                 },
+                .glob_literal => self.store(&s[inst.a], try self.expandGlobLiteral(self.p.strings[inst.b], inst.span)),
                 .regex_matches, .regex_captures => {
                     const result = try self.regexSearch(if (inst.op == .regex_matches) .matches else .captures, s[inst.b].regex.bytes, s[inst.c].str.bytes, inst.span);
                     self.store(&s[inst.a], result);
@@ -8387,8 +8406,10 @@ const Machine = struct {
                         const worker_transfer = f.worker_slots != null and inst.d == ir.none;
                         const returns_result = worker_transfer or (inst.d == ir.none and
                             self.returnsResult(frame.*));
-                        const call: ?ResultCall = if (returns_result and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
+                        const returns_text = returns_result and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .typed_result;
+                        const call: ?ResultCall = if (returns_result and !returns_text and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
+                        if (returns_text) failure.origin = null;
                         if (inst.op == .result_propagate and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .result) {
                             failure.kind_label = "propagated";
                             failure.typed_string = false;
@@ -11406,12 +11427,25 @@ const Machine = struct {
                 const message = try self.contextMessage(detail, 0);
                 const last_frame = self.frames.items.len - 1;
                 const call_site = self.resultFailureCallSpan();
-                if (call_site != null or crossed or self.hook_frame != null) {
-                    const header_span = e.payload_span orelse call_site orelse e.origin.?;
+                const plain_text = e.typed_string and e.annotations == null;
+                const hook_span = if (self.hook_frame) |depth| self.frames.items[depth - 1].call_span else null;
+                const report_site = call_site orelse hook_span;
+                if (!plain_text and (report_site != null or crossed)) {
+                    const header_span = e.payload_span orelse report_site orelse e.origin.?;
                     try w.print("err[runtime.error]: {s}\n", .{message});
                     try diag.excerpt(w, source, self.p.spans[header_span], "");
                 }
-                if (e.annotations) |annotations| {
+                if (plain_text) {
+                    if (report_site) |at| {
+                        const typed_message = if (e.typed_null) "stream stage failed with Null" else stream_stage_message;
+                        try w.print("err[runtime.error]: {s}\n", .{typed_message});
+                        try diag.excerpt(w, source, self.p.spans[at], "");
+                        try w.writeAll("err: runtime-error: runtime error\n");
+                    } else {
+                        try w.writeAll("err: error: propagated error\n");
+                    }
+                    try w.print("executable: {s}\nat ", .{self.host.executable});
+                } else if (e.annotations) |annotations| {
                     try w.writeAll("err: ");
                     if (e.typed == null and e.kind_label == null and e.kind == .validation) try w.writeAll("Error.");
                     try w.print("{s}: ", .{e.kindName()});
