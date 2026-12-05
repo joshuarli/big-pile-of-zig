@@ -2545,12 +2545,12 @@ const Parser = struct {
     }
 
     fn decodeString(self: *Parser, out: *std.ArrayList(u8), span: Span) Error!void {
-        return self.decodeBytes(out, self.source.text[0..span.end], span.start);
+        return self.decodeEscapes(out, self.source.text[0..span.end], span.start, .text);
     }
 
     /// Decodes the escapes in `t[start..]`; spans in errors index `t`, which
     /// is the source text or a copy of it with the same offsets.
-    fn decodeBytes(self: *Parser, out: *std.ArrayList(u8), t: []const u8, start: u32) Error!void {
+    fn decodeEscapes(self: *Parser, out: *std.ArrayList(u8), t: []const u8, start: u32, literal: enum { text, bytes }) Error!void {
         const span: Span = .{ .start = start, .end = @intCast(t.len) };
         var i = span.start;
         while (i < span.end) {
@@ -2580,6 +2580,15 @@ const Parser = struct {
                     i += 2;
                 },
                 'u' => {
+                    if (literal == .bytes) {
+                        try self.diags.add(.{
+                            .code = "lex.invalid-bytes-escape",
+                            .message = "unicode escapes are not valid in bytes literals",
+                            .span = esc_span,
+                            .label = "bytes literals use byte escapes only",
+                        });
+                        continue;
+                    }
                     if (i >= span.end or t[i] != '{') return self.unsupported(esc_span, "this escape");
                     const close = std.mem.indexOfScalarPos(u8, t[0..span.end], i, '}') orelse return self.unsupported(esc_span, "this escape");
                     const code = std.fmt.parseInt(u21, t[i + 1 .. close], 16) catch return self.unsupported(esc_span, "this escape");
@@ -4332,7 +4341,7 @@ const Parser = struct {
                 if (std.mem.startsWith(u8, literal, "b\"") and !std.mem.startsWith(u8, literal, "b\"\"\"")) {
                     self.advance();
                     var decoded: std.ArrayList(u8) = .empty;
-                    try self.decodeBytes(&decoded, self.source.text[0 .. t.span.end - 1], t.span.start + 2);
+                    try self.decodeEscapes(&decoded, self.source.text[0 .. t.span.end - 1], t.span.start + 2, .bytes);
                     return self.newExpr(t.span, .{ .bytes = try decoded.toOwnedSlice(self.arena) });
                 }
                 return self.unsupportedLiteral(t.span);
@@ -4662,7 +4671,7 @@ const Parser = struct {
         var padded: std.ArrayList(u8) = .empty;
         try padded.appendNTimes(self.arena, ' ', span.start);
         try padded.appendSlice(self.arena, content.items);
-        try self.decodeBytes(&decoded, padded.items, span.start);
+        try self.decodeEscapes(&decoded, padded.items, span.start, .text);
         return self.newExpr(span, .{ .string = try decoded.toOwnedSlice(self.arena) });
     }
 
