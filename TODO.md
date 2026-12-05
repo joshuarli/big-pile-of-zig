@@ -165,15 +165,6 @@ Next: 176
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-170 · P3 · Bind parity receipts to the exact reviewed source tree
-
-- **Area:** XSH campaign Z3
-- **Where:** scripts/zxsh-parity.py:718–732, docs/roadmap.md milestone gates
-- **Problem:** Receipts record revision, dirty status and binary digest, but not the dirty tree or which tree produced each binary. The first final Z2 native/selection/sweep receipts name dirty 55a62369, so the receipts alone cannot qualify the exact reviewed tree.
-- **Recommendation:** Record the reviewed tree ID, input manifest identities and candidate binary digests together, or require a clean-checkpoint gate run for milestone qualification. Add controls that distinguish a stale or different source tree.
-- **Fix with:** none
-- **Effort:** S
-
 ### BPOZ-175 · P3 · Match the pinned generic argument materialization work bound
 
 - **Area:** XSH campaign Z3
