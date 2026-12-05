@@ -420,6 +420,13 @@ and 8,192 items) and nothing is live at the end.
   global `var`s, and a loop ends the facts its body could end.
   An immutable Boolean can carry a non-null field proof into a later
   top-level statement.
+- Process replacement: `unix.exec_env(command, environment, argv0:, block_signals:)`
+  uses a `Map[Str, Str]` or `Map[Str, Bytes]` to replace the entire environment.
+  It resolves bare commands through the replacement `PATH`, applies the
+  command's working directory and redirections, and replaces the process
+  image. The optional `argv0` overrides the first argument and
+  `block_signals` sets which signals are blocked in the new image.
+  Validation, executable lookup and OS failures return an `Err`.
 - Results: private callables can return `Result[T]` or `Result[T, Error]`.
   A `Result` annotation in a public signature or module contract spells out
   its error type. Calls
@@ -563,10 +570,21 @@ and 8,192 items) and nothing is live at the end.
 - `cli.parse`, `cli.applet`, `cli.parse_full` and `cli.commands` read option
   and command descriptors. A constant descriptor types the result and is
   rejected with `check.cli-descriptor` when it is invalid. Any other
-  descriptor yields an open `Record` and fails at run time. A `?` that carries
-  a usage or help failure out of the script prints it and exits `2` or `0`.
-  GNU mode (`gnu`) and the `exists`, `file` and `dir` constraints are
-  unsupported, as are `cli.usage` and `cli.tokens`.
+  descriptor yields an open `Record` and is validated at run time. In the
+  default mode, a `?` that carries a usage or help failure out of the script
+  prints it and exits `2` or `0`.
+  A top-level `gnu` record on the three parsers selects GNU option scanning.
+  It accepts clustered short options and unambiguous long prefixes. Options
+  may follow operands until `--`, unless `permute: false` or the presence of
+  `POSIXLY_CORRECT` ends scanning at the first operand. A declared stop
+  option returns immediately, before assigning operands. GNU usage errors
+  print the program name and help hint to stderr and exit with `gnu.status`
+  (default `1`). When a conflict can clear a repeated value option with no
+  explicit default, both parsers return `null` for the cleared field.
+  zxsh infers an optional list for that field and requires a presence check
+  before `.len()`. XSH accepts the call and fails at run time if the field
+  was cleared. The `exists`, `file` and `dir` constraints, `cli.usage` and
+  `cli.tokens` are unsupported.
 - `cli main` accepts `Str`, `Path`, `Int`, `UInt` and `Bool` parameters and defaulted
   lists of those types as options, and a final rest list of strings or paths.
   A constant `with` record can set the entry's displayed name and help.
