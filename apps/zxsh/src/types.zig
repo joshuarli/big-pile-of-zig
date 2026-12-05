@@ -139,7 +139,8 @@ pub const Desc = union(enum) {
     typed_result: TypedResult,
     error_family: ErrorFamily,
     enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null, payloads: ?[]const []const Type = null },
-    /// `T?`, whose `T` is neither optional nor `Null`.
+    /// `T?`, whose `T` is not `Null`. `T` is optional only where a type
+    /// argument bound to an optional fills a `T?` (see `nestedOptional`).
     optional: Type,
     nominal_record: NominalRecord,
     /// An anonymous record; fields sorted by name, names unique.
@@ -435,6 +436,13 @@ pub const Table = struct {
         return self.intern(arena, .{ .optional = t });
     }
 
+    /// `t?` for a type argument filling a `T?`: Rust keeps a `T` bound to
+    /// `U?` as the nested `U??`, whose values are those of `U?`.
+    pub fn nestedOptional(self: *Table, arena: std.mem.Allocator, t: Type) error{OutOfMemory}!Type {
+        if (t == .null or t == .poison) return t;
+        return self.intern(arena, .{ .optional = t });
+    }
+
     pub fn nominalRecord(self: *Table, arena: std.mem.Allocator, module: u32, type_name: []const u8, base: Type) error{OutOfMemory}!Type {
         std.debug.assert(!self.isOpen(base));
         std.debug.assert(self.view().isRecord(base));
@@ -614,7 +622,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
                 .optional => |t| {
                     if (!earlier(t, i) or t == .unit or t == .null) return "an optional of an invalid type";
-                    if (self.descs[@intFromEnum(t)] == .optional or self.descs[@intFromEnum(t)] == .module_handle or self.descs[@intFromEnum(t)] == .loaded_module) return "a nested optional or module handle";
+                    if (self.descs[@intFromEnum(t)] == .module_handle or self.descs[@intFromEnum(t)] == .loaded_module) return "an optional module handle";
                     if (self.descs[@intFromEnum(t)] == .function_ref) return "an optional function reference";
                 },
                 .nominal_record => |record| {
@@ -913,6 +921,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .optional => |inner| inner,
             else => return false,
         };
+        if (self.desc(optional_item) == .optional and self.assignable(from, optional_item)) return true;
         return from == .null or self.within(from, optional_item);
     }
 
