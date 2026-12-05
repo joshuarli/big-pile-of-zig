@@ -107,8 +107,10 @@ pub const ErrorFacet = enum {
     missing_export,
     mismatched_export,
     unexpected_export,
+    timeout,
 
     pub fn fromName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "Timeout")) return .timeout;
         if (std.mem.eql(u8, name, "MissingExport")) return .missing_export;
         if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
         if (std.mem.eql(u8, name, "UnexpectedExport")) return .unexpected_export;

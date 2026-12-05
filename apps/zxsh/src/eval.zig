@@ -192,9 +192,52 @@ pub const TestClock = struct {
     enabled: bool,
     limit_ms: std.atomic.Value(u64),
     expired: std.atomic.Value(bool) = .init(false),
+    worker_lock: std.Io.Mutex = .init,
+    worker_groups: ?*WorkerGroup = null,
+    worker_launches: usize = 0,
+    worker_launched: std.Io.Condition = .init,
     owned_group: std.atomic.Value(std.posix.pid_t) = .init(0),
     child_state: std.atomic.Value(NativeChildState) = .init(.idle),
     supervised: bool = false,
+
+    const WorkerGroup = struct { pid: std.posix.pid_t, next: ?*WorkerGroup };
+
+    fn beginWorkerLaunch(self: *TestClock) bool {
+        const io = ParallelAllocator.sync_io;
+        self.worker_lock.lockUncancelable(io);
+        defer self.worker_lock.unlock(io);
+        if (native_interrupt_signal.load(.acquire) != 0 or self.expired.load(.acquire)) return false;
+        self.worker_launches += 1;
+        return true;
+    }
+
+    fn finishWorkerLaunch(self: *TestClock, group: ?*WorkerGroup) void {
+        const io = ParallelAllocator.sync_io;
+        self.worker_lock.lockUncancelable(io);
+        defer self.worker_lock.unlock(io);
+        if (group) |node| {
+            node.next = self.worker_groups;
+            self.worker_groups = node;
+        }
+        self.worker_launches -= 1;
+        if (self.worker_launches == 0) self.worker_launched.signal(io);
+    }
+
+    pub fn stopWorkerGroups(self: *TestClock) void {
+        self.worker_lock.lockUncancelable(ParallelAllocator.sync_io);
+        defer self.worker_lock.unlock(ParallelAllocator.sync_io);
+        while (self.worker_launches != 0) self.worker_launched.waitUncancelable(ParallelAllocator.sync_io, &self.worker_lock);
+        var group = self.worker_groups;
+        while (group) |node| : (group = node.next) _ = std.c.kill(-node.pid, .KILL);
+    }
+
+    fn removeWorkerGroup(self: *TestClock, group: *WorkerGroup) void {
+        self.worker_lock.lockUncancelable(ParallelAllocator.sync_io);
+        defer self.worker_lock.unlock(ParallelAllocator.sync_io);
+        var link = &self.worker_groups;
+        while (link.* != group) link = &link.*.?.next;
+        link.* = group.next;
+    }
 
     pub fn init(io: std.Io, initial: ?std.Io.Duration) TestClock {
         return .{ .started = .now(io, .awake), .enabled = initial != null, .limit_ms = .init(if (initial) |value| @intCast(@divTrunc(value.nanoseconds, std.time.ns_per_ms)) else 0) };
@@ -997,7 +1040,21 @@ const Frame = struct {
 
 const SavedEnvironment = struct { previous: ?std.process.Environ.Map };
 
+const Deadline = struct { when: std.Io.Clock.Timestamp, scope: ?Within };
+
+const Within = struct {
+    millis: u64,
+    owner: usize,
+    base: usize,
+    action: ?usize,
+    recovery: ?Recovery,
+    end: u32,
+    slot: u32,
+    span: u32,
+};
+
 const Cleanup = union(enum) {
+    within,
     scope: ?Str,
     resource,
     environment: *SavedEnvironment,
@@ -1163,7 +1220,12 @@ const WorkerFault = struct {
             },
             .rendered => |rendered| .{ .rendered = try arena.dupe(u8, rendered) },
             .cli_stop => |stop| .{ .cli_stop = .{ .exit = stop.exit, .message = try arena.dupe(u8, stop.message), .rendered = try arena.dupe(u8, stop.rendered) } },
-            .command, .test_stop, .expectation, .nested_refusal, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
+            .command => |command| blk: {
+                const argv = try arena.alloc([]const u8, command.argv.len);
+                for (argv, command.argv) |*dst, arg| dst.* = try arena.dupe(u8, arg);
+                break :blk .{ .command = .{ .argv = argv, .kind = command.kind, .span = command.span } };
+            },
+            .test_stop, .expectation, .nested_refusal, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
@@ -1228,6 +1290,7 @@ const Unwind = struct {
         fatal: CleanupFailure,
         recovered: CleanupFailure,
         retry_failed,
+        timed_out: ?Within,
         action_failure: struct { target: usize, failure: CleanupFailure },
         halt: u8,
         exit: u8,
@@ -1473,6 +1536,9 @@ const ParallelWorker = struct {
         const machine = &worker.machine;
         machine.arena = worker.arena.allocator();
         machine.parallel_worker = worker;
+        var threaded: std.Io.Threaded = .init_single_threaded;
+        machine.host.io = threaded.io();
+        machine.host.gpa = machine.heap;
         worker.diagnostics = .init(machine.arena);
         machine.host.out = &worker.diagnostics.writer;
         machine.host.err = &worker.diagnostics.writer;
@@ -1547,6 +1613,8 @@ const Machine = struct {
     temp_paths: u32 = 0,
     children: std.ArrayList(*ChildModule) = .empty,
     parallel_worker: ?*ParallelWorker = null,
+    deadlines: std.ArrayList(Deadline) = .empty,
+    inherited_deadline: ?std.Io.Clock.Timestamp = null,
     test_cancel_delivered: bool = false,
     capture_return: bool = false,
     returned: ?Slot = null,
@@ -1569,6 +1637,7 @@ const Machine = struct {
         self.stack.deinit(self.heap);
         self.resources.deinit(self.heap);
         self.cleanups.deinit(self.heap);
+        self.deadlines.deinit(self.heap);
         for (self.unwinds.items) |job| {
             if (job.mode == .returned) self.release(job.mode.returned);
             if (job.failure) |failure| self.releaseCapturedPayload(failure);
@@ -1616,7 +1685,7 @@ const Machine = struct {
             .scope => |label| if (label) |value| self.release(.{ .str = value }),
             .stream => |stream| self.release(.{ .stream = stream }),
             .environment => |saved| self.restoreEnvironment(saved),
-            .action, .error_action, .resource => {},
+            .action, .error_action, .resource, .within => {},
         }
     }
 
@@ -2170,7 +2239,7 @@ const Machine = struct {
         return if ((maximum and ordering == .gt) or (!maximum and ordering == .lt)) item else previous;
     }
 
-    fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed})!ParallelOutcome {
+    fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!ParallelOutcome {
         // XSH runs par-map with one worker when the host cannot report its CPU count.
         const jobs: i64 = if (inst.c == ir.none) @intCast(@min(@max(std.Thread.getCpuCount() catch 1, 1), 6)) else slots[inst.c].int;
         if (jobs <= 0) return self.fail(.{ .stream_jobs = inst.span });
@@ -2191,7 +2260,7 @@ const Machine = struct {
         for (workers) |*worker| worker.* = .{
             .stage = &stage,
             .arena = .init(heap),
-            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd },
+            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null },
         };
         defer {
             for (output) |value| workers[0].machine.release(value);
@@ -2220,6 +2289,7 @@ const Machine = struct {
             const message = try std.fmt.allocPrint(self.arena, "could not start a par-map worker: {s}", .{@errorName(err)});
             return self.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = message, .span = inst.span } });
         }
+        try self.checkWithin();
         const cutoff = stage.stop.cutoff.load(.acquire);
         for (workers) |*worker| {
             if (worker.index != cutoff) continue;
@@ -2967,6 +3037,40 @@ const Machine = struct {
         return self.renderCleanupFailureFor(self.failure.?, null);
     }
 
+    fn commandSummary(self: *Machine, argv: []const []const u8, kind: Failure.Command) error{OutOfMemory}!RecoverableError {
+        const name = argv[0];
+        var message: std.Io.Writer.Allocating = .init(self.arena);
+        const label: []const u8 = switch (kind) {
+            .exited => |status| label_text: {
+                message.writer.print("`{s}` exited with status {d}", .{ name, status }) catch return error.OutOfMemory;
+                break :label_text "nonzero-exit";
+            },
+            .signal => |signal| label_text: {
+                message.writer.print("`{s}` was terminated by signal {d}", .{ name, signal }) catch return error.OutOfMemory;
+                break :label_text "signal";
+            },
+            .not_found => label_text: {
+                message.writer.print("`{s}` failed to execute: executable not found", .{name}) catch return error.OutOfMemory;
+                break :label_text "not-found";
+            },
+            .exec_format => label_text: {
+                message.writer.print("`{s}` failed to execute: executable format error", .{name}) catch return error.OutOfMemory;
+                break :label_text "exec-format";
+            },
+            .spawn => |err| label_text: {
+                message.writer.print("`{s}` failed to execute: {s}", .{ name, @errorName(err) }) catch return error.OutOfMemory;
+                break :label_text "spawn";
+            },
+        };
+        const cwd = try self.commandDirectory();
+        message.writer.print("\ncwd: {s}\nargv: ", .{cwd}) catch return error.OutOfMemory;
+        for (argv, 0..) |arg, i| {
+            if (i != 0) message.writer.writeByte(' ') catch return error.OutOfMemory;
+            writeQuoted(&message.writer, arg) catch return error.OutOfMemory;
+        }
+        return .{ .label = label, .detail = .fromText(message.written()) };
+    }
+
     fn renderCleanupFailureFor(self: *Machine, primary: Failure, worker: ?*const WorkerFault) Error![]const u8 {
         return switch (primary) {
             .worker_fault => |fault| self.renderCleanupFailureFor(fault.failure, fault),
@@ -2987,37 +3091,8 @@ const Machine = struct {
                 break :blk self.cleanupDiagnostic(context, "AssertionError.Failed", std.mem.trimEnd(u8, body, "\n"), assertion.span);
             },
             .command => |failure| blk: {
-                const name = failure.argv[0];
-                var message: std.Io.Writer.Allocating = .init(self.arena);
-                const kind: []const u8 = switch (failure.kind) {
-                    .exited => |status| kind: {
-                        try message.writer.print("`{s}` exited with status {d}", .{ name, status });
-                        break :kind "nonzero-exit";
-                    },
-                    .signal => |signal| kind: {
-                        try message.writer.print("`{s}` was terminated by signal {d}", .{ name, signal });
-                        break :kind "signal";
-                    },
-                    .not_found => kind: {
-                        try message.writer.print("`{s}` failed to execute: executable not found", .{name});
-                        break :kind "not-found";
-                    },
-                    .exec_format => kind: {
-                        try message.writer.print("`{s}` failed to execute: executable format error", .{name});
-                        break :kind "exec-format";
-                    },
-                    .spawn => |err| kind: {
-                        try message.writer.print("`{s}` failed to execute: {s}", .{ name, @errorName(err) });
-                        break :kind "spawn";
-                    },
-                };
-                const cwd = try self.commandDirectory();
-                try message.writer.print("\ncwd: {s}\nargv: ", .{cwd});
-                for (failure.argv, 0..) |arg, i| {
-                    if (i != 0) try message.writer.writeByte(' ');
-                    try writeQuoted(&message.writer, arg);
-                }
-                break :blk self.cleanupDiagnostic(worker, kind, message.written(), failure.span);
+                const summary = try self.commandSummary(failure.argv, failure.kind);
+                break :blk self.cleanupDiagnostic(worker, summary.label.?, summary.detail.text.bytes, failure.span);
             },
             .process => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span),
             .list_index => |failure| self.cleanupDiagnostic(worker, "index-out-of-range", "list index", failure.span),
@@ -4290,6 +4365,8 @@ const Machine = struct {
                 try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
             else
                 null,
+            .command => |failure| try self.commandSummary(failure.argv, failure.kind),
+            .process => |failure| .{ .label = failure.kind, .detail = .fromText(failure.message) },
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .stream_producer => |failure| .{
                 .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, base)), .label = failure.kind, .origin = failure.span + 1,
@@ -4517,7 +4594,7 @@ const Machine = struct {
         return switch (job.mode) {
             .scope => false,
             .returned => |value| value == .result_fail and self.returnsResult(self.frames.items[job.owner]),
-            .convert, .fatal, .recovered, .retry_failed, .action_failure => true,
+            .convert, .fatal, .recovered, .retry_failed, .timed_out, .action_failure => true,
             .halt, .exit => |status| status != 0,
         };
     }
@@ -4867,6 +4944,7 @@ const Machine = struct {
                 if (!done) {
                     const item = self.cleanups.pop().?;
                     switch (item) {
+                        .within => _ = self.deadlines.pop(),
                         .resource => self.closeResource(),
                         .environment => |saved| self.restoreEnvironment(saved),
                         .scope => {
@@ -5013,6 +5091,31 @@ const Machine = struct {
                         self.store(&self.slotsOf(frame.*)[recovery.slot], .{ .result_fail = result });
                         frame.pc = recovery.end;
                     },
+                    .timed_out => |scope| {
+                        if (job.failure) |secondary| {
+                            try self.host.err.writeAll(secondary.secondary);
+                            self.releaseCapturedPayload(secondary);
+                        }
+                        if (scope == null or job.owner != scope.?.owner) {
+                            self.popFrame();
+                            if (self.frames.items.len == 0) {
+                                self.parallel_worker.?.canceled = true;
+                                return 0;
+                            }
+                            try self.unwindWithin(scope);
+                        } else {
+                            const frame = &self.frames.items[job.owner];
+                            const seconds = scope.?.millis % 1000 == 0;
+                            var buffer: [80]u8 = undefined;
+                            const message = std.fmt.bufPrint(&buffer, "the block did not finish within {d}{s}", .{ if (seconds) scope.?.millis / 1000 else scope.?.millis, if (seconds) "s" else "ms" }) catch unreachable;
+                            const failure = try self.failureValue(message, "timeout", scope.?.span);
+                            failure.result_fail.origin = null;
+                            failure.result_fail.facets.insert(.timeout);
+                            self.store(&self.slotsOf(frame.*)[scope.?.slot], failure);
+                            frame.pc = scope.?.end;
+                            frame.recovery = scope.?.recovery;
+                        }
+                    },
                     .retry_failed => {
                         if (job.failure) |secondary| {
                             try self.host.err.writeAll(secondary.secondary);
@@ -5052,7 +5155,17 @@ const Machine = struct {
                 continue;
             }
             const event = self.step() catch |err| switch (err) {
+                error.WithinExpired => {
+                    try self.unwindWithin(self.nearestWithin().?.scope);
+                    continue;
+                },
                 error.Failed => {
+                    if (self.nearestWithin()) |scope| if (deadlineReached(self.host.io, scope.when)) {
+                        if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
+                        self.failure = null;
+                        try self.unwindWithin(scope.scope);
+                        continue;
+                    };
                     try self.beginFailure(try self.captureFailure());
                     continue;
                 },
@@ -5133,7 +5246,30 @@ const Machine = struct {
         }
     }
 
-    fn sleepRetry(self: *Machine, millis: u64, span: u32) error{Failed}!void {
+    fn nearestWithin(self: *Machine) ?Deadline {
+        if (self.deadlines.items.len == 0 and self.inherited_deadline == null) return null;
+        const action = self.activeAction();
+        var nearest: ?Deadline = null;
+        if (action == null) if (self.inherited_deadline) |when| {
+            nearest = .{ .when = when, .scope = null };
+        };
+        for (self.deadlines.items) |scope| {
+            if (scope.scope.?.action == action and (nearest == null or scope.when.compare(.lt, nearest.?.when))) nearest = scope;
+        }
+        return nearest;
+    }
+
+    fn unwindWithin(self: *Machine, scope: ?Within) Error!void {
+        const owner = self.frames.items.len - 1;
+        const base = if (scope != null and scope.?.owner == owner) scope.?.base else self.frames.items[owner].cleanup_base;
+        try self.beginUnwind(.{ .timed_out = scope }, base);
+    }
+
+    fn checkWithin(self: *Machine) error{WithinExpired}!void {
+        if (self.nearestWithin()) |scope| if (deadlineReached(self.host.io, scope.when)) return error.WithinExpired;
+    }
+
+    fn sleepDuration(self: *Machine, millis: u64, span: u32) error{Failed, WithinExpired}!void {
         if (millis == 0) return;
         const io = self.host.io;
         const delay: std.Io.Clock.Duration = .{
@@ -5141,6 +5277,7 @@ const Machine = struct {
             .clock = .awake,
         };
         var wake = std.Io.Clock.Timestamp.now(io, .awake).addDuration(delay);
+        if (self.nearestWithin()) |scope| if (scope.when.compare(.lt, wake)) { wake = scope.when; };
         const test_clock = if (self.host.scripts) |scripts| scripts.clock else null;
         if (test_clock) |clock| {
             switch (clock.deadline()) {
@@ -5149,8 +5286,13 @@ const Machine = struct {
                 .duration => unreachable,
             }
         }
-        wake.wait(io) catch
-            return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "retry delay was canceled", .span = span } });
+        while (true) {
+            const next = if (self.parallel_worker != null) earlierDeadline(io, timeoutDeadline(io, 10), .{ .deadline = wake }).deadline else wake;
+            next.wait(io) catch return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "retry delay was canceled", .span = span } });
+            try self.checkWorkerStop();
+            if (next.compare(.eq, wake)) break;
+        }
+        try self.checkWithin();
         // The exact wake time can precede the supervisor's next poll.
         if (test_clock) |clock| {
             if (clock.supervised and !clock.expired.load(.acquire) and clock.elapsed(io)) {
@@ -5176,18 +5318,21 @@ const Machine = struct {
         return self.fail(.{ .test_stop = .{ .skip = false, .message = "test timed out" } });
     }
 
-    fn step(self: *Machine) (Error || error{Failed})!Step {
+    fn checkWorkerStop(self: *Machine) error{Failed}!void {
+        const worker = self.parallel_worker orelse return;
+        if (worker.canceled or !worker.stage.stop.canceled.load(.acquire)) return;
+        worker.canceled = true;
+        const call_span = self.frames.items[self.frames.items.len - 1].call_span;
+        return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = if (call_span != ir.none) call_span else worker.stage.span } });
+    }
+
+    fn step(self: *Machine) (Error || error{Failed, WithinExpired})!Step {
         while (true) {
-            if (self.parallel_worker) |worker| {
-                if (!worker.canceled and worker.stage.stop.canceled.load(.acquire)) {
-                    worker.canceled = true;
-                    const call_span = self.frames.items[self.frames.items.len - 1].call_span;
-                    return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = if (call_span != ir.none) call_span else worker.stage.span } });
-                }
-            }
+            try self.checkWorkerStop();
             const frame = &self.frames.items[self.frames.items.len - 1];
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
+            if (inst.checkpoint or inst.op == .scope_enter or inst.op == .stream_next or (inst.op == .jump and inst.a <= frame.pc)) try self.checkWithin();
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
@@ -6101,6 +6246,24 @@ const Machine = struct {
                 .sqlite_close => try self.closeDatabase(s, inst),
                 .sqlite_execute, .sqlite_query => try self.sqliteStatement(s, inst),
                 .sqlite_begin, .sqlite_commit, .sqlite_rollback => try self.sqliteTransaction(s, inst),
+                .within_begin => {
+                    try self.cleanups.ensureUnusedCapacity(self.heap, 1);
+                    const millis = s[inst.c].duration;
+                    try self.deadlines.append(self.heap, .{
+                        .when = timeoutDeadline(self.host.io, millis).?,
+                        .scope = .{
+                            .millis = millis,
+                            .owner = self.frames.items.len - 1,
+                            .base = self.cleanups.items.len,
+                            .action = self.activeAction(),
+                            .recovery = frame.recovery,
+                            .end = inst.b,
+                            .slot = inst.a,
+                            .span = inst.span,
+                        },
+                    });
+                    self.cleanups.appendAssumeCapacity(.within);
+                },
                 .scope_enter => {
                     try self.cleanups.ensureUnusedCapacity(self.heap, 1);
                     const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
@@ -7197,7 +7360,7 @@ const Machine = struct {
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
                 .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
-                .retry_sleep => try self.sleepRetry(s[inst.a].duration, inst.span),
+                .retry_sleep => try self.sleepDuration(s[inst.a].duration, inst.span),
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
                     if (inst.c & ir.main_call_arity != 0) {
@@ -7704,13 +7867,23 @@ const Machine = struct {
             if (clock) |active| active.finishChild();
         }
         const timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
-        var result = child.exchange(self.host.gpa, self.host.io, values[4].bytes.bytes, .{ .timeout = timeout }) catch |err| {
+        const scope = self.nearestWithin();
+        const deadline = earlierDeadline(self.host.io, if (scope) |active| active.when else null, timeout);
+        var result = child.exchange(self.host.gpa, self.host.io, values[4].bytes.bytes, .{ .timeout = deadline }) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-wait", inst.span));
             return;
         };
         defer result.deinit(self.host.gpa);
         if (result.timed_out) {
+            if (scope) |active| if (deadline == .deadline and deadline.deadline.compare(.eq, active.when)) {
+                _ = child.cancelGroup(self.host.io, .fromMilliseconds(150)) catch |err| {
+                    self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-wait", inst.span));
+                    return;
+                };
+                self.store(&s[inst.a], try self.failureValue("process interrupted", "canceled", inst.span));
+                return;
+            };
             if (clock) |active| active.expired.store(true, .release);
             _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch {
                 if (clock) |active| return self.failTestDeadline(active);
@@ -7980,7 +8153,7 @@ const Machine = struct {
         };
     }
 
-    fn runCommand(self: *Machine, s: []const Slot, inst: ir.Inst) (Error || error{Failed})!void {
+    fn runCommand(self: *Machine, s: []const Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
         const items = self.operands(inst.a);
         const limit: ?u64 = if (inst.b == 1) s[items[items.len - 1]].duration else null;
@@ -7991,9 +8164,14 @@ const Machine = struct {
         try self.host.out.flush();
         try self.host.err.flush();
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
-        if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+        const worker_clock = if (self.parallel_worker != null) clock else null;
+        const launch_clock = if (self.parallel_worker == null) clock else null;
+        var worker_group: TestClock.WorkerGroup = undefined;
+        if (worker_clock) |supervisor| if (!supervisor.beginWorkerLaunch()) return self.failTestDeadline(supervisor);
+        if (launch_clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         const own = timeoutDeadline(io, limit);
-        const foreground = if (limit != null) foregroundTerminal() else null;
+        const scope = self.nearestWithin();
+        const foreground = if (self.parallel_worker == null and (limit != null or scope != null)) foregroundTerminal() else null;
         var child = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
             .environ_map = self.activeEnv(),
@@ -8002,24 +8180,45 @@ const Machine = struct {
             .stdout = .inherit,
             .stderr = .inherit,
             // Native tests own the child's group for deadlines and interruption.
-            .process_group = if (self.host.scripts != null or limit != null) .new else .inherited,
+            .process_group = if (self.host.scripts != null or limit != null or scope != null or self.parallel_worker != null) .new else .inherited,
             .foreground_tty = foreground,
         }) catch |err| {
-            if (clock) |active| active.cancelChildLaunch();
+            if (worker_clock) |supervisor| supervisor.finishWorkerLaunch(null);
+            if (launch_clock) |active| active.cancelChildLaunch();
             return self.commandFailed(switch (err) {
                 error.FileNotFound => .not_found,
                 error.InvalidExe => .exec_format,
                 else => .{ .spawn = err },
             }, argv, inst.span);
         };
-        if (clock) |active| active.publishChild(child.status.pid);
+        if (worker_clock) |supervisor| {
+            worker_group = .{ .pid = child.status.pid, .next = null };
+            supervisor.finishWorkerLaunch(&worker_group);
+        }
+        if (launch_clock) |active| active.publishChild(child.status.pid);
         defer {
             if (foreground) |tty| if (process.job.processGroup(0)) |group| process.job.setTerminalProcessGroup(tty.handle, group) catch {};
+            if (worker_clock) |supervisor| supervisor.removeWorkerGroup(&worker_group);
             child.deinit(io);
-            if (clock) |active| active.finishChild();
+            if (launch_clock) |active| active.finishChild();
         }
         const test_deadline: std.Io.Timeout = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
-        const term = (child.wait(io, earlierDeadline(io, own, test_deadline)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) orelse {
+        const deadline = earlierDeadline(io, if (scope) |active| active.when else null, earlierDeadline(io, own, test_deadline));
+        const term = while (true) {
+            const wait_deadline = if (self.parallel_worker != null) earlierDeadline(io, timeoutDeadline(io, 10), deadline) else deadline;
+            if (child.wait(io, wait_deadline) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) |term| break term;
+            if (self.parallel_worker) |worker| {
+                if (worker.stage.stop.canceled.load(.acquire)) {
+                    _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+                    worker.canceled = true;
+                    return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = inst.span } });
+                }
+                if (deadline == .none or !deadlineReached(io, deadline.deadline)) continue;
+            }
+            if (scope) |active| if ((own == null or active.when.compare(.lte, own.?)) and deadlineReached(io, active.when)) {
+                _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+                return error.WithinExpired;
+            };
             if (deadlineReached(io, own)) {
                 _ = child.killGroup(io) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                 return self.commandTimedOut(inst.span);
@@ -8041,7 +8240,7 @@ const Machine = struct {
     /// As in XSH, the first byte past `capture_limit` or the timeout
     /// kills the child's process group with `SIGKILL` before the failure is
     /// reported.
-    fn runCapture(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+    fn runCapture(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
         const items = self.operands(inst.b);
         const limit: ?u64 = if (inst.c == 1) s[items[items.len - 1]].duration else null;
@@ -8079,10 +8278,13 @@ const Machine = struct {
             if (clock) |active| active.finishChild();
         }
         const test_deadline: std.Io.Timeout = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
+        const scope = self.nearestWithin();
+        const prior = earlierDeadline(io, own, test_deadline);
+        const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
         const output = child.output(self.heap, io, .{
             .max_bytes = capture_limit,
-            .timeout = earlierDeadline(io, own, test_deadline),
-            .enforcement = .kill_group,
+            .timeout = if (scope_first) .{ .deadline = scope.?.when } else prior,
+            .enforcement = if (scope_first) .kill_on_overflow else .kill_group,
             .end = .child_exit,
         }) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
         self.heap.free(output.stderr);
@@ -8090,6 +8292,10 @@ const Machine = struct {
             self.heap.free(output.stdout);
             if (output.stdout_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured stdout exceeded the capture limit", .span = inst.span } });
             if (output.timed_out) {
+                if (scope_first) {
+                    _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+                    return error.WithinExpired;
+                }
                 if (deadlineReached(io, own)) return self.commandTimedOut(inst.span);
                 if (clock) |active| return self.failTestDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
@@ -8120,7 +8326,7 @@ const Machine = struct {
     }
 
     fn earlierDeadline(io: std.Io, own: ?std.Io.Clock.Timestamp, other: std.Io.Timeout) std.Io.Timeout {
-        const end = own orelse return other;
+        const end = own orelse return other.toDeadline(io);
         return switch (other.toDeadline(io)) {
             .deadline => |limit| .{ .deadline = if (limit.compare(.lt, end)) limit else end },
             else => .{ .deadline = end },

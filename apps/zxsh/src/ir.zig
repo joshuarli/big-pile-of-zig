@@ -345,6 +345,7 @@ pub const Op = enum(u16) {
     failure_message,
     stream_limit,
     stream_propagate,
+    within_begin,
     /// For retry recovery, d = 1 preserves the attempt origin for an
     /// immediately propagated retry; otherwise d = none.
     recovery_begin,
@@ -416,6 +417,7 @@ pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
 pub const Inst = struct {
     op: Op,
+    checkpoint: bool = false,
     a: u32 = 0,
     b: u32 = 0,
     c: u32 = 0,

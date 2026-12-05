@@ -346,7 +346,7 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
             if (std.mem.eql(u8, word, "env") and self.nextIsParen()) return self.parseEnvScope();
-            if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try") and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
+            if (eqlAny(word, &unsupported_heads) and !eqlAny(word, &.{ "try", "within" }) and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
             }
@@ -4315,6 +4315,28 @@ const Parser = struct {
                         return self.newExpr(t.span.join(block.span), .{ .recovery = block });
                     }
                 }
+                if (std.mem.eql(u8, word, "within")) {
+                    self.advance();
+                    const operand = self.tok;
+                    const message = "expected a duration literal or a name after `within`; bind any other expression to a name first";
+                    var limit = switch (operand.tag) {
+                        .number_other => try self.parsePrimary(),
+                        .ident => label: {
+                            self.advance();
+                            break :label try self.newExpr(operand.span, .{ .name = self.text(operand.span) });
+                        },
+                        else => return self.fail("parse.expected-expression", message, operand.span, message),
+                    };
+                    if (operand.tag == .number_other and limit.kind != .duration) return self.fail("parse.expected-expression", message, operand.span, message);
+                    while (operand.tag == .ident and self.nextIsIdent() and self.tok.tag == .dot) {
+                        self.advance();
+                        const field = self.tok.span;
+                        self.advance();
+                        limit = try self.newExpr(limit.span.join(field), .{ .field = .{ .target = limit, .name = self.text(field), .name_span = field } });
+                    }
+                    const body = try self.parseBlock();
+                    return self.newExpr(t.span.join(body.span), .{ .within_scope = .{ .limit = limit, .body = body } });
+                }
                 if (std.mem.eql(u8, word, "retry")) {
                     self.advance();
                     if (self.tok.tag != .lbracket) return self.unsupported(t.span, "this retry schedule");
@@ -4357,7 +4379,7 @@ const Parser = struct {
                     const body = try self.parseBlock();
                     return self.newExpr(t.span.join(body.span), .{ .error_context = .{ .label = label, .body = body } });
                 }
-                if (eqlAny(word, &.{ "env", "cd", "tempdir", "within" })) {
+                if (eqlAny(word, &.{ "env", "cd", "tempdir" })) {
                     var probe = self.lex;
                     const next = probe.next().tag;
                     if (next == .lparen or next == .lbrace) {

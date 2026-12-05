@@ -91,6 +91,8 @@ pub const Enforcement = enum {
     /// child is reaped, so an unbounded writer cannot hold the caller. This
     /// is XSH's capture-limit and timeout policy.
     kill_group,
+    /// Kill the group on overflow. On timeout return control of the child to the caller.
+    kill_on_overflow,
 };
 
 /// When a capture that neither overflowed nor timed out is complete.
@@ -568,7 +570,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
             const capture = &captures[completion.index].?;
             if (completion.result.file_read_streaming) |count| {
                 capture.record(count);
-                if (capture.truncated and options.enforcement == .kill_group) break :collecting;
+                if (capture.truncated and options.enforcement != .report) break :collecting;
             } else |err| switch (err) {
                 error.EndOfStream => {
                     active -= 1;
@@ -599,7 +601,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     const overflowed = for (captures) |slot| {
         if (slot) |capture| if (capture.truncated) break true;
     } else false;
-    const enforce = options.enforcement == .kill_group and (timed_out or overflowed);
+    const enforce = (options.enforcement == .kill_group and timed_out) or (options.enforcement != .report and overflowed);
     if (enforce) child.status.sendGroupKill();
     // Pending reads target capture buffers that `take` shrinks; they must
     // finish or be cancelled first.
