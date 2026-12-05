@@ -369,6 +369,8 @@ pub const Expr = struct {
         @"try": *Expr,
         /// `run.bytes WORDS`: the child's stdout.
         run_capture: Command,
+        /// `run.stream --text WORDS`: the child's stdout lines.
+        run_stream: Command,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
         slice: struct { target: *Expr, start: ?*Expr, end: ?*Expr, access: SelectorAccess },
         record: []const RecordField,

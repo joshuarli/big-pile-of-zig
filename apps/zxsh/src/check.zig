@@ -3684,7 +3684,7 @@ const Checker = struct {
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.iterable) or
                 stage.named_callback != null or self.recoveryCallbackCallsProc(stage.body),
-            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture => true,
+            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream => true,
             .parallel_pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.source) or
                 (if (stage.jobs) |jobs| self.callsProc(jobs) else false) or stage.callback.named != null or
                 self.recoveryCallbackCallsProc(stage.callback.body),
@@ -9105,7 +9105,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread, .run_capture => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
             .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
@@ -10482,6 +10482,10 @@ const Checker = struct {
             .run_capture => |command| {
                 try self.checkCommand(e.span, command);
                 return .bytes;
+            },
+            .run_stream => |command| {
+                try self.checkCommand(e.span, command);
+                return self.facts.table.stream(self.arena, .str);
             },
             .record => |fields| {
                 if (self.empty_map_types.get(e.id)) |hint| return hint;

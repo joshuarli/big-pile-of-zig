@@ -4743,6 +4743,11 @@ const Lowerer = struct {
                 return dst;
             },
             .run_capture => |cmd| return self.runCapture(e, cmd),
+            .run_stream => |cmd| {
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .span = try self.span(e.span) });
+                return dst;
+            },
             .@"try" => |inner| {
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);

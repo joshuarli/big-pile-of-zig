@@ -3522,6 +3522,36 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
     }
 }
 
+test "run.stream --text prepares, and a refused part of it names the run" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_][]const u8{
+        "let rows = run.stream --text printf hi ?\nfor row in rows { print $row }\n",
+        "let rows = run.stream --text printf hi\nfor row in rows { print $row }\n",
+        "proc count() -> Result[Int] {\n  let rows = run.stream --text printf hi\n  var n = 0\n  for row in rows { n = n + 1 }\n  return Ok(n)\n}\n",
+    }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const cases = [_][]const u8{
+        "let rows = run.stream --bytes printf hi\n",
+        "let rows = run.stream --text --timeout=1s printf hi\n",
+        "let rows = run.stream --text FOO=bar printenv FOO\n",
+        "let rows = run.stream --text\n",
+        "let rows = run.stream --text printf hi |> take(1) |> collect()\n",
+    };
+    for (cases) |source| {
+        switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expectEqualStrings("`run` is not supported by zxsh yet", r.diagnostics[0].message);
+            },
+        }
+    }
+}
+
 test "a stray closing brace is reported once per brace and parsing continues" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

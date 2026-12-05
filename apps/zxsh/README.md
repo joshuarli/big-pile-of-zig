@@ -266,7 +266,13 @@ and 8,192 items) and nothing is live at the end.
   `f"..."` and unspaced calls; `run` with the same words, which asserts success.
   `run --timeout=DURATION WORDS` fails with `timeout` at the deadline. In an
   expression, `run.bytes WORDS` (also with `--timeout=`) is the child's
-  stdout as `Bytes`; past 16 MiB it fails with `capture-limit`. A file the
+  stdout as `Bytes`; past 16 MiB it fails with `capture-limit`.
+  `run.stream --text WORDS`, with an optional trailing `?`, is a
+  `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
+  line ends at `\n`, one `\r` before it is dropped, and a final unterminated
+  line is still a row. A nonzero exit or signal fails on the pull after the
+  last row, a line that is not UTF-8 fails with `invalid-utf8`, and more
+  than 16 MiB of stdout fails with `capture-limit`. A file the
   kernel refuses to execute, such as a script without `#!`, fails with
   `exec-format` and is never run through `/bin/sh`.
 - Environment scopes: `env ({NAME: value, ...}) { ... }?` sets each listed
@@ -977,7 +983,11 @@ A proc exported from the entry module requires parameter annotations.
   As in XSH, a `run --timeout=` or `run.bytes` child leads its own process
   group, which takes the terminal's foreground while it runs when the script
   holds it; the capture limit and the deadline kill that group with
-  `SIGKILL`, and capture ends when the child exits. Other `run` forms and
+  `SIGKILL`, and capture ends when the child exits. A `run.stream` child
+  also leads its own group; a stream whose consumer stops early, fails, or
+  is dropped unfinished has that group killed with `SIGKILL` and the child
+  reaped. Its options, `run.stream --bytes`, a `run.stream` in parentheses,
+  as a `for` iterable or followed by `|>` are unsupported. Other `run` forms and
   options, redirections and pipelines are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
 - Rust XSH refuses a generic call argument whose traced literal shape fans

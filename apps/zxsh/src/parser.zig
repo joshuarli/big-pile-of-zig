@@ -94,6 +94,7 @@ const Parser = struct {
     next_id: u32 = 0,
     parsing_cli_default: bool = false,
     run_capture_head: ?Span = null,
+    run_stream_form: bool = false,
     place_assignments: std.ArrayList(Span) = .empty,
     /// Open parentheses inside the current expression; newlines inside them
     /// are insignificant.
@@ -2176,6 +2177,20 @@ const Parser = struct {
         return self.newExpr(head.join(scanned.end), .{ .run_capture = scanned.command });
     }
 
+    fn parseRunStream(self: *Parser, head: Span, form_end: u32) Error!*ast.Expr {
+        const outer = self.run_capture_head;
+        const outer_stream = self.run_stream_form;
+        self.run_capture_head = head;
+        self.run_stream_form = true;
+        defer {
+            self.run_capture_head = outer;
+            self.run_stream_form = outer_stream;
+        }
+        const scanned = try self.scanCommand(.run, head, form_end);
+        if (scanned.command.timeout != null) return self.unsupported(head, "`run`");
+        return self.newExpr(head.join(scanned.end), .{ .run_stream = scanned.command });
+    }
+
     const ScannedCommand = struct { command: ast.Command, end: Span };
 
     fn scanCommand(self: *Parser, kind: ast.CommandKind, head: Span, start: u32) Error!ScannedCommand {
@@ -2191,6 +2206,10 @@ const Parser = struct {
             const c = text_all[pos];
             if (c == '\n' or c == ';' or c == '}') break;
             if (c == '\r' and pos + 1 < text_all.len and text_all[pos + 1] == '\n') break;
+            if (self.run_stream_form and c == '?' and (pos + 1 >= text_all.len or isWordEnd(text_all[pos + 1]))) {
+                pos += 1;
+                break;
+            }
             if (c == '#') {
                 while (pos < text_all.len and text_all[pos] != '\n') pos += 1;
                 break;
@@ -4365,6 +4384,9 @@ const Parser = struct {
                 if (std.mem.eql(u8, word, "run")) if (runCaptureForm(self.source.text[0..self.lex.limit], t.span.end)) |form_end| {
                     return self.parseRunCapture(t.span, form_end);
                 };
+                if (std.mem.eql(u8, word, "run")) if (runStreamForm(self.source.text[0..self.lex.limit], t.span.end)) |form_end| {
+                    return self.parseRunStream(t.span, form_end);
+                };
                 if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try" })) {
                     const what = try self.diags.fmt("`{s}`", .{word});
                     return self.unsupported(t.span, what);
@@ -4788,6 +4810,14 @@ fn startsRunSetting(t: []const u8) bool {
 
 fn runCaptureForm(t: []const u8, at: u32) ?u32 {
     const form = ".bytes";
+    if (!std.mem.startsWith(u8, t[at..], form)) return null;
+    const end = at + @as(u32, form.len);
+    if (end < t.len and t[end] != ' ' and t[end] != '\t') return null;
+    return end;
+}
+
+fn runStreamForm(t: []const u8, at: u32) ?u32 {
+    const form = ".stream --text";
     if (!std.mem.startsWith(u8, t[at..], form)) return null;
     const end = at + @as(u32, form.len);
     if (end < t.len and t[end] != ' ' and t[end] != '\t') return null;
