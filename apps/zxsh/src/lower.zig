@@ -4073,6 +4073,11 @@ const Lowerer = struct {
                 }
                 const target = try self.expr(f.target);
                 if (f.access == .guarded) return self.guardedField(target, f.name, self.typeOf(e), f.target.span);
+                if (self.facts.builtins[e.id] == .path_parent) {
+                    const result = try self.temp(.path);
+                    try self.emit(.{ .op = .path_parent, .a = result, .b = target });
+                    return result;
+                }
                 if (self.slots.items[target] == .fs_lock) {
                     const result = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .fs_lock_field, .a = result, .b = target });

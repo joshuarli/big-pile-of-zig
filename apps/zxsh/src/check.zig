@@ -11437,6 +11437,10 @@ const Checker = struct {
                 try self.redundantParens(f.target, .postfix);
                 const target = try self.solver.substitute(try self.checkOperand(f.target), &.{}, &.{});
                 if (target == .fs_lock) {
+                if (target == .path and std.mem.eql(u8, f.name, "parent")) {
+                    self.facts.builtins[e.id] = .path_parent;
+                    return .path;
+                }
                     if (std.mem.eql(u8, f.name, "path")) return .path;
                     if (std.mem.eql(u8, f.name, "shared")) return .bool;
                 }
