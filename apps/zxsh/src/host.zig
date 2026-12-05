@@ -32,6 +32,7 @@ pub const Call = enum(u32) {
     io_stdin_read,
     env_entries,
     applet_current_exe,
+    unix_exec_env,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -45,6 +46,9 @@ pub const Arg = enum {
     bytes,
     str,
     str_list,
+    command,
+    exec_environment,
+    optional_str,
 
     pub fn scalar(arg: Arg) ?types.Type {
         return switch (arg) {
@@ -53,7 +57,18 @@ pub const Arg = enum {
             .bool => .bool,
             .bytes => .bytes,
             .str => .str,
-            .str_list => null,
+            .command => .command,
+            .str_list, .exec_environment, .optional_str => null,
+        };
+    }
+
+    pub fn matches(arg: Arg, view: anytype, ty: types.Type) bool {
+        const desc = view.desc(ty);
+        return switch (arg) {
+            .str_list => view.isList(ty) and view.item(ty) == .str,
+            .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
+            .optional_str => ty == .null or view.present(ty) == .str,
+            else => ty == arg.scalar().?,
         };
     }
 };
@@ -171,6 +186,12 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .env_entries = .{ .owner = .module, .module = "env", .name = "entries", .output = .env_entries, .effects = &.{.env}, .params = &.{} },
     .applet_current_exe = .{ .owner = .module, .module = "applet", .name = "current_exe", .output = .path, .effects = process, .params = &.{} },
+    .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "environment", .arg = .exec_environment },
+        .{ .name = "argv0", .arg = .optional_str, .optional = true },
+        .{ .name = "block_signals", .arg = .str_list, .optional = true },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {

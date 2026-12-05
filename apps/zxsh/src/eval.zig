@@ -3573,9 +3573,7 @@ const Machine = struct {
     /// XSH joins a relative path onto its working directory without
     /// normalizing it.
     fn hostPath(self: *const Machine, scratch: std.mem.Allocator, path: []const u8) Error![:0]const u8 {
-        if (std.fs.path.isAbsolute(path)) return scratch.dupeSentinel(u8, path, 0);
-        const separator: []const u8 = if (std.mem.endsWith(u8, self.cwd, "/")) "" else "/";
-        return std.mem.concatWithSentinel(scratch, u8, &.{ self.cwd, separator, path }, 0);
+        return absoluteHostPath(scratch, self.cwd, path);
     }
 
     /// An `Err` whose message names `shown` unless it already does.
@@ -4022,6 +4020,11 @@ const Machine = struct {
                 }
                 return self.successValue(.{ .list = entries });
             },
+            .unix_exec_env => {
+                const result = try self.execEnv(scratch, args, span);
+                result.result_fail.origin = null;
+                return result;
+            },
             .applet_current_exe => {
                 if (builtin.os.tag.isDarwin()) {
                     var size: u32 = 1024;
@@ -4036,6 +4039,276 @@ const Machine = struct {
                 };
             },
         }
+    }
+
+    fn execEnv(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const kind = "unix-exec-env";
+        const plan = args.get(0).?.command.items.items;
+        if (plan[3] == .record) for (plan[3].record.names, plan[3].record.values) |field, value| {
+            if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null)
+                return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
+            const contains_nul = switch (value) {
+                .str => std.mem.indexOfScalar(u8, value.str.bytes, 0) != null,
+                .path, .list => false,
+                else => unreachable,
+            };
+            if (contains_nul) return self.propagate("env-value", "environment values cannot contain NUL", span);
+        };
+
+        const entries = args.get(1).?.map.items.items;
+        const sorted = try sortedMapIndices(scratch, entries);
+        const envp = try scratch.allocSentinel(?[*:0]const u8, sorted.len, null);
+        var path: ?[]const u8 = null;
+        for (sorted, envp) |index, *entry| {
+            const key = entries[2 * index].str.bytes;
+            const value = switch (entries[2 * index + 1]) {
+                .str => |str| str.bytes,
+                .bytes => |bytes| bytes.bytes,
+                else => unreachable,
+            };
+            if (key.len == 0 or std.mem.indexOfAny(u8, key, "=\x00") != null or std.mem.indexOfScalar(u8, value, 0) != null)
+                return self.failureValue("invalid environment key or value", kind, span);
+            entry.* = (try std.mem.concatWithSentinel(scratch, u8, &.{ key, "=", value }, 0)).ptr;
+            if (std.mem.eql(u8, key, "PATH")) path = value;
+        }
+        const argv0 = if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
+        if (argv0) |word| if (std.mem.indexOfScalar(u8, word, 0) != null)
+            return self.failureValue("argv0 contains NUL", kind, span);
+
+        var blocked = std.posix.sigemptyset();
+        if (args.get(3)) |signals| for (signals.list.items.items) |value| {
+            const number = execSignalNumber(value.str.bytes) catch |err| {
+                const message = switch (err) {
+                    error.Empty => "signal cannot be empty",
+                    error.OutOfRange => "signal number is out of range",
+                    error.Unknown => "unknown signal",
+                };
+                return self.failureValue(message, "invalid-signal", span);
+            };
+            if (number == 0) return self.failureValue(try std.fmt.allocPrint(scratch, "cannot block signal {s}", .{value.str.bytes}), kind, span);
+            // XSH accepts signal numbers through 128 and lets libc omit numbers outside its signal set.
+            _ = std.c.sigaddset(&blocked, @enumFromInt(number));
+        };
+
+        const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else try scratch.dupeSentinel(u8, self.cwd, 0);
+        const target = commandWord(plan[0]);
+        const executable = switch (try resolveExec(scratch, cwd, target, path)) {
+            .path => |name| name,
+            .not_found => {
+                var message: std.Io.Writer.Allocating = .init(scratch);
+                message.writer.writeAll("executable not found: ") catch return error.OutOfMemory;
+                writeDebugString(&message.writer, try lossyUtf8(scratch, target)) catch return error.OutOfMemory;
+                return self.failureValue(message.written(), "not-found", span);
+            },
+            .not_executable => |message| return self.failureValue(message, "not-executable", span),
+            .errno => |code| switch (code) {
+                .ACCES, .PERM => return self.failureValue("permission denied resolving executable", "permission-denied", span),
+                else => return self.failureValue(try osErrorMessage(scratch, code), "spawn", span),
+            },
+        };
+
+        const words = plan[1].list.items.items;
+        if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
+        const argv = try scratch.allocSentinel(?[*:0]const u8, words.len + 1, null);
+        argv[0] = "/bin/sh";
+        argv[1] = if (argv0) |word| (try scratch.dupeSentinel(u8, word, 0)).ptr else executable.ptr;
+        for (words[1..], argv[2..]) |word, *arg| {
+            const bytes = commandWord(word);
+            if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.failureValue("nul byte found in provided data", kind, span);
+            arg.* = (try scratch.dupeSentinel(u8, bytes, 0)).ptr;
+        }
+
+        // Rust XSH discards pending output even when its pre-exec flush fails.
+        for ([_]*std.Io.Writer{ self.host.out, self.host.err }) |writer| {
+            writer.flush() catch writer.undo(writer.buffered().len);
+        }
+
+        var opened: [3]?std.posix.fd_t = @splat(null);
+        defer for (opened) |fd| {
+            if (fd) |file| _ = std.c.close(file);
+        };
+        const stdout_append = plan[7] == .boolean and plan[7].boolean;
+        const stderr_append = plan[8] == .boolean and plan[8].boolean;
+        const shared_output = plan[5] == .path and plan[6] == .path and stdout_append == stderr_append and
+            std.mem.eql(u8, plan[5].path.bytes, plan[6].path.bytes);
+        for (plan[4..7], &opened, [_]std.c.O{ .{ .ACCMODE = .RDONLY }, redirectionFlags(stdout_append), redirectionFlags(stderr_append) }, 0..) |value, *fd, flags, index| {
+            if (index == 2 and shared_output) continue;
+            const redirection = switch (value) {
+                .path => openPlanRedirection(try self.hostPath(scratch, value.path.bytes), flags),
+                .bytes => execInput(value.bytes.bytes),
+                else => continue,
+            };
+            fd.* = switch (ownExecDescriptor(redirection)) {
+                .fd => |file| file,
+                .errno => |code| if (value == .bytes)
+                    return self.hostFailure("unix-exec", null, code, span)
+                else
+                    return self.failureValue(try osErrorMessage(scratch, code), "redirection", span),
+            };
+        }
+        const saved_cwd: ?std.posix.fd_t = if (plan[2] == .path) saved: {
+            const flags: std.c.O = if (builtin.os.tag == .linux)
+                .{ .PATH = true, .DIRECTORY = true, .CLOEXEC = true }
+            else
+                .{ .EVTONLY = true, .DIRECTORY = true, .CLOEXEC = true };
+            break :saved switch (ownExecDescriptor(hostOpen(".", flags, 0))) {
+                .fd => |fd| fd,
+                .errno => |code| return self.hostFailure(kind, null, code, span),
+            };
+        } else null;
+        defer if (saved_cwd) |fd| {
+            _ = std.c.close(fd);
+        };
+        for (opened, 0..) |file, index| {
+            const fd = (if (index == 2 and shared_output) opened[1] else file) orelse continue;
+            const code = std.c.errno(std.c.dup2(fd, @intCast(index)));
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        }
+        if (saved_cwd != null) {
+            const code = std.c.errno(std.c.chdir(cwd));
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        }
+        std.posix.sigprocmask(std.posix.SIG.SETMASK, &blocked, null);
+        var code = std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
+        if (code == .NOEXEC) {
+            argv[1] = executable.ptr;
+            code = std.c.errno(std.c.execve("/bin/sh", argv, envp));
+        }
+        // Rust XSH continues relative operations in the caller's directory on failure.
+        const restore = if (saved_cwd) |fd| std.c.errno(std.c.fchdir(fd)) else .SUCCESS;
+        const failure = try self.hostFailure(kind, null, code, span);
+        if (restore == .SUCCESS) return failure;
+        defer self.release(failure);
+        const detail = try self.ownStr(try self.heap.dupe(u8, try osErrorMessage(scratch, restore)));
+        defer self.release(detail);
+        return .{ .result_fail = try self.annotateFailure(failure.result_fail, null, staticText("restore working directory").str, detail.str) };
+    }
+
+    const ExecResolution = union(enum) {
+        path: [:0]const u8,
+        not_found,
+        not_executable: []const u8,
+        errno: std.posix.E,
+    };
+
+    fn resolveExec(scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
+        if (std.mem.indexOfScalar(u8, target, 0) != null) return .not_found;
+        if (std.mem.indexOfScalar(u8, target, '/') != null) {
+            const executable = try absoluteHostPath(scratch, cwd, target);
+            return switch (executableStatus(executable)) {
+                .SUCCESS => .{ .path = executable },
+                .NOENT => .not_found,
+                .NOEXEC => .{ .not_executable = "path is not an executable file" },
+                else => |code| .{ .errno = code },
+            };
+        }
+        var found_unusable = false;
+        if (path) |value| {
+            var directories = std.mem.splitScalar(u8, value, ':');
+            while (directories.next()) |directory| {
+                const base = if (directory.len == 0) cwd else try absoluteHostPath(scratch, cwd, directory);
+                const executable = try absoluteHostPath(scratch, base, target);
+                switch (executableStatus(executable)) {
+                    .SUCCESS => return .{ .path = executable },
+                    .ACCES, .PERM, .NOEXEC => found_unusable = true,
+                    else => {},
+                }
+            }
+        }
+        return if (found_unusable) .{ .not_executable = "executable was found but is not executable" } else .not_found;
+    }
+
+    fn executableStatus(path: [:0]const u8) std.posix.E {
+        return switch (hostStat(-1, path, true)) {
+            .stat => |stat| if (std.c.S.ISREG(stat.mode) and stat.mode & 0o111 != 0) .SUCCESS else .NOEXEC,
+            .errno => |code| code,
+        };
+    }
+
+    fn commandWord(value: Slot) []const u8 {
+        return switch (value) {
+            .str => |word| word.bytes,
+            .path => |word| word.bytes,
+            else => unreachable,
+        };
+    }
+
+    fn absoluteHostPath(scratch: std.mem.Allocator, base: []const u8, path: []const u8) Error![:0]const u8 {
+        if (std.fs.path.isAbsolute(path)) return scratch.dupeSentinel(u8, path, 0);
+        const separator: []const u8 = if (std.mem.endsWith(u8, base, "/")) "" else "/";
+        return std.mem.concatWithSentinel(scratch, u8, &.{ base, separator, path }, 0);
+    }
+
+    fn execInput(bytes: []const u8) HostOpened {
+        const file = tmpfile() orelse return .{ .errno = std.c.errno(@as(c_int, -1)) };
+        defer _ = std.c.fclose(file);
+        const copy = std.c.fcntl(fileno(file), std.c.F.DUPFD_CLOEXEC, @as(c_int, 3));
+        const dup_errno = std.c.errno(copy);
+        if (dup_errno != .SUCCESS) return .{ .errno = dup_errno };
+        const result = writeExecInput(copy, bytes);
+        if (result != .SUCCESS) {
+            _ = std.c.close(copy);
+            return .{ .errno = result };
+        }
+        return .{ .fd = copy };
+    }
+
+    fn ownExecDescriptor(opened: HostOpened) HostOpened {
+        if (opened != .fd or opened.fd >= 3) return opened;
+        const copy = std.c.fcntl(opened.fd, std.c.F.DUPFD_CLOEXEC, @as(c_int, 3));
+        const code = std.c.errno(copy);
+        _ = std.c.close(opened.fd);
+        return if (code == .SUCCESS) .{ .fd = copy } else .{ .errno = code };
+    }
+
+    fn writeExecInput(fd: std.posix.fd_t, bytes: []const u8) std.posix.E {
+        var remaining = bytes;
+        while (remaining.len != 0) {
+            const written = std.c.write(fd, remaining.ptr, @min(remaining.len, std.math.maxInt(i32)));
+            switch (std.c.errno(written)) {
+                .INTR => continue,
+                .SUCCESS => if (written == 0) return .IO,
+                else => |code| return code,
+            }
+            remaining = remaining[@intCast(written)..];
+        }
+        return std.c.errno(std.c.lseek(fd, 0, std.c.SEEK.SET));
+    }
+
+    fn execSignalNumber(text: []const u8) error{ Empty, OutOfRange, Unknown }!u32 {
+        const input = trimWhitespace(text);
+        if (input.len == 0) return error.Empty;
+        if (std.mem.indexOfScalar(u8, input, '_') == null) {
+            if (std.fmt.parseInt(i32, input, 10)) |number| {
+                if (number < 0 or number > 128) return error.OutOfRange;
+                return @intCast(number);
+            } else |_| {}
+        }
+        const name = if (input.len >= 3 and std.ascii.eqlIgnoreCase(input[0..3], "SIG")) input[3..] else input;
+        if (std.ascii.eqlIgnoreCase(name, "EXIT")) return 0;
+        if (std.ascii.eqlIgnoreCase(name, "CLD")) return @intFromEnum(std.posix.SIG.CHLD);
+        if (std.ascii.eqlIgnoreCase(name, "IOT")) return @intFromEnum(std.posix.SIG.ABRT);
+        if (std.ascii.eqlIgnoreCase(name, "POLL")) return @intFromEnum(std.posix.SIG.IO);
+        const common = .{ "HUP", "INT", "QUIT", "ILL", "TRAP", "ABRT", "FPE", "KILL", "BUS", "SEGV", "SYS",
+            "PIPE", "ALRM", "TERM", "URG", "STOP", "TSTP", "CONT", "CHLD", "TTIN", "TTOU", "IO", "XCPU",
+            "XFSZ", "VTALRM", "PROF", "WINCH", "USR1", "USR2" };
+        inline for (common ++ if (builtin.os.tag == .linux) .{ "STKFLT", "PWR" } else .{}) |candidate| {
+            if (std.ascii.eqlIgnoreCase(candidate, name)) return @intFromEnum(@field(std.posix.SIG, candidate));
+        }
+        if (builtin.os.tag == .linux and name.len >= 5) {
+            const from_min = std.ascii.eqlIgnoreCase(name[0..5], "RTMIN");
+            if (from_min or std.ascii.eqlIgnoreCase(name[0..5], "RTMAX")) {
+                const min = __libc_current_sigrtmin();
+                const max = __libc_current_sigrtmax();
+                const base = if (from_min) min else max;
+                if (name.len == 5) return @intCast(base);
+                if (name.len < 7 or name[5] != @as(u8, if (from_min) '+' else '-')) return error.Unknown;
+                const offset = parseUnsignedDecimal(name[6..]) catch return error.Unknown;
+                if (offset > max - min) return error.Unknown;
+                return @intCast(if (from_min) base + offset else base - offset);
+            }
+        }
+        return error.Unknown;
     }
 
     fn redirectDescriptor(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
@@ -8774,10 +9047,7 @@ const Machine = struct {
     fn openRedirection(self: *Machine, s: []Slot, inst: ir.Inst, path: []const u8, flags: std.c.O) Error!?std.Io.File {
         const name = try self.heap.dupeSentinel(u8, path, 0);
         defer self.heap.free(name);
-        var options = flags;
-        options.NOCTTY = true;
-        options.CLOEXEC = true;
-        switch (hostOpen(name, options, 0o666)) {
+        switch (openPlanRedirection(name, flags)) {
             .fd => |fd| return .{ .handle = fd, .flags = .{ .nonblocking = false } },
             .errno => |code| {
                 const message = try osErrorMessage(self.heap, code);
@@ -8786,6 +9056,13 @@ const Machine = struct {
                 return null;
             },
         }
+    }
+
+    fn openPlanRedirection(path: [:0]const u8, flags: std.c.O) HostOpened {
+        var options = flags;
+        options.NOCTTY = true;
+        options.CLOEXEC = true;
+        return hostOpen(path, options, 0o666);
     }
 
     fn redirectionFlags(append: bool) std.c.O {
@@ -10423,6 +10700,10 @@ fn trimBytes(bytes: []const u8) []const u8 {
 
 extern "c" fn strerror(c_int) [*:0]const u8;
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
+extern "c" fn tmpfile() ?*std.c.FILE;
+extern "c" fn fileno(file: *std.c.FILE) std.posix.fd_t;
+extern "c" fn __libc_current_sigrtmin() c_int;
+extern "c" fn __libc_current_sigrtmax() c_int;
 
 fn osErrorMessage(allocator: std.mem.Allocator, errno: std.posix.E) std.mem.Allocator.Error![]const u8 {
     const number = @intFromEnum(errno);
