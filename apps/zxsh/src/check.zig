@@ -3905,7 +3905,7 @@ const Checker = struct {
                 else => unreachable,
             },
             .if_let_expr, .error_context, .recovery, .retry_delays, .within_scope => true,
-            .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .bytes, .boolean, .null, .name, .variant => false,
+            .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .glob_literal, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
 
@@ -9194,7 +9194,7 @@ const Checker = struct {
                     if (cmd.kind == .run or word.parts.len != 1) {
                         if (self.dynamicDisplay(ty, "print")) |use| {
                             try self.dynamicDisplayBoundary(e.span, use);
-                        } else if (word.parts.len != 1) {
+                        } else if (word.parts.len != 1 or e.kind == .glob_literal) {
                             try self.argvConversion(e.span, ty, if (cmd.kind == .run) "cannot be a command argument" else "cannot convert to one command word");
                         } else try self.unsupported(e.span, "this command argument type");
                         continue;
@@ -9562,7 +9562,7 @@ const Checker = struct {
             .uint => |v| return .{ .value = .{ .uint = v } },
             .duration => |v| return .{ .value = .{ .duration = v } },
             .regex => |v| return .{ .value = .{ .regex = v } },
-            .env_string => return outside,
+            .env_string, .glob_literal => return outside,
             .string => |v| return .{ .value = .{ .str = v } },
             .bytes => |v| return .{ .value = .{ .bytes = v } },
             .path => |v| return .{ .value = .{ .path = v } },
@@ -10861,6 +10861,13 @@ const Checker = struct {
             },
             .null => return .null,
             .string => return .str,
+            .glob_literal => {
+                if (self.ctx.kind == .pure) {
+                    const message = "glob expansion is not allowed in pure functions";
+                    try self.err("check.pure-effect", message, e.span, message);
+                } else try self.requireEffect(.fs, e.span, "glob expansion requires the `fs` effect");
+                return self.facts.table.list(self.arena, .path);
+            },
             .env_string => {
                 if (self.ctx.kind == .pure) {
                     try self.err("check.pure-effect", "environment lookup is not allowed in pure functions", e.span, "environment lookup is not allowed in pure functions");

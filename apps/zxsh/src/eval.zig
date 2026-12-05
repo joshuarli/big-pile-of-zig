@@ -2190,6 +2190,20 @@ const Machine = struct {
         return l;
     }
 
+    fn expandGlobLiteral(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!Slot {
+        var buffer = std.heap.ArenaAllocator.init(self.heap);
+        defer buffer.deinit();
+        const paths = @import("glob_literal.zig").expand(buffer.allocator(), self.host.io, self.cwd, pattern) catch |err| switch (err) {
+            error.OutOfMemory, error.Canceled => |failure| return failure,
+            error.InvalidGlobPattern => return self.fail(.{ .runtime_error = .{ .kind = "glob-pattern", .message = "glob patterns cannot contain NUL", .span = span } }),
+            else => return self.fail(.{ .runtime_error = .{ .kind = "glob-read", .message = (try fileErrorDetail(self.arena, err)).message, .span = span } }),
+        };
+        const result = try self.newList(&.{}, paths.len);
+        errdefer self.release(.{ .list = result });
+        for (paths) |path| result.items.appendAssumeCapacity(try self.ownPath(try self.heap.dupe(u8, path)));
+        return .{ .list = result };
+    }
+
     fn combineSets(self: *Machine, op: ir.Op, left: []const Slot, right: []const Slot) Error!*ListObj {
         const capacity = switch (op) {
             .set_union => left.len + right.len,
@@ -7014,6 +7028,7 @@ const Machine = struct {
                         else => .{ .str = text },
                     });
                 },
+                .glob_literal => self.store(&s[inst.a], try self.expandGlobLiteral(self.p.strings[inst.b], inst.span)),
                 .regex_matches, .regex_captures => {
                     const result = try self.regexSearch(if (inst.op == .regex_matches) .matches else .captures, s[inst.b].regex.bytes, s[inst.c].str.bytes, inst.span);
                     self.store(&s[inst.a], result);

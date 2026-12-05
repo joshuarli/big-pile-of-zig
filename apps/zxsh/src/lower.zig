@@ -2872,7 +2872,8 @@ const Lowerer = struct {
                     break :bounds .{ .range = stride };
                 } else iterable: {
                     const source_type = self.typeOf(f.iterable);
-                    const value_type = switch (self.facts.table.desc(source_type)) {
+                    const source_desc = self.facts.table.desc(source_type);
+                    const value_type = switch (source_desc) {
                         .result => |item_type| item_type,
                         .typed_result => |result_type| result_type.item,
                         else => source_type,
@@ -2882,8 +2883,9 @@ const Lowerer = struct {
                         .list, .nonempty => true,
                         else => false,
                     };
+                    const text_failure = source_desc == .typed_result and self.facts.table.view().present(source_desc.typed_result.failure) == .str;
                     const value = if (source_type != value_type)
-                        try self.propagateResult(input, value_type, try self.spanPair(f.iterable.span, if (wrapped_list) s.span else f.iterable.span), f.iterable.span)
+                        try self.propagateResult(input, value_type, try self.spanPair(f.iterable.span, if (wrapped_list or text_failure) s.span else f.iterable.span), f.iterable.span)
                     else input;
                     if (self.facts.for_map_entries.get(s)) |entry_list_type| {
                         const entries = try self.temp(entry_list_type);
@@ -3704,6 +3706,11 @@ const Lowerer = struct {
             },
             .regex => |bytes| return self.constRegex(bytes),
             .path => |bytes| return self.constData(bytes, self.typeOf(e)),
+            .glob_literal => |pattern| {
+                const result = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .glob_literal, .a = result, .b = try self.string(pattern), .span = try self.span(e.span) });
+                return result;
+            },
             .bytes => |bytes| return self.constData(bytes, .bytes),
             .boolean => |v| {
                 const slot = try self.temp(.bool);

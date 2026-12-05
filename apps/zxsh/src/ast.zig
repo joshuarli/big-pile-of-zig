@@ -314,6 +314,7 @@ pub const Expr = struct {
         string: []const u8,
         env_string: []const u8,
         path: []const u8,
+        glob_literal: []const u8,
         bytes: []const u8,
         null,
         boolean: bool,
