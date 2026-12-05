@@ -264,6 +264,7 @@ pub const Builtin = enum {
     path_construct,
     env_int,
     time_now,
+    time_sleep,
     io_stdin_bytes,
     random_bytes,
     io_write_stderr,
@@ -1270,6 +1271,7 @@ const Context = struct {
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
     pure_callback_scope: ?usize = null,
+    within_scope: ?usize = null,
     parallel_worker: bool = false,
     worker_recovery: ?*bool = null,
     statement_expr: ?u32 = null,
@@ -1355,6 +1357,7 @@ const Checker = struct {
     type_parameters: []const []const u8 = &.{},
     resolving_stream_signature: bool = false,
     stream_annotation: bool = false,
+    within_body: ?*const ast.Block = null,
     stream_result_iterator: ?u32 = null,
     signature_stream_span: ?Span = null,
     generic_declaration_span: ?Span = null,
@@ -3747,7 +3750,7 @@ const Checker = struct {
             .map_collect => |rows| self.callsProc(rows),
             .block => |body| self.recoveryBlockCallsProc(body),
             // Other block forms retain the conservative answer.
-            .if_let_expr, .error_context, .recovery, .retry_delays => true,
+            .if_let_expr, .error_context, .recovery, .retry_delays, .within_scope => true,
             .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
@@ -6483,7 +6486,7 @@ const Checker = struct {
             .let, .assign, .assert, .expr, .env_scope => {},
             .@"if", .@"while", .result_match, .@"break", .break_value, .@"continue" => {},
             .deferred => {},
-            .command => |command| if (!self.ctx.in_defer and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
+            .command => |command| if (!self.ctx.in_defer and self.ctx.within_scope == null and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
             .@"for" => {},
             .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
             else => return self.unsupported(stmt.span, "this statement in a try block"),
@@ -6821,6 +6824,10 @@ const Checker = struct {
                 }
             },
             .assign => |a| {
+                if (self.ctx.within_scope) |start| if (self.bindingInScopeFrom(a.name, start) == null and try self.withinStreamValue(a.value)) {
+                    const message = "a live producer or host handle cannot escape through an outer assignment";
+                    return self.err("check.context-scope-escape", message, a.value.span, message);
+                };
                 if (self.ctx.parallel_scope) |start| {
                     if (self.bindingInScopeFrom(a.name, start) == null and self.bindingInScope(a.name) != null) {
                         const message = try self.diags.fmt("a `par-map` callback cannot assign to `{s}`, which is declared outside it: each worker runs on its own copy, so the write would be lost", .{a.name});
@@ -7192,6 +7199,10 @@ const Checker = struct {
                     );
                 }
                 if (value) |v| {
+                    if (self.ctx.within_scope != null and try self.withinStreamValue(v)) {
+                        const message = "a live producer or host handle cannot escape through a lexical return";
+                        return self.err("check.context-scope-escape", message, stmt.span, message);
+                    }
                     const saved_default_return = self.ctx.in_default_return;
                     self.ctx.in_default_return = self.ctx.in_default;
                     defer self.ctx.in_default_return = saved_default_return;
@@ -7909,7 +7920,8 @@ const Checker = struct {
     fn checkConstructorArm(self: *Checker, arm: *const ast.ScalarMatchArm, payload: *Type) error{OutOfMemory}!bool {
         const side = arm.constructor.?.side;
         try self.facts.constructor_arms.put(self.arena, arm, .{ .ty = payload.*, .tested_variant = false });
-        if (arm.facet != null) {
+        if (arm.facet) |facet| {
+            if (side == .err and self.facts.table.desc(payload.*) == .failure and types.ErrorFacet.fromName(self.source.slice(facet)) != null) return true;
             try self.unsupported(arm.constructor.?.span, "an error facet inside this match pattern");
             return false;
         }
@@ -9155,7 +9167,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
             .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
@@ -10459,6 +10471,43 @@ const Checker = struct {
                 if (value == .unit or value == .null) return self.unsupportedTypeExpr(e, "this type");
                 return self.facts.table.map(self.arena, key, value);
             },
+            .within_scope => |scope| {
+                if (self.ctx.kind == .pure) {
+                    const message = "context scopes are not allowed in pure functions";
+                    try self.err("check.pure-effect", message, e.span, message);
+                } else try self.requireEffect(.time, e.span, "`within` scopes requires the `time` effect");
+                const ty = try self.checkExpr(scope.limit);
+                if (ty != .duration and ty != .poison) {
+                    if (self.facts.table.desc(ty) == .variable) {
+                        try self.unifyTypes(.duration, ty, scope.limit.span);
+                    } else {
+                        const message = "`within` requires a Duration";
+                        try self.err("check.context-scope-input", message, scope.limit.span, message);
+                    }
+                }
+                const saved = self.ctx.within_scope;
+                self.ctx.within_scope = self.scopes.items.len;
+                defer self.ctx.within_scope = saved;
+                const item = if (self.ctx.statement_expr == e.id) blk: {
+                    try self.checkBlock(scope.body);
+                    break :blk Type.unit;
+                } else tail: {
+                    const saved_tail = self.within_body;
+                    self.within_body = scope.body;
+                    defer self.within_body = saved_tail;
+                    break :tail try self.blockValueExpected(scope.body, .expression, if (result_expected) |want| switch (self.facts.table.desc(want)) {
+                        .result => |payload| payload,
+                        else => null,
+                    } else null);
+                };
+                if (self.typeContainsStream(item, 0)) {
+                    const message = "a live producer or host handle cannot escape a restored context";
+                    try self.err("check.context-scope-escape", message, e.span, message);
+                    return .poison;
+                }
+                if (item == .poison) return .poison;
+                return self.facts.table.result(self.arena, item);
+            },
             .retry_delays => |retry| {
                 const result = try self.checkRetryDelays(e, retry.delays, retry.body, result_expected);
                 const selector = retry.selector orelse return result;
@@ -10672,6 +10721,7 @@ const Checker = struct {
             .is_type => |x| {
                 const value = try self.checkExpr(x.value);
                 const value_desc = self.facts.table.desc(value);
+                if (value_desc == .failure and x.ty.module == null and x.error_variant == null and types.ErrorFacet.fromName(x.ty.name) != null) return .bool;
                 if (value_desc == .enumeration and x.error_variant == null and x.ty.module == null) {
                     for (value_desc.enumeration.variants, 0..) |name, index| {
                         if (!std.mem.eql(u8, name, x.ty.name)) continue;
@@ -12484,6 +12534,10 @@ const Checker = struct {
     }
 
     fn checkYield(self: *Checker, span: Span, value: *const ast.Expr, splice: bool) error{OutOfMemory}!void {
+        if (self.ctx.within_scope != null and (self.ctx.collect == null or self.ctx.collect.?.kind != .collect)) {
+            const message = "`yield` is not allowed inside a `within` block";
+            return self.err("check.yield", message, span, message);
+        }
         const scope = self.ctx.collect orelse {
             const message = "`yield` is valid only in stream producers";
             try self.err("check.yield", message, span, message);
@@ -15038,6 +15092,13 @@ const Checker = struct {
             return self.facts.table.result(self.arena, try self.facts.table.loadedModule(self.arena));
         }
         if (std.mem.eql(u8, module, "cli")) if (cli_schema.Operation.named(m.name)) |operation| return self.checkCliCall(e, operation, m.args, m.named);
+        if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "sleep") and m.args.len == 1 and m.named.len == 0) {
+            try self.checkArgAs(m.args[0], .duration);
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.time, e.span, "`time.sleep` requires the `time` effect");
+            self.facts.builtins[e.id] = .time_sleep;
+            return self.facts.table.result(self.arena, .unit);
+        }
         if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "now") and m.args.len == 0 and m.named.len == 0) {
             if (propagated) {
                 try self.unsupported(e.span, "propagation from a non-Result clock value");
@@ -15997,7 +16058,7 @@ const Checker = struct {
             return self.checkPropagationType(result, e.span);
         }
         if (operand.kind == .env_string) return self.checkPropagationType(try self.checkExpr(operand), e.span);
-        if (operand.kind == .retry_delays) return self.checkPropagationType(try self.checkExpr(inner), e.span);
+        if (operand.kind == .retry_delays or operand.kind == .within_scope) return self.checkPropagationType(try self.checkExpr(inner), e.span);
         if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name) {
             return self.unsupportedTypeExpr(e, "this Result propagation in a retry attempt");
         }
@@ -16225,6 +16286,7 @@ const Checker = struct {
             return if (expected != null) .poison else .unit;
         }
         const expression = tail.kind.expr;
+        if (self.within_body == block and try self.withinStreamValue(expression)) return self.facts.types[expression.id];
         if (expected) |want| {
             if (position == .proc_completion) {
                 const item: ?Type = switch (self.facts.table.desc(want)) {
@@ -17494,10 +17556,36 @@ const Checker = struct {
         return true;
     }
 
+    fn withinStreamValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!bool {
+        const value = unparen(expression);
+        const ty = if (value.kind == .name) blk: {
+            const binding = self.lookup(value.kind.name) orelse return false;
+            if (!self.typeContainsStream(binding.ty, 0)) return false;
+            break :blk binding.ty;
+        } else if (self.namedStreamProducer(value)) |index| blk: {
+            const stream = (try self.checkNamedStream(index, value, .value_pipeline)) orelse return false;
+            break :blk stream.cursor;
+        } else blk: {
+            const index = self.streamCallTarget(value) orelse return false;
+            if (!self.typeContainsStream(self.facts.funcs[index].ret, 0)) return false;
+            const saved = self.stream_result_iterator;
+            self.stream_result_iterator = value.id;
+            defer self.stream_result_iterator = saved;
+            break :blk try self.checkExpr(value);
+        };
+        self.facts.types[expression.id] = ty;
+        return true;
+    }
+
     fn namedStreamProducer(self: *Checker, expression: *const ast.Expr) ?u32 {
         const argument = unparen(expression);
         const value = if (argument.kind == .take_stream) unparen(argument.kind.take_stream.source) else argument;
-        const index = switch (value.kind) {
+        const index = self.streamCallTarget(value) orelse return null;
+        return if (self.facts.funcs[index].decl.kind == .stream) index else null;
+    }
+
+    fn streamCallTarget(self: *Checker, value: *const ast.Expr) ?u32 {
+        return switch (value.kind) {
             .call => |call| index: {
                 if (self.lookup(call.callee)) |binding| {
                     if (binding.ref != .callable) return null;
@@ -17513,7 +17601,6 @@ const Checker = struct {
             },
             else => return null,
         };
-        return if (self.facts.funcs[index].decl.kind == .stream) index else null;
     }
 
     fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate, value_pipeline, delegate }) error{OutOfMemory}!?ForStream {

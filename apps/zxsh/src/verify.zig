@@ -168,8 +168,8 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .host_call, .process_script_path, .env_path_value, .env_path_change, .env_get, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
             .path_write_atomic,
             .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
-            .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .run, .exit, .halt,
-            .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .retry_sleep, .main_arity,
+            .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .exit, .halt,
+            .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .main_arity,
             .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture, .run_stream => return false,
             else => {},
         };
@@ -220,7 +220,7 @@ fn streamBodyStart(code: []const ir.Inst) usize {
     }
     for (code[start..]) |inst| switch (inst.op) {
         .jump, .defer_register => if (inst.a < start) return 0,
-        .recovery_begin => if (inst.b < start) return 0,
+        .within_begin, .recovery_begin => if (inst.b < start) return 0,
         .branch, .stream_default => if (inst.b < start or inst.c < start) return 0,
         else => {},
     };
@@ -241,6 +241,7 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
                     if (inside != (inst.b >= registration.a and inst.b <= registration.b)) return @intCast(j);
                     if (inside != (inst.c >= registration.a and inst.c <= registration.b)) return @intCast(j);
                 },
+                .within_begin => if (inside != (inst.b >= registration.a and inst.b <= registration.b)) return @intCast(j),
                 .result_unwrap, .result_propagate, .assert_capture => if (inside and inst.d == ir.retry_propagation) return @intCast(j),
                 else => {},
             }
@@ -336,6 +337,9 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
                 }
             }
         },
+        .within_begin => {
+            if (i == 0 or code[i - 1].op != .scope_enter or inst.b <= i or inst.b >= code.len or code[inst.b].op != .scope_leave) return @intCast(i);
+        },
         .recovery_end => if (inst.d == ir.recovery_exit) {
             if (depth == 0 or !endsInJump(code, i + 1)) return @intCast(i);
         } else {
@@ -389,7 +393,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
         const inst = code[at];
         var depth = depths[at].?;
         if (inst.op == .scope_enter) depth += 1;
-        if ((inst.op == .stream_open or inst.op == .stream_own or inst.op == .path_lines_open or inst.op == .env_enter) and depth == 0) return at;
+        if ((inst.op == .stream_open or inst.op == .stream_own or inst.op == .path_lines_open or inst.op == .env_enter or inst.op == .within_begin) and depth == 0) return at;
         if (inst.op == .scope_leave) {
             if (depth == 0) return at;
             depth -= 1;
@@ -399,7 +403,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
             .jump => blk: { targets[0] = inst.a; break :blk 1; },
             .branch, .stream_default => blk: { targets[0] = inst.b; targets[1] = inst.c; break :blk 2; },
             .defer_register => blk: { targets[0] = at + 1; targets[1] = inst.a; break :blk 2; },
-            .recovery_begin => blk: { targets[0] = at + 1; targets[1] = inst.b; break :blk 2; },
+            .within_begin, .recovery_begin => blk: { targets[0] = at + 1; targets[1] = inst.b; break :blk 2; },
             .assert_capture => if (inst.d == ir.retry_propagation) 0 else blk: { targets[0] = at + 1; break :blk 1; },
             .ret, .exit, .halt, .assert, .match_no_arm, .test_stop, .defer_end => 0,
             else => blk: { targets[0] = at + 1; break :blk 1; },
@@ -744,6 +748,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (inst.c != ir.retry_recovery and inst.c != 0) return "bad recovery policy";
             if (inst.d != ir.none and (inst.c != ir.retry_recovery or inst.d != 1)) return "bad recovery policy";
         },
+        .within_begin => {
+            const ty = s.typeOf(inst.a) orelse return "bad within result";
+            if (pure or !s.is(inst.c, .duration) or s.table().desc(ty) != .result or inst.span >= p.spans.len or inst.b >= f.code.len or p.code[f.code.start + inst.b].op != .scope_leave) return "bad within scope";
+        },
         .recovery_end => {},
         .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",
         .env_enter => {
@@ -1018,7 +1026,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         .is_result_error_facet => {
             const view = s.table();
             const result = view.desc(s.typeOf(inst.b) orelse return "bad error facet subject");
-            if (!s.is(inst.a, .bool) or result != .result or inst.c >= @typeInfo(ir.ErrorFacet).@"enum".field_names.len) return "bad error facet test";
+            if (!s.is(inst.a, .bool) or (result != .result and result != .failure) or inst.c >= @typeInfo(ir.ErrorFacet).@"enum".field_names.len) return "bad error facet test";
         },
         .observer_propagate => {
             const t = s.typeOf(inst.a) orelse return "bad observer result";
@@ -2115,6 +2123,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
         .env_path_change => blk: { buffer[0] = inst.b; if (inst.c == ir.none) break :blk buffer[0..1]; buffer[1] = inst.c; break :blk buffer[0..2]; },
         .path_touch_from => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
         .stream_next, .path_lines_open => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
+        .within_begin => blk: { buffer[0] = inst.c; break :blk buffer[0..1]; },
         .stream_yield, .stream_propagate, .retry_sleep => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .require_uint_record, .list_sum, .list_min, .list_max => blk: {
             buffer[0] = inst.b;
@@ -2462,7 +2471,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
                 successors[1] = inst.a;
                 count = 2;
             },
-            .recovery_begin => {
+            .within_begin, .recovery_begin => {
                 successors[0] = at + 1;
                 successors[1] = inst.b;
                 count = 2;
@@ -2475,7 +2484,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
             },
         }
         for (successors[0..count], 0..) |next, edge| {
-            if (edge == 1 and (inst.op == .recovery_begin or inst.op == .stream_default)) current.set(inst.a);
+            if (edge == 1 and (inst.op == .within_begin or inst.op == .recovery_begin or inst.op == .stream_default)) current.set(inst.a);
             if (!reached[next]) {
                 reached[next] = true;
                 states[next].unsetAll();

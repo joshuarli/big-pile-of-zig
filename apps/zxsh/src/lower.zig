@@ -2504,6 +2504,8 @@ const Lowerer = struct {
     }
 
     fn stmt(self: *Lowerer, s: *const ast.Stmt) Error!void {
+        const first = self.here();
+        defer if (first < self.here()) { self.body.items[first].checkpoint = true; };
         const previous_span = self.statement_span;
         self.statement_span = s.span;
         defer self.statement_span = previous_span;
@@ -3925,7 +3927,9 @@ const Lowerer = struct {
             .is_type => |x| {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
-                if (self.facts.scalar_pattern_variants.get(e)) |variant| {
+                if (self.facts.table.desc(self.typeOf(x.value)) == .failure and x.ty.module == null and ir.ErrorFacet.fromName(x.ty.name) != null) {
+                    try self.emit(.{ .op = .is_result_error_facet, .a = dst, .b = value, .c = @intFromEnum(ir.ErrorFacet.fromName(x.ty.name).?) });
+                } else if (self.facts.scalar_pattern_variants.get(e)) |variant| {
                     try self.emit(.{ .op = .enum_is, .a = dst, .b = value, .c = variant });
                 } else if (self.facts.tested_error_facets.get(e.id)) |variants| {
                     try self.emit(.{ .op = .const_bool, .a = dst, .b = 0 });
@@ -4399,6 +4403,13 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .bytes_from_text, .a = dst, .b = source });
                     return dst;
                 }
+                if (self.facts.builtins[e.id] == .time_sleep) {
+                    const limit = try self.expr(m.args[0]);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .retry_sleep, .a = limit, .span = try self.span(e.span) });
+                    try self.emit(.{ .op = .result_ok, .a = dst, .b = ir.none });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .time_now) {
                     const dst = try self.temp(.int);
                     try self.emit(.{ .op = .time_now, .a = dst });
@@ -4827,7 +4838,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
+                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .within_scope or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const saved_retry = self.immediate_retry;
@@ -4916,7 +4927,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
@@ -4934,6 +4945,24 @@ const Lowerer = struct {
                 return result;
             },
             .error_context => |scope| return self.blockValueWithLabel(scope.body, try self.expr(scope.label)),
+            .within_scope => |scope| {
+                const limit = try self.expr(scope.limit);
+                const dst = try self.temp(self.typeOf(e));
+                const where = try self.span(e.span);
+                try self.emit(.{ .op = .scope_enter, .span = where });
+                self.cleanup_depth += 1;
+                defer self.cleanup_depth -= 1;
+                const start = self.here();
+                try self.emit(.{ .op = .within_begin, .a = dst, .c = limit, .span = where });
+                const value = if (self.facts.table.desc(self.typeOf(e)).result == .unit) blk: {
+                    try self.block(scope.body);
+                    break :blk ir.none;
+                } else try self.blockValue(scope.body);
+                try self.emit(.{ .op = .result_ok, .a = dst, .b = value });
+                self.body.items[start].b = self.here();
+                try self.emit(.{ .op = .scope_leave, .span = where });
+                return dst;
+            },
             .retry_delays => |retry| return self.retryDelays(e, retry.delays, retry.body),
             .recovery => |b| {
                 if (self.facts.string_recoveries.get(e.id)) |call| {
@@ -5610,6 +5639,8 @@ const Lowerer = struct {
         if (b.stmts.len != 0) {
             for (b.stmts[0 .. b.stmts.len - 1]) |s| try self.stmt(s);
             const tail = b.stmts[b.stmts.len - 1];
+            const first = self.here();
+            defer if (first < self.here()) { self.body.items[first].checkpoint = true; };
             if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (self.facts.value_env_scopes.contains(tail)) {
                 value = try self.envScopeValue(tail);
             } else if (self.facts.result_match_value_forms.get(tail)) |expression| {
@@ -6093,9 +6124,12 @@ const Lowerer = struct {
         } else null;
         const plan = self.facts.constructor_arms.get(arm).?;
         const payload_type = irType(plan.ty);
-        const variant_branch: ?u32 = if (plan.tested_variant) blk: {
+        const variant_branch: ?u32 = if (arm.facet != null or plan.tested_variant) blk: {
             const selected = try self.temp(.bool);
-            try self.emit(.{ .op = .is_result_error_variant, .a = selected, .b = result, .c = @intFromEnum(payload_type), .d = self.facts.scalar_error_variants.get(arm.pattern.?).? });
+            if (arm.facet) |name| {
+                const facet = ir.ErrorFacet.fromName(self.source.slice(name)).?;
+                try self.emit(.{ .op = .is_result_error_facet, .a = selected, .b = result, .c = @intFromEnum(facet) });
+            } else try self.emit(.{ .op = .is_result_error_variant, .a = selected, .b = result, .c = @intFromEnum(payload_type), .d = self.facts.scalar_error_variants.get(arm.pattern.?).? });
             const at = self.here();
             try self.emit(.{ .op = .branch, .a = selected, .b = at + 1 });
             break :blk at;

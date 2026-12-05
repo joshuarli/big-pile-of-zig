@@ -354,6 +354,7 @@ pub const Expr = struct {
             invalid_arity: bool = false,
         },
         recovery: *Block,
+        within_scope: struct { limit: *Expr, body: *Block },
         retry_delays: struct { delays: *Expr, selector: ?Span = null, body: *Block },
         pipeline: struct {
             stage: PipelineStage,
