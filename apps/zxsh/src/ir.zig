@@ -67,6 +67,8 @@ pub const Op = enum(u16) {
     result_value,
     scope_enter,
     scope_leave,
+    /// Registers action instructions a through b. When d is present, the action owns
+    /// temporary slots from d up to the exclusive bound in defer_end.a.
     defer_register,
     defer_end,
     resource_enter,

@@ -2417,6 +2417,18 @@ test "the verifier rejects malformed cli routing" {
     try expectRejected(arena, malformed, "bad cli group parameters");
 }
 
+test "a deferred action cannot release another instruction's temporary" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "proc work() { print \"before\"; defer { print \"done\" } }\nwork()\n");
+    var changed = try Mutable.init(arena, p);
+    const reg = changed.find(1, .defer_register);
+    const prior = changed.find(1, .const_str);
+    changed.code[reg].d = changed.code[prior].a;
+    try expectRejected(arena, changed.program(), "defer temporary used outside its action");
+}
+
 test "the verifier rejects malformed deferred control flow" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

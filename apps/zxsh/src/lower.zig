@@ -2757,9 +2757,10 @@ const Lowerer = struct {
                 const saved_try = self.deferred_try;
                 if (body.deferred_call != .none) self.deferred_try = body.stmts[0].kind.expr.id;
                 defer self.deferred_try = saved_try;
+                self.body.items[registration].d = @intCast(self.slots.items.len);
                 try self.block(body);
                 self.body.items[registration].b = self.here();
-                try self.emit(.{ .op = .defer_end, .span = try self.span(s.span) });
+                try self.emit(.{ .op = .defer_end, .a = @intCast(self.slots.items.len), .span = try self.span(s.span) });
                 self.patchTarget(skip, self.here());
             },
             .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise),

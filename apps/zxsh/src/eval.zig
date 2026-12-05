@@ -1494,6 +1494,7 @@ const Unwind = struct {
     },
     active: bool = false,
     saved_pc: u32 = 0,
+    action_temps: ir.Range = .{ .start = 0, .len = 0 },
     action_base: usize = 0,
     failure: ?CleanupFailure = null,
 };
@@ -3396,11 +3397,7 @@ const Machine = struct {
                 if (worker) |fault| {
                     break :blk failure.cleanup_rendered orelse try self.cleanupDiagnostic(worker, failure.kindName(), (try failure.detail.display(self.arena)).bytes, fault.call_span);
                 }
-                const captured_at = if (self.activeAction()) |index| switch (self.unwinds.items[index].mode) {
-                    .captured_result => |span| span,
-                    else => null,
-                } else null;
-                if (captured_at orelse failure.origin) |span| {
+                if (self.capturedActionSpan() orelse failure.origin) |span| {
                     break :blk self.cleanupDiagnostic(null, failure.kindName(), (try failure.detail.display(self.arena)).bytes, span);
                 }
                 break :blk self.renderFailure();
@@ -5924,9 +5921,24 @@ const Machine = struct {
         return result;
     }
 
+    fn capturedActionSpan(self: *Machine) ?u32 {
+        const index = self.activeAction() orelse return null;
+        const job = self.unwinds.items[index];
+        return switch (job.mode) {
+            .captured_result => |span| span,
+            .recovered => blk: {
+                const frame = self.frames.items[job.owner];
+                const scope = frame.recovery.?;
+                break :blk if (scope.retry) null else if (frame.call_span != ir.none) frame.call_span else if (scope.span != ir.none) scope.span else null;
+            },
+            else => null,
+        };
+    }
+
     fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
         const message = (try result.detail.display(self.arena)).bytes;
-        const rendered = result.cleanup_rendered orelse try self.cleanupDiagnostic(
+        const captured_at = self.capturedActionSpan();
+        const rendered = if (captured_at) |span| try self.cleanupDiagnostic(null, result.kindName(), message, span) else result.cleanup_rendered orelse try self.cleanupDiagnostic(
             null,
             result.kindName(),
             message,
@@ -5950,6 +5962,16 @@ const Machine = struct {
             .identity = identity,
             .result = share(.{ .result_fail = result }).result_fail,
         };
+    }
+
+    fn finishAction(self: *Machine, index: usize) void {
+        const job = &self.unwinds.items[index];
+        const frame = &self.frames.items[job.owner];
+        const slots = self.slotsOf(frame.*);
+        for (slots[job.action_temps.start..job.action_temps.end()]) |*slot| self.store(slot, .none);
+        job.action_temps = .{ .start = 0, .len = 0 };
+        frame.pc = job.saved_pc;
+        job.active = false;
     }
 
     fn activeAction(self: *Machine) ?usize {
@@ -6653,11 +6675,14 @@ const Machine = struct {
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
                         },
-                        .action, .error_action => |target| if (item == .action or self.exitsWithError(job)) {
+                        .action, .error_action => |pc| if (item == .action or self.exitsWithError(job)) {
+                            const code = self.p.functions[self.frames.items[job.owner].func].code.start;
+                            const registration = self.p.code[code + pc];
+                            if (registration.d != ir.none) self.unwinds.items[index].action_temps = .{ .start = registration.d, .len = self.p.code[code + registration.b].a - registration.d };
                             self.unwinds.items[index].active = true;
                             self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
                             self.unwinds.items[index].action_base = self.cleanups.items.len;
-                            self.frames.items[job.owner].pc = target;
+                            self.frames.items[job.owner].pc = registration.a;
                         },
                         .stream => |stream| {
                             var owned = true;
@@ -6847,8 +6872,7 @@ const Machine = struct {
                             const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
                             try self.beginUnwind(.{ .action_failure = context }, base);
                         } else {
-                            self.frames.items[action.owner].pc = action.saved_pc;
-                            self.unwinds.items[context.target].active = false;
+                            self.finishAction(context.target);
                             try self.addCleanupFailure(context.target, context.failure);
                         }
                     },
@@ -6937,9 +6961,7 @@ const Machine = struct {
                 .action_end => |span| {
                     const action = self.activeAction() orelse return self.fail(.{ .null_unwrapped = .{ .span = span } });
                     if (self.unwinds.items[action].owner + 1 != self.frames.items.len) return self.fail(.{ .null_unwrapped = .{ .span = span } });
-                    const saved = self.unwinds.items[action].saved_pc;
-                    self.frames.items[self.unwinds.items[action].owner].pc = saved;
-                    self.unwinds.items[action].active = false;
+                    self.finishAction(action);
                 },
                 .yielded => |value| {
                     errdefer self.release(value);
@@ -8124,7 +8146,7 @@ const Machine = struct {
                     self.cleanups.appendAssumeCapacity(.{ .scope = label });
                 },
                 .scope_leave => return .{ .scope = .{ .result = inst.d, .transfer = inst.c == ir.scope_transfer } },
-                .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = inst.a } else .{ .action = inst.a }),
+                .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = frame.pc - 1 } else .{ .action = frame.pc - 1 }),
                 .defer_end => return .{ .action_end = inst.span },
                 .env_enter => self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
                 .cwd_enter => self.enterCwd(s[inst.a], inst.span) catch |err| try self.captureScopeFailure(err, inst),

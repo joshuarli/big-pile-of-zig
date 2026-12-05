@@ -62,6 +62,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
             if (try checkInst(gpa, p, f, inst, typed_errors, module_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
         }
         if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
+        if (deferTemporaryUse(p, f)) |at| return fail(index, at, "defer temporary used outside its action");
         if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
     }
     for (p.functions, 0..) |f, i| {
@@ -261,6 +262,22 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
             if (reg.op == .defer_register and reg.b == i) break true;
         } else false;
         if (!found) return @intCast(i);
+    }
+    return null;
+}
+
+fn deferTemporaryUse(p: ir.Program, f: ir.Function) ?u32 {
+    const code = p.code[f.code.start..f.code.end()];
+    for (code) |reg| {
+        if (reg.op != .defer_register or reg.d == ir.none) continue;
+        const end = code[reg.b].a;
+        if (reg.d == end) continue;
+        for (code, 0..) |inst, pc| {
+            if (pc >= reg.a and pc <= reg.b) continue;
+            if (writes(inst)) |slot| if (slot >= reg.d and slot < end) return @intCast(pc);
+            var buffer: [ir.process_command_operands]u32 = undefined;
+            for (reads(p, inst, &buffer)) |slot| if (slot >= reg.d and slot < end) return @intCast(pc);
+        }
     }
     return null;
 }
@@ -754,7 +771,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 if (inst.d != ir.none and (inst.c != 0 or s.table().desc(s.typeOf(inst.d) orelse return "bad scope result") != .result)) return "bad scope result";
             }
         },
-        .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end or inst.c > ir.defer_on_error) return "bad defer range",
+        .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end or inst.c > ir.defer_on_error) return "bad defer range" else {
+            const end = p.code[f.code.start + inst.b].a;
+            if (inst.d != ir.none and (inst.d < f.params or inst.d > end or end > f.slots.len)) return "bad defer temporary range";
+        },
         .recovery_begin => {
             if (inst.span != ir.none and (p.spans.len < 2 or inst.span > p.spans.len - 2)) return "bad recovery span";
             const result = s.typeOf(inst.a) orelse return "bad recovery result";

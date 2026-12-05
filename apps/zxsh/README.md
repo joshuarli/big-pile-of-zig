@@ -969,8 +969,9 @@ items in input order. A runtime fault stops the remaining workers and
 discards buffered worker diagnostics. Returning an `Err` as an item
 preserves the value and forwards buffered diagnostics. An explicit callback
 `return` returns from its enclosing function. A callback that applies `?` to
-a failed Result propagates that error to the enclosing function. Workers
-currently support callbacks whose effects stay inside the evaluator.
+a failed Result propagates that error to the enclosing function. Workers can
+run commands and write files during deferred cleanup. A failed item stops
+sibling commands and waits for their cleanup before the stage returns.
 A callback that returns its input directly accepts any positive worker count.
 The stage buffers its source before calling the callback, and later stages
 process its completed output. A callback cannot assign directly to a captured
@@ -1029,6 +1030,12 @@ A proc exported from the entry module requires parameter annotations.
   with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
   `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
   unsupported. Command pipelines and descriptor redirections are unsupported.
+- `spawn run` and `spawn plan` return `Result[ProcessHandle]`. A plan built
+  by `process.command_argv` keeps its working directory, environment and
+  deadline. `process.wait_timeout` waits for a child from a list of handles.
+  A handle carried by an error or its cause stays live for the caller.
+  A restored context rejects such a transfer, and discarding a secondary
+  cleanup failure releases the child it owned.
 - As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded
   and an inherited ignored disposition stays ignored. While a statement or
   capture form waits, zxsh forwards the signal to the child's process group.
