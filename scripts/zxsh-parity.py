@@ -78,6 +78,7 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Literal
 
@@ -401,6 +402,11 @@ class LocalTree(TargetTree):
         return (self.root / rel).read_bytes()
 
 
+@cache
+def local_tree() -> LocalTree:
+    return LocalTree()
+
+
 def module_path(config: str) -> list[str]:
     """The `module_path` entries of a config's top section: one value, then
     indented continuation lines."""
@@ -426,7 +432,7 @@ def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, Stag
     modules is staged under its basename; one with modules keeps its path
     relative to the repository, with its closure beside it."""
     kind, _, rel = case.source.partition(':')
-    tree = TargetTree.at(target) if kind == 'xsh' else LocalTree()
+    tree = TargetTree.at(target) if kind == 'xsh' else local_tree()
     modules = tree.closure(rel)
     if modules:
         return rel, {**modules, rel: script}
