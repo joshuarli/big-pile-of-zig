@@ -18391,6 +18391,24 @@ const Checker = struct {
                 return .poison;
             }
             const message = try self.diags.fmt("unresolved pure function call `{s}`", .{call.callee});
+            if (std.mem.eql(u8, call.callee, "print") or std.mem.eql(u8, call.callee, "eprint")) {
+                const single_argument = call.args.len == 1 and call.named.len == 0;
+                try self.diags.add(.{
+                    .code = "check.unresolved-call",
+                    .message = message,
+                    .span = e.span,
+                    .label = "unresolved pure function call",
+                    .note = if (single_argument)
+                        try self.diags.fmt("`{s}` is a command, not a function; its arguments are words", .{call.callee})
+                    else
+                        try self.diags.fmt("`{s}` is a command, not a function: write `{s} WORD ...`", .{ call.callee, call.callee }),
+                    .help = if (single_argument)
+                        try self.diags.fmt("pass the value as a typed command argument -> {s} ({s})", .{ call.callee, self.source.slice(call.args[0].span) })
+                    else
+                        null,
+                });
+                return .poison;
+            }
             try self.err("check.unresolved-call", message, e.span, "unresolved pure function call");
             return .poison;
         };

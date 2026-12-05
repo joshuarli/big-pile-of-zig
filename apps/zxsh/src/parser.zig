@@ -13,7 +13,7 @@ const Span = @import("source.zig").Span;
 const Tag = lexer.Tag;
 const Token = lexer.Token;
 
-pub const Error = error{ OutOfMemory, Reported };
+pub const Error = error{ OutOfMemory, Reported, RecoverFromToken };
 
 pub const max_depth = 128;
 
@@ -42,6 +42,10 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
         const statement_lex = p.lex;
         const stmt = p.parseStmt() catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
+            error.RecoverFromToken => {
+                p.recoverFromToken();
+                continue;
+            },
             error.Reported => {
                 p.tok = statement_tok;
                 p.lex = statement_lex;
@@ -127,7 +131,7 @@ const Parser = struct {
         return self.tok.tag == .ident and std.mem.eql(u8, self.text(self.tok.span), word);
     }
 
-    fn fail(self: *Parser, code: []const u8, message: []const u8, span: Span, label: []const u8) Error {
+    fn fail(self: *Parser, code: []const u8, message: []const u8, span: Span, label: []const u8) error{ OutOfMemory, Reported } {
         try self.diags.add(.{ .code = code, .message = message, .span = span, .label = label });
         return error.Reported;
     }
@@ -229,7 +233,21 @@ const Parser = struct {
         }
     }
 
-    fn expectTerminator(self: *Parser, in_block: bool) Error!void {
+    fn recoverFromToken(self: *Parser) void {
+        var braces: u32 = 0;
+        while (self.tok.tag != .eof) {
+            const tag = self.tok.tag;
+            self.advance();
+            if (braces == 0 and (tag == .newline or tag == .semicolon or tag == .rbrace)) return;
+            switch (tag) {
+                .lbrace => braces += 1,
+                .rbrace => braces -= 1,
+                else => {},
+            }
+        }
+    }
+
+    fn expectTerminator(self: *Parser, in_block: bool) error{ OutOfMemory, Reported }!void {
         switch (self.tok.tag) {
             .newline, .semicolon, .eof => return,
             .rbrace => if (in_block) return,
@@ -351,8 +369,9 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "guard")) return self.parseGuard();
             if (std.mem.eql(u8, word, "break")) return self.parseLoopTransfer(.@"break");
             if (std.mem.eql(u8, word, "continue")) return self.parseLoopTransfer(.@"continue");
-            if (std.mem.eql(u8, word, "print")) return self.parseCommand(.print);
-            if (std.mem.eql(u8, word, "eprint")) return self.parseCommand(.eprint);
+            if (eqlAny(word, &.{ "print", "eprint" }) and !self.outputHeadIsExpression()) {
+                return self.parseCommand(if (word[0] == 'e') .eprint else .print);
+            }
             if (std.mem.eql(u8, word, "run")) {
                 const source = self.source.text[0..self.lex.limit];
                 const form = if (start.end < source.len and source[start.end] == '.') runValueForm(source, start.end) else null;
@@ -381,16 +400,7 @@ const Parser = struct {
                 .pipeline = true,
             } });
         }
-        const op: ?ast.AssignOp = switch (self.tok.tag) {
-            .eq => .set,
-            .plus_eq => .add,
-            .minus_eq => .sub,
-            .star_eq => .mul,
-            .slash_eq => .div,
-            .percent_eq => .rem,
-            else => null,
-        };
-        if (op) |assign_op| {
+        if (assignmentOp(self.tok.tag)) |assign_op| {
             var root = value;
             while (true) {
                 root = switch (root.kind) {
@@ -417,6 +427,28 @@ const Parser = struct {
         };
         if (value.kind == .name and (self.isIdent("when") or self.isIdent("unless"))) return self.unsupported(value.span, "a name called in command style");
         return self.parseStatementModifier(try self.newStmt(value.span, .{ .expr = value }));
+    }
+
+    fn assignmentOp(tag: Tag) ?ast.AssignOp {
+        return switch (tag) {
+            .eq => .set,
+            .plus_eq => .add,
+            .minus_eq => .sub,
+            .star_eq => .mul,
+            .slash_eq => .div,
+            .percent_eq => .rem,
+            else => null,
+        };
+    }
+
+    fn outputHeadIsExpression(self: *const Parser) bool {
+        var probe = self.lex;
+        const next = probe.next();
+        if (assignmentOp(next.tag) != null) return true;
+        return next.span.start == self.tok.span.end and switch (next.tag) {
+            .lparen, .dot, .lbracket, .question => true,
+            else => false,
+        };
     }
 
     const Snapshot = struct {
@@ -470,7 +502,7 @@ const Parser = struct {
         const saved = self.snapshot();
         return self.parseErrorDecl() catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.Reported => {
+            error.Reported, error.RecoverFromToken => {
                 self.restore(saved);
                 return self.unsupported(saved.tok.span, "`error` declarations");
             },
@@ -558,6 +590,12 @@ const Parser = struct {
                 .value = value,
             } });
         }
+        if (self.hyphenatedName()) |span| {
+            return self.fail("parse.expected-ident", "expected binding name", span, "expected binding name");
+        }
+        if (self.tok.tag == .ident and isClauseKeyword(self.text(self.tok.span))) {
+            return self.reservedName("expected binding name");
+        }
         if (self.tok.tag != .ident or isKeyword(self.text(self.tok.span))) {
             return self.fail("parse.expected-ident", "expected binding name", self.tok.span, "expected binding name");
         }
@@ -580,6 +618,22 @@ const Parser = struct {
             .ty = ty,
             .value = value,
         } });
+    }
+
+    fn hyphenatedName(self: *const Parser) ?Span {
+        if (self.tok.tag != .ident) return null;
+        const source = self.source.text[0..self.lex.limit];
+        var end = self.tok.span.end;
+        if (end == source.len or source[end] != '-') return null;
+        while (end < source.len and (std.ascii.isAlphanumeric(source[end]) or source[end] == '_' or source[end] == '-')) : (end += 1) {}
+        return .{ .start = self.tok.span.start, .end = end };
+    }
+
+    fn reservedName(self: *Parser, expectation: []const u8) Error {
+        const word = self.text(self.tok.span);
+        const message = try self.diags.fmt("{s}, found reserved word `{s}`", .{ expectation, word });
+        const label = try self.diags.fmt("`{s}` is reserved and cannot be used as a name; rename it, for example `{s}_value`", .{ word, word });
+        return self.fail("parse.expected-ident", message, self.tok.span, label);
     }
 
     const BindingFields = struct { fields: []const ast.BindingField, close: Span };
@@ -715,6 +769,12 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag != .ident) {
             return self.fail("parse.expected-ident", "expected function name", self.tok.span, "expected function name");
+        }
+        if (isClauseKeyword(self.text(self.tok.span))) {
+            const message = if (std.mem.eql(u8, word, "proc")) "expected proc name"
+                else if (std.mem.eql(u8, word, "pure")) "expected pure function name"
+                else try self.diags.fmt("expected {s} name", .{word});
+            return self.reservedName(message);
         }
         const name_span = self.tok.span;
         if (std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, self.text(name_span), "main")) return self.unsupported(name_span, "this cli entry");
@@ -1660,6 +1720,17 @@ const Parser = struct {
         defer self.bracket_depth = saved_depth;
         const open = self.tok;
         if (open.tag != .lbrace) {
+            const diagnostics = self.diags.items.items;
+            if (diagnostics.len != 0) {
+                const last = diagnostics[diagnostics.len - 1];
+                if (last.span.start == open.span.start and
+                    eqlAny(last.code, &.{ "parse.unsupported-boolean-operator", "parse.unsupported-then" }))
+                {
+                    const message = "expected `{` to start block";
+                    try self.diags.add(.{ .code = "parse.expected-token", .message = message, .span = open.span, .label = message });
+                    return error.RecoverFromToken;
+                }
+            }
             const at: Span = .{ .start = open.span.start, .end = open.span.start + 1 };
             return self.fail("parse.expected-token", "expected `{` to start block", at, "expected `{` to start block");
         }
@@ -1693,6 +1764,10 @@ const Parser = struct {
             const statement_lex = self.lex;
             const stmt = self.parseStmt() catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
+                error.RecoverFromToken => {
+                    self.recoverFromToken();
+                    continue;
+                },
                 error.Reported => {
                     self.tok = statement_tok;
                     self.lex = statement_lex;
@@ -2631,6 +2706,21 @@ const Parser = struct {
         };
     }
 
+    fn symbolicBooleanOperator(self: *const Parser) ?struct { op: ast.BinaryOp, span: Span, joined: bool } {
+        const first = self.tok;
+        return switch (first.tag) {
+            .pipe_pipe => .{ .op = .@"or", .span = first.span, .joined = true },
+            .amp_amp => .{ .op = .@"and", .span = first.span, .joined = true },
+            .pipe, .amp => blk: {
+                var probe = self.lex;
+                const second = probe.next();
+                if (second.tag != first.tag) break :blk null;
+                break :blk .{ .op = if (first.tag == .pipe) .@"or" else .@"and", .span = first.span.join(second.span), .joined = false };
+            },
+            else => null,
+        };
+    }
+
     /// A line that begins with a binary operator other than `-` or `/`
     /// continues the expression on the line before it.
     fn continueLine(self: *Parser) void {
@@ -3318,8 +3408,27 @@ const Parser = struct {
         var lhs = try self.parseUnary();
         while (true) {
             self.continueLine();
-            if (self.tok.tag == .pipe_pipe or self.tok.tag == .amp_amp) {
-                return self.fail("parse.unsupported-boolean-operator", "use `or` and `and` for Boolean operators", self.tok.span, "unsupported Boolean operator");
+            const symbolic = self.symbolicBooleanOperator();
+            if (symbolic) |operator| {
+                if (min_level > (if (operator.joined) operator.op.level() else 1)) return lhs;
+                const word = if (operator.op == .@"or") "or" else "and";
+                const spelling = if (operator.op == .@"or") "||" else "&&";
+                try self.diags.add(.{
+                    .code = "parse.unsupported-boolean-operator",
+                    .message = try self.diags.fmt("unsupported operator '{s}': XSH boolean operators are the word forms '{s}'", .{ spelling, word }),
+                    .span = operator.span,
+                    .label = try self.diags.fmt("use '{s}' instead of '{s}'", .{ word, spelling }),
+                    .help = try self.diags.fmt("replace with `{s}` -> {s}", .{ word, word }),
+                });
+                if (!operator.joined) return lhs;
+            } else if (self.isIdent("then") and min_level == 1) {
+                try self.diags.add(.{
+                    .code = "parse.unsupported-then",
+                    .message = "the `then` keyword is not used in XSH",
+                    .span = self.tok.span,
+                    .label = "XSH `if`/`while`/`for` heads are followed directly by `{`, not `then`",
+                });
+                return lhs;
             }
             if (self.tok.tag == .pipe_gt) {
                 if (self.shorthand_pipeline_depth != null and self.shorthand_pipeline_depth.? == self.depth) return lhs;
@@ -3550,7 +3659,7 @@ const Parser = struct {
                 const what = try self.diags.fmt("the `{s}` operator", .{self.text(self.tok.span)});
                 return self.unsupported(self.tok.span, what);
             }
-            const op = membership orelse self.binaryOp() orelse return lhs;
+            const op = if (symbolic) |operator| operator.op else membership orelse self.binaryOp() orelse return lhs;
             const level = op.level();
             if (level < min_level) return lhs;
             var op_span = self.tok.span;
@@ -4125,6 +4234,9 @@ const Parser = struct {
                 rest = true;
                 const dots = self.tok.span;
                 self.advance();
+                if (self.hyphenatedName()) |span| {
+                    return self.fail("parse.expected-ident", "expected rest binding", span, "expected rest binding");
+                }
                 if (self.tok.tag == .ident) {
                     if (!self.isIdent("_")) {
                         if (conditional == null or isKeyword(self.text(self.tok.span))) return self.unsupported(self.tok.span, "this list pattern binding");
@@ -4355,6 +4467,13 @@ const Parser = struct {
             .slash => return self.barePath(t.span.start),
             .dot, .dotdot => {
                 if (t.span.end < self.source.text.len and self.source.text[t.span.end] == '/') return self.barePath(t.span.start);
+                if (t.tag == .dotdot or self.nextIsDot()) {
+                    self.advance();
+                    const second: Span = if (t.tag == .dotdot) .{ .start = t.span.start + 1, .end = t.span.end } else self.tok.span;
+                    const message = "expected field name after `.`";
+                    try self.diags.add(.{ .code = "parse.expected-ident", .message = message, .span = second, .label = message });
+                    return error.RecoverFromToken;
+                }
                 if (t.tag == .dot and self.fold_item) return self.fail("check.stream-item", "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`", t.span, "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`");
                 if (t.tag == .dot) if (self.explicit_item) |binding| {
                     const message = if (std.mem.eql(u8, binding, "_"))
@@ -4863,15 +4982,19 @@ const unsupported_heads = [_][]const u8{
 };
 
 const keywords = [_][]const u8{
-    "and",   "assert", "atomically", "backoff", "break",  "const", "continue", "defer", "else",
-    "enum",  "errdefer", "every",    "export",  "false",  "for",   "guard",    "if",    "in",
+    "and",   "assert",              "break",  "const", "continue", "defer", "else",
+    "enum",  "errdefer",            "export",  "false",  "for",   "guard",    "if",    "in",
     "let",   "loop",   "match",      "not",     "null",   "or",    "proc",     "pure",  "retry",
-    "return", "run",   "spawn",      "stream",  "true",   "try",   "type",     "unless", "until",
-    "use",   "var",    "wait",       "when",    "while",  "with",  "within",   "yield",
+    "return", "run",   "spawn",      "stream",  "true",   "try",   "type",     "unless",
+    "use",   "var",    "wait",       "when",    "while",  "with",  "yield",
 };
 
 fn isKeyword(word: []const u8) bool {
-    return eqlAny(word, &keywords);
+    return eqlAny(word, &keywords) or isClauseKeyword(word);
+}
+
+fn isClauseKeyword(word: []const u8) bool {
+    return eqlAny(word, &.{ "until", "every", "backoff", "atomically", "within" });
 }
 
 fn eqlAny(word: []const u8, set: []const []const u8) bool {
