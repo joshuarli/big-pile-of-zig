@@ -3814,7 +3814,7 @@ const Lowerer = struct {
                     const item = self.facts.table.item(self.slots.items[guard.present]);
                     const index = try self.expr(x.index);
                     const selected = try self.temp(item);
-                    try self.emit(.{ .op = .list_index, .a = selected, .b = guard.present, .c = index, .span = try self.span(e.span) });
+                    try self.emit(.{ .op = .list_index, .a = selected, .b = guard.present, .c = index, .d = if (ast.negativeLiteralIndex(x.index) != null) ir.list_index_from_end else ir.none, .span = try self.span(e.span) });
                     return self.finishGuardedSelection(guard, selected);
                 }
                 if (self.facts.table.desc(self.slots.items[target]) == .map) {
@@ -3838,7 +3838,7 @@ const Lowerer = struct {
                 }
                 const index = try self.expr(x.index);
                 const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .list_index, .a = dst, .b = target, .c = index, .span = try self.span(e.span) });
+                try self.emit(.{ .op = .list_index, .a = dst, .b = target, .c = index, .d = if (ast.negativeLiteralIndex(x.index) != null) ir.list_index_from_end else ir.none, .span = try self.span(e.span) });
                 return dst;
             },
             .record => |fields| {

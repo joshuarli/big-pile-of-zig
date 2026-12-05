@@ -284,8 +284,8 @@ pub const Op = enum(u16) {
     /// `span + 1` (the `?`).
     list_get_try,
     list_get_result,
-    /// `list[index]`: a = dst (item), b = list, c = index (Int). A negative
-    /// index counts from the end; one outside the list fails.
+    /// `list[index]`: a = dst (item), b = list, c = index (Int).
+    /// d = list_index_from_end for a negative literal. An out-of-range index fails.
     list_index,
     list_place_get,
     list_set,
@@ -427,6 +427,7 @@ pub const ReduceOp = enum(u32) {
 };
 
 pub const call_observe_result: u32 = 0;
+pub const list_index_from_end: u32 = 0;
 /// The unsigned argument check reports at the enclosing call's use site.
 pub const constraint_caller_span: u32 = 0;
 pub const stream_delegate_pull: u32 = 0;

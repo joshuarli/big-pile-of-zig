@@ -11346,11 +11346,8 @@ const Checker = struct {
 
     fn checkLiteralIndex(self: *Checker, target: *const ast.Expr, index: *const ast.Expr) error{OutOfMemory}!void {
         const base = unparen(target);
-        const subscript = unparen(index);
-        if (base.kind != .list or subscript.kind != .unary or subscript.kind.unary.op != .neg) return;
-        const magnitude = unparen(subscript.kind.unary.operand);
-        if (magnitude.kind != .int) return;
-        const distance = std.math.cast(u32, magnitude.kind.int) orelse return;
+        if (base.kind != .list) return;
+        const distance = ast.negativeLiteralIndex(index) orelse return;
         if (distance <= base.kind.list.len) return;
         for (base.kind.list) |item| if (item.kind == .spread) return;
         const message = try self.diags.fmt("index -{d} is out of range for a list of {d} item(s)", .{ distance, base.kind.list.len });

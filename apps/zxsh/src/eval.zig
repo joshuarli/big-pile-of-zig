@@ -7637,7 +7637,7 @@ const Machine = struct {
                     const items = s[inst.b].list.items.items;
                     const raw = s[inst.c].int;
                     const len: i64 = @intCast(items.len);
-                    const index = if (raw < 0) raw + len else raw;
+                    const index = if (inst.d == ir.list_index_from_end and raw < 0) raw + len else raw;
                     if (index < 0 or index >= len) return self.fail(.{ .list_index = .{ .span = inst.span } });
                     self.store(&s[inst.a], share(items[@intCast(index)]));
                 },
