@@ -3983,6 +3983,11 @@ const Lowerer = struct {
                 }
                 const target = try self.expr(f.target);
                 if (f.access == .guarded) return self.guardedField(target, f.name, self.typeOf(e), f.target.span);
+                if (self.slots.items[target] == .fs_lock) {
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .fs_lock_field, .a = result, .b = target });
+                    return result;
+                }
                 const target_desc = self.facts.table.desc(self.slots.items[target]);
                 if (self.facts.common_error_fields.get(e.id)) |indexes| {
                     const dst = try self.temp(self.typeOf(e));
@@ -4309,7 +4314,7 @@ const Lowerer = struct {
                 }
                 if (self.facts.builtins[e.id] == .host_call) {
                     const call = self.facts.host_calls.get(e.id).?;
-                    const receiver: ?u32 = if (call.signature().owner == .path_method) try self.lowerGivenArgument(m.receiver, .snapshot) else null;
+                    const receiver: ?u32 = if (call.signature().owner.receiver() != null) try self.lowerGivenArgument(m.receiver, .snapshot) else null;
                     const args = try self.argumentsWithMode(m.args, m.named, self.facts.call_plans.get(e.id).?, .snapshot);
                     const operands = if (receiver) |value| try std.mem.concat(self.arena, u32, &.{ &.{value}, args }) else args;
                     const result = try self.temp(self.typeOf(e));

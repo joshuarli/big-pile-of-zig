@@ -5004,7 +5004,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "ProcessError") and t.args.len == 0) return self.facts.table.processError(self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -10951,6 +10951,10 @@ const Checker = struct {
                 }
                 try self.redundantParens(f.target, .postfix);
                 const target = try self.solver.substitute(try self.checkOperand(f.target), &.{}, &.{});
+                if (target == .fs_lock) {
+                    if (std.mem.eql(u8, f.name, "path")) return .path;
+                    if (std.mem.eql(u8, f.name, "shared")) return .bool;
+                }
                 if (self.facts.table.isOpen(target) and !self.facts.table.view().isRecord(target)) {
                     if (try self.inferredPresence(f.target)) {
                         const scope = self.scoped_null_guard orelse return self.unsupportedTypeExpr(e, "a field access under an inferred null guard");
@@ -15110,10 +15114,11 @@ const Checker = struct {
                 .exec_environment => .poison,
                 .optional_str => try self.facts.table.optional(self.arena, .str),
                 .str_list => try self.facts.table.list(self.arena, .str),
+                .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
                 else => param.arg.scalar().?,
             };
         }
-        const method = signature.owner == .path_method;
+        const method = signature.owner.receiver() != null;
         const result = try self.facts.table.result(self.arena, try host.outputType(signature.output, &self.facts.table, self.arena));
         const before = self.diags.items.items.len;
         if (call == .unix_exec_env) {
@@ -19057,6 +19062,7 @@ const Checker = struct {
     }
 
     fn checkRootMethod(self: *Checker, e: *const ast.Expr, m: @FieldType(ast.Expr.Kind, "method")) error{OutOfMemory}!Type {
+        if (host.find(.root_method, "FsRoot", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         const contract = @import("fs_root_contract.zig");
         const op: Builtin = if (std.mem.eql(u8, m.name, "read_result")) .fs_root_read else if (std.mem.eql(u8, m.name, "metadata")) .fs_root_metadata else if (std.mem.eql(u8, m.name, "readlink_result")) .fs_root_readlink else return self.unsupportedTypeExpr(e, "this FsRoot method");
         var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
