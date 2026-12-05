@@ -7368,10 +7368,10 @@ test "test temporary helpers name and create resources like xsh" {
     try testing.expect(outcomes[1] == .passed);
 }
 
-test "file-backed command input is a valid unsupported overload" {
+test "a command plan option zxsh cannot run is a valid unsupported overload" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    const source = "let plan = process.command_argv(p\"/bin/cat\", [\"cat\"], p\".\", {}, p\"input\", p\"out\", p\"err\")\n";
+    const source = "let plan = process.command_argv(p\"/bin/cat\", [\"cat\"], p\".\", {}, p\"input\", p\"out\", p\"err\", cpu_max: 1)\n";
     const outcome = try zxsh.prepare(arena.allocator(), "plan.xsh", source, .run);
     switch (outcome) {
         .program => return error.TestUnexpectedResult,
@@ -7421,8 +7421,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\test redirection_failure { |ctx|
         \\  let dir = test.temp_dir(ctx)?
         \\  let plan = process.command_argv(p"/bin/true", ["x"], dir, {}, b"", p"/does-not-exist/out", fp"{dir}/err")
-        \\  let status = process.run(plan)?
-        \\  if let Err(failure) = status.exit_code() { assert failure.message == "status was not an exit" } else { assert false }
+        \\  if let Err(failure) = process.run(plan) { assert failure.message == "No such file or directory (os error 2)" } else { assert false }
         \\}
         \\test shared_output { |ctx|
         \\  let dir = test.temp_dir(ctx)?
