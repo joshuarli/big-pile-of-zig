@@ -11,7 +11,7 @@ le32() { printf '\\x%02x\\x%02x\\x%02x\\x%02x' $(($1 & 255)) $(($1 >> 8 & 255)) 
 png="$src/basn6a08.png"
 {
   printf '\x00\x00\x01\x00\x01\x00'
-  printf '\x20\x20\x00\x00\x01\x00\x20\x00'"$(le32 "$(stat -c %s "$png")")$(le32 22)"
+  printf '\x20\x20\x00\x00\x01\x00\x20\x00'"$(le32 "$(wc -c < "$png" | tr -d ' ')")$(le32 22)"
   cat "$png"
 } > "$out/ico/png-one.ico"
 

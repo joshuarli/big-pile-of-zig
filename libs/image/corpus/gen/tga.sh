@@ -70,7 +70,7 @@ extension() {
 }
 footer() { { echo "${1}l 0l"; } | bytes; printf 'TRUEVISION-XFILE.\0'; }
 f="$out/tga/rgba32-none.tga"
-n=$(stat -c %s "$f")
+n=$(wc -c < "$f" | tr -d ' ')
 { cat "$f"; extension "1 2 3 128" 4; footer "$n"; } > "$out/tga/rgba32-extension.tga"
 { cat "$f"; echo "2 2 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16" | bytes; extension "0 0 0 0" 3; footer $((n + 18)); } \
   > "$out/tga/rgba32-stamp-extension.tga"

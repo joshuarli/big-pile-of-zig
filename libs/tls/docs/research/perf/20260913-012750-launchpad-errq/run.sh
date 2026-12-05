@@ -21,7 +21,9 @@ for r in $(seq 1 "$ROUNDS"); do
     if [ $((r % 2)) -eq 1 ]; then order="base cand"; else order="cand base"; fi
     for who in $order; do
         bin=$BASE; [ "$who" = cand ] && bin=$CAND
-        echo "# round=$r who=$who start=$(date -u +%H:%M:%S) load=$(cut -d' ' -f1 /proc/loadavg)"
+        started=$(date -u +%H:%M:%S)
+        load=$(cut -d' ' -f1 /proc/loadavg)
+        echo "# round=$r who=$who start=$started load=$load"
         $PIN "$bin" --filter "$FILTER" --count="$COUNT" --benchtime="$BT" --no-env \
             > "$OUT/wall-${who}-r${r}.txt" 2>&1
     done

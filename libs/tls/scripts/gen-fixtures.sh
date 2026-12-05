@@ -33,10 +33,10 @@ with open(sys.argv[1], "wb") as f:
     f.write(content)
 PY
 
-openssl dgst -sha256 \
-    -sign tests/fixtures/server.key \
+openssl pkeyutl -sign -rawin -digest sha256 \
+    -inkey tests/fixtures/server.key \
     -out "$tmp/cv.sig" \
-    "$tmp/cv_content.bin"
+    -in "$tmp/cv_content.bin"
 
 # RSA key/certificate for TLS 1.3 RSA-PSS CertificateVerify coverage.
 mkdir -p tests/fixtures/rsa_pss
@@ -51,20 +51,20 @@ openssl x509 \
     -in tests/fixtures/rsa_pss/server.crt \
     -outform DER \
     -out tests/fixtures/rsa_pss/server.crt.der
-openssl dgst -sha256 \
-    -sigopt rsa_padding_mode:pss \
-    -sigopt rsa_pss_saltlen:digest \
-    -sigopt rsa_mgf1_md:sha256 \
-    -sign tests/fixtures/rsa_pss/server.key \
+openssl pkeyutl -sign -rawin -digest sha256 \
+    -pkeyopt rsa_padding_mode:pss \
+    -pkeyopt rsa_pss_saltlen:digest \
+    -pkeyopt rsa_mgf1_md:sha256 \
+    -inkey tests/fixtures/rsa_pss/server.key \
     -out "$tmp/rsa_pss_cv.sig" \
-    "$tmp/cv_content.bin"
-openssl dgst -sha256 \
-    -sigopt rsa_padding_mode:pss \
-    -sigopt rsa_pss_saltlen:20 \
-    -sigopt rsa_mgf1_md:sha256 \
-    -sign tests/fixtures/rsa_pss/server.key \
+    -in "$tmp/cv_content.bin"
+openssl pkeyutl -sign -rawin -digest sha256 \
+    -pkeyopt rsa_padding_mode:pss \
+    -pkeyopt rsa_pss_saltlen:20 \
+    -pkeyopt rsa_mgf1_md:sha256 \
+    -inkey tests/fixtures/rsa_pss/server.key \
     -out "$tmp/rsa_pss_cv_salt20.sig" \
-    "$tmp/cv_content.bin"
+    -in "$tmp/cv_content.bin"
 
 uv run python - \
     "$tmp/cv.sig" \

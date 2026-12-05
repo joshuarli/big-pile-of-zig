@@ -22,10 +22,10 @@ include_dir="$(pkg-config --variable=includedir "${pkg_config_module}")"
 macros="$(printf '#include <openssl/opensslv.h>\n' | zig cc -I"${include_dir}" -dM -E -x c -)"
 has_aws_lc=false
 has_boringssl=false
-if grep -q '^#define OPENSSL_IS_AWSLC\([[:space:]]\|$\)' <<<"${macros}"; then
+if grep -Eq '^#define OPENSSL_IS_AWSLC([[:space:]]|$)' <<<"${macros}"; then
   has_aws_lc=true
 fi
-if grep -q '^#define OPENSSL_IS_BORINGSSL\([[:space:]]\|$\)' <<<"${macros}"; then
+if grep -Eq '^#define OPENSSL_IS_BORINGSSL([[:space:]]|$)' <<<"${macros}"; then
   has_boringssl=true
 fi
 
