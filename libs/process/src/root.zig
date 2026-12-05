@@ -122,6 +122,14 @@ pub const CollectOptions = struct {
 pub const Checkpoint = struct {
     context: *anyopaque,
     run: *const fn (context: *anyopaque, status: *Status) void,
+    /// When true after `run`, the operation returns `error.Interrupted`
+    /// and leaves the child and any open pipes with the caller.
+    interrupted: ?*const fn (context: *anyopaque) bool = null,
+
+    fn check(self: Checkpoint, status: *Status) error{Interrupted}!void {
+        self.run(self.context, status);
+        if (self.interrupted) |pending| if (pending(self.context)) return error.Interrupted;
+    }
 };
 
 pub const Output = struct {
@@ -363,7 +371,7 @@ pub const Child = struct {
         const active = checkpoint orelse return self.wait(io, timeout);
         const deadline = timeout.toDeadline(io);
         while (true) {
-            active.run(active.context, self.status);
+            try active.check(self.status);
             if (try self.wait(io, nextWait(io, deadline, exit_poll))) |term| return term;
             if (expired(io, deadline)) return null;
         }
@@ -522,8 +530,9 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     if (child.takeStdout()) |file| captures[0] = .{ .file = file, .discard = &discard[0] };
     if (child.takeStderr()) |file| captures[1] = .{ .file = file, .discard = &discard[1] };
     var keep_pipes = false;
+    var interrupted = false;
     defer for (&captures, 0..) |*slot, index| if (slot.*) |*capture| {
-        if (keep_pipes) {
+        if (keep_pipes or interrupted) {
             const pipe = if (index == 0) &child.stdout else &child.stderr;
             pipe.* = capture.file;
         } else capture.file.close(io);
@@ -536,7 +545,9 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
             if (bytes.len == 0) file.close(io) else feed = .{ .file = file, .input = bytes };
         }
     } else child.closeStdin(io);
-    defer if (feed) |*pending| pending.file.close(io);
+    defer if (feed) |*pending| {
+        if (interrupted) child.stdin = pending.file else pending.file.close(io);
+    };
 
     var storage: [3]Io.Operation.Storage = undefined;
     var batch: Io.Batch = .init(&storage);
@@ -558,9 +569,12 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     var timed_out = false;
     var exited = false;
     var write_failure: ?anyerror = null;
-    const horizon = if (options.end == .child_exit) exit_poll else wait_horizon;
+    const horizon = if (options.end == .child_exit or options.checkpoint != null) exit_poll else wait_horizon;
     collecting: while (active > 0) {
-        if (options.checkpoint) |checkpoint| checkpoint.run(checkpoint.context, child.status);
+        if (options.checkpoint) |checkpoint| checkpoint.check(child.status) catch |err| {
+            interrupted = true;
+            return err;
+        };
         if (options.end == .child_exit and child.status.tryWait() != null) {
             exited = true;
             break;
@@ -640,7 +654,11 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     } else if (timed_out) {
         term = child.status.tryWait() orelse child.status.reapedTerm() orelse Term{ .stopped = 0 };
     } else {
-        if (try child.waitChecking(io, deadline, options.checkpoint)) |observed| {
+        const waited = child.waitChecking(io, deadline, options.checkpoint) catch |err| {
+            interrupted = err == error.Interrupted;
+            return err;
+        };
+        if (waited) |observed| {
             term = observed;
         } else {
             timed_out = true;

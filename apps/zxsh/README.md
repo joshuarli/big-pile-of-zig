@@ -1072,18 +1072,23 @@ A proc exported from the entry module requires parameter annotations.
   A restored context rejects such a transfer, and discarding a secondary
   cleanup failure releases the child it owned.
 - As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded
-  and an inherited ignored disposition stays ignored. While a statement or
-  capture form waits, zxsh forwards the signal to the child's process group.
-  If it is still waiting 150 ms later or receives a second signal, zxsh
-  sends `SIGKILL`. After the child is reaped, the command fails with
-  `canceled` and cleanup runs. A status form without `--accept` exits
-  silently with status 3 after reaping the child and running cleanup. When
-  no child is running, the next evaluator instruction starts the same
-  silent exit. At entry-script top level, `on INT [effects]`
+  and an inherited ignored disposition stays ignored. While a command,
+  capture, plan, or stream pull waits, zxsh forwards the signal to the
+  child's process group. A plan that shares the caller's group receives it
+  at the child PID. After 150 ms or on a second signal, zxsh sends
+  `SIGKILL` if the child is still waiting. A checked command, a stream
+  pull, or a propagated plan cancellation reports `canceled`. A status
+  form without `--accept` exits silently with status 3 after reaping the
+  child and running cleanup. `process.wait_timeout` completes its wait
+  before shutdown handles any children still owned by the evaluator.
+  With no owned children, shutdown exits silently with status 3.
+  At entry-script top level, `on INT [effects]`
   and `on TERM [effects]` register a hook when execution reaches the
   declaration. The hook captures the current bindings, runs its own cleanup,
-  and can choose the exit status with `exit`. A second signal escalates
-  shutdown. The spellings `SIGINT` and `SIGTERM` select the same hooks.
+  and can choose the exit status with `exit`. Cancellation of an active
+  stream pull reports `canceled` and exits 3 even when the hook requests
+  another status. A second signal escalates shutdown. The spellings
+  `SIGINT` and `SIGTERM` select the same hooks.
   Other hook signals and hook options are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
 - Rust XSH refuses a generic call argument whose traced literal shape fans

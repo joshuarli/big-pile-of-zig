@@ -4619,7 +4619,11 @@ const Lowerer = struct {
                         if ((call == .kill or call == .kill_group) and count == 2) given |= ir.process_signal_given;
                     }
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .process_call, .a = dst, .b = try self.list(operands[0..count]), .c = @intFromEnum(call), .d = given, .span = try self.span(e.span) });
+                    const call_span = switch (call) {
+                        .kill, .kill_group, .wait_timeout => try self.spanPair(e.span, self.throughTerminator(self.statement_span orelse e.span)),
+                        else => try self.span(e.span),
+                    };
+                    try self.emit(.{ .op = .process_call, .a = dst, .b = try self.list(operands[0..count]), .c = @intFromEnum(call), .d = given, .span = call_span });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .process_run) {
@@ -5087,7 +5091,7 @@ const Lowerer = struct {
                 }
                 if (self.facts.builtins[inner.id] == .process_run) {
                     const value = try self.expr(inner);
-                    return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, inner.span), inner.span);
+                    return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
                 if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_list, .host_call, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
                     const value = try self.expr(inner);

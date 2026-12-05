@@ -63,6 +63,9 @@ A `checkpoint` in the options, or passed to `waitChecking`, runs at least
 every 10 ms until the child is reaped and receives the child's status owner,
 so the caller can signal the child it owns while it waits; XSH relays a
 cancellation signal to the child's process group this way.
+An interrupt requested by the checkpoint returns `error.Interrupted` with
+the child and its open pipes still owned by the caller. Bytes already sent
+to the child stay sent. Collected output is discarded.
 `exchange` borrows its input for the call and writes it as the child accepts
 it, closing stdin once the input
 is written. A child that closes stdin early, or exits without reading it,
