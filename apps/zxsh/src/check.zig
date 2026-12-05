@@ -6471,8 +6471,7 @@ const Checker = struct {
                         continue;
                     };
                     const expected = if (self.ctx.inferred_ret) null else ret;
-                    const ty = try self.checkExprExpected(expression, expected);
-                    try self.facts.result_match_value_forms.put(self.arena, stmt, expression);
+                    const ty = try self.checkResultMatchValueForm(stmt, expression, .proc_completion, expected);
                     if (self.ctx.inferred_ret) {
                         try self.joinReturn(ty, stmt.span, false);
                     } else if (expected) |want| {
@@ -8042,6 +8041,17 @@ const Checker = struct {
         return self.checkExpr(expression);
     }
 
+    fn checkResultMatchValueForm(self: *Checker, stmt: *const ast.Stmt, expression: *const ast.Expr, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
+        const saved = self.return_expression;
+        defer self.return_expression = saved;
+        if (position == .proc_completion) if (expected) |want| {
+            self.return_expression = .{ .id = expression.id, .expected = want };
+        };
+        const ty = try self.checkExprExpected(expression, expected);
+        try self.facts.result_match_value_forms.put(self.arena, stmt, expression);
+        return ty;
+    }
+
     fn resultMatchConstructors(self: *Checker, expression: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const match = expression.kind.result_match_values;
         const subject = try self.checkResultMatchSubject(match.value);
@@ -8063,6 +8073,7 @@ const Checker = struct {
             },
         };
         if (match.arms.len != 2 or match.arms[0].pattern == match.arms[1].pattern) return self.nonExhaustiveValueMatch(expression.span);
+        const completion_item = self.matchCompletionItem(expression, expected);
         var bindings: [2]?u32 = @splat(null);
         var arm_types: [2]Type = undefined;
         for (match.arms, &bindings, &arm_types) |arm, *binding, *arm_type| {
@@ -8072,7 +8083,10 @@ const Checker = struct {
                 const payload = if (arm.pattern == .ok) success else failure;
                 binding.* = (try self.declare(pattern_binding.name, payload, false, pattern_binding.span)).local;
             }
-            arm_type.* = try self.checkExprExpected(arm.value, expected);
+            arm_type.* = if (completion_item == .unit and arm.value.kind == .block)
+                try self.checkMatchArm(arm.value, expected, completion_item, false)
+            else
+                try self.checkExprExpected(arm.value, expected);
         }
         try self.facts.result_value_bindings.put(self.arena, expression, bindings);
         const first, const second = arm_types;
@@ -8081,7 +8095,9 @@ const Checker = struct {
         if (expected) |ty| {
             for (match.arms, arm_types) |arm, actual| {
                 const expected_desc = self.facts.table.desc(ty);
-                const target = if (expected_desc == .result and actual != ty) expected_desc.result else ty;
+                const target = if (completion_item == .unit and actual == .unit)
+                    Type.unit
+                else if (expected_desc == .result and actual != ty) expected_desc.result else ty;
                 if (self.facts.table.isOpen(target) or self.facts.table.isOpen(actual)) {
                     try self.unifyTypes(target, actual, arm.value.span);
                 } else {
@@ -8209,7 +8225,7 @@ const Checker = struct {
         return result;
     }
 
-    fn scopeResultItem(self: *Checker, expected: ?Type) ?Type {
+    fn resultItem(self: *Checker, expected: ?Type) ?Type {
         return switch (self.facts.table.desc(expected orelse return null)) {
             .result => |item| item,
             .typed_result => |result| result.item,
@@ -8219,7 +8235,7 @@ const Checker = struct {
 
     fn checkScopeTail(self: *Checker, tail: *const ast.Stmt, expected: ?Type) error{OutOfMemory}!Type {
         const stmt = scopeAtTail(tail).?;
-        const item = self.scopeResultItem(expected);
+        const item = self.resultItem(expected);
         const propagated = stmt.kind == .env_scope and stmt.kind.env_scope.propagated;
         const result = if (propagated)
             try self.checkEnvScopeValue(stmt, item orelse expected)
@@ -8496,12 +8512,7 @@ const Checker = struct {
         var ok_covered = false;
         var err_covered = false;
         const statement = self.ctx.statement_expr == expression.id;
-        const completion = if (self.return_expression) |tail| tail.id == expression.id else false;
-        const success: ?Type = if (completion and expected != null) switch (self.facts.table.desc(expected.?)) {
-            .result => |item| item,
-            .typed_result => |result| result.item,
-            else => null,
-        } else null;
+        const success = self.matchCompletionItem(expression, expected);
         const partial = statement or self.ctx.open_proc_tail == expression.id;
         var has_else = false;
         var bool_patterns: [2]bool = @splat(false);
@@ -8640,7 +8651,7 @@ const Checker = struct {
             const saved_open_tail = self.ctx.open_proc_tail;
             defer self.ctx.open_proc_tail = saved_open_tail;
             if (saved_open_tail == expression.id) self.ctx.open_proc_tail = armTail(arm.value);
-            const actual = try self.checkScalarMatchArm(arm.value, expected, success, statement);
+            const actual = try self.checkMatchArm(arm.value, expected, success, statement);
             if (expected != null or statement or actual == .poison) continue;
             const prior = joined orelse {
                 joined = actual;
@@ -9009,7 +9020,12 @@ const Checker = struct {
         if (ast.literalBool(pattern)) |value| bool_patterns[@intFromBool(value)] = true;
     }
 
-    fn checkScalarMatchArm(self: *Checker, expression: *const ast.Expr, expected: ?Type, success: ?Type, statement: bool) error{OutOfMemory}!Type {
+    fn matchCompletionItem(self: *Checker, expression: *const ast.Expr, expected: ?Type) ?Type {
+        const tail = self.return_expression orelse return null;
+        return if (tail.id == expression.id) self.resultItem(expected) else null;
+    }
+
+    fn checkMatchArm(self: *Checker, expression: *const ast.Expr, expected: ?Type, success: ?Type, statement: bool) error{OutOfMemory}!Type {
         if (statement) {
             if (expression.kind == .block) {
                 try self.checkBlock(expression.kind.block);
@@ -12206,9 +12222,9 @@ const Checker = struct {
             },
             .scope => |scope| {
                 if (scope.kind == .@"with") {
-                    return self.checkWith(scope, .value, self.scopeResultItem(result_expected));
+                    return self.checkWith(scope, .value, self.resultItem(result_expected));
                 }
-                if (!scope.kind.env_scope.propagated) return self.checkEnvScopeResult(scope, self.scopeResultItem(result_expected));
+                if (!scope.kind.env_scope.propagated) return self.checkEnvScopeResult(scope, self.resultItem(result_expected));
                 return self.checkEnvScopeValue(scope, result_expected);
             },
             .if_expr => |i| {
@@ -17529,7 +17545,7 @@ const Checker = struct {
         const operand = unparen(inner);
         if (operand.kind == .scope and operand.kind.scope.kind == .@"with") {
             const item = if (self.return_expression) |tail|
-                if (tail.id == e.id) self.scopeResultItem(tail.expected) orelse tail.expected else expected
+                if (tail.id == e.id) self.resultItem(tail.expected) orelse tail.expected else expected
             else
                 expected;
             const context = if (item) |want| try self.facts.table.result(self.arena, want) else null;
@@ -17861,11 +17877,8 @@ const Checker = struct {
         const tail = block.stmts[block.stmts.len - 1];
         if (isValueIf(tail)) return self.ifValueExpected(tail, position, expected);
         if (scopeAtTail(tail) != null) return self.checkScopeTail(tail, expected);
-        if (tail.kind == .result_match) if (tail.kind.result_match.value_form) |expression| {
-            const ty = try self.checkExprExpected(expression, expected);
-            try self.facts.result_match_value_forms.put(self.arena, tail, expression);
-            return ty;
-        };
+        if (tail.kind == .result_match) if (tail.kind.result_match.value_form) |expression|
+            return self.checkResultMatchValueForm(tail, expression, position, expected);
         if (tail.kind != .expr) {
             try self.checkStmt(tail);
             if (unit_completion) return expected.?;

@@ -3767,3 +3767,4 @@ local/bpoz213-dynamic-text-conversion	local:cases/bpoz213/dynamic-text-conversio
 local/bpoz213-negated-membership	local:cases/bpoz213/negated-membership.xsh	[]
 local/bpoz213-optional-pattern-else-if	local:cases/bpoz213/optional-pattern-else-if.xsh	[]
 local/bpoz213-scope-error-branch	local:cases/bpoz213/scope-error-branch.xsh	[]
+local/bpoz213-result-match-unit-completion	local:cases/bpoz213/result-match-unit-completion.xsh	[]
