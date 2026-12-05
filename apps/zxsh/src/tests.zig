@@ -2208,19 +2208,19 @@ test "the verifier checks cli call operands" {
     }
 }
 
-test "cli descriptors zxsh cannot honour are refused" {
+test "cli descriptors reject malformed GNU configuration and unsupported path constraints" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    for ([_][2][]const u8{
-        .{ "let _ = cli.parse([], {gnu: {prog: \"demo\"}})\n", "cli GNU mode" },
-        .{ "let _ = cli.parse([], {root: {kind: \"Path\", exists: true}})\n", "cli path existence constraints" },
+    for ([_][3][]const u8{
+        .{ "let _ = cli.parse([], {gnu: {status: 256}})\n", "check.cli-descriptor", "`gnu` field `status` has an invalid Int value" },
+        .{ "let _ = cli.parse([], {root: {kind: \"Path\", exists: true}})\n", "zxsh.unsupported", "cli path existence constraints" },
     }) |case| {
         switch (try zxsh.prepare(arena, "t.xsh", case[0], .run)) {
             .program => return error.TestUnexpectedResult,
             .rejected => |result| {
-                try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
-                try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, case[1]) != null);
+                try testing.expectEqualStrings(case[1], result.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, case[2]) != null);
             },
         }
     }
@@ -2267,12 +2267,17 @@ test "cli numeric and stop fields change nothing outside GNU mode" {
     try testing.expectEqualStrings("true 3 -5\n", ran.stdout);
 }
 
-test "a dynamic cli descriptor in GNU mode stops as unsupported" {
+test "a dynamic GNU descriptor carries the configured usage status through propagation" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const ran = try runCounted(arena_state.allocator(), "pure dynamic(value: Record) -> Record { value }\nlet _ = cli.parse([], dynamic({gnu: {prog: \"demo\"}}))\n", &.{});
-    try testing.expectEqual(2, ran.status);
-    try testing.expect(std.mem.indexOf(u8, ran.stderr, "cli GNU mode is not supported by zxsh yet") != null);
+    const ran = try runCounted(arena_state.allocator(),
+        \\pure dynamic(value: Record) -> Record { value }
+        \\let _ = cli.parse(["-q"], dynamic({gnu: {prog: "demo", status: 125}}))?
+        \\
+    , &.{});
+    try testing.expectEqual(125, ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expectEqualStrings("demo: invalid option -- 'q'\nTry 'demo --help' for more information.\n", ran.stderr);
 }
 
 test "cli calls release their records and failures on allocation failure" {
@@ -2284,6 +2289,9 @@ test "cli calls release their records and failures on allocation failure" {
         \\assert full.values.tag == ["a", "b"]
         \\let failed = cli.parse(["--nope"], schema)
         \\test.error_kind(failed, "cli-parse")
+        \\let stopped = cli.applet(["-q"], {gnu: {}, quit: {form: "-q", default: false, stop: true}, text: {form: "TEXT"}})?
+        \\assert stopped.quit
+        \\test.error_kind(stopped.get("text"), "missing-field")?
         \\
     , .run);
     try testing.expect(program == .program);
@@ -7119,6 +7127,7 @@ test "the verifier refuses malformed record instructions" {
         \\let r = {name: "a", count: 2}
         \\let key = "name"
         \\let lookup = r.get(key)
+        \\let known = r.get("count")
         \\print ${r.count}
         \\
     );
@@ -7131,6 +7140,12 @@ test "the verifier refuses malformed record instructions" {
         var m = try Mutable.init(arena, p);
         m.code[m.find(0, .field_get)].c = 7;
         try expectRejected(arena, m.program(), "bad field_get");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const instruction = &m.code[m.find(0, .field_get_result)];
+        instruction.a = instruction.b;
+        try expectRejected(arena, m.program(), "bad field_get_result");
     }
     {
         var m = try Mutable.init(arena, p);
@@ -9331,6 +9346,23 @@ test "script path falls back when the host has no script operand" {
     try testing.expectEqual(@as(u8, 0), status);
     try testing.expectEqualStrings("fallback\n", out.written());
     try testing.expectEqualStrings("", err.written());
+}
+
+test "script path failure keeps the host call span across a plain proc return" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc f() -> Int {
+        \\  let r = process.script_path()
+        \\  let _ = r?
+        \\  return 1
+        \\}
+        \\print (f())
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "err[runtime.error]: this process was not started from a script\n  t.xsh:2:11\n"));
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "\nat t.xsh:3:11-3:13\n") != null);
 }
 
 test "the verifier rejects host calls without complete failure spans" {

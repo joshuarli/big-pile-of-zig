@@ -268,6 +268,7 @@ pub const Builtin = enum {
     path_construct,
     env_int,
     time_now,
+    time_sleep,
     io_stdin_bytes,
     random_bytes,
     io_write_stderr,
@@ -1276,6 +1277,7 @@ const Context = struct {
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
     pure_callback_scope: ?usize = null,
+    within_scope: ?usize = null,
     parallel_worker: bool = false,
     worker_recovery: ?*bool = null,
     statement_expr: ?u32 = null,
@@ -1361,6 +1363,7 @@ const Checker = struct {
     type_parameters: []const []const u8 = &.{},
     resolving_stream_signature: bool = false,
     stream_annotation: bool = false,
+    within_body: ?*const ast.Block = null,
     stream_result_iterator: ?u32 = null,
     signature_stream_span: ?Span = null,
     generic_declaration_span: ?Span = null,
@@ -3753,7 +3756,7 @@ const Checker = struct {
             .map_collect => |rows| self.callsProc(rows),
             .block => |body| self.recoveryBlockCallsProc(body),
             // Other block forms retain the conservative answer.
-            .if_let_expr, .error_context, .recovery, .retry_delays => true,
+            .if_let_expr, .error_context, .recovery, .retry_delays, .within_scope => true,
             .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
@@ -6490,7 +6493,7 @@ const Checker = struct {
             .let, .assign, .assert, .expr, .env_scope => {},
             .@"if", .@"while", .result_match, .@"break", .break_value, .@"continue" => {},
             .deferred => {},
-            .command => |command| if (!self.ctx.in_defer and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
+            .command => |command| if (!self.ctx.in_defer and self.ctx.within_scope == null and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
             .@"for" => {},
             .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
             else => return self.unsupported(stmt.span, "this statement in a try block"),
@@ -6828,6 +6831,10 @@ const Checker = struct {
                 }
             },
             .assign => |a| {
+                if (self.ctx.within_scope) |start| if (self.bindingInScopeFrom(a.name, start) == null and try self.withinStreamValue(a.value)) {
+                    const message = "a live producer or host handle cannot escape through an outer assignment";
+                    return self.err("check.context-scope-escape", message, a.value.span, message);
+                };
                 if (self.ctx.parallel_scope) |start| {
                     if (self.bindingInScopeFrom(a.name, start) == null and self.bindingInScope(a.name) != null) {
                         const message = try self.diags.fmt("a `par-map` callback cannot assign to `{s}`, which is declared outside it: each worker runs on its own copy, so the write would be lost", .{a.name});
@@ -7199,6 +7206,10 @@ const Checker = struct {
                     );
                 }
                 if (value) |v| {
+                    if (self.ctx.within_scope != null and try self.withinStreamValue(v)) {
+                        const message = "a live producer or host handle cannot escape through a lexical return";
+                        return self.err("check.context-scope-escape", message, stmt.span, message);
+                    }
                     const saved_default_return = self.ctx.in_default_return;
                     self.ctx.in_default_return = self.ctx.in_default;
                     defer self.ctx.in_default_return = saved_default_return;
@@ -7916,7 +7927,8 @@ const Checker = struct {
     fn checkConstructorArm(self: *Checker, arm: *const ast.ScalarMatchArm, payload: *Type) error{OutOfMemory}!bool {
         const side = arm.constructor.?.side;
         try self.facts.constructor_arms.put(self.arena, arm, .{ .ty = payload.*, .tested_variant = false });
-        if (arm.facet != null) {
+        if (arm.facet) |facet| {
+            if (side == .err and self.facts.table.desc(payload.*) == .failure and types.ErrorFacet.fromName(self.source.slice(facet)) != null) return true;
             try self.unsupported(arm.constructor.?.span, "an error facet inside this match pattern");
             return false;
         }
@@ -9238,7 +9250,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
             .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
@@ -10542,6 +10554,43 @@ const Checker = struct {
                 if (value == .unit or value == .null) return self.unsupportedTypeExpr(e, "this type");
                 return self.facts.table.map(self.arena, key, value);
             },
+            .within_scope => |scope| {
+                if (self.ctx.kind == .pure) {
+                    const message = "context scopes are not allowed in pure functions";
+                    try self.err("check.pure-effect", message, e.span, message);
+                } else try self.requireEffect(.time, e.span, "`within` scopes requires the `time` effect");
+                const ty = try self.checkExpr(scope.limit);
+                if (ty != .duration and ty != .poison) {
+                    if (self.facts.table.desc(ty) == .variable) {
+                        try self.unifyTypes(.duration, ty, scope.limit.span);
+                    } else {
+                        const message = "`within` requires a Duration";
+                        try self.err("check.context-scope-input", message, scope.limit.span, message);
+                    }
+                }
+                const saved = self.ctx.within_scope;
+                self.ctx.within_scope = self.scopes.items.len;
+                defer self.ctx.within_scope = saved;
+                const item = if (self.ctx.statement_expr == e.id) blk: {
+                    try self.checkBlock(scope.body);
+                    break :blk Type.unit;
+                } else tail: {
+                    const saved_tail = self.within_body;
+                    self.within_body = scope.body;
+                    defer self.within_body = saved_tail;
+                    break :tail try self.blockValueExpected(scope.body, .expression, if (result_expected) |want| switch (self.facts.table.desc(want)) {
+                        .result => |payload| payload,
+                        else => null,
+                    } else null);
+                };
+                if (self.typeContainsStream(item, 0)) {
+                    const message = "a live producer or host handle cannot escape a restored context";
+                    try self.err("check.context-scope-escape", message, e.span, message);
+                    return .poison;
+                }
+                if (item == .poison) return .poison;
+                return self.facts.table.result(self.arena, item);
+            },
             .retry_delays => |retry| {
                 const result = try self.checkRetryDelays(e, retry.delays, retry.body, result_expected);
                 const selector = retry.selector orelse return result;
@@ -10767,6 +10816,7 @@ const Checker = struct {
             .is_type => |x| {
                 const value = try self.checkExpr(x.value);
                 const value_desc = self.facts.table.desc(value);
+                if (value_desc == .failure and x.ty.module == null and x.error_variant == null and types.ErrorFacet.fromName(x.ty.name) != null) return .bool;
                 if (value_desc == .enumeration and x.error_variant == null and x.ty.module == null) {
                     for (value_desc.enumeration.variants, 0..) |name, index| {
                         if (!std.mem.eql(u8, name, x.ty.name)) continue;
@@ -12583,6 +12633,10 @@ const Checker = struct {
     }
 
     fn checkYield(self: *Checker, span: Span, value: *const ast.Expr, splice: bool) error{OutOfMemory}!void {
+        if (self.ctx.within_scope != null and (self.ctx.collect == null or self.ctx.collect.?.kind != .collect)) {
+            const message = "`yield` is not allowed inside a `within` block";
+            return self.err("check.yield", message, span, message);
+        }
         const scope = self.ctx.collect orelse {
             const message = "`yield` is valid only in stream producers";
             try self.err("check.yield", message, span, message);
@@ -14893,12 +14947,17 @@ const Checker = struct {
             .record => |value| value,
         };
         var normalizer: cli_schema.Reader = .{ .arena = self.arena };
-        const specs = normalizer.schema(try self.cliPairs(constant), operation.policy()) catch |failure| {
+        const descriptor = normalizer.schema(try self.cliPairs(constant), operation.policy()) catch |failure| {
             try self.cliRejected(&normalizer, failure, argument);
             return null;
         };
-        const result = try self.cliRecordType(try self.cliOptionFields(specs));
-        return result;
+        const fields = try self.cliOptionFields(descriptor.specs);
+        for (descriptor.specs, fields) |spec, *field| {
+            if (try descriptor.mayResetWithoutDefault(self.arena, spec)) {
+                field.ty = if (spec.flag) .any else try self.facts.table.optional(self.arena, field.ty);
+            }
+        }
+        return self.cliRecordType(fields);
     }
 
     fn cliCommandsType(self: *Checker, argument: CliArgument, fallback: ?CliArgument) error{OutOfMemory}!?Type {
@@ -14940,7 +14999,7 @@ const Checker = struct {
         return self.facts.table.record(self.arena, sorted);
     }
 
-    fn cliOptionFields(self: *Checker, specs: []const cli_schema.Spec) error{OutOfMemory}![]const types.Field {
+    fn cliOptionFields(self: *Checker, specs: []const cli_schema.Spec) error{OutOfMemory}![]types.Field {
         const fields = try self.arena.alloc(types.Field, specs.len);
         for (specs, fields) |spec, *field| {
             const scalar: Type = if (spec.holdsEitherBoolOrScalar()) .any else switch (spec.scalar) {
@@ -15017,17 +15076,26 @@ const Checker = struct {
         const wanted = try self.arena.alloc(Type, signature.params.len);
         for (signature.params, params, wanted) |param, *syntax, *want| {
             syntax.* = .{ .name = param.name, .span = e.span, .ty = null, .default = if (param.optional) &omitted else null };
-            want.* = param.arg.scalar() orelse try self.facts.table.list(self.arena, .str);
+            want.* = switch (param.arg) {
+                .exec_environment => .poison,
+                .optional_str => try self.facts.table.optional(self.arena, .str),
+                .str_list => try self.facts.table.list(self.arena, .str),
+                else => param.arg.scalar().?,
+            };
         }
         const method = signature.owner == .path_method;
         const result = try self.facts.table.result(self.arena, try host.outputType(signature.output, &self.facts.table, self.arena));
         const before = self.diags.items.items.len;
-        _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
-        self.finishTextArguments(before, args, named, params);
-        for (self.diags.items.items[before..]) |*diagnostic| {
-            const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
-            const missing = method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
-            if (duplicate or missing) diagnostic.code = "check.named-arg";
+        if (call == .unix_exec_env) {
+            try self.checkHostOverload(e, signature.params, params, wanted, args, named);
+        } else {
+            _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
+            self.finishTextArguments(before, args, named, params);
+            for (self.diags.items.items[before..]) |*diagnostic| {
+                const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
+                const missing = method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
+                if (duplicate or missing) diagnostic.code = "check.named-arg";
+            }
         }
         if (self.diags.items.items.len != before) return result;
         if (signature.effects.len != 0 and self.ctx.kind == .pure) {
@@ -15044,6 +15112,57 @@ const Checker = struct {
         self.facts.builtins[e.id] = .host_call;
         try self.facts.host_calls.put(self.arena, e.id, call);
         return result;
+    }
+
+    fn checkHostOverload(self: *Checker, e: *const ast.Expr, signature: []const host.Param, params: []const ast.Param, wanted: []const Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const required = for (signature, 0..) |param, i| {
+            if (param.optional) break i;
+        } else signature.len;
+        const count = args.len + named.len;
+        if (count < required or count > params.len) {
+            const message = "incorrect standard API arity";
+            return self.err("check.arity", message, e.span, message);
+        }
+        for (args) |arg| if (arg.kind == .spread or arg.kind == .named_spread) {
+            const message = "unexpected named parameter";
+            return self.err("check.named-arg", message, arg.span, message);
+        };
+        for (named) |arg| {
+            for (params) |param| {
+                if (std.mem.eql(u8, param.name, arg.name)) break;
+            } else {
+                const message = "unexpected named parameter";
+                return self.err("check.named-arg", message, arg.span, message);
+            }
+        }
+        const before = self.diags.items.items.len;
+        _ = try self.bindNamedArguments(e, params, wanted, .runtime_untyped, args, named);
+        if (self.diags.items.items.len != before) return;
+
+        const plan = self.facts.call_plans.get(e.id).?;
+        var mismatch_found = false;
+        for (plan, signature, wanted) |source, param, want| {
+            const arg = switch (source) {
+                .positional => |index| args[index],
+                .named => |index| named[index].value,
+                .callee_default => continue,
+                else => unreachable,
+            };
+            if (arg.kind == .list and param.arg == .str_list) self.list_expected = want;
+            const actual = try self.checkExpr(arg);
+            if (actual == .poison) continue;
+            if (actual == .any and want != .poison) {
+                try self.mismatch(if (source == .named) named[source.named].span else arg.span, want, actual);
+            } else if (self.facts.table.isOpen(actual) and want != .poison) {
+                try self.unifyTypes(want, actual, arg.span);
+            } else if (!param.arg.matches(self.facts.table.view(), actual)) {
+                mismatch_found = true;
+            }
+        }
+        if (mismatch_found) {
+            const message = "no standard API overload matches argument types";
+            try self.err("check.type-mismatch", message, e.span, message);
+        }
     }
 
     /// Binds `process.command_argv` arguments to Rust XSH's slots: positional
@@ -15145,6 +15264,13 @@ const Checker = struct {
             return self.facts.table.result(self.arena, try self.facts.table.loadedModule(self.arena));
         }
         if (std.mem.eql(u8, module, "cli")) if (cli_schema.Operation.named(m.name)) |operation| return self.checkCliCall(e, operation, m.args, m.named);
+        if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "sleep") and m.args.len == 1 and m.named.len == 0) {
+            try self.checkArgAs(m.args[0], .duration);
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.time, e.span, "`time.sleep` requires the `time` effect");
+            self.facts.builtins[e.id] = .time_sleep;
+            return self.facts.table.result(self.arena, .unit);
+        }
         if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "now") and m.args.len == 0 and m.named.len == 0) {
             if (propagated) {
                 try self.unsupported(e.span, "propagation from a non-Result clock value");
@@ -15908,26 +16034,28 @@ const Checker = struct {
                     return .poison;
                 }
                 const context = self.facts.table.desc(self.ctx.ret);
-                const stream_failure = in_stream and self.facts.table.desc(result.failure) == .error_family;
-                const entry_failure = self.ctx.kind == .entry and !self.ctx.in_defer and !self.ctx.in_default and self.facts.table.desc(result.failure) == .error_family;
                 const nominal = self.facts.table.desc(result.failure) == .error_family;
-                const untyped_failure = nominal and !in_stream and !self.ctx.in_recovery and !self.ctx.in_defer and !self.ctx.in_default and
-                    (context == .result or (self.ctx.kind == .proc and self.ctx.ret == .unit));
+                const stream_failure = in_stream and nominal;
+                const entry_failure = self.ctx.kind == .entry and !self.ctx.in_defer and !self.ctx.in_default and nominal;
+                const outward_failure = nominal and !in_stream and !self.ctx.in_recovery and !self.ctx.in_defer and !self.ctx.in_default;
+                const plain_proc_failure = outward_failure and self.ctx.kind == .proc and context != .result and context != .typed_result and
+                    self.facts.funcs[self.ctx.func.?].decl.ret != null;
+                const untyped_failure = outward_failure and (context == .result or (self.ctx.kind == .proc and self.ctx.ret == .unit));
                 if (untyped_failure) self.facts.outward_error = try self.facts.table.errorValue(self.arena);
                 if (untyped_failure and self.ctx.ret == .unit and result.item != .unit) self.facts.outward_unit_result = try self.facts.table.result(self.arena, .unit);
                 if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
                     try self.noteInferredFailure(.string, at);
-                } else if (self.ctx.inferred_proc and !self.ctx.in_default and self.facts.table.desc(result.failure) == .error_family) {
+                } else if (self.ctx.inferred_proc and !self.ctx.in_default and nominal) {
                     try self.noteInferredFailure(.nominal, at);
                     if (self.ctx.inferred_nominal_failure) |prior| {
                         if (prior != result.failure) try self.unsupported(at, "inferred mixed Result failure types");
                     } else self.ctx.inferred_nominal_failure = result.failure;
                 } else if (!(self.ctx.inferred_proc and !self.ctx.in_default and self.facts.table.desc(result.failure) == .variable and self.ctx.callback_failure == result.failure) and
-                    !stream_failure and !entry_failure and !untyped_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
+                    !stream_failure and !entry_failure and !untyped_failure and !plain_proc_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
                     try self.unsupported(at, "propagating this typed error");
                     return .poison;
                 }
-                try self.requireEffect(.@"error", at, "`?` requires the `error` effect");
+                if (plain_proc_failure) try self.requirePropagation(at) else try self.requireEffect(.@"error", at, "`?` requires the `error` effect");
                 return result.item;
             },
             .result => |item| {
@@ -16103,7 +16231,7 @@ const Checker = struct {
             return self.checkPropagationType(result, e.span);
         }
         if (operand.kind == .env_string) return self.checkPropagationType(try self.checkExpr(operand), e.span);
-        if (operand.kind == .retry_delays) return self.checkPropagationType(try self.checkExpr(inner), e.span);
+        if (operand.kind == .retry_delays or operand.kind == .within_scope) return self.checkPropagationType(try self.checkExpr(inner), e.span);
         if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name) {
             return self.unsupportedTypeExpr(e, "this Result propagation in a retry attempt");
         }
@@ -16331,6 +16459,7 @@ const Checker = struct {
             return if (expected != null) .poison else .unit;
         }
         const expression = tail.kind.expr;
+        if (self.within_body == block and try self.withinStreamValue(expression)) return self.facts.types[expression.id];
         if (expected) |want| {
             if (position == .proc_completion) {
                 const item: ?Type = switch (self.facts.table.desc(want)) {
@@ -17600,10 +17729,36 @@ const Checker = struct {
         return true;
     }
 
+    fn withinStreamValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!bool {
+        const value = unparen(expression);
+        const ty = if (value.kind == .name) blk: {
+            const binding = self.lookup(value.kind.name) orelse return false;
+            if (!self.typeContainsStream(binding.ty, 0)) return false;
+            break :blk binding.ty;
+        } else if (self.namedStreamProducer(value)) |index| blk: {
+            const stream = (try self.checkNamedStream(index, value, .value_pipeline)) orelse return false;
+            break :blk stream.cursor;
+        } else blk: {
+            const index = self.streamCallTarget(value) orelse return false;
+            if (!self.typeContainsStream(self.facts.funcs[index].ret, 0)) return false;
+            const saved = self.stream_result_iterator;
+            self.stream_result_iterator = value.id;
+            defer self.stream_result_iterator = saved;
+            break :blk try self.checkExpr(value);
+        };
+        self.facts.types[expression.id] = ty;
+        return true;
+    }
+
     fn namedStreamProducer(self: *Checker, expression: *const ast.Expr) ?u32 {
         const argument = unparen(expression);
         const value = if (argument.kind == .take_stream) unparen(argument.kind.take_stream.source) else argument;
-        const index = switch (value.kind) {
+        const index = self.streamCallTarget(value) orelse return null;
+        return if (self.facts.funcs[index].decl.kind == .stream) index else null;
+    }
+
+    fn streamCallTarget(self: *Checker, value: *const ast.Expr) ?u32 {
+        return switch (value.kind) {
             .call => |call| index: {
                 if (self.lookup(call.callee)) |binding| {
                     if (binding.ref != .callable) return null;
@@ -17619,7 +17774,6 @@ const Checker = struct {
             },
             else => return null,
         };
-        return if (self.facts.funcs[index].decl.kind == .stream) index else null;
     }
 
     fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate, value_pipeline, delegate }) error{OutOfMemory}!?ForStream {
@@ -19150,7 +19304,8 @@ const Checker = struct {
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
-        const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or child.kind == .block or
+        const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or
+            (child.kind == .error_context and (self.isList(view.present(want)) or view.desc(want) == .map)) or child.kind == .if_let_expr or child.kind == .block or
             child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child) or freshListPush(child) or freshMapSet(child) or emptyMapValue(child);
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
@@ -22466,7 +22621,7 @@ const Checker = struct {
         e: *const ast.Expr,
         params: []const ast.Param,
         types_wanted: []const Type,
-        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, stream: FuncInfo },
+        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, runtime_untyped, stream: FuncInfo },
         args: []const *ast.Expr,
         named: []const ast.NamedArg,
     ) error{OutOfMemory}!enum { checked, invalid } {
@@ -22562,7 +22717,7 @@ const Checker = struct {
                 }
                 if (defaults == .runtime) {
                     try self.checkUintArgAs(args[pi], types_wanted[index]);
-                } else if (!try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span)) {
+                } else if (defaults != .runtime_untyped and !try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span)) {
                     return .invalid;
                 }
                 pi += 1;
@@ -22580,6 +22735,11 @@ const Checker = struct {
                 continue;
             };
             if (filled[index]) {
+                if (defaults == .runtime_untyped) {
+                    const message = "unexpected named parameter";
+                    try self.err("check.named-arg", message, e.span, message);
+                    return .invalid;
+                }
                 _ = try self.checkExpr(arg.value);
                 const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{arg.name});
                 try self.err("check.named-arg", message, arg.span, message);
@@ -22596,7 +22756,7 @@ const Checker = struct {
             const diagnostics_start = self.diags.items.items.len;
             if (defaults == .runtime) {
                 try self.checkUintArgAs(arg.value, types_wanted[index]);
-            } else {
+            } else if (defaults != .runtime_untyped) {
                 if (!try self.checkBoundParameter(arg.value, types_wanted[index], inference, index, e.span)) return .invalid;
                 const declaration = if (defaults == .caller) defaults.caller.params[index] else params[index];
                 if (declaration.ty == null and declaration.default != null) self.spanNamedArgumentMismatch(diagnostics_start, arg);
@@ -22617,6 +22777,11 @@ const Checker = struct {
                 };
                 source.* = .{ .default = default };
                 continue;
+            }
+            if (defaults == .runtime_untyped) {
+                const message = "unexpected named parameter";
+                try self.err("check.named-arg", message, e.span, message);
+                return .invalid;
             }
             // XSH locates it at the arguments written.
             var at = e.span;

@@ -126,8 +126,10 @@ pub const ErrorFacet = enum {
     missing_export,
     mismatched_export,
     unexpected_export,
+    timeout,
 
     pub fn fromName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "Timeout")) return .timeout;
         if (std.mem.eql(u8, name, "MissingExport")) return .missing_export;
         if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
         if (std.mem.eql(u8, name, "UnexpectedExport")) return .unexpected_export;
@@ -934,7 +936,10 @@ fn ViewFor(comptime Descriptor: type) type {
         const target = self.desc(to);
         const wanted = if (target == .optional) self.desc(target.optional) else target;
         if (from == .null and target == .optional) return true;
-        if (source == .result and target == .result and self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
+        if (source == .result and target == .result) {
+            if (self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
+            if (target.result == .erased_record and self.isRecord(source.result) and !self.containsTypedError(source.result)) return true;
+        }
         if (source == .typed_result and target == .typed_result and source.typed_result.failure == target.typed_result.failure and
             self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
         if (source == .callable and wanted == .callable) {

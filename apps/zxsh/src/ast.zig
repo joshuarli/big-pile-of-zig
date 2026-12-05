@@ -276,6 +276,7 @@ pub const Expr = struct {
     id: u32,
     span: Span,
     kind: Kind,
+    propagation_span: ?Span = null,
 
     pub fn isEmptyListMembership(self: *const Expr) bool {
         if (self.kind != .binary) return false;
@@ -354,6 +355,7 @@ pub const Expr = struct {
             invalid_arity: bool = false,
         },
         recovery: *Block,
+        within_scope: struct { limit: *Expr, body: *Block },
         retry_delays: struct { delays: *Expr, selector: ?Span = null, body: *Block },
         pipeline: struct {
             stage: PipelineStage,

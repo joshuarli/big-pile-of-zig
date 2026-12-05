@@ -48,7 +48,9 @@ captured stream, or the deadline, sends `SIGKILL` to the child's process
 group at once (to the child alone when it leads none); capture stops there
 and the child is reaped, so the call returns promptly even for a writer that
 never stops or ignores `SIGTERM`. That is XSH's capture-limit and timeout
-policy. `killGroup` applies the same kill and reap to a child the caller
+policy. With `.kill_on_overflow`, overflow has the same immediate kill policy.
+A timeout returns the still-owned child to the caller for scoped cancellation.
+`killGroup` applies the same kill and reap to a child the caller
 waits on without capturing, such as one with inherited output. `end` chooses
 when a capture that neither overflowed nor timed out is complete. Under the
 default `.end_of_file`, it is complete once every captured stream reaches end
@@ -83,6 +85,8 @@ observation; it never waits for a child that outlives the deadline, and it
 never signals the child: a child still running after the deadline stays owned
 by the caller, who may `cancel`, `cancelGroup` or `killGroup` it. Under
 `.kill_group`, the result's `term` is the status reaped after the kill.
+Under `.kill_on_overflow`, a timeout leaves the output pipes on the child so
+the caller can terminate it while its writes still have a reader.
 Under `.end_of_file`, output held open by a descendant after the child exits
 keeps capture running until the deadline; the result then reports both the
 reaped status and `timed_out`. The documented cleanup budget after the
