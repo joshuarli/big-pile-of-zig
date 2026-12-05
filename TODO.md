@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 180
+Next: 181
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -192,12 +192,12 @@ Next: 180
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-136 · P3 · zxsh: Unit values as data (Unit?, List[Unit], Unit arguments)
+### BPOZ-180 · P3 · Match Rust diagnostics for bare name, parenthesized and word statements
 
-- **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/types.zig:244-247, verify.zig:103,160,359, infer.zig
-- **Problem:** Z3 owns `tests/xsh/sugar-conditionals.xsh`, which exposes this refusal. The refusal is still reproduced at XSH 2c92eebef. Rust XSH types Unit as an ordinary value: `pure maybe(flag: Bool) { if flag { unit() } else { null } }` infers `Unit?`, and `pure box(value) { [value] }` accepts `box(unit())`. zxsh's typed IR rejects Unit in optionals and lists, and the verifier rejects Unit parameters, Unit value flow and Unit-call destinations. BPOZ-132 refuses these uses by name as `zxsh.unsupported` (a Unit value used as data).
-- **Recommendation:** Give Unit a value representation in the typed IR and verifier (a zero-size value with a destination), then drop BPOZ-132's refusal. This changes the IR/verifier contract, so land it with verifier unit tests for each newly admitted shape. Start only when a closing-set file's frontier row names the refusal; until then it blocks nothing.
+- **Area:** zxsh diagnostics
+- **Where:** apps/zxsh/src/check.zig statement checking; parser.zig
+- **Problem:** Found by BPOZ-136 at 2c92eebef: a bare non-Unit name statement gives check.ignored-result (or exit 1 as the last line) where Rust gives check.unresolved-proc-command; a `(name)` statement gives check.redundant-parens, which Rust does not report; `foo bar` is a parse error in zxsh but a check error in Rust. Each case is refused in both (or accepted by Rust); none produces a wrong result.
+- **Recommendation:** Add paired cases for each and match Rust codes and spans.
 - **Fix with:** reference-parity
-- **Effort:** M
+- **Effort:** S
 
