@@ -13312,6 +13312,8 @@ const Checker = struct {
                 }
             }
             const binding = self.lookup(m.receiver.kind.name) orelse {
+                if (std.mem.eql(u8, m.receiver.kind.name, "record") and std.mem.eql(u8, m.name, "require"))
+                    return self.removedRecordRequire(e, m);
                 for (m.args) |arg| if (arg.kind == .spread) {
                     _ = try self.checkExpr(arg.kind.spread);
                     try self.unsupported(arg.span, "argument spreads");
@@ -14098,6 +14100,18 @@ const Checker = struct {
         if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
         if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) return self.dynamicPureCall(e, m);
         if (receiver == .poison and std.mem.eql(u8, m.name, "require") and m.named.len == 0) return .poison;
+        if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "record") and std.mem.eql(u8, m.name, "require")) {
+            if (receiver == .any) {
+                const message = "unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern";
+                try self.err("check.dynamic-boundary", message, m.receiver.span, message);
+                for (m.args) |arg| _ = try self.checkDiagnosticArgument(arg);
+                for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            } else if (receiver != .poison) {
+                const shown = try self.typeName(receiver);
+                try self.err("check.unknown-method", try self.diags.fmt("unknown method `require` on {s}", .{shown}), e.span, try self.diags.fmt("`require` is not defined for {s}", .{shown}));
+            }
+            return .poison;
+        }
         if (receiver != .unit and receiver != .poison and self.facts.table.assignable(receiver, .any) and std.mem.eql(u8, m.name, "require") and m.named.len == 0) {
             const wanted = if (m.args.len == 1) (try self.schemaArgument(m.args[0])) orelse return self.unsupportedTypeExpr(m.args[0], "this schema argument") else if (m.args.len == 0 and propagated and expected != null) expected.? else return self.unsupportedTypeExpr(e, "this method");
             if (wanted == .poison) return .poison;
@@ -15279,6 +15293,75 @@ const Checker = struct {
         try self.facts.call_plans.put(self.arena, e.id, plan);
         self.facts.builtins[e.id] = .process_command;
         return .command;
+    }
+
+    fn removedRecordRequire(self: *Checker, e: *const ast.Expr, method: anytype) error{OutOfMemory}!Type {
+        const start = self.diags.items.items.len;
+        for (method.args) |arg| _ = try self.checkDiagnosticArgument(arg);
+        for (method.named) |arg| _ = try self.checkExpr(arg.value);
+        const help = if (start == self.diags.items.items.len) try self.recordRequireMigration(e, method) else null;
+        try self.diags.add(.{
+            .code = "check.removed-record-require",
+            .message = "`record.require` was removed; declare a named schema and use `.require(Schema)`; optional keys, callable contracts, and dynamic policies need explicit application validation",
+            .span = e.span,
+            .label = "removed string contract API",
+            .help = help,
+        });
+        return .poison;
+    }
+
+    fn recordRequireMigration(self: *Checker, e: *const ast.Expr, method: anytype) error{OutOfMemory}!?[]const u8 {
+        if (self.module != 0 or std.mem.indexOfScalar(u8, self.source.slice(e.span), '#') != null) return null;
+        const required_expr = if (method.args.len == 2 and method.named.len == 0)
+            method.args[1]
+        else if (method.args.len == 1 and method.named.len == 1 and std.mem.eql(u8, method.named[0].name, "required"))
+            method.named[0].value
+        else
+            return null;
+        const receiver = method.args[0];
+        const actual = self.facts.types[receiver.id];
+        if (!self.facts.table.view().isRecord(actual)) return null;
+        const steps = self.const_steps;
+        self.const_steps = 0;
+        defer self.const_steps = steps;
+        if (receiver.kind != .record and receiver.kind != .record_spread and !self.facts.constructs.contains(receiver.id)) {
+            const value = try self.constExpr(receiver, 0);
+            if (value != .value or value.value != .record) return null;
+        }
+        const required = try self.constExpr(required_expr, 0);
+        if (required != .value or required.value != .record) return null;
+        const record = required.value.record;
+        if (record.values.len == 0) return null;
+        const view = self.facts.table.view();
+        const required_fields = view.desc(record.ty).record;
+        for (required_fields, record.values) |field, value| {
+            if (value != .str) return null;
+            const ty = std.StaticStringMap(Type).initComptime(.{
+                .{ "Str", .str }, .{ "Int", .int }, .{ "Float", .float }, .{ "Bool", .bool },
+                .{ "Duration", .duration }, .{ "Bytes", .bytes }, .{ "Regex", .regex },
+            }).get(value.str) orelse return null;
+            const actual_index = view.field(actual, field.name) orelse return null;
+            if (view.desc(actual).record[actual_index].ty != ty) return null;
+        }
+        var schema: ?[]const u8 = null;
+        var declarations = self.module_types[self.module].iterator();
+        while (declarations.next()) |entry| {
+            const decl = self.type_decls.items[entry.value_ptr.*];
+            const syntax = decl.stmt.kind.type_decl;
+            const schema_fields = syntax.value.record orelse continue;
+            if (syntax.parameters.len != 0 or schema_fields.len != required_fields.len) continue;
+            if (schema) |best| if (!std.mem.lessThan(u8, syntax.name, best)) continue;
+            const matches = for (schema_fields) |field| {
+                if (field.ty.module != null or field.ty.optional or field.ty.args.len != 0) break false;
+                const index = view.field(record.ty, field.name) orelse break false;
+                if (!std.mem.eql(u8, field.ty.name, record.values[index].str)) break false;
+            } else true;
+            if (matches) schema = syntax.name;
+        }
+        return if (schema) |name|
+            try self.diags.fmt("validate the existing named schema -> {s}.require({s})", .{ self.source.slice(receiver.span), name })
+        else
+            null;
     }
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {

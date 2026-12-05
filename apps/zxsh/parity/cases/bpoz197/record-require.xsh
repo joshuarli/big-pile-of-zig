@@ -1,0 +1,1 @@
+let value = record.require({}, {})
