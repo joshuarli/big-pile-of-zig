@@ -252,7 +252,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             status = 2;
             continue;
         }
-        switch (zxsh.prepareScript(arena, io, env, path, text, .run) catch |e| switch (e) {
+        switch (zxsh.prepareScript(arena, io, env, path, text, .check) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
@@ -264,7 +264,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 try zxsh.diag.renderAll(err, r.source, r.diagnostics);
                 status = 2;
             },
-            .program => {},
+            .program => |p| try zxsh.diag.renderAll(err, p.source, p.notes),
         }
     }
     return status;

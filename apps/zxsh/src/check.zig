@@ -793,7 +793,14 @@ pub const PolyCall = struct { selector: Ref, alternatives: []const GenericCall }
 const ScalarPatternBinding = struct { ref: Ref, field: u32, element: ?u32 = null };
 const ScalarErrorFields = struct { variant: u32, bindings: []const BindingField, literals: []const u32 };
 
+pub const Reveal = struct {
+    call_span: Span,
+    argument_span: Span,
+    type_name: []const u8,
+};
+
 pub const Facts = struct {
+    reveals: std.AutoArrayHashMapUnmanaged(u32, Reveal) = .empty,
     types: []Type,
     assertion_error: ?Type = null,
     outward_error: ?Type = null,
@@ -1284,6 +1291,7 @@ const Context = struct {
     open_proc_tail: ?u32 = null,
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
+    statement_root: ?u32 = null,
     authored_error: ?struct { success: Type, payload: Type, span: Span } = null,
     result_branch: ?struct { expression: u32, span: Span } = null,
     result_match_subject: ?u32 = null,
@@ -2059,6 +2067,9 @@ const Checker = struct {
             }
             if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and stmt.kind.expr.kind != .scalar_match and implicit_main == null) {
                 if (try self.discardEmptyMap(stmt.kind.expr)) continue;
+                const previous_root = self.ctx.statement_root;
+                self.ctx.statement_root = stmt.kind.expr.id;
+                defer self.ctx.statement_root = previous_root;
                 const ty = try self.checkExpr(stmt.kind.expr);
                 if (ty == .int or ty == .uint) {
                     self.facts.exit_value = true;
@@ -6132,6 +6143,9 @@ const Checker = struct {
             };
             defer self.ctx.completion_pipeline = saved_pipeline;
             const last = i + 1 == body.stmts.len;
+            const previous_root = self.ctx.statement_root;
+            self.ctx.statement_root = if (stmt.kind == .expr) stmt.kind.expr.id else null;
+            defer self.ctx.statement_root = previous_root;
             const previous_bare_tail = self.ctx.origin_bare_tail;
             if (last and stmt.kind == .expr and stmt.kind.expr.kind == .name) self.ctx.origin_bare_tail = stmt.kind.expr.id;
             defer self.ctx.origin_bare_tail = previous_bare_tail;
@@ -6521,6 +6535,9 @@ const Checker = struct {
                 }
                 if (try self.discardEmptyMap(e)) return;
                 const saved_statement = self.ctx.statement_expr;
+                const previous_root = self.ctx.statement_root;
+                self.ctx.statement_root = e.id;
+                defer self.ctx.statement_root = previous_root;
                 self.ctx.statement_expr = unparen(e).id;
                 const ty = try self.checkExpr(e);
                 self.ctx.statement_expr = saved_statement;
@@ -16465,6 +16482,9 @@ const Checker = struct {
             return if (expected != null) .poison else .unit;
         }
         const expression = tail.kind.expr;
+        const previous_root = self.ctx.statement_root;
+        self.ctx.statement_root = expression.id;
+        defer self.ctx.statement_root = previous_root;
         if (self.within_body == block and try self.withinStreamValue(expression)) return self.facts.types[expression.id];
         if (expected) |want| {
             if (position == .proc_completion) {
@@ -18228,7 +18248,38 @@ const Checker = struct {
         return constructor.ty;
     }
 
+    fn checkDiagnosticArgument(self: *Checker, arg: *const ast.Expr) error{OutOfMemory}!Type {
+        switch (arg.kind) {
+            .spread, .named_spread => {
+                const message = "`@` splice is not valid here";
+                try self.err("check.call-splice", message, arg.span, message);
+                const value = if (arg.kind == .spread) arg.kind.spread else arg.kind.named_spread;
+                return self.checkExpr(value);
+            },
+            else => return self.checkExpr(arg),
+        }
+    }
+
+    fn revealType(self: *Checker, e: *const ast.Expr, call: anytype) error{OutOfMemory}!Type {
+        const single_arg = call.args.len + call.named.len == 1;
+        if (!single_arg) try self.err("check.arity", "incorrect function arity", e.span, "incorrect function arity");
+        for (call.named) |arg| try self.err("check.named-arg", "unexpected named parameter", arg.span, "unexpected named parameter");
+        for (call.args) |arg| {
+            const ty = try self.checkDiagnosticArgument(arg);
+            if (single_arg and arg.kind != .spread and arg.kind != .named_spread and ty != .poison) {
+                try self.facts.reveals.put(self.arena, e.id, .{
+                    .call_span = e.span,
+                    .argument_span = arg.span,
+                    .type_name = try self.typeName(ty),
+                });
+            }
+        }
+        for (call.named) |arg| _ = try self.checkExpr(arg.value);
+        return .unit;
+    }
+
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
+        if (std.mem.eql(u8, call.callee, "reveal_type")) return self.revealType(e, call);
         if (self.lookup(call.callee)) |binding| if (binding.poly) |poly| {
             const selector = poly.selector orelse {
                 for (call.args) |arg| _ = try self.checkExpr(arg);
@@ -18531,19 +18582,32 @@ const Checker = struct {
             if (self.bindingInScope(call.callee)) |binding| {
                 if (try self.checkCallbackCall(e, call, binding)) |result| return result;
             }
-            for (call.args) |arg| _ = try self.checkExpr(arg);
             if (std.mem.eql(u8, call.callee, "abort")) {
-                const args_text = if (call.args.len == 0) "" else self.source.slice(call.args[0].span.join(call.args[call.args.len - 1].span));
+                const single_arg = call.args.len == 1 and call.named.len == 0;
+                if (single_arg) _ = try self.checkDiagnosticArgument(call.args[0]);
+                const force = for (call.named) |arg| {
+                    if (std.mem.eql(u8, arg.name, "force")) break true;
+                } else false;
                 try self.diags.add(.{
                     .code = "check.removed-abort",
                     .message = "`abort` was removed",
                     .span = e.span,
                     .label = "`abort` is no longer a function",
                     .note = "`abort` was removed; a deliberate exit is the statement `exit STATUS`",
-                    .help = try self.diags.fmt("use the `exit` statement -> exit {s}", .{args_text}),
+                    .additional_notes = if (force)
+                        &.{"`force` has no replacement: `exit STATUS` always runs deferred cleanup"}
+                    else if (single_arg and self.ctx.statement_root != e.id)
+                        &.{"`exit` is a statement: move the exit out of this expression, for example into a `guard ... else { exit STATUS }`"}
+                    else
+                        &.{},
+                    .help = if (single_arg and self.ctx.statement_root == e.id)
+                        try self.diags.fmt("use the `exit` statement -> exit {s}", .{self.source.slice(call.args[0].span)})
+                    else
+                        null,
                 });
                 return .poison;
             }
+            for (call.args) |arg| _ = try self.checkExpr(arg);
             if (self.lookup(call.callee) != null) {
                 try self.unsupported(e.span, "calling a local value");
                 return .poison;

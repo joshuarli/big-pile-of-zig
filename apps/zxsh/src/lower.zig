@@ -3346,6 +3346,7 @@ const Lowerer = struct {
     }
 
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.reveals.contains(e.id)) return ir.none;
         if (self.facts.status_conditions.contains(e.id)) {
             const dst = try self.temp(.bool);
             try self.emit(.{ .op = .status_test, .a = dst, .b = try self.exprValue(e), .c = @intFromEnum(ir.StatusTest.condition), .span = try self.span(e.span) });
