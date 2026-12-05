@@ -8,6 +8,7 @@ const cli_schema = @import("cli_schema.zig");
 const ast = @import("ast.zig");
 const types = @import("types.zig");
 const infer = @import("infer.zig");
+const ir = @import("ir.zig");
 
 const loader = @import("loader.zig");
 const diag = @import("diag.zig");
@@ -160,6 +161,7 @@ pub const Builtin = enum {
     none,
     cli_call,
     regex_matches,
+    regex_captures,
     str_byte_len,
     str_is_empty,
     str_count_chars,
@@ -174,6 +176,7 @@ pub const Builtin = enum {
     str_delete,
     str_squeeze,
     float_atan2,
+    int_bitset,
     float_format_number,
     str_find,
     str_byte_at,
@@ -242,6 +245,7 @@ pub const Builtin = enum {
     path_read_bytes,
     path_read_lines,
     path_touch_from,
+    path_resolve,
     path_stream_lines,
     path_stream_bytes,
     path_exists,
@@ -1227,7 +1231,6 @@ const Context = struct {
     inferred_nominal_failure: ?Type = null,
     inferred_returns: std.ArrayList(InferredReturnCandidate) = .empty,
     inferred_pure_error_items: std.ArrayList(Type) = .empty,
-    inferred_pure_plain_error_items: std.ArrayList(Type) = .empty,
     inferred_pure_propagations: std.ArrayList(Span) = .empty,
     callback_failure: ?Type = null,
     inferred_guarded_result: bool = false,
@@ -1303,7 +1306,6 @@ const Checker = struct {
     inference_conflicts: std.ArrayList(Span) = .empty,
     origins: ?*OriginChecks = null,
     depth_refused: bool = false,
-    inferred_pure_compact_limit: ?Span = null,
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     const_default_module: ?u32 = null,
@@ -1580,10 +1582,6 @@ const Checker = struct {
             if (remaining.items.len != 0) try self.materialTypeAnnotation(seed.annotation_site orelse seed.span, remaining.items[0]);
         }
         if (!self.diags.has()) try self.checkPureHandleContracts();
-        if (!self.diags.has()) if (self.inferred_pure_compact_limit) |span| {
-            const message = "this function cannot be compiled yet: generic body is outside the supported parameter projection path";
-            try self.err("compact.indexed-build", message, span, message);
-        };
         if (!self.diags.has()) try self.closeInstances();
         const script = modules[0].program.stmts;
         _ = try self.refuseInvalidTypes(if (script.len != 0) script[0].span else .{ .start = 0, .end = 0 });
@@ -2106,12 +2104,19 @@ const Checker = struct {
             for (component[1..]) |member| {
                 if (self.facts.funcs[member].decl.body.span.start < self.facts.funcs[first].decl.body.span.start) first = member;
             }
-            const span = self.facts.funcs[first].decl.body.span;
-            if (try self.openDefaultRecoveryReturn(first)) {
-                try self.reportMaterialDefaultType(span, span, &reported, 4);
+            const decl = self.facts.funcs[first].decl;
+            for (decl.params) |parameter| {
+                const value = parameter.default orelse continue;
+                if (!origins.inferred_defaults.contains(value.id)) continue;
+                try self.inferDefaultTypeError(parameter.span.join(value.span));
+                // The parameter error covers this use of its unresolved callee.
+                if (origins.unsettled_calls.get(unparen(value).id)) |callee| {
+                    try reported.put(self.arena, self.facts.funcs[callee].decl.body.span, {});
+                }
+                break;
             } else {
                 const message = "callable generalization failed: Build(RecoveryType)";
-                try self.diags.add(.{ .code = "check.local-inference", .message = message, .span = span, .label = message });
+                try self.err("check.local-inference", message, decl.body.span, message);
             }
         }
 
@@ -5080,7 +5085,6 @@ const Checker = struct {
             binding.false_proofs = &.{};
         }
         try self.pushScope();
-        var unresolved_default = false;
         for (info.params) |ty| _ = try self.newLocal(ty);
         const failed_constructor_defaults = try self.arena.alloc(bool, func.params.len);
         @memset(failed_constructor_defaults, false);
@@ -5113,13 +5117,12 @@ const Checker = struct {
                     if (info.locals.items.len != locals_before and func.kind != .stream) {
                         if (func.exported or func.cli) try self.unsupported(default.span, "local bindings in this parameter default") else try self.facts.default_locals.put(self.arena, default.id, {});
                     }
-                    var effect_error = false;
-                    var unresolved: std.ArrayList(diag.Diagnostic) = .empty;
+                    var effect_phase: ?u8 = null;
                     for (self.diags.items.items[before..]) |diagnostic| {
                         if (std.mem.eql(u8, diagnostic.code, "check.constructor-inference")) failed_constructor_defaults[param_index] = true;
-                        if (std.mem.eql(u8, diagnostic.code, "check.pure-effect")) effect_error = true;
-                        if (std.mem.eql(u8, diagnostic.code, "check.unresolved-name") and diagnostic.span.start >= default.span.start and diagnostic.span.end <= default.span.end) try unresolved.append(self.arena, diagnostic);
+                        if (std.mem.eql(u8, diagnostic.code, "check.pure-effect")) effect_phase = @min(effect_phase orelse diagnostic.phase, diagnostic.phase);
                     }
+                    const effect_error = effect_phase != null;
                     const resolved = try self.solver.substitute(actual, &.{}, &.{});
                     if (self.pathLabelMapDefault(resolved, default)) {
                         try self.unsupported(default.span, "a Path-keyed map label in a default");
@@ -5146,13 +5149,14 @@ const Checker = struct {
                     }
                     if (effect_error or (!implicit_unit and !try self.concreteDefaultType(resolved, &seen))) {
                         slot.* = .poison;
-                        if (func.ret == null) {
-                            try self.unsupported(param.span.join(default.span), "an ambiguous inferred default with an inferred return");
-                        } else {
-                            try self.inferDefaultTypeError(param.span.join(default.span));
-                            for (unresolved.items) |diagnostic| try self.diags.add(diagnostic);
-                            if (!effect_error and (empty or resolved == .null)) unresolved_default = true;
-                        }
+                        try self.inferDefaultTypeError(param.span.join(default.span));
+                        // The parameter error precedes diagnostics from checking its default.
+                        const diagnostics = self.diags.items.items[before..];
+                        const last = diagnostics.len - 1;
+                        var parameter_error = diagnostics[last];
+                        if (effect_phase) |phase| parameter_error.phase = @min(parameter_error.phase, phase);
+                        std.mem.copyBackwards(diag.Diagnostic, diagnostics[1..], diagnostics[0..last]);
+                        diagnostics[0] = parameter_error;
                     } else {
                         slot.* = resolved;
                         if (func.cli) try self.noteCliDefault(default);
@@ -5189,26 +5193,6 @@ const Checker = struct {
         try self.checkBody(func.body, info.ret);
         if (self.ctx.inferred_pure) {
             try self.validateInferredPureReturns(func);
-            for (self.ctx.inferred_pure_plain_error_items.items) |item| {
-                const root = self.solver.resolve(item);
-                var variables: std.ArrayList(Type) = .empty;
-                try self.solver.collect(root, &variables);
-                const from_parameter = found: {
-                    for (variables.items) |variable| {
-                        for (info.params) |parameter| if (self.solver.occurs(variable, parameter)) break :found true;
-                        for (info.projection_requirements.items) |requirement| {
-                            if (self.solver.occurs(variable, requirement.types.field_type)) break :found true;
-                        }
-                    }
-                    break :found false;
-                };
-                if (from_parameter) {
-                    if (self.inferred_pure_compact_limit == null or func.body.span.start < self.inferred_pure_compact_limit.?.start) {
-                        self.inferred_pure_compact_limit = func.body.span;
-                    }
-                    break;
-                }
-            }
             const inferred = self.solver.resolve(self.ctx.inferred_type orelse .unit);
             if (inferred != .poison and self.facts.table.desc(inferred) != .result) {
                 const message = "propagation requires a Result return determined by the body; declare a return annotation";
@@ -5238,10 +5222,6 @@ const Checker = struct {
             } else {
                 try self.unsupported(func.body.span, "a stream without an item type");
             }
-        }
-        if (unresolved_default) {
-            const message = "callable generalization failed: Build(RecoveryType)";
-            try self.err("check.local-inference", message, func.body.span, message);
         }
         if (self.ctx.inferred_guarded_result and self.ctx.inferred_failure != null) try self.unsupported(func.body.span, "mixing inferred guarded Result propagation with another failure source");
         info.inferred_failure = self.ctx.inferred_failure;
@@ -6009,7 +5989,6 @@ const Checker = struct {
                 if (self.solver.resolve(error_item) == self.solver.resolve(item)) break true;
             } else false;
             if (owned) {
-                try self.ctx.inferred_pure_plain_error_items.append(self.arena, item);
                 const joined = try self.joinReturnTypes(item, plain, span);
                 if (joined == .poison) return .poison;
                 return if (wrapper == .result) self.facts.table.result(self.arena, joined) else self.facts.table.typedResult(self.arena, joined, wrapper.typed_result.failure);
@@ -12349,8 +12328,23 @@ const Checker = struct {
         }
     }
 
+    fn inferClosedPureList(self: *Checker, items: []const *ast.Expr) error{OutOfMemory}!?Type {
+        var signature: ?Type = null;
+        for (items) |item| {
+            const target = self.callableAliasTarget(unparen(item)) orelse return null;
+            const info = self.facts.funcs[target];
+            if (info.decl.kind != .pure) return null;
+            for (info.decl.params) |parameter| if (parameter.default != null) return null;
+            const current = (try self.declarationSignature(target)) orelse return null;
+            if (signature) |first| {
+                if (current != first) return null;
+            } else signature = current;
+        }
+        return if (signature) |item| self.listOf(item) else null;
+    }
+
     fn listType(self: *Checker, e: *const ast.Expr, items: []const *ast.Expr) error{OutOfMemory}!Type {
-        const expected = self.list_expected;
+        const expected = self.list_expected orelse try self.inferClosedPureList(items);
         self.list_expected = null;
         const surrounding = self.literalContext(e);
         if (items.len == 0) {
@@ -13032,6 +13026,21 @@ const Checker = struct {
                 return if (transform == .str_count_words) .int else .str;
             }
         }
+        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null) {
+            if (propagated) {
+                const message = "`?` can be applied only to Result values";
+                try self.err("check.try-result", message, e.span, message);
+                return .poison;
+            }
+            try self.checkArgAs(m.receiver, .int);
+            const params = [_]ast.Param{.{ .name = "mask", .span = e.span, .ty = null }};
+            const before = self.diags.items.items.len;
+            _ = try self.bindNamedArguments(e, &params, &.{.int}, .runtime, m.args, m.named);
+            self.finishTextArguments(before, m.args, m.named, &params);
+            if (self.diags.items.items.len != before) return .poison;
+            self.facts.builtins[e.id] = .int_bitset;
+            return .int;
+        }
         if (std.mem.eql(u8, m.name, "format_number") or (!propagated and std.mem.eql(u8, m.name, "atan2"))) {
             const receiver = try self.checkOperand(m.receiver);
             if (receiver == .float) {
@@ -13549,7 +13558,8 @@ const Checker = struct {
             }
         }
         if (receiver == .regex and !propagated) {
-            if (!std.mem.eql(u8, m.name, "matches")) {
+            const captures = std.mem.eql(u8, m.name, "captures");
+            if (!captures and !std.mem.eql(u8, m.name, "matches")) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
                 try self.unsupported(e.span, try self.diags.fmt("`Regex.{s}`", .{m.name}));
                 return .poison;
@@ -13566,8 +13576,8 @@ const Checker = struct {
                 return .poison;
             }
             try self.mismatch(m.args[0].span, .str, self.facts.types[m.args[0].id]);
-            self.facts.builtins[e.id] = .regex_matches;
-            return .bool;
+            self.facts.builtins[e.id] = if (captures) .regex_captures else .regex_matches;
+            return if (captures) (try self.listOf(.str)) orelse .poison else .bool;
         }
         if ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "bytes") and m.args.len == 0 and m.named.len == 0 and !propagated) {
             self.facts.builtins[e.id] = .path_bytes;
@@ -13625,6 +13635,12 @@ const Checker = struct {
             }
             return .bool;
         }
+        if (receiver == .path and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "resolve")) {
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+            try self.requireEffect(.fs, e.span, "method `resolve` requires the `fs` effect");
+            self.facts.builtins[e.id] = .path_resolve;
+            return self.facts.table.result(self.arena, .path);
+        }
         if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
         if (receiver == .path and m.args.len == 1 and m.named.len == 0 and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
             const data = try self.checkExpr(m.args[0]);
@@ -13668,14 +13684,22 @@ const Checker = struct {
                 self.facts.builtins[e.id] = .list_extend;
                 return receiver;
             }
+            // The reference requests producer proof for direct indexed and
+            // collected receivers, but not for every binding derived from one.
+            const direct_producer = switch (m.receiver.kind) {
+                .collect, .index => true,
+                else => false,
+            };
             const is_empty = std.mem.eql(u8, m.name, "is_empty");
             if ((is_empty or std.mem.eql(u8, m.name, "len")) and m.args.len == 0 and !propagated) {
+                self.producer_contracts_required = self.producer_contracts_required or direct_producer;
                 self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
                 self.facts.builtins[e.id] = if (is_empty) .list_is_empty else .list_len;
                 return if (is_empty) .bool else .int;
             }
             if (std.mem.eql(u8, m.name, "get") and m.args.len == 1) {
                 try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
+                self.producer_contracts_required = self.producer_contracts_required or direct_producer;
                 self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
                 self.facts.builtins[e.id] = .list_get;
                 return if (propagated) self.itemOf(receiver) else self.facts.table.result(self.arena, self.itemOf(receiver));

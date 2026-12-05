@@ -169,7 +169,34 @@ fn group(pattern: []const u8) ?Group {
     return if (open != null and close != null) .{ .open = open.?, .close = close.? } else null;
 }
 
-pub fn validate(pattern: []const u8) Validity {
+pub fn validate(gpa: std.mem.Allocator, pattern: []const u8) error{OutOfMemory}!Validity {
+    const legacy = validateLegacy(pattern);
+    if (legacy != .unsupported) return legacy;
+    if (hasSpecialGroup(pattern)) return .unsupported;
+    var compiled = @import("regex").Regex.compile(gpa, pattern, .{}) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Invalid, error.Unsupported, error.TooLarge => return .unsupported,
+    };
+    compiled.deinit();
+    return .valid;
+}
+
+fn hasSpecialGroup(pattern: []const u8) bool {
+    var in_class = false;
+    var i: usize = 0;
+    while (i < pattern.len) : (i += 1) {
+        switch (pattern[i]) {
+            '\\' => if (i + 1 < pattern.len) { i += 1; },
+            '[' => in_class = true,
+            ']' => in_class = false,
+            '(' => if (!in_class and std.mem.startsWith(u8, pattern[i..], "(?")) return true,
+            else => {},
+        }
+    }
+    return false;
+}
+
+fn validateLegacy(pattern: []const u8) Validity {
     var start: usize = 0;
     while (true) {
         const end = alternativeEnd(pattern, start);
@@ -239,7 +266,9 @@ fn accepts(pattern: []const u8, start: usize, value: u21) bool {
     return if (class.negated) !found else found;
 }
 
-pub fn matches(allocator: std.mem.Allocator, pattern: []const u8, input: []const u8) error{OutOfMemory}!bool {
+/// Preserve scalar matching for patterns the ASCII-class engine cannot compile.
+pub fn matchesLegacy(allocator: std.mem.Allocator, pattern: []const u8, input: []const u8) error{OutOfMemory}!?bool {
+    if (validateLegacy(pattern) != .valid) return null;
     var start: usize = 0;
     while (true) {
         const end = alternativeEnd(pattern, start);
@@ -328,8 +357,8 @@ fn matchAlternative(allocator: std.mem.Allocator, pattern: []const u8, input: []
 
 test "character class ranges refuse unsupported operations and malformed patterns" {
     for ([_][]const u8{ "[a&&b]", "[a~~b]", "[a--b]", "[!--b]", "[!-&&]", "[!-~~]", "[[ab]]", "[z-a]", "[\\xzz]", "[\\x+a]", "[\\d]" }) |pattern| {
-        try std.testing.expectEqual(Validity.unsupported, validate(pattern));
+        try std.testing.expectEqual(Validity.unsupported, validateLegacy(pattern));
     }
-    try std.testing.expectEqual(Validity.unclosed_class, validate("[a\\]"));
-    try std.testing.expectEqual(Validity.valid, validate("[\\]~#-]"));
+    try std.testing.expectEqual(Validity.unclosed_class, validateLegacy("[a\\]"));
+    try std.testing.expectEqual(Validity.valid, validateLegacy("[\\]~#-]"));
 }

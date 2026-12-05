@@ -9,9 +9,11 @@ pub fn build(b: *std.Build) void {
     const sqlite = b.dependency("sqlite", args).module("sqlite");
     const text = b.dependency("text", args).module("text");
     const json = b.dependency("json", args).module("json");
+    const regex = b.dependency("regex", args).module("regex");
     const imports: []const std.Build.Module.Import = &.{
         .{ .name = "json", .module = json },
         .{ .name = "process", .module = process },
+        .{ .name = "regex", .module = regex },
         .{ .name = "zio", .module = zio },
         .{ .name = "sqlite", .module = sqlite },
         .{ .name = "text", .module = text },

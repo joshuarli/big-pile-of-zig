@@ -28,6 +28,8 @@ pub const fatal_propagation: u32 = 3;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 
+pub const IntBitset = enum(u32) { bit_and, bit_or, clear_bits };
+
 pub const Op = enum(u8) {
     /// a = dst, b = int pool index
     const_int,
@@ -77,6 +79,7 @@ pub const Op = enum(u8) {
     /// a = dst, b = string pool index
     const_str,
     regex_matches,
+    regex_captures,
     str_byte_len,
     str_count_chars,
     str_count_lines,
@@ -86,6 +89,7 @@ pub const Op = enum(u8) {
     str_wrap,
     str_transform,
     float_atan2,
+    int_bitset,
     float_format_number,
     str_byte_at,
     bytes_get,
@@ -134,6 +138,7 @@ pub const Op = enum(u8) {
     path_read_bytes,
     path_read_lines,
     path_touch_from,
+    path_resolve,
     path_stream,
     path_lines_open,
     path_exists,

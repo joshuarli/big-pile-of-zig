@@ -4144,6 +4144,12 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .path_stream, .a = dst, .b = receiver, .c = @intFromBool(self.facts.builtins[e.id] == .path_stream_bytes), .span = try self.spanPair(e.span, e.span) });
                     return dst;
                 }
+                if (self.facts.builtins[e.id] == .path_resolve) {
+                    const receiver = try self.expr(m.receiver);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .path_resolve, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .path_touch_from) {
                     const receiver = try self.expr(m.receiver);
                     const reference = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
@@ -4351,12 +4357,16 @@ const Lowerer = struct {
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (self.facts.builtins[e.id] == .float_format_number) return self.formatNumberCall(e, m, receiver, e.span);
-                if (self.facts.builtins[e.id] == .float_atan2) {
-                    const input = try self.temp(.float);
+                if (self.facts.builtins[e.id] == .float_atan2 or self.facts.builtins[e.id] == .int_bitset) {
+                    const bitset = self.facts.builtins[e.id] == .int_bitset;
+                    const input = try self.temp(if (bitset) .int else .float);
                     try self.copyInto(input, receiver);
                     const args = try self.argumentsWithMode(m.args, m.named, self.facts.call_plans.get(e.id).?, .snapshot);
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .float_atan2, .a = dst, .b = input, .c = args[0] });
+                    if (bitset) {
+                        const operation = std.meta.stringToEnum(ir.IntBitset, m.name).?;
+                        try self.emit(.{ .op = .int_bitset, .a = dst, .b = input, .c = args[0], .d = @intFromEnum(operation), .span = try self.spanPair(e.span, e.span) });
+                    } else try self.emit(.{ .op = .float_atan2, .a = dst, .b = input, .c = args[0] });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .str_reverse or self.facts.builtins[e.id] == .str_count_words or self.facts.builtins[e.id] == .str_translate or self.facts.builtins[e.id] == .str_delete or self.facts.builtins[e.id] == .str_squeeze) {
@@ -4488,10 +4498,13 @@ const Lowerer = struct {
                     try self.emit(.{ .op = op, .a = dst, .b = snapshot, .c = arg });
                     return dst;
                 }
-                if (self.facts.builtins[e.id] == .regex_matches) {
+                if (self.facts.builtins[e.id] == .regex_matches or self.facts.builtins[e.id] == .regex_captures) {
+                    const snapshot = try self.temp(.regex);
+                    try self.copyInto(snapshot, receiver);
                     const argument = try self.expr(m.args[0]);
-                    const dst = try self.temp(.bool);
-                    try self.emit(.{ .op = .regex_matches, .a = dst, .b = receiver, .c = argument });
+                    const dst = try self.temp(self.typeOf(e));
+                    const op: ir.Op = if (self.facts.builtins[e.id] == .regex_captures) .regex_captures else .regex_matches;
+                    try self.emit(.{ .op = op, .a = dst, .b = snapshot, .c = argument, .span = try self.span(e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .sqlite_close) {
@@ -4686,6 +4699,8 @@ const Lowerer = struct {
                 }
                 const dst = try self.temp(self.typeOf(e));
                 switch (self.facts.builtins[inner.id]) {
+                    .path_resolve => return self.propagateResult(try self.expr(inner), self.typeOf(e), spans, e.span),
+                    .int_bitset => unreachable,
                     .list_get => {
                         const receiver = try self.expr(m.receiver);
                         const snapshot = try self.temp(self.slots.items[receiver]);
@@ -4729,7 +4744,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_value, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_value, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },

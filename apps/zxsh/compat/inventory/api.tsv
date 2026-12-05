@@ -255,6 +255,7 @@ method	method.List.is_empty	List[T].is_empty() -> Bool	none
 method	method.List.join	List[Str].join(separator: Str = default) -> Str	none
 method	method.List.len	List[T].len() -> Int	none
 method	method.List.push	List[T].push(item: T) -> List[T]	none
+method	method.List.to_queue	List[T].to_queue() -> Stream[T]	none
 method	method.List.to_set	List[T].to_set() -> Set[T]	none
 method	method.Map.get	Map[K, V].get(key: K) -> Result[V, Error]	none
 method	method.Map.is_empty	Map[K, V].is_empty() -> Bool	none
@@ -380,6 +381,7 @@ method	method.Str.upper	Str.upper() -> Str	none
 method	method.Str.words	Str.words() -> List[Str]	none
 method	method.Str.wrap	Str.wrap(width: Int) -> List[Str]	none
 method	method.Stream.collect	Stream[T].collect() -> List[T]	none
+method	method.Stream.push	Stream[T].push(item: T) -> Unit	none
 module	module.applet	applet.current_euid() -> Int	none,process
 module	module.applet	applet.current_exe() -> Result[Path, Error]	none,process
 module	module.applet	applet.hash_password(password: Str, algorithm: Str) -> Result[Str, Error]	none,process
@@ -816,6 +818,7 @@ module	module.time	time.now() -> Int	none,time
 module	module.time	time.seconds(seconds: Int) -> Duration	none,time
 module	module.time	time.sleep(duration: Duration) -> Result[Unit, Error]	none,time
 module	module.time	time.to_calendar(epoch_ns: Int, utc: Bool = default) -> Result[{day: Int, hour: Int, minute: Int, month: Int, nanosecond: Int, offset_seconds: Int, second: Int, weekday: Int, year: Int}, Error]	none,time
+module	module.toml	toml.declared_keys(text: Str, path: List[Str] = default) -> Result[List[Str], CodecError]	fs,none
 module	module.toml	toml.decode(text: Str) -> Result[Any, CodecError]	fs,none
 module	module.toml	toml.encode(value: Any) -> Result[Str, CodecError]	fs,none
 module	module.toml	toml.read(path: Path) -> Result[Any, Error]	fs,none
@@ -1350,6 +1353,7 @@ module-function	module.time.now	time.now() -> Int	time
 module-function	module.time.seconds	time.seconds(seconds: Int) -> Duration	none
 module-function	module.time.sleep	time.sleep(duration: Duration) -> Result[Unit, Error]	time
 module-function	module.time.to_calendar	time.to_calendar(epoch_ns: Int, utc: Bool = default) -> Result[{day: Int, hour: Int, minute: Int, month: Int, nanosecond: Int, offset_seconds: Int, second: Int, weekday: Int, year: Int}, Error]	time
+module-function	module.toml.declared_keys	toml.declared_keys(text: Str, path: List[Str] = default) -> Result[List[Str], CodecError]	none
 module-function	module.toml.decode	toml.decode(text: Str) -> Result[Any, CodecError]	none
 module-function	module.toml.encode	toml.encode(value: Any) -> Result[Str, CodecError]	none
 module-function	module.toml.read	toml.read(path: Path) -> Result[Any, Error]	fs

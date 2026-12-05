@@ -2330,6 +2330,35 @@ const Machine = struct {
         return value;
     }
 
+    fn regexSearch(self: *Machine, op: enum { matches, captures }, pattern: []const u8, text: []const u8, span: u32) (Error || error{Failed})!Slot {
+        if (op == .matches) {
+            if (try @import("regex_literal.zig").matchesLegacy(self.heap, pattern, text)) |found| return .{ .boolean = found };
+        }
+        const regex = @import("regex");
+        var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
+        };
+        defer compiled.deinit();
+        var cache = try compiled.cache(self.heap);
+        defer cache.deinit();
+        if (op == .matches) {
+            const found = compiled.isMatch(&cache, text) catch return self.propagate("RegexError", "regular expression input is too large", span);
+            return .{ .boolean = found };
+        }
+        const groups = try self.heap.alloc(?regex.Span, compiled.captureCount());
+        defer self.heap.free(groups);
+        const found = compiled.captures(&cache, text, groups) catch return self.propagate("RegexError", "regular expression input is too large", span);
+        const list = try self.newList(&.{}, if (found) groups.len else 0);
+        errdefer self.release(.{ .list = list });
+        if (found) for (groups) |group| {
+            const bytes = if (group) |range| text[range.start..range.end] else "";
+            const value = try self.ownStr(try self.heap.dupe(u8, bytes));
+            list.items.appendAssumeCapacity(value);
+        };
+        return .{ .list = list };
+    }
+
     fn parseJsonLines(self: *Machine, input: []const u8, span: u32) (Error || error{Failed})!Slot {
         var lines = json_codec.Lines.init(self.heap, input, .{});
         const list = try self.newList(&.{}, 0);
@@ -2577,13 +2606,19 @@ const Machine = struct {
         for (0..count) |i| target.items.appendAssumeCapacity(share(other.items.items[i]));
     }
 
+    fn scriptArgumentItem(self: *const Machine) ir.Type {
+        const types = ir.types.View{ .descs = self.p.types };
+        return types.item(self.p.global_types[0]);
+    }
+
     fn argsList(self: *Machine) Error!Slot {
         const l = try self.heap.create(ListObj);
         errdefer self.heap.destroy(l);
         l.* = .{ .refs = 1, .items = try .initCapacity(self.heap, self.host.args.len) };
+        const item = self.scriptArgumentItem();
         for (self.host.args) |arg| {
             const text: Str = .{ .bytes = arg, .obj = null };
-            l.items.appendAssumeCapacity(if ((ir.types.View{ .descs = self.p.types }).item(self.p.global_types[0]) == .bytes) .{ .bytes = text } else .{ .str = text });
+            l.items.appendAssumeCapacity(if (item == .bytes) .{ .bytes = text } else .{ .str = text });
         }
         return .{ .list = l };
     }
@@ -4769,7 +4804,10 @@ const Machine = struct {
                         else => .{ .str = text },
                     });
                 },
-                .regex_matches => s[inst.a] = .{ .boolean = try @import("regex_literal.zig").matches(self.heap, s[inst.b].regex.bytes, s[inst.c].str.bytes) },
+                .regex_matches, .regex_captures => {
+                    const result = try self.regexSearch(if (inst.op == .regex_matches) .matches else .captures, s[inst.b].regex.bytes, s[inst.c].str.bytes, inst.span);
+                    self.store(&s[inst.a], result);
+                },
                 .const_unit => self.store(&s[inst.a], .unit),
                 .const_function_ref => self.store(&s[inst.a], .function_ref),
                 .const_pure_handle, .const_closed_callable => self.store(&s[inst.a], .{ .pure_handle = inst.b }),
@@ -4948,6 +4986,22 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .list = list });
                 },
                 .float_atan2 => s[inst.a] = .{ .float = std.math.atan2(s[inst.b].float, s[inst.c].float) },
+                .int_bitset => {
+                    const value = s[inst.b].int;
+                    const mask = s[inst.c].int;
+                    // The pinned XSH pure-function route uses signed bitwise operations.
+                    if (f.kind != .pure and (value < 0 or mask < 0)) return self.fail(.{ .runtime_error = .{
+                        .kind = "integer-bitset",
+                        .message = "bitset methods require non-negative Int operands",
+                        .span = inst.span,
+                    } });
+                    const operation: ir.IntBitset = @enumFromInt(inst.d);
+                    self.store(&s[inst.a], .{ .int = switch (operation) {
+                        .bit_and => value & mask,
+                        .bit_or => value | mask,
+                        .clear_bits => value & ~mask,
+                    } });
+                },
                 .float_format_number => {
                     const args = self.operands(inst.c);
                     const precision: i64 = if (args[1] == ir.none) 6 else s[args[1]].int;
@@ -5290,6 +5344,21 @@ const Machine = struct {
                         break :text if (inst.op == .path_read_text) owned else .{ .bytes = owned.str };
                     };
                     self.store(&s[inst.a], if (wraps) try self.successValue(value) else value);
+                },
+                .path_resolve => {
+                    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+                    const size = std.Io.Dir.cwd().realPathFile(self.host.io, s[inst.b].path.bytes, &buffer) catch |err| {
+                        if (err == error.Canceled) return error.Canceled;
+                        var scratch = std.heap.ArenaAllocator.init(self.heap);
+                        defer scratch.deinit();
+                        const detail = try fileErrorDetail(scratch.allocator(), err);
+                        const failure = try self.failureValue(detail.message, "path-resolve", inst.span);
+                        failure.result_fail.errno = detail.errno;
+                        self.store(&s[inst.a], failure);
+                        continue;
+                    };
+                    const path = try self.ownPath(try self.heap.dupe(u8, buffer[0..size]));
+                    self.store(&s[inst.a], try self.successValue(path));
                 },
                 .path_stream => self.store(&s[inst.a], try self.openFileLinesResult(s[inst.b].path.bytes, inst.c != 0, inst.span)),
                 .path_touch_from => {
@@ -5887,6 +5956,14 @@ const Machine = struct {
                     self.store(&s[inst.a], share(.{ .module_callable = .{ .child = child, .ty = ty, .export_index = export_index } }));
                 },
                 .module_call => {
+                    // The pinned XSH bridge checks the caller's captured script arguments,
+                    // not the converted rest arguments passed to `main`. An empty list fits
+                    // either element type; nonempty host arguments do not fit List[Bytes].
+                    if (self.scriptArgumentItem() == .bytes and self.host.args.len != 0) return self.fail(.{ .runtime_error = .{
+                        .kind = "type-error",
+                        .message = "script arguments do not match their checked type",
+                        .span = inst.span,
+                    } });
                     const args = self.operands(inst.c);
                     const contract = self.p.module_contracts[args[0]];
                     const method = contract.methods[args[1]];

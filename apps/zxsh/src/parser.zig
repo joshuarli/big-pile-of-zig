@@ -4156,7 +4156,7 @@ const Parser = struct {
                 }
                 if (std.mem.startsWith(u8, literal, "rx\"") and !std.mem.startsWith(u8, literal, "rx\"\"\"")) {
                     const pattern = literal[3 .. literal.len - 1];
-                    switch (@import("regex_literal.zig").validate(pattern)) {
+                    switch (try @import("regex_literal.zig").validate(self.arena, pattern)) {
                         .valid => {},
                         .unsupported => return self.unsupported(t.span, "this regex pattern"),
                         .unclosed_class => return self.fail("check.regex-literal", "invalid regex literal: found unclosed character class", t.span, "invalid regular expression"),

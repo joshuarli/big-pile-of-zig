@@ -2,8 +2,11 @@
 
 ## Status
 
-Z2 (language and ownership) is active. The latest verified code revision on `main`, `c4d581c8`, specializes named and implicit Result fallback handlers and adds the unchanged wrapper-handler ID without losing any. Check, lint, the app suite, fresh and relocated Z0, and parity passed. All 2694 selected pairs matched; the sweep found no divergent or invalid results. The frontier fell from 5086 to 5084 gaps. BPOZ-125, BPOZ-159, BPOZ-161 and BPOZ-164 are closed. XSH stays at `389b6ab57`, the foundation oracle at `88c37ad65`.
-Z2 matches 854/856 IDs and 128/130 files. Next: the remaining `full-inference-callables.xsh` wrapper case. Its embedded program passes on the pin; `captured_name(value) { try { value?.name } }` is refused in `checkGuardedSelection`. The other unmatched ID is in `typing-imported-pure.xsh`.
+Z2 (language and ownership) is active. The compatibility target is being updated from `389b6ab57` to `2c92eebef`, the upstream default-branch tip at the time of the update. The foundation oracle stays at `88c37ad65`; all 156 foundation cases reproduced at the new target. The regenerated macOS receipt records all 15,877 IDs, including 14 reference failures outside the closing set. The full parity gate and ratchet verification are still pending.
+
+At the previous pin, `c4d581c8` matched 854/856 Z2 IDs and 128/130 closing-set files. Both unmatched tests still pass on Rust XSH `2c92eebef` and remain unsupported in zxsh: the wrapper case in `full-inference-callables.xsh`, where `captured_name(value) { try { value?.name } }` is refused in `checkGuardedSelection`, and the required-field import case in `typing-imported-pure.xsh`. The first paired run at the new target matched 840 of the 867 IDs and 123 of the 130 fixed files. Rust passed all 867 IDs. The default diagnostic repair subsequently matched all 25 unchanged IDs in `default-parameters.xsh`. The paired selection also verified direct indexed and collected list receivers and generic Result success completions, which no longer reproduce old Rust refusals (`61b65ec79`, `535e454ed`).
+
+After the regex capture change, the paired selection matched 2,696 cases, including all focused regex comparisons. All 13 unchanged IDs in `stdlib/text.xsh` match. With `Path.resolve()`, the closing-set probe matched 862 of 867 IDs across 125 of 130 files, without a ratchet loss. Seven of eight unchanged IDs in `full-inference-ground-captures.xsh` match. The remaining test expects status 3 when a script declares byte arguments and calls a checked dynamic module with nonempty script arguments; zxsh returns status 0. The subsequent Int bitset and closed callable-list changes match all four unchanged IDs in `full-inference-callable-lists.xsh` in a focused run. An untyped fixed entry parameter next to rest arguments in `main-callable-path.xsh` remains unsupported. Keep all 130 closing-set files.
 Parked lane branches, each pushed with a `wip(zxsh)` tip whose gate did not pass or did not finish; their earlier commits are already on `main` by cherry-pick:
 - `campaign/z2-imported` `640fd179`, `365b0648`: optional spread fields, record-valued `if` branches, `require` of Str-backed enums. Not gated. Retry: gate them. `system_report.xsh` then needs `Result[T]`-to-`Result[T?]` widening, `json.decode/set/remove` and 3-argument `json.get`, and `var x = null` inference. `sys_source.xsh` needs `FsRoot` reads, `Bytes.utf8()` and `Bytes.base64()`, and `.Observed` inference; this is the largest remaining Z2 piece.
 - `campaign/z2-tooling` `6f7d7a6d`: BPOZ-165 (filesystem failures under `?` return `Err`). Parity exited 1, cause not investigated. Retry: rerun parity and fix or record it.
@@ -37,7 +40,7 @@ Two XSH pins, moved only by the owner:
 | Pin | Revision | Governs |
 | --- | --- | --- |
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
-| `zxsh` compatibility target | `389b6ab570f1ac8dd39645d4c909af0413895908` | The Rust implementation, standard library, commands and tests being ported |
+| `zxsh` compatibility target | `2c92eebef38921a7177569b86d12e3c5a4bd7936` (verification pending) | The Rust implementation, standard library, commands and tests being ported |
 
 The initial target was XSH `95e01dd7`, 108 commits past the foundation oracle with a
 SQLite module, plus 11 commits that made its own suite pass on macOS (Z0, at

@@ -4,8 +4,8 @@ A Zig implementation of XSH (`laputa-systems/xsh`), ported against the
 compatibility target in `compat/pins.json`. The campaign, its milestones and
 its completion claims are in `docs/roadmap.md`.
 
-`zxsh` is an application. It depends on public BPOZ libraries (`process`,
-`sqlite`, `text`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
+`zxsh` is an application. It depends on public BPOZ libraries (`json`,
+`process`, `regex`, `sqlite`, `text`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
 verification, evaluation, values and XSH diagnostics.
 
 ## Commands
@@ -32,6 +32,11 @@ A test blocked in an OS operation has six seconds to finish cancellation. If it 
 
 `--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht check FILE...` checks files without running them. Discovery
 through `xsht-config.ini` and xsht's other options are not implemented.
+
+`Regex.captures` returns the full match followed by its capture groups, with
+empty strings for unmatched groups and an empty list for no match. Capture
+patterns use `libs/regex`. Some Unicode scalar patterns, such as `^.$`, are
+available only to `Regex.matches`; inline flags remain unsupported.
 
 | Exit status | Meaning |
 | --- | --- |

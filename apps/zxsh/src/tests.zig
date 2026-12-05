@@ -1462,6 +1462,26 @@ test "the verifier rejects uppercase on a non-string slot" {
     try expectRejected(arena, m.program(), "bad string uppercase");
 }
 
+test "the verifier requires a string-list destination for regex captures" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let groups = rx\"(a)?(b)\".captures(\"b\")\nlet invalid = [1]\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .regex_captures)].a = m.code[m.find(0, .list_new)].a;
+    try expectRejected(arena, m.program(), "bad regex captures");
+}
+
+test "the verifier rejects an unknown Int bitset operation" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let value = 4.bit_or(1)\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .int_bitset)].d = ir.none;
+    try expectRejected(arena, m.program(), "bad bitset operands");
+}
+
 test "the verifier checks split operands and their initialization" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -2106,6 +2126,26 @@ test "cli calls release their records and failures on allocation failure" {
         \\test.error_kind(failed, "cli-parse")
         \\
     , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "regex captures are released on reuse and allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const allocator = state.allocator();
+    const source =
+        \\let re = rx"^(é)?(文)$"
+        \\for text in ["é文", "文", "none"] {
+        \\  let groups = re.captures(text)
+        \\  if text == "none" { assert groups == [] }
+        \\}
+        \\
+    ;
+    const ran = try runCounted(allocator, source, &.{});
+    try testing.expectEqual(0, ran.status);
+    try testing.expectEqual(0, ran.stats.live_bytes);
+    const program = try zxsh.prepare(allocator, "t.xsh", source, .run);
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
@@ -9839,21 +9879,21 @@ test "inferred pure nominal failures join plain completions" {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| try testing.expect(result.diagnostics.len != 0),
     };
-    const generic = "error Failure = Bad\npure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; value }\nprint \"before\"\n";
-    switch (try zxsh.prepare(state.allocator(), "generic.xsh", generic, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code),
-    }
-    const generic_list = "error Failure = Bad\npure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; [value] }\nprint \"before\"\nlet _ = choose(false, 7)\n";
-    switch (try zxsh.prepare(state.allocator(), "generic-list.xsh", generic_list, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code),
-    }
-    const generic_field = "error Failure = Bad\npure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; value.x }\nprint \"before\"\nlet _ = choose(false, {x: 7})\n";
-    switch (try zxsh.prepare(state.allocator(), "generic-field.xsh", generic_field, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code),
-    }
+    const generic =
+        \\error Failure = Bad
+        \\pure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; value }
+        \\pure choose_list(flag: Bool, value) { return Err(Failure.Bad()) when flag; [value] }
+        \\pure choose_field(flag: Bool, value) { return Err(Failure.Bad()) when flag; value.x }
+        \\assert choose(false, 7) == Ok(7)
+        \\assert choose(true, 7) is Err(_)
+        \\assert choose_list(false, 7) == Ok([7])
+        \\assert choose_list(true, 7) is Err(_)
+        \\assert choose_field(false, {x: 7}) == Ok(7)
+        \\assert choose_field(true, {x: 7}) is Err(_)
+    ;
+    const instantiated = try zxsh.prepare(state.allocator(), "generic.xsh", generic, .run);
+    try testing.expect(instantiated == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ instantiated, 0 });
 }
 
 test "map literal spreads are checked by the verifier" {
