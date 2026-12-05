@@ -18009,8 +18009,7 @@ const Checker = struct {
         const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .result or view.desc(ty) == .typed_result or
             (view.isRecord(ty) and recordBlockMatches(branch.then, view, ty) and
                 (if (branch.otherwise) |other| recordBlockMatches(other, view, ty) else false)) or
-            (branch.pattern == .present and view.desc(subject) == .variable and view.isOptional(ty) and
-                view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
+            (branch.pattern == .present and view.isOptional(ty) and view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
         const matched = blk: {
             try self.pushScope();
             defer self.popScope();
