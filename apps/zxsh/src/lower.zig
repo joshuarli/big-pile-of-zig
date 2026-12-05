@@ -4619,7 +4619,11 @@ const Lowerer = struct {
                         if ((call == .kill or call == .kill_group) and count == 2) given |= ir.process_signal_given;
                     }
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .process_call, .a = dst, .b = try self.list(operands[0..count]), .c = @intFromEnum(call), .d = given, .span = try self.span(e.span) });
+                    const call_span = switch (call) {
+                        .kill, .kill_group, .wait_timeout => try self.spanPair(e.span, self.throughTerminator(self.statement_span orelse e.span)),
+                        else => try self.span(e.span),
+                    };
+                    try self.emit(.{ .op = .process_call, .a = dst, .b = try self.list(operands[0..count]), .c = @intFromEnum(call), .d = given, .span = call_span });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .process_run) {

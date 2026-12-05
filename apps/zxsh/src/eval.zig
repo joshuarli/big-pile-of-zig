@@ -3250,15 +3250,7 @@ const Machine = struct {
         if (self.hook_frame == self.frames.items.len) {
             self.swapHookCaptures(self.running_hook);
             self.hook_frame = null;
-            var cursor = self.live_handles.first;
-            while (cursor) |node| : (cursor = node.next) {
-                const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
-                Relay.relay(&handle.relay, handle.child.?.status);
-            }
-            while (self.live_handles.first) |node| {
-                const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
-                self.stopHandle(handle, handle.relay.signal, cancel_grace_ms);
-            }
+            self.stopLiveHandles();
             self.closeLiveProcessLines();
         }
         const frame = self.frames.pop().?;
@@ -7259,6 +7251,24 @@ const Machine = struct {
         return value == .result_fail and std.mem.eql(u8, value.result_fail.kindName(), "canceled");
     }
 
+    fn shutdownSpan(self: *const Machine) u32 {
+        var frames = std.mem.reverseIterator(self.frames.items);
+        while (frames.next()) |frame| {
+            const code = self.p.functions[frame.func].code;
+            var instructions = std.mem.reverseIterator(self.p.code[code.start..][0..frame.pc]);
+            while (instructions.next()) |inst| {
+                if (inst.span == ir.none) continue;
+                if (inst.op == .process_call) switch (@as(ir.ProcessCall, @enumFromInt(inst.c))) {
+                    .kill, .kill_group, .wait_timeout => return inst.span + 1,
+                    else => {},
+                };
+                return inst.span;
+            }
+            if (frame.call_span != ir.none) return frame.call_span;
+        }
+        return 0;
+    }
+
     fn step(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         const event = try self.runInstructions();
         if (event != .returned or self.hook_frame != self.frames.items.len) return event;
@@ -7282,6 +7292,7 @@ const Machine = struct {
             const requested = self.shutdownRequested();
             const propagating_interrupted_plan = requested and self.propagatingInterruptedPlan();
             if (requested and !propagating_interrupted_plan) {
+                try self.checkWithin();
                 const pending = self.pendingHook();
                 self.shutdown_handled = true;
                 if (pending) |signal| {
@@ -7293,7 +7304,13 @@ const Machine = struct {
                     self.hook_frame = self.frames.items.len;
                     continue;
                 }
-                return .{ .exit = .{ .status = 3, .span = self.frames.items[self.frames.items.len - 1].call_span } };
+                const span = self.shutdownSpan();
+                if (self.live_handles.first != null or self.live_process_lines.first != null) {
+                    self.stopLiveHandles();
+                    self.closeLiveProcessLines();
+                    return self.fail(try self.signalFailure(shutdown.primary.load(.acquire), span));
+                }
+                return .{ .exit = .{ .status = 3, .span = span } };
             }
             if (self.hook_frame != null) {
                 self.forwardOverdueHook();
@@ -10050,6 +10067,18 @@ const Machine = struct {
         child.deinit(io);
     }
 
+    fn stopLiveHandles(self: *Machine) void {
+        var cursor = self.live_handles.first;
+        while (cursor) |node| : (cursor = node.next) {
+            const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+            Relay.relay(&handle.relay, handle.child.?.status);
+        }
+        while (self.live_handles.first) |node| {
+            const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+            self.stopHandle(handle, handle.relay.signal, cancel_grace_ms);
+        }
+    }
+
     fn signalArgument(self: *Machine, s: []const Slot, slot: u32, span: u32) Error!union(enum) { signal: host_process.Signal, failure: Slot } {
         const parsed = host_process.parseSignal(s[slot].str.bytes) catch |err| return .{ .failure = try self.failureValue(host_process.signalMessage(err), "invalid-signal", span) };
         return .{ .signal = parsed };
@@ -10140,8 +10169,6 @@ const Machine = struct {
                             self.store(&s[inst.a], try self.failureValue("process handle is no longer live", "unknown", inst.span));
                             return;
                         };
-                        if (self.pendingHook() != null) return;
-                        if (!self.shutdown_handled) Relay.relay(&handle.relay, child.status);
                         const term = child.tryWait() orelse {
                             if (deadlineReached(io, handle.deadline)) child.status.sendGroupKill();
                             continue;
@@ -11158,7 +11185,10 @@ const Machine = struct {
             self.interrupted_stream = cursor.origin;
             return error.ShutdownPending;
         }
-        if (self.hook_frame != null) self.forwardOverdueHook();
+        if (self.hook_frame != null) {
+            self.forwardOverdueHook();
+            if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) return error.ShutdownPending;
+        }
         const lines = cursor.source.process_lines;
         if (!self.shutdown_handled) Relay.relay(&lines.relay, lines.child.?.status);
         return @intCast(@min(10, @divTrunc(remaining + std.time.ns_per_ms - 1, std.time.ns_per_ms)));
