@@ -926,6 +926,7 @@ const ResultFailure = struct {
     recovered_variant: ?ErrorVariantIdentity = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
     cli_stop: ?CliExit = null,
+    plan_shutdown: bool = false,
     refs: u32 = 0,
     cleanup_rendered: ?[]const u8 = null,
     owned_module_path: ?Str = null,
@@ -2292,6 +2293,7 @@ const Machine = struct {
         const path = if (prior.owned_module_path) |value| share(.{ .str = value }).str else null;
         const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
         failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .refs = 1 };
+        failure.plan_shutdown = prior.plan_shutdown;
         return failure;
     }
 
@@ -7235,20 +7237,23 @@ const Machine = struct {
     }
 
     fn propagatingInterruptedPlan(self: *Machine) bool {
+        for (self.unwinds.items) |job| {
+            if (job.mode == .returned) {
+                const value = job.mode.returned;
+                if (value == .result_fail and value.result_fail.plan_shutdown) return true;
+            }
+        }
         const frame = self.frames.items[self.frames.items.len - 1];
         const code = self.p.functions[frame.func].code;
-        if (frame.pc == 0 or frame.pc >= code.len) return false;
-        const prior = self.p.code[code.start + frame.pc - 1];
-        if (prior.op != .process_run) return false;
+        if (frame.pc >= code.len) return false;
         const next = self.p.code[code.start + frame.pc];
         const operand = switch (next.op) {
             .result_propagate => next.a,
             .result_unwrap, .result_value => next.b,
             else => return false,
         };
-        if (operand != prior.a) return false;
         const value = self.slotsOf(frame)[operand];
-        return value == .result_fail and std.mem.eql(u8, value.result_fail.kindName(), "canceled");
+        return value == .result_fail and value.result_fail.plan_shutdown;
     }
 
     fn shutdownSpan(self: *const Machine) u32 {
@@ -7289,9 +7294,7 @@ const Machine = struct {
 
     fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
-            const requested = self.shutdownRequested();
-            const propagating_interrupted_plan = requested and self.propagatingInterruptedPlan();
-            if (requested and !propagating_interrupted_plan) {
+            if (self.shutdownRequested() and !self.propagatingInterruptedPlan()) {
                 try self.checkWithin();
                 const pending = self.pendingHook();
                 self.shutdown_handled = true;
@@ -8579,7 +8582,7 @@ const Machine = struct {
                             self.parallel_worker.?.propagated = true;
                         }
                         if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
-                        if (propagating_interrupted_plan) self.shutdown_handled = true;
+                        if (prior.plan_shutdown) self.shutdown_handled = true;
                         return self.fail(.{ .result_failure = failure });
                     } else if (inst.op == .result_unwrap or inst.op == .result_value) {
                         self.store(&s[inst.a], share(result.result_ok.?.value));
@@ -10404,6 +10407,7 @@ const Machine = struct {
             const message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{relay.signal});
             const canceled = try self.failureValue(message, "canceled", inst.span);
             canceled.result_fail.origin = null;
+            canceled.result_fail.plan_shutdown = true;
             self.store(&s[inst.a], canceled);
             return;
         }
