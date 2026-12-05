@@ -3184,3 +3184,4 @@ local/bpoz171-within-status-explicit-timeout	local:cases/bpoz171/within-status-e
 local/bpoz206-escaped-triple-quote	local:cases/bpoz206/escaped-triple-quote.xsh	[]
 local/bpoz206-required-path-label	local:cases/bpoz206/required-path-label.xsh	[]
 local/bpoz206-try-error-only	local:cases/bpoz206/try-error-only.xsh	[]
+local/bpoz206-mixed-command-argv	local:cases/bpoz206/mixed-command-argv.xsh	[]

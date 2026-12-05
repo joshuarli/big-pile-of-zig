@@ -15216,8 +15216,11 @@ const Checker = struct {
             if (ty != .path and ty != .str and ty != .poison) try self.err("check.type-mismatch", "expected Str or Path", target.span, "expected Str or Path");
         }
         if (slots[1]) |argv| {
-            const ty = try self.checkExpr(argv.value);
-            if (ty != .poison and (!self.isList(ty) or (self.itemOf(ty) != .str and self.itemOf(ty) != .path))) return self.unsupportedTypeExpr(e, "these command argv items");
+            const ty = if (argv.value.kind == .list and argv.value.kind.list.len != 0)
+                try self.checkArgvExpr(argv.value, try self.argvListType())
+            else
+                try self.checkExpr(argv.value);
+            if (ty != .poison and !self.facts.table.view().isArgvWordList(ty)) return self.unsupportedTypeExpr(e, "these command argv items");
         }
         if (slots[2]) |cwd| try self.checkArgAsAt(cwd.value, .path, cwd.span);
         if (slots[3]) |environment| {
@@ -15913,11 +15916,19 @@ const Checker = struct {
         return self.scriptOutput();
     }
 
-    fn checkScriptArgv(self: *Checker, arg: *const ast.Expr, span: Span) error{OutOfMemory}!void {
+    fn argvListType(self: *Checker) error{OutOfMemory}!Type {
         const word = try self.facts.table.@"union"(self.arena, &types.argv_word_types);
-        const want = try self.facts.table.list(self.arena, word);
+        return self.facts.table.list(self.arena, word);
+    }
+
+    fn checkArgvExpr(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!Type {
         if (arg.kind == .list) self.list_expected = want;
-        const actual = try self.checkExpr(arg);
+        return self.checkExpr(arg);
+    }
+
+    fn checkScriptArgv(self: *Checker, arg: *const ast.Expr, span: Span) error{OutOfMemory}!void {
+        const want = try self.argvListType();
+        const actual = try self.checkArgvExpr(arg, want);
         if (!self.facts.table.view().isArgvWordList(actual)) try self.mismatch(span, want, actual);
     }
 
