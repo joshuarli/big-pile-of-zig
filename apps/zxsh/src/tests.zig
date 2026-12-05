@@ -4,6 +4,7 @@ const types = @import("types.zig");
 const ir = zxsh.ir;
 const verify = zxsh.verify;
 const process = @import("process");
+const test_heap = @import("test_heap.zig");
 
 const testing = std.testing;
 
@@ -2320,7 +2321,9 @@ test "regex captures are released on reuse and allocation failure" {
     try testing.expectEqual(0, ran.stats.live_bytes);
     const program = try zxsh.prepare(allocator, "t.xsh", source, .run);
     try testing.expect(program == .program);
-    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
+    try testing.checkAllAllocationFailures(heap.allocator(), runUnderAllocator, .{ program, 0 });
 }
 
 test "entry stream captures are refused" {
@@ -5133,6 +5136,10 @@ test "callback loop control reports only the originating diagnostic" {
 /// Prepares and runs `text` with `env` as its whole environment, counting
 /// what the run allocates. The test allocator also fails the test on a leak.
 fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]const u8) !Ran {
+    return runCountedWithHeap(arena, text, env, testing.allocator);
+}
+
+fn runCountedWithHeap(arena: std.mem.Allocator, text: []const u8, env: []const [2][]const u8, heap: std.mem.Allocator) !Ran {
     const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p,
         .rejected => |r| {
@@ -5146,7 +5153,7 @@ fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]cons
     var err: std.Io.Writer.Allocating = .init(arena);
     var stats: zxsh.eval.Stats = .{};
     const status = try zxsh.eval.run(arena, .{
-        .gpa = testing.allocator,
+        .gpa = heap,
         .io = testing.io,
         .out = &out.writer,
         .err = &err.writer,
@@ -5270,6 +5277,8 @@ test "a failed run releases every value it held" {
 }
 
 test "strings a loop overwrites do not accumulate" {
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -5285,7 +5294,7 @@ test "strings a loop overwrites do not accumulate" {
             \\print $s
             \\
         , .{count});
-        const ran = try runCounted(arena, text, &.{});
+        const ran = try runCountedWithHeap(arena, text, &.{}, heap.allocator());
         try testing.expectEqual(@as(u8, 0), ran.status);
         peak.* = ran.stats.peak_live_bytes;
     }
@@ -5295,6 +5304,8 @@ test "strings a loop overwrites do not accumulate" {
 }
 
 test "discarded failures do not accumulate" {
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -5311,7 +5322,7 @@ test "discarded failures do not accumulate" {
             \\}}
             \\
         , .{count});
-        const ran = try runCounted(arena, text, &.{});
+        const ran = try runCountedWithHeap(arena, text, &.{}, heap.allocator());
         try testing.expectEqual(@as(u8, 0), ran.status);
         try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
         peak.* = ran.stats.peak_live_bytes;
@@ -6165,6 +6176,8 @@ test "capturing a typed failure acquires its payload after fallible formatting" 
 }
 
 test "discarded typed errors release their payloads during a loop" {
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -6186,7 +6199,7 @@ test "discarded typed errors release their payloads during a loop" {
     ;
     var peaks: [2]u64 = undefined;
     for ([_][]const u8{ "20", "2000" }, &peaks) |count, *peak| {
-        const ran = try runCounted(arena, source, &.{.{ "TYPED_ERROR_COUNT", count }});
+        const ran = try runCountedWithHeap(arena, source, &.{.{ "TYPED_ERROR_COUNT", count }}, heap.allocator());
         try testing.expectEqual(@as(u8, 0), ran.status);
         try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
         peak.* = ran.stats.peak_live_bytes;
@@ -6195,6 +6208,8 @@ test "discarded typed errors release their payloads during a loop" {
 }
 
 fn failureLoopStorage(p: zxsh.Prepared, path: []const u8, count: []const u8) !struct { arena: usize, heap: zxsh.eval.Stats } {
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
     var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
     defer runtime.deinit();
     const arena = runtime.allocator();
@@ -6203,7 +6218,7 @@ fn failureLoopStorage(p: zxsh.Prepared, path: []const u8, count: []const u8) !st
     var err: std.Io.Writer.Allocating = .init(arena);
     var stats: zxsh.eval.Stats = .{};
     const status = try zxsh.eval.run(arena, .{
-        .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
+        .gpa = heap.allocator(), .io = testing.io, .out = &out.writer, .err = &err.writer,
         .executable = "zxsh", .args = &.{ path, count }, .env = &env,
         .source = p.program.source, .compile_module = zxsh.prepareModule, .stats = &stats,
     }, p.program.ir);
@@ -6246,6 +6261,8 @@ test "discarded sqlite and module failures stay bounded during execution" {
 }
 
 fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8, count: []const u8) !usize {
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -6253,7 +6270,7 @@ fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8, count: []const
     var out: std.Io.Writer.Allocating = .init(arena);
     var err: std.Io.Writer.Allocating = .init(arena);
     const status = try zxsh.eval.run(arena, .{
-        .gpa = testing.allocator,
+        .gpa = heap.allocator(),
         .io = testing.io,
         .out = &out.writer,
         .err = &err.writer,
@@ -6357,7 +6374,9 @@ test "every allocation failure during a run leaves nothing allocated" {
     ;
     const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", text, .run);
     try testing.expect(p == .program);
-    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
+    try testing.checkAllAllocationFailures(heap.allocator(), runUnderAllocator, .{ p, 0 });
 }
 
 test "allocation failure releases map values and comprehension output" {
