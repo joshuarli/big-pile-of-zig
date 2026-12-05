@@ -314,6 +314,7 @@ pub const Expr = struct {
         string: []const u8,
         env_string: []const u8,
         path: []const u8,
+        glob_literal: []const u8,
         bytes: []const u8,
         null,
         boolean: bool,
@@ -500,6 +501,7 @@ pub const ErrorFieldPattern = struct {
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
+    excess_parameter: ?Span = null,
     parameters: []const Span = &.{},
     comprehension: bool = false,
     excluded_effects: []const Effect = &.{},
@@ -644,6 +646,7 @@ pub const Stmt = struct {
     span: Span,
     kind: Kind,
     spelling: Spelling = .plain,
+    command_head: ?Span = null,
 
     pub const Spelling = enum { plain, postfix_guard };
 

@@ -1,0 +1,3 @@
+print one \
+  # note
+  two
