@@ -6520,14 +6520,15 @@ test "the verifier refuses a malformed type table" {
     }
 }
 
-test "backed enum display refuses until wire formatting is supported" {
+test "enum display requires a wire mapping and prints its text" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
+    const arena = arena_state.allocator();
     const source = "enum State: Str { First = \"wire\" }\nprint $First\n";
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
-    }
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("wire\n", ran.stdout);
+    try expectFirstCode(arena, "enum State { First }\nprint $First\n", "check.display-conversion");
 }
 
 test "the verifier rejects malformed enum wire mappings" {
