@@ -3319,6 +3319,8 @@ local/bpoz171-payload-capture-bytes-entry	local:cases/bpoz171/payload-capture-by
 local/bpoz171-payload-capture-bytes-proc	local:cases/bpoz171/payload-capture-bytes-proc.xsh	[]
 local/bpoz171-status-stdin-missing	local:cases/bpoz171/status-stdin-missing.xsh	[]
 local/bpoz171-within-status-explicit-timeout	local:cases/bpoz171/within-status-explicit-timeout.xsh	[]
+local/bpoz204-path-display	local:cases/bpoz204/path-display.xsh	[]
+local/bpoz204-argv-paths	local:cases/bpoz204/argv-paths.xsh	[]
 local/bpoz200-loop-break	local:cases/bpoz200/loop-break.xsh	[]
 local/bpoz200-loop-break-reachable	local:cases/bpoz200/loop-break-reachable.xsh	[]
 local/bpoz200-loop-other	local:cases/bpoz200/loop-other.xsh	[]

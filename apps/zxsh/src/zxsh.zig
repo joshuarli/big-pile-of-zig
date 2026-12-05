@@ -38,10 +38,14 @@ pub const Prepared = union(enum) {
         diagnostics: []const diag.Diagnostic,
 
         pub fn hasUnsupported(self: @This()) bool {
+            return self.unsupportedReason() != null;
+        }
+
+        fn unsupportedReason(self: @This()) ?[]const u8 {
             for (self.diagnostics) |d| {
-                if (std.mem.eql(u8, d.code, "zxsh.unsupported")) return true;
+                if (std.mem.eql(u8, d.code, "zxsh.unsupported")) return d.message;
             }
-            return false;
+            return null;
         }
     },
 };
@@ -197,8 +201,8 @@ pub fn runScript(options: Options) !u8 {
     switch (prepared) {
         .rejected => |r| {
             if (options.preparation_observation) |file| {
-                if (r.hasUnsupported()) {
-                    try file.writePositionalAll(options.io, "unsupported\n", 0);
+                if (r.unsupportedReason()) |reason| {
+                    try eval.markPreparationRefusal(options.io, file, reason);
                 }
             }
             try diag.renderAll(w, r.source, r.diagnostics);
