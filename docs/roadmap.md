@@ -2,7 +2,18 @@
 
 ## Status
 
-Winding down 2026-12-04 in Z2 (language and ownership). Lanes are committing and stopping; nothing new starts.
+Paused 2026-12-04 in Z2 (language and ownership). Resume prompt: "resume the roadmap". First commands: `git fetch origin`, `todo list --json`, then the full zxsh gate (`./zig build check`, `lint`, `(cd apps/zxsh && ../../zig build test)`, `gate-z0`, `zxsh-parity`) on `main`.
+`main` at `2cdde79b` is not yet verified green. It carries ten commits cherry-picked from the lanes, each gated in its lane, plus the merge fix `d9877220`. The integrated gate passed check, lint, the app suite and gate Z0 without `2cdde79b`. Its parity run lost `guarded-requirements.xsh::guarded_requirement_imports` and differed on `local/env-scope-value-tail`. `d9877220` fixes both, confirmed one by one; the rerun was stopped at winddown. Once the gate passes, record ratchet progress with `--update-baseline` and close BPOZ-159 (`f0bd0f62`) and BPOZ-161 (`58b96e28`). The last fully verified revision is `7d86b32a`. XSH stays at `389b6ab57`, the foundation oracle at `88c37ad65`.
+Expected after the gate: about 850/856 Z2 IDs. Still failing: `typing-higher-order-contracts.xsh` (1) and `guarded-requirements.xsh` (2 callback IDs), `full-inference-callables.xsh` (2 wrapper IDs) and `typing-imported-pure.xsh` (1).
+Parked lane branches, each pushed with a `wip(zxsh)` tip whose gate did not pass or did not finish; their earlier commits are already on `main` by cherry-pick:
+- `campaign/z2-callbacks` `f6617f7f`: callback parameters as data, omitted defaults, closed callables. It makes the 3 callback IDs pass. Check, lint, app suite and gate Z0 passed, and the first parity run lost nothing and gained 3. Retry: rebase it onto `main`, record the baselines, rerun parity to exit 0.
+- `campaign/z2-callables` `2fcde1cf`: BPOZ-164 (value block under a collection annotation). Parity matched 2633 of 2634 pairs; the differing pair is not yet identified. Retry: find that pair. Next for the wrapper IDs: typed-Result `?.` inside `try` and `??` handler blocks on inferred receivers, refused in `checkGuardedSelection` and the `fallback_binding` branch of `check.zig`.
+- `campaign/z2-imported` `640fd179`, `365b0648`: optional spread fields, record-valued `if` branches, `require` of Str-backed enums. Not gated. Retry: gate them. `system_report.xsh` then needs `Result[T]`-to-`Result[T?]` widening, `json.decode/set/remove` and 3-argument `json.get`, and `var x = null` inference. `sys_source.xsh` needs `FsRoot` reads, `Bytes.utf8()` and `Bytes.base64()`, and `.Observed` inference; this is the largest remaining Z2 piece.
+- `campaign/z2-tooling` `6f7d7a6d`: BPOZ-165 (filesystem failures under `?` return `Err`). Parity exited 1, cause not investigated. Retry: rerun parity and fix or record it.
+- `campaign/z2-streams` is fully on `main` by cherry-pick and can be deleted.
+Open Z2 tickets besides the above: BPOZ-126, BPOZ-136, BPOZ-139, BPOZ-158, BPOZ-166, BPOZ-167. For BPOZ-167, mark early-fixed variables in `infer.zig` and refuse at conflict time, instead of rewriting mismatches afterwards.
+Keep `full-inference-membership.xsh` in Z2; the owner authorized its scoped PATH behavior. The four prior file moves to Z3 stand. Upstream XSH defects filed: laputa-systems/xsh#54 and #59-#62 (BPOZ-163); zxsh matches the pin on each. The independent Z2 closure review and the Z3 proposal are due only after the explicit gate passes; only the owner opens Z3.
+The other unmerged local and remote `campaign/*` and `archive/zxsh-dec03-*` branches come from earlier sessions. `dec3-set-inference` (`ce37f763`), `dec3-generic-membership` (`4f11ba8e`) and `dec3-value-blocks-current` (`e5c78aa5`) hold overlapping prototypes; compare before reimplementing. The rest preserve earlier revisions only.
 
 ## Repository and pins
 
