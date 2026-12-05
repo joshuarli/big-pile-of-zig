@@ -393,6 +393,7 @@ pub const FuncInfo = struct {
     inference_root: usize = 0,
     recursive_return: ?Type = null,
     recursive_peers: std.ArrayList(*const ast.Expr) = .empty,
+    component_constraints: std.ArrayList(ComponentConstraint) = .empty,
     recursive_default_member: bool = false,
     recovering_default_cycle: bool = false,
     rejected_default_cycle: bool = false,
@@ -514,6 +515,14 @@ const BinaryRequirement = struct {
     kind: enum { equality, ordering, integer_add, generic_add, recursive_add, subtract, uint_div, membership, grounded_membership },
     left: Type,
     right: Type,
+};
+
+const ComponentConstraint = struct {
+    span: Span,
+    kind: union(enum) {
+        argument: struct { parameter: Type, actual: Type, call: Span },
+        addition: struct { operands: BinaryRequirement, left: Span, right: Span },
+    },
 };
 
 const ReceiverMethod = enum {
@@ -5604,6 +5613,15 @@ const Checker = struct {
     }
 
     fn finishInference(self: *Checker, component: []const u32) error{OutOfMemory}!void {
+        if (component.len > 1 and !try self.solveComponentConstraints(component)) {
+            for (component) |index| {
+                const info = &self.facts.funcs[index];
+                info.ret = .poison;
+                @memset(info.params, .poison);
+                info.signature = .inferred;
+            }
+            return;
+        }
         for (component) |index| {
             const info = &self.facts.funcs[index];
             for (info.pending_recursive_defaults.items) |pending| {
@@ -5689,6 +5707,52 @@ const Checker = struct {
                 });
             }
         }
+    }
+
+    fn solveComponentConstraints(self: *Checker, component: []const u32) error{OutOfMemory}!bool {
+        var constraints: std.ArrayList(ComponentConstraint) = .empty;
+        var first = self.facts.funcs[component[0]].decl;
+        for (component) |index| {
+            const info = &self.facts.funcs[index];
+            try constraints.appendSlice(self.arena, info.component_constraints.items);
+            if (info.decl.span.start < first.span.start) first = info.decl;
+        }
+        std.mem.sort(ComponentConstraint, constraints.items, {}, struct {
+            fn less(_: void, a: ComponentConstraint, b: ComponentConstraint) bool {
+                return a.span.start < b.span.start;
+            }
+        }.less);
+        var pending: std.ArrayList(BinaryRequirement) = .empty;
+        const before = self.diags.items.items.len;
+        for (constraints.items) |constraint| switch (constraint.kind) {
+            .argument => |argument| {
+                try self.unifyTypes(argument.parameter, argument.actual, constraint.span);
+                for (pending.items) |requirement| {
+                    const left = self.solver.resolve(requirement.left);
+                    const right = self.solver.resolve(requirement.right);
+                    if (self.facts.table.isOpen(left) or self.facts.table.isOpen(right)) continue;
+                    if (!try self.checkBinaryRequirement(.{ .kind = .integer_add, .left = left, .right = right }, argument.call)) {
+                        const message = try self.diags.fmt("recursive callable application requirement failed: Add is not defined for {s} and {s}", .{ try self.typeName(left), try self.typeName(right) });
+                        try self.err("check.callable-mismatch", message, first.span.join(first.body.span), message);
+                        return false;
+                    }
+                }
+            },
+            .addition => |addition| {
+                const left = self.solver.resolve(addition.operands.left);
+                const right = self.solver.resolve(addition.operands.right);
+                if (self.facts.table.isOpen(left) or self.facts.table.isOpen(right)) {
+                    try pending.append(self.arena, addition.operands);
+                } else if (left != .int and left != .uint) {
+                    try self.mismatch(addition.left, .int, left);
+                    return false;
+                } else if (right != .int and right != .uint) {
+                    try self.mismatch(addition.right, .int, right);
+                    return false;
+                }
+            },
+        };
+        return self.diags.items.items.len == before;
     }
 
     fn constrainIndexedPathIterations(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
@@ -18219,6 +18283,17 @@ const Checker = struct {
                     else
                         .equality;
                     try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .binary = .{ .kind = kind, .left = lhs, .right = rhs } });
+                    const owner = &self.facts.funcs[function];
+                    if (integer_add and owner.decl.kind == .pure and owner.decl.ret != null and owner.ret == .int and owner.recursive_peers.items.len != 0) {
+                        try owner.component_constraints.append(self.arena, .{
+                            .span = .{ .start = e.span.end, .end = e.span.end },
+                            .kind = .{ .addition = .{
+                                .operands = .{ .kind = .integer_add, .left = lhs, .right = rhs },
+                                .left = unparen(b.lhs).span,
+                                .right = unparen(b.rhs).span,
+                            } },
+                        });
+                    }
                     return if (integer_add) .int else subtraction_result orelse .bool;
                 }
             };
@@ -21659,7 +21734,16 @@ const Checker = struct {
                 continue;
             }
             const open = self.facts.table.isOpen(expected);
-            try self.checkParameterArgAs(arg, expected);
+            const deferred = caller != index and owner.decl.kind == .pure and info.decl.ret != null and owner.decl.ret != null and
+                info.ret == .int and owner.ret == .int and self.facts.table.desc(expected) == .variable and
+                (source.kind == .name or source.kind == .string or source.kind == .int);
+            if (deferred) {
+                const actual = try self.checkExpr(arg);
+                try owner.component_constraints.append(self.arena, .{
+                    .span = arg.span,
+                    .kind = .{ .argument = .{ .parameter = expected, .actual = actual, .call = e.span } },
+                });
+            } else try self.checkParameterArgAs(arg, expected);
             if (open and source.kind == .name) {
                 if (self.lookup(source.kind.name)) |binding| {
                     if (binding.ref == .local and binding.ref.local == position) {
