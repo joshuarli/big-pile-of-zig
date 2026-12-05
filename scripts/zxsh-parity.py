@@ -378,21 +378,27 @@ class TargetTree:
 
 
 class LocalTree(TargetTree):
-    """The authored cases under apps/zxsh/parity/, read from disk."""
+    """The authored cases under apps/zxsh/parity/, read from disk. Symbolic
+    links are listed in links.tsv (path, target relative to its directory)
+    because git checkouts cannot hold them on every filesystem."""
 
     def __init__(self):
         root = APP / 'parity'
         self.target = 'local'
-        self.paths = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+        self.links = dict(line.split('\t') for line in (root / 'links.tsv').read_text(encoding='utf-8').splitlines())
+        self.paths = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()} | self.links.keys()
         self.blobs = {}
         self.root = root
 
     def read(self, rel: str) -> bytes | None:
+        if rel in self.links:
+            rel = posixpath.normpath(posixpath.join(posixpath.dirname(rel), self.links[rel]))
         return (self.root / rel).read_bytes() if rel in self.paths else None
 
     def staged(self, rel: str) -> Staged:
-        path = self.root / rel
-        return Link(os.readlink(path)) if path.is_symlink() else path.read_bytes()
+        if rel in self.links:
+            return Link(self.links[rel])
+        return (self.root / rel).read_bytes()
 
 
 def module_path(config: str) -> list[str]:

@@ -91,6 +91,59 @@ fn fixtureRoot(alloc: std.mem.Allocator, root: []const u8, case: []const u8, sub
     return .{ .path = abs, .root = try rootfs.Root.open(abs) };
 }
 
+const Staged = struct {
+    tmp: std.testing.TmpDir,
+    path: []u8,
+    root: rootfs.Root,
+
+    fn deinit(self: *Staged, alloc: std.mem.Allocator) void {
+        self.root.close();
+        alloc.free(self.path);
+        self.tmp.cleanup();
+    }
+};
+
+fn stagedFixture(alloc: std.mem.Allocator, repo: []const u8, case: []const u8, sub: []const u8) !Staged {
+    const case_dir = try std.fs.path.join(alloc, &.{ repo, "tests/xsh-contract/walk", case });
+    defer alloc.free(case_dir);
+    const inputs = try std.fs.path.join(alloc, &.{ case_dir, "inputs", sub });
+    defer alloc.free(inputs);
+    var source = try std.Io.Dir.cwd().openDir(testing.io, inputs, .{ .iterate = true });
+    defer source.close(testing.io);
+
+    var tmp = std.testing.tmpDir(.{});
+    errdefer tmp.cleanup();
+    var walker = try source.walk(alloc);
+    defer walker.deinit();
+    while (try walker.next(testing.io)) |entry| switch (entry.kind) {
+        .directory => try tmp.dir.createDirPath(testing.io, entry.path),
+        .file => try source.copyFile(entry.path, tmp.dir, entry.path, testing.io, .{}),
+        else => return error.UnexpectedFixtureEntry,
+    };
+
+    const links_path = try std.fs.path.join(alloc, &.{ case_dir, "links.tsv" });
+    defer alloc.free(links_path);
+    const links = try std.Io.Dir.cwd().readFileAlloc(testing.io, links_path, alloc, .limited(64 * 1024));
+    defer alloc.free(links);
+    const prefix = try std.fmt.allocPrint(alloc, "{s}/", .{sub});
+    defer alloc.free(prefix);
+    var lines = std.mem.tokenizeScalar(u8, links, '\n');
+    while (lines.next()) |line| {
+        const tab = std.mem.indexOfScalar(u8, line, '\t') orelse return error.MalformedLinks;
+        const link_path = line[0..tab];
+        if (!std.mem.startsWith(u8, link_path, prefix)) continue;
+        try tmp.dir.symLink(testing.io, line[tab + 1 ..], link_path[prefix.len..], .{});
+    }
+
+    const rel = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer alloc.free(rel);
+    const abs_z = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, rel, alloc);
+    defer alloc.free(abs_z);
+    const abs = try alloc.dupe(u8, abs_z);
+    errdefer alloc.free(abs);
+    return .{ .tmp = tmp, .path = abs, .root = try rootfs.Root.open(abs) };
+}
+
 fn walkNames(alloc: std.mem.Allocator, handle: rootfs.Root, label: []const u8, options: walk.xsh.Options) ![][]const u8 {
     var iterator = try walk.xsh.Walker.init(alloc, testing.io, handle, label, options);
     defer iterator.deinit(alloc, testing.io);
@@ -156,9 +209,8 @@ fn renderCase(alloc: std.mem.Allocator, name: []const u8) ![]u8 {
         try writer.writeAll("glob ");
         try renderGlob(alloc, writer, fixture.root, "*.txt", false);
     } else if (std.mem.eql(u8, name, "glob-components")) {
-        var fixture = try fixtureRoot(alloc, root, name, "glob");
-        defer fixture.root.close();
-        defer alloc.free(fixture.path);
+        var fixture = try stagedFixture(alloc, root, name, "glob");
+        defer fixture.deinit(alloc);
         for ([_][]const u8{ "*.txt", ".*.txt", "[ab].txt", "?.md", "src/*", "*/lib.txt", "**/*.txt", "nope*" }) |pattern| {
             try writer.writeAll(pattern);
             try writer.writeByte(' ');
