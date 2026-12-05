@@ -159,9 +159,19 @@ pub const preparation_observation_prefix = "zxsh-test-preparation-v1\n";
 pub const preparation_observation_env_limit = 65535;
 
 const refusal_marker = "unsupported\n";
+const brief_preparation_prefix = "zxsh-test-preparation-b1\n";
+
+pub const PreparationHeader = struct {
+    size: usize,
+    brief: bool,
+
+    fn prefix(brief: bool) *const [preparation_observation_prefix.len]u8 {
+        return if (brief) brief_preparation_prefix else preparation_observation_prefix;
+    }
+};
 
 /// Observation descriptors remain identifiable after a launcher replaces its environment.
-pub fn preparationFileSize(io: std.Io, file: std.Io.File) ?usize {
+pub fn readPreparationHeader(io: std.Io, file: std.Io.File) ?PreparationHeader {
     if (file.handle < 3) return null;
     const flags = std.c.fcntl(file.handle, std.c.F.GETFL);
     if (flags < 0) return null;
@@ -172,8 +182,10 @@ pub fn preparationFileSize(io: std.Io, file: std.Io.File) ?usize {
         info.size > preparation_observation_prefix.len + 1 + preparation_observation_env_limit) return null;
     var header: [preparation_observation_prefix.len]u8 = undefined;
     const count = file.readPositionalAll(io, &header, 0) catch return null;
-    if (count != header.len or !std.mem.eql(u8, &header, preparation_observation_prefix)) return null;
-    return @intCast(info.size);
+    if (count != header.len) return null;
+    const brief = std.mem.eql(u8, &header, brief_preparation_prefix);
+    if (!brief and !std.mem.eql(u8, &header, preparation_observation_prefix)) return null;
+    return .{ .size = @intCast(info.size), .brief = brief };
 }
 
 pub fn markPreparationRefusal(io: std.Io, file: std.Io.File, reason: []const u8) !void {
@@ -4409,9 +4421,9 @@ const Machine = struct {
             const file = self.host.preparation_observation orelse break :observation null;
             const value = observation_value orelse "";
             if (value.len > preparation_observation_env_limit or !try self.isSelfExecutable(scratch, executable)) break :observation null;
-            if (preparationFileSize(self.host.io, file) == null) break :observation null;
+            const header = readPreparationHeader(self.host.io, file) orelse break :observation null;
             const saved = try std.mem.concat(scratch, u8, &.{
-                preparation_observation_prefix,
+                PreparationHeader.prefix(header.brief),
                 if (observation_value != null) "1" else "0",
                 value,
             });
@@ -4497,8 +4509,12 @@ const Machine = struct {
     }
 
     fn isSelfExecutable(self: *const Machine, scratch: std.mem.Allocator, path: [:0]const u8) Error!bool {
-        if (std.mem.eql(u8, self.host.executable, path)) return true;
-        const own_path = try scratch.dupeSentinel(u8, self.host.executable, 0);
+        return sameExecutable(scratch, self.host.executable, path);
+    }
+
+    fn sameExecutable(scratch: std.mem.Allocator, reference: []const u8, path: [:0]const u8) Error!bool {
+        if (std.mem.eql(u8, reference, path)) return true;
+        const own_path = try scratch.dupeSentinel(u8, reference, 0);
         const own = hostStat(std.c.AT.FDCWD, own_path, true);
         const target = hostStat(std.c.AT.FDCWD, path, true);
         return own == .stat and target == .stat and own.stat.dev == target.stat.dev and own.stat.ino == target.stat.ino;
@@ -9091,6 +9107,7 @@ const Machine = struct {
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
                 .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
+                .time_millis => s[inst.a] = .{ .duration = @intCast(@max(0, s[inst.b].int)) },
                 .retry_sleep => try self.sleepDuration(s[inst.a].duration, inst.span),
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
@@ -9539,11 +9556,6 @@ const Machine = struct {
             }
             try environment.put(field.name, text);
         };
-        const observation = if (self.host.scripts) |host|
-            if (std.mem.eql(u8, target, host.xsh_bin) and argv.items.len >= 2) try self.runObservation(&environment, inst.span) else null
-        else
-            null;
-        defer if (observation) |file| file.close(self.host.io);
         var input: ?std.Io.File = null;
         defer if (input) |file| file.close(self.host.io);
         if (values[4] == .path) input = try self.openCommandPlanFile(s, inst, values[4].path.bytes, .{ .ACCMODE = .RDONLY }) orelse return;
@@ -9563,6 +9575,16 @@ const Machine = struct {
         const explicit_cwd = if (values[2] == .path) try self.scopedPath(values[2].path.bytes) else null;
         defer if (explicit_cwd) |path| path.deinit(self.heap);
         const cwd = if (explicit_cwd) |path| path.bytes else self.childCwd();
+        const observation = observe: {
+            const host = self.host.scripts orelse break :observe null;
+            if (host.records == null or argv.items.len < 2) break :observe null;
+            var scratch = std.heap.ArenaAllocator.init(self.heap);
+            defer scratch.deinit();
+            const resolved = try resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
+            if (resolved != .path or !try sameExecutable(scratch.allocator(), host.xsh_bin, resolved.path)) break :observe null;
+            break :observe try self.runObservation(&environment, inst.span);
+        };
+        defer if (observation) |file| file.close(self.host.io);
         const clock = if (self.host.scripts) |host| host.clock else null;
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
@@ -10256,7 +10278,7 @@ const Machine = struct {
         const flags = std.c.fcntl(file.handle, std.c.F.GETFL);
         const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
         if (file.handle < 3 or flags < 0 or std.c.fcntl(file.handle, std.c.F.SETFL, flags | nonblocking) < 0) return self.propagate("test-observation", "failed to configure preparation observation", span);
-        file.writeStreamingAll(self.host.io, preparation_observation_prefix) catch return self.propagate("test-observation", "failed to write preparation observation", span);
+        file.writeStreamingAll(self.host.io, PreparationHeader.prefix(host.stop_on_refusal)) catch return self.propagate("test-observation", "failed to write preparation observation", span);
         if (original) |value| {
             file.writeStreamingAll(self.host.io, "1") catch return self.propagate("test-observation", "failed to write preparation observation", span);
             file.writeStreamingAll(self.host.io, value) catch return self.propagate("test-observation", "failed to write preparation observation", span);

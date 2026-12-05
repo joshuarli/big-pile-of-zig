@@ -268,6 +268,7 @@ pub const Builtin = enum {
     path_construct,
     env_int,
     time_now,
+    time_millis,
     time_sleep,
     io_stdin_bytes,
     random_bytes,
@@ -952,6 +953,7 @@ pub const Facts = struct {
     scalar_match_variants: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, u32) = .empty,
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_dynamic_enums: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
+    scalar_type_patterns: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
     module_keys: std.AutoHashMapUnmanaged(u32, []const []const u8) = .empty,
     constructor_arms: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ConstructorPayload) = .empty,
     scalar_nonerror_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, void) = .empty,
@@ -8279,6 +8281,12 @@ const Checker = struct {
                 return self.unsupportedTypeExpr(expression, "an unreachable match arm");
             try self.pushScope();
             defer self.popScope();
+            if (arm.type_pattern) |pattern| {
+                const ty = try self.resolveType(pattern);
+                if (ty == .poison) return .poison;
+                if (constructed != null or subject != .any or !ty.isScalar()) return self.unsupportedTypeExpr(expression, "this match type pattern");
+                try self.facts.scalar_type_patterns.put(self.arena, arm, ty);
+            }
             if (arm.constructor) |constructor| {
                 var payload = if (constructor.side == .ok) constructed.?.ok else constructed.?.err;
                 if (!try self.checkConstructorArm(arm, &payload)) return .poison;
@@ -8346,6 +8354,11 @@ const Checker = struct {
             };
             var enum_variant: ?u32 = null;
             if (arm.constructor == null) if (arm.binding) |binding| named: {
+                if (self.facts.scalar_type_patterns.get(arm)) |ty| {
+                    const ref = try self.declare(binding.name, ty, false, binding.span);
+                    try self.facts.scalar_match_bindings.put(self.arena, arm, ref);
+                    break :named;
+                }
                 if (subject == .any and binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) {
                     const family = (try self.enumVariantFamily(binding.name, binding.span)) orelse return self.unsupportedTypeExpr(expression, "this dynamic named pattern");
                     const enumeration = self.facts.table.desc(family).enumeration;
@@ -8384,7 +8397,7 @@ const Checker = struct {
                 const ref = try self.declare(alias.name, subject, false, alias.span);
                 try self.facts.scalar_match_aliases.put(self.arena, arm, ref);
             }
-            if (arm.guard == null and (arm.wildcard or (arm.pattern == null and enum_variant == null and arm.facet == null))) {
+            if (arm.guard == null and (arm.wildcard or (arm.pattern == null and enum_variant == null and arm.facet == null and arm.type_pattern == null))) {
                 if (arm.constructor) |constructor| {
                     if (constructor.side == .ok) ok_covered = true else err_covered = true;
                 } else has_else = true;
@@ -16041,6 +16054,14 @@ const Checker = struct {
             return self.facts.table.result(self.arena, try self.facts.table.loadedModule(self.arena));
         }
         if (std.mem.eql(u8, module, "cli")) if (cli_schema.Operation.named(m.name)) |operation| return self.checkCliCall(e, operation, m.args, m.named);
+        if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "millis")) {
+            const millis = if (m.args.len == 1 and m.named.len == 0) m.args[0]
+                else if (m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "ms")) m.named[0].value
+                else return self.unsupportedTypeExpr(e, "these arguments to `time.millis`");
+            try self.checkArgAs(millis, .int);
+            self.facts.builtins[e.id] = .time_millis;
+            return .duration;
+        }
         if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "sleep") and m.args.len == 1 and m.named.len == 0) {
             try self.checkArgAs(m.args[0], .duration);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
