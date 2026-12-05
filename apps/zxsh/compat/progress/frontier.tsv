@@ -751,7 +751,7 @@ tests/xsh/generic-proc-bare-returns.xsh	0
 tests/xsh/generic-proc-statement-bodies.xsh	1	`run`
 tests/xsh/generic-record-field-guards.xsh	0
 tests/xsh/grep-tool.xsh	2	`cd` scopes	`run`
-tests/xsh/ground-producer-contracts.xsh	6	test: ERR check.type-mismatch	test: `run`	test: a proc call in a try block	test: an empty list without a declared type	test: interpolation width specs	test: this statement in a try block
+tests/xsh/ground-producer-contracts.xsh	5	test: `run`	test: a proc call in a try block	test: an empty list without a declared type	test: interpolation width specs	test: this statement in a try block
 tests/xsh/guarded-control-proofs.xsh	1	`run`
 tests/xsh/guarded-control.xsh	4	test: `break` or `continue` outside a loop	test: `run`	test: a break value outside a value loop	test: statement modifiers
 tests/xsh/guarded-correspondence.xsh	0

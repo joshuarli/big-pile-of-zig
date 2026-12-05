@@ -6546,7 +6546,7 @@ const Checker = struct {
                     resolved_annotation = wanted;
                     break :blk self.facts.table.view().isRecord(wanted) or self.facts.table.desc(wanted) == .map;
                 } else false;
-                const context_value = pure_context or context_call or result_context or record_spread_context or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
+                const context_value = pure_context or context_call or result_context or record_spread_context or l.value.kind == .if_expr or l.value.kind == .block or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
                 var empty_set = false;
                 var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
@@ -6667,7 +6667,7 @@ const Checker = struct {
                         // A destructured record literal was already checked against
                         // the annotation, which reported its mismatch.
                         const reported_by_literal = l.fields != null and l.value.kind == .record and self.diags.items.items.len != diagnostics_start;
-                        if (!failed_nominal_inference and !reported_by_literal) try self.mismatch(l.value.span, declared, ty);
+                        if (!failed_nominal_inference and !reported_by_literal) try self.mismatch(valueBlockMismatchSpan(l.value), declared, ty);
                     }
                     ty = declared;
                     self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
@@ -10741,7 +10741,9 @@ const Checker = struct {
             },
             .block => |b| {
                 const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
-                return self.blockValue(b, if (completion) .proc_completion else .expression);
+                const collection = if (result_expected) |want| self.facts.table.view().present(want) else null;
+                const context = if (collection) |ty| (if (self.isList(ty) or self.facts.table.desc(ty) == .map or self.facts.table.desc(ty) == .set) result_expected else null) else null;
+                return self.blockValueExpected(b, if (completion) .proc_completion else .expression, context);
             },
             .value_loop => |body| {
                 var loop: ValueLoop = .{};
@@ -18230,7 +18232,7 @@ const Checker = struct {
     }
 
     fn checkArgType(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite) error{OutOfMemory}!Type {
-        return self.checkArgTypeAt(arg, want, site, arg.span);
+        return self.checkArgTypeAt(arg, want, site, valueBlockMismatchSpan(arg));
     }
 
     fn checkArgTypeAt(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite, diagnostic_span: Span) error{OutOfMemory}!Type {
@@ -18339,7 +18341,7 @@ const Checker = struct {
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
-        const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
+        const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or child.kind == .block or
             child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child) or freshListPush(child) or freshMapSet(child);
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
@@ -21911,6 +21913,21 @@ fn sameFieldNames(view: types.View, a: Type, b: Type) bool {
     if (x.len != y.len) return false;
     for (x, y) |f, g| if (!std.mem.eql(u8, f.name, g.name)) return false;
     return true;
+}
+
+// A block with a value gets its type from the tail; a statement-only
+// block has its own Unit type.
+fn valueBlockMismatchSpan(value: *const ast.Expr) Span {
+    var expression = value;
+    while (true) {
+        const unwrapped = unparen(expression);
+        if (unwrapped.kind != .block) return expression.span;
+        const statements = unwrapped.kind.block.stmts;
+        if (statements.len == 0) return unwrapped.span;
+        const tail = statements[statements.len - 1];
+        if (tail.kind != .expr) return unwrapped.span;
+        expression = tail.kind.expr;
+    }
 }
 
 fn unparen(e: *const ast.Expr) *const ast.Expr {
