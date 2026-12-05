@@ -583,8 +583,11 @@ guarded field when the annotation names its payload type. With an `Int` or
 specialization and evaluates the default when the value is absent or a
 `Result` has failed. When the left operand wraps a `Result`, an `Ok(...)`
 fallback takes its error type from that inner `Result`. A present inner
-failure remains a value. Independent operators keep their own input
-requirements. A nullable local binding or fixed typed parameter can accept
+failure remains a value. On an untyped parameter specialized to a `Result`,
+an error fallback block binds the call's failure type through `{ |error| ... }`
+or `.`, and its value must fit the success type. Fallback blocks on compound
+open `Result` types remain unsupported. Independent operators keep their own
+input requirements. A nullable local binding or fixed typed parameter can accept
 a specialized present, optional, or null input while leaving its source
 type available to other uses. A local `var` copied from an inferred argument
 can be replaced with a record literal, integer literal, or another argument.

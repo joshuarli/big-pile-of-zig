@@ -426,6 +426,7 @@ const ProjectionRequirement = struct {
         guarded_result_field: struct { name: []const u8, failure: Type },
         fallback_constructor: Type,
         fallback_value: Type,
+        fallback_handler: Type,
         binary_arithmetic: struct { operation: enum { divide, subtract }, right: Type },
         result_part: enum { success, failure },
         map_lookup: Type,
@@ -16211,12 +16212,16 @@ const Checker = struct {
             try self.pushScope();
             defer self.popScope();
             if (b.op == .fallback and b.rhs.kind == .block) if (b.rhs.kind.block.fallback_binding) |binding| {
-                if (self.facts.table.isOpen(lhs)) {
-                    self.facts.types[b.rhs.id] = .poison;
-                    break :rhs try self.unsupportedTypeExpr(e, "an error fallback block on an inferred value");
-                }
+                const inferred = self.facts.table.isOpen(lhs);
                 const descriptor = self.facts.table.desc(lhs);
-                const failure: ?Type = switch (descriptor) {
+                const failure: ?Type = if (inferred) blk: {
+                    // Check the Result receiver before using its failure in the handler.
+                    if (!proven_fallback and descriptor == .variable) {
+                        if (try self.inferProjection(lhs, b.lhs.span, .{ .result_part = .failure })) |ty| break :blk ty;
+                    }
+                    self.facts.types[b.rhs.id] = .poison;
+                    return self.unsupportedTypeExpr(e, "an error fallback block on an inferred value");
+                } else switch (descriptor) {
                     .result => try self.facts.table.errorValue(self.arena),
                     .typed_result => |result| result.failure,
                     else => null,
@@ -16229,6 +16234,10 @@ const Checker = struct {
                 }
                 const value = try self.blockValue(b.rhs.kind.block, .expression);
                 self.facts.types[b.rhs.id] = value;
+                if (inferred) {
+                    if (value == .poison) return .poison;
+                    return (try self.inferProjection(lhs, e.span, .{ .fallback_handler = value })) orelse .poison;
+                }
                 break :rhs value;
             };
             if (b.op == .@"and") try self.assume(b.lhs, true);
@@ -19552,6 +19561,7 @@ const Checker = struct {
                 .guarded_result_field => |field| if (std.mem.eql(u8, field.name, requirement.selection.guarded_result_field.name) and field.failure == requirement.selection.guarded_result_field.failure) return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
                 .fallback_value => |item| if (requirement.selection.fallback_value == item) return requirement.types.field_type,
+                .fallback_handler => |item| if (requirement.selection.fallback_handler == item) return requirement.types.field_type,
                 .binary_arithmetic => |arithmetic| if (std.meta.eql(arithmetic, requirement.selection.binary_arithmetic)) return requirement.types.field_type,
                 .result_part => |part| if (requirement.selection.result_part == part) return requirement.types.field_type,
                 .map_lookup => |key| if (requirement.selection.map_lookup == key) return requirement.types.field_type,
@@ -19792,9 +19802,14 @@ const Checker = struct {
                 requirement.selection.map_lookup = try self.solver.substitute(requirement.selection.map_lookup, scheme.variables, call.arguments);
             }
             var open_replacement = false;
-            if (requirement.selection == .fallback_value) {
-                requirement.selection.fallback_value = try self.applicationType(requirement.selection.fallback_value, scheme.variables, call.arguments);
-                open_replacement = self.facts.table.isOpen(requirement.selection.fallback_value);
+            // Keep the unspecialized handler result to identify which argument supplied it.
+            const handler_result = if (requirement.selection == .fallback_handler) requirement.selection.fallback_handler else null;
+            switch (requirement.selection) {
+                .fallback_value, .fallback_handler => |*backup| {
+                    backup.* = try self.applicationType(backup.*, scheme.variables, call.arguments);
+                    open_replacement = self.facts.table.isOpen(backup.*);
+                },
+                else => {},
             }
             if (requirement.selection == .binary_arithmetic) {
                 const arithmetic = &requirement.selection.binary_arithmetic;
@@ -19884,6 +19899,7 @@ const Checker = struct {
                         .guarded_result_field => "guarded Result field access with an unbound subject",
                         .fallback_constructor => "a fallback with an unbound subject",
                         .fallback_value => "a fallback with an unbound operand",
+                        .fallback_handler => "an error fallback with an unbound handler result",
                         .binary_arithmetic => "arithmetic with an unbound operand",
                         .result_part => "a Result match with an unbound subject",
                         .map_lookup => "a map lookup with an unbound receiver",
@@ -19960,6 +19976,11 @@ const Checker = struct {
                     }
                     break :blk .{ .application = call.span };
                 },
+                .fallback_handler => if (self.requirementArgumentSpan(handler_result.?, scheme.params, expression, args, named) orelse
+                    self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named)) |at|
+                    .{ .payload_argument = at }
+                else
+                    .{ .application = call.span },
                 .guarded_field, .guarded_result_field => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
                 .collect_source => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
                 .guarded_optional, .fallback_value, .binary_arithmetic, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
@@ -20475,6 +20496,23 @@ const Checker = struct {
             const message = "generic call instantiation failed: wrapper relationship has no complete call evidence";
             try self.err("check.local-inference", message, at, message);
             return false;
+        }
+        if (requirement.selection == .fallback_handler) {
+            const view = self.facts.table.view();
+            const payload = switch (view.desc(receiver)) {
+                .result => |item| item,
+                .typed_result => |result| result.item,
+                else => return false, // The failure projection diagnoses a non-Result first.
+            };
+            const handler = requirement.selection.fallback_handler;
+            if (!view.assignable(handler, payload)) {
+                const prefix = if (site == .payload_argument) "wrapper argument relationship failed: " else "callable application requirement failed: ";
+                const message = try self.diags.fmt("{s}error handler requires {s}, found {s}", .{ prefix, try self.typeName(payload), try self.typeName(handler) });
+                try self.err("check.fallback-block-result", message, at, message);
+                return false;
+            }
+            try self.unifyTypes(expected, payload, at);
+            return true;
         }
         if (requirement.selection == .fallback_value) {
             const view = self.facts.table.view();

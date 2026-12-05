@@ -685,7 +685,7 @@ tests/xsh/full-inference-argument-closure.xsh	0
 tests/xsh/full-inference-bodies.xsh	1	`?` after this block
 tests/xsh/full-inference-callable-lists.xsh	0
 tests/xsh/full-inference-callable-relays.xsh	3	test: a function used as a value	test: a value conditional with no completing branch	test: calling a local value
-tests/xsh/full-inference-callables.xsh	3	test: `??` on an inferred type	test: an error fallback block on an inferred value	test: guarded access on an inferred value
+tests/xsh/full-inference-callables.xsh	1	test: guarded access on an inferred value
 tests/xsh/full-inference-captured-callables.xsh	0
 tests/xsh/full-inference-closed-callbacks.xsh	0
 tests/xsh/full-inference-collect-expressions.xsh	0

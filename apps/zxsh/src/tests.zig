@@ -3935,13 +3935,25 @@ test "nested generic selections keep every branch target" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "an error fallback block on an inferred value is refused, not rejected" {
+test "an inferred error fallback uses the specialized Result failure" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    try expectRefusedSource(state.allocator(),
+    const ran = try runCounted(state.allocator(),
         \\pure handled(value, backup) { value ?? { |error| backup } }
         \\let failure: Result[Int, Str] = Err("failure")
         \\assert handled(failure, 9) == 9
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "an error fallback on a compound open Result is refused, not rejected" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectRefusedSource(state.allocator(),
+        \\pure handled(value) { let inner = Ok(value); inner ?? { |error| value } }
+        \\print handled(9)
         \\
     );
 }
