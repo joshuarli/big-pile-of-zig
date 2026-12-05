@@ -8255,8 +8255,8 @@ test "replacement zxsh reports preparation refusal without exposing its observat
         \\
     ;
     for ([_]struct { child: []const u8, refused: bool }{
-        .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
-        .{ .child = "cd (p\".\") {}\n", .refused = true },
+        .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
+        .{ .child = "atomically {}\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
