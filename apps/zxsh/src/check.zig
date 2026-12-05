@@ -6717,7 +6717,7 @@ const Checker = struct {
                         self.list_expected = if (a.op == .add and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
                     }
                     const kind = unparen(a.value).kind;
-                    if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and self.isList(ty)) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
+                    if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
                 }
                 const saved_accumulator_operand = self.integer_accumulator_operand;
                 defer self.integer_accumulator_operand = saved_accumulator_operand;
@@ -10675,7 +10675,7 @@ const Checker = struct {
                 try self.condition(i.cond, "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or self.facts.table.view().isRecord(ty) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| try self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -11819,7 +11819,10 @@ const Checker = struct {
                 const field = self.facts.table.view().field(want, entry.field.name) orelse break :target null;
                 break :target self.facts.table.desc(want).record[field].ty;
             } else null;
-            const ty = if (target) |want| try self.checkArgType(value, want, .expression) else try self.checkExpr(value);
+            var ty = if (target) |want| try self.checkArgType(value, want, .expression) else try self.checkExpr(value);
+            if (ty != .poison and ty != .unit) if (target) |want| {
+                if (self.facts.table.view().isOptional(want) and self.facts.table.assignable(ty, want)) ty = want;
+            };
             if (ty == .poison) poisoned = true;
             switch (entry) {
                 .field => |field| {
@@ -12205,6 +12208,9 @@ const Checker = struct {
                 const actual = if (self.facts.table.desc(want) == .callable and item.kind != .spread) blk: {
                     break :blk try self.checkExprExpected(item, want);
                 } else if (item.kind == .record and (self.facts.table.view().isRecord(want) or self.facts.table.desc(want) == .map)) blk: {
+                    try self.checkArgAs(item, want);
+                    break :blk self.facts.types[item.id];
+                } else if (item.kind == .record_spread and self.facts.table.view().isRecord(want)) blk: {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
                 } else try self.listItemType(item, want, surrounding);
