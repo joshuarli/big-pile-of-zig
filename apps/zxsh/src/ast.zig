@@ -369,6 +369,8 @@ pub const Expr = struct {
         @"try": *Expr,
         /// `run.bytes WORDS`: the child's stdout.
         run_capture: Command,
+        /// `spawn run WORDS` or `spawn PLAN`: a started child's handle.
+        spawn: Spawn,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
         slice: struct { target: *Expr, start: ?*Expr, end: ?*Expr, access: SelectorAccess },
         record: []const RecordField,
@@ -498,6 +500,11 @@ pub const Word = struct {
 pub const BareWord = enum { other, ident, hyphenated, dotted };
 
 pub const CommandKind = enum { print, eprint, run };
+
+pub const Spawn = union(enum) {
+    command: Command,
+    plan: *Expr,
+};
 
 pub const Command = struct {
     kind: CommandKind,

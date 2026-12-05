@@ -169,7 +169,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .run, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .retry_sleep, .main_arity,
-            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture => return false,
+            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture, .spawn, .process_call => return false,
             else => {},
         };
     }
@@ -1710,11 +1710,48 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 return "bad process environment value";
             };
         },
+        .spawn => {
+            if (pure) return "a pure function spawns a child";
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad spawn result");
+            if (result != .result or result.result != .process_handle or inst.span == ir.none or inst.c > 1) return "bad spawn";
+            const args = operands(p, inst.b) orelse return "spawn operands out of bounds";
+            if (inst.c == 1) {
+                if (args.len != 1 or !s.is(args[0], .command)) return "bad spawn plan";
+            } else {
+                if (args.len == 0) return "spawn has no argv";
+                for (args) |arg| if (!s.is(arg, .str)) return "spawn argument is not Str";
+            }
+        },
+        .process_call => {
+            if (pure) return "a pure function calls a process operation";
+            const args = operands(p, inst.b) orelse return "process operands out of bounds";
+            if (inst.c > @intFromEnum(ir.ProcessCall.list)) return "bad process call";
+            const call: ir.ProcessCall = @enumFromInt(inst.c);
+            if (call == .pid) {
+                if (args.len != 1 or !s.is(args[0], .process_handle) or !s.is(inst.a, .int)) return "bad process handle pid";
+                return null;
+            }
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad process call result");
+            if (result != .result or inst.span == ir.none) return "bad process call result";
+            const signal_given = inst.d != ir.none and inst.d & ir.process_signal_given != 0;
+            const grace_given = inst.d != ir.none and inst.d & ir.process_grace_given != 0;
+            const valid = switch (call) {
+                .pid => unreachable,
+                .cancel => args.len == 1 + @as(usize, @intFromBool(signal_given)) + @intFromBool(grace_given) and s.is(args[0], .process_handle) and
+                    (!signal_given or s.is(args[1], .str)) and (!grace_given or s.is(args[args.len - 1], .duration)) and result.result == .unit,
+                .kill, .kill_group => args.len == 1 + @as(usize, @intFromBool(signal_given)) and s.is(args[0], .int) and (!signal_given or s.is(args[1], .str)) and result.result == .unit,
+                .current_pid => args.len == 0 and result.result == .int,
+                .signal => args.len == 1 and s.is(args[0], .str) and s.table().desc(result.result) == .record,
+                .wait_timeout => args.len == 2 and s.is(args[1], .duration) and s.table().desc(result.result) == .optional,
+                .list => args.len == 0 and s.table().isList(result.result),
+            };
+            if (!valid) return "bad process call operands";
+        },
         .process_run, .process_exit_code => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad process result");
             const item: ir.Type = if (inst.op == .process_run) .process_status else .int;
             const input: ir.Type = if (inst.op == .process_run) .command else .process_status;
-            if ((inst.op == .process_run and pure) or !s.is(inst.b, input) or result != .result or result.result != item or inst.span == ir.none) return "bad process operation";
+            if ((inst.op == .process_run and pure) or !s.is(inst.b, input) or result != .result or result.result != item or inst.span == ir.none or (inst.op == .process_exit_code and inst.c > 1)) return "bad process operation";
         },
         .list_new => {
             if (!s.list(inst.a)) return "list_new into a non-list slot";
@@ -2258,6 +2295,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         .print => operands(p, inst.b).?,
         .run => operands(p, inst.a).?,
         .run_capture => operands(p, inst.b).?,
+        .spawn, .process_call => operands(p, inst.b).?,
         .assert, .assert_capture => blk: {
             const a = p.assertions[inst.b];
             var n: usize = 0;
@@ -2277,7 +2315,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .path_mkdir, .path_write, .path_write_atomic, .run_capture => inst.a,
+        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .spawn, .process_call => inst.a,
         .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,

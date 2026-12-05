@@ -201,6 +201,16 @@ pub const Builtin = enum {
     process_command,
     process_run,
     process_exit_code,
+    process_shell_code,
+    time_sleep,
+    process_handle_pid,
+    process_handle_cancel,
+    process_kill,
+    process_kill_group,
+    process_current_pid,
+    process_signal,
+    process_wait_timeout,
+    process_list,
     bytes_concat,
     set_from,
     set_empty,
@@ -1273,6 +1283,7 @@ const Context = struct {
     sorted_initializer: ?struct { binding: *const ast.Stmt, list: Type } = null,
     completion_pipeline: ?struct { expression: u32, binding: enum { discarded, inferred, annotated } } = null,
     in_defer: bool = false,
+    deferred_action: ?u32 = null,
     in_recovery: bool = false,
     retry_attempt: ?*RetryAttempt = null,
     direct_recovery: ?*const ast.Expr = null,
@@ -1389,6 +1400,7 @@ const Checker = struct {
     return_expression: ?struct { id: u32, expected: Type } = null,
     integer_accumulator_operand: ?u32 = null,
     empty_map_types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    command_spawned: bool = false,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -3698,7 +3710,7 @@ const Checker = struct {
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.iterable) or
                 stage.named_callback != null or self.recoveryCallbackCallsProc(stage.body),
-            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture => true,
+            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .spawn => true,
             .parallel_pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.source) or
                 (if (stage.jobs) |jobs| self.callsProc(jobs) else false) or stage.callback.named != null or
                 self.recoveryCallbackCallsProc(stage.callback.body),
@@ -4191,7 +4203,7 @@ const Checker = struct {
                 if (implicit_message) fields[0] = .{ .name = "message", .ty = .str };
                 for (variant.fields, fields[0..variant.fields.len], 0..) |field, *field_target, fi| {
                     const field_type = try self.resolveType(field.ty);
-                    if (!field_type.isScalar()) {
+                    if (!field_type.isScalar() and field_type != .process_handle) {
                         try self.unsupported(field.ty.span, "a non-scalar error field");
                         valid = false;
                     }
@@ -4998,7 +5010,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "AssertionError") and t.args.len == 0) return self.facts.table.assertionError(self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -6355,6 +6367,17 @@ const Checker = struct {
     }
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
+        if (self.ctx.deferred_action == unparen(e).id) {
+            const descriptor = self.facts.table.desc(ty);
+            const cleanup = switch (ty) {
+                .unit, .poison, .process_status => true,
+                else => (descriptor == .result and descriptor.result == .unit) or (descriptor == .typed_result and descriptor.typed_result.item == .unit),
+            };
+            if (!cleanup) {
+                const message = "deferred cleanup must produce Unit, Status, or Result[Unit]";
+                return self.err("check.defer-type", message, e.span, message);
+            }
+        }
         const builtin = self.facts.builtins[unparen(e).id];
         if (ty != .poison and (builtin == .test_eq or builtin == .test_ne)) {
             if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and (self.ctx.in_test or self.facts.table.desc(self.ctx.ret) == .result)) {
@@ -7003,7 +7026,7 @@ const Checker = struct {
                 if (self.ctx.in_recovery and deferredBlockContainsAssertion(block)) {
                     return self.unsupported(stmt.span, "an assertion in a deferred action inside a try block");
                 }
-                if (block.deferred_call == .implicit) {
+                if (block.deferred_call == .implicit and block.stmts[0].kind.expr.kind == .call) {
                     const call = block.stmts[0].kind.expr.kind.call;
                     const unit_default_call = if (self.ctx.in_default) if (self.callableTarget(call.callee)) |target| blk: {
                         const info = self.facts.funcs[target];
@@ -7018,6 +7041,9 @@ const Checker = struct {
                 const saved = self.ctx.in_defer;
                 self.ctx.in_defer = true;
                 defer self.ctx.in_defer = saved;
+                const saved_action = self.ctx.deferred_action;
+                self.ctx.deferred_action = if (block.deferred_call == .none) null else unparen(block.stmts[0].kind.expr).id;
+                defer self.ctx.deferred_action = saved_action;
                 try self.checkBlock(block);
             },
             .@"if" => |i| {
@@ -8444,7 +8470,7 @@ const Checker = struct {
             }
         }
         if (cmd.kind == .run and self.ctx.in_defer) return self.unsupported(span, "a command in a defer block");
-        if (cmd.kind == .run) {
+        if (cmd.kind == .run and !self.command_spawned) {
             try self.noteInferredFailure(.ordinary, span);
             try self.requireEffect(.process, span, "`run` requires the `process` effect");
             try self.requireEffect(.@"error", span, "statement failure propagation requires the `error` effect");
@@ -9020,7 +9046,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread, .run_capture => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .spawn => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
             .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
@@ -9695,7 +9721,7 @@ const Checker = struct {
 
     fn eagerRecoveryExpr(self: *Checker, e: *const ast.Expr) bool {
         return switch (e.kind) {
-            .call, .@"try", .index, .field, .paren => true,
+            .call, .@"try", .index, .field, .paren, .spawn => true,
             .collect => |body| !self.recoveryBlockCallsProcDepth(body, 0, true),
             .binary => |b| e.isEmptyListMembership() or (b.op.isSetSymbol() and
                 (self.eagerRecoveryExpr(b.lhs) or !self.callsProc(b.lhs)) and
@@ -10402,6 +10428,22 @@ const Checker = struct {
                 try self.checkCommand(e.span, command);
                 return .bytes;
             },
+            .spawn => |spawned| {
+                switch (spawned) {
+                    .command => |command| {
+                        const saved = self.command_spawned;
+                        self.command_spawned = true;
+                        defer self.command_spawned = saved;
+                        try self.checkCommand(e.span, command);
+                    },
+                    .plan => |plan| {
+                        try self.checkArgAs(plan, .command);
+                        if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+                    },
+                }
+                try self.requireEffect(.process, e.span, "`spawn` requires the `process` effect");
+                return self.facts.table.result(self.arena, .process_handle);
+            },
             .record => |fields| {
                 if (self.empty_map_types.get(e.id)) |hint| return hint;
                 if (fields.len == 0) if (self.list_expected) |expected| {
@@ -10694,6 +10736,11 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(e, "this Error field");
                 }
                 if (target == .erased_record) return .any;
+                if (target == .process_handle) {
+                    if (!std.mem.eql(u8, f.name, "pid")) return self.unsupportedTypeExpr(e, "this ProcessHandle field");
+                    self.facts.builtins[e.id] = .process_handle_pid;
+                    return .int;
+                }
                 if (view.isRecord(target)) {
                     if (view.field(target, f.name)) |index| return self.narrowedProjection(e, view.desc(target).record[index].ty);
                     if (try self.projectionProof(e)) |fact| {
@@ -13253,6 +13300,7 @@ const Checker = struct {
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
+            if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
             if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
             if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
@@ -13636,6 +13684,11 @@ const Checker = struct {
                     return if (propagated) .int else self.facts.table.result(self.arena, .int);
                 }
             }
+        }
+        if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
+        if (receiver == .process_status and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "shell_code")) {
+            self.facts.builtins[e.id] = .process_shell_code;
+            return self.facts.table.result(self.arena, .int);
         }
         if (receiver == .process_status and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "exit_code")) {
             self.facts.builtins[e.id] = .process_exit_code;
@@ -14708,6 +14761,84 @@ const Checker = struct {
         try fields.append(arena, field);
     }
 
+    fn processBuiltin(name: []const u8) ?Builtin {
+        const names = [_]struct { []const u8, Builtin }{
+            .{ "kill", .process_kill },
+            .{ "kill_group", .process_kill_group },
+            .{ "current_pid", .process_current_pid },
+            .{ "signal", .process_signal },
+            .{ "wait_timeout", .process_wait_timeout },
+            .{ "list", .process_list },
+        };
+        for (names) |entry| if (std.mem.eql(u8, name, entry[0])) return entry[1];
+        return null;
+    }
+
+    fn processCall(self: *Checker, e: *const ast.Expr, m: anytype, builtin: Builtin) error{OutOfMemory}!Type {
+        const what = try self.diags.fmt("these arguments to `process.{s}`", .{m.name});
+        const success: Type = switch (builtin) {
+            .process_kill, .process_kill_group => blk: {
+                const named_signal = m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "signal");
+                if (m.args.len == 0 or m.args.len > 2 or (m.named.len != 0 and !named_signal) or m.args.len + m.named.len > 2) return self.unsupportedTypeExpr(e, what);
+                try self.checkArgAs(m.args[0], .int);
+                if (m.args.len == 2) try self.checkArgAs(m.args[1], .str);
+                if (named_signal) try self.checkArgAs(m.named[0].value, .str);
+                break :blk .unit;
+            },
+            .process_current_pid => blk: {
+                if (m.args.len != 0 or m.named.len != 0) return self.unsupportedTypeExpr(e, what);
+                break :blk .int;
+            },
+            .process_signal => blk: {
+                if (m.args.len != 1 or m.named.len != 0) return self.unsupportedTypeExpr(e, what);
+                try self.checkArgAs(m.args[0], .str);
+                break :blk (try self.facts.table.record(self.arena, &.{ .{ .name = "name", .ty = .str }, .{ .name = "number", .ty = .int } })).?;
+            },
+            .process_wait_timeout => blk: {
+                if (m.args.len != 2 or m.named.len != 0) return self.unsupportedTypeExpr(e, what);
+                try self.checkArgAs(m.args[0], try self.facts.table.list(self.arena, .process_handle));
+                try self.checkArgAs(m.args[1], .duration);
+                const finished = (try self.facts.table.record(self.arena, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } })).?;
+                break :blk try self.facts.table.optional(self.arena, finished);
+            },
+            .process_list => blk: {
+                if (m.args.len != 0 or m.named.len != 0) return self.unsupportedTypeExpr(e, what);
+                break :blk try self.facts.table.list(self.arena, try processRowType(self));
+            },
+            else => unreachable,
+        };
+        if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+        try self.requireEffect(.process, e.span, try self.diags.fmt("`process.{s}` requires the `process` effect", .{m.name}));
+        self.facts.builtins[e.id] = builtin;
+        return self.facts.table.result(self.arena, success);
+    }
+
+    fn processHandleCancel(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        if (m.args.len != 0) return self.unsupportedTypeExpr(e, "positional arguments to `cancel`");
+        for (m.named) |arg| {
+            if (std.mem.eql(u8, arg.name, "signal")) {
+                try self.checkArgAs(arg.value, .str);
+            } else if (std.mem.eql(u8, arg.name, "kill_after")) {
+                try self.checkArgAs(arg.value, .duration);
+            } else return self.unsupportedTypeExpr(e, "this argument to `cancel`");
+        }
+        if (m.named.len > 2 or (m.named.len == 2 and std.mem.eql(u8, m.named[0].name, m.named[1].name))) return self.unsupportedTypeExpr(e, "this argument to `cancel`");
+        try self.requireEffect(.process, e.span, "`cancel` requires the `process` effect");
+        self.facts.builtins[e.id] = .process_handle_cancel;
+        return self.facts.table.result(self.arena, .unit);
+    }
+
+    fn processRowType(self: *Checker) error{OutOfMemory}!Type {
+        return (try self.facts.table.record(self.arena, &.{
+            .{ .name = "argv", .ty = .str },
+            .{ .name = "argv0", .ty = .str },
+            .{ .name = "command", .ty = .str },
+            .{ .name = "parent_pid", .ty = .int },
+            .{ .name = "pid", .ty = .int },
+            .{ .name = "uid", .ty = .int },
+        })).?;
+    }
+
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv") and m.args.len == 7 and m.named.len == 0) {
@@ -14733,6 +14864,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .process_command;
             return .command;
         }
+        if (std.mem.eql(u8, module, "process")) if (processBuiltin(m.name)) |builtin| return self.processCall(e, m, builtin);
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "run") and m.args.len == 1 and m.named.len == 0) {
             try self.checkArgAs(m.args[0], .command);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
@@ -14761,6 +14893,13 @@ const Checker = struct {
             try self.requireEffect(.time, e.span, "`time.now` requires the `time` effect");
             self.facts.builtins[e.id] = .time_now;
             return .int;
+        }
+        if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "sleep") and m.args.len == 1 and m.named.len == 0 and !propagated) {
+            try self.checkArgAs(m.args[0], .duration);
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.time, e.span, "`time.sleep` requires the `time` effect");
+            self.facts.builtins[e.id] = .time_sleep;
+            return .unit;
         }
         if (std.mem.eql(u8, module, "random") and std.mem.eql(u8, m.name, "bytes")) {
             var argument: ?*const ast.Expr = null;
@@ -15602,7 +15741,7 @@ const Checker = struct {
             }
         }
         if (self.ctx.in_recovery) {
-            if (inner.kind == .call or inner.kind == .name) {
+            if (inner.kind == .call or inner.kind == .name or inner.kind == .spawn) {
                 const ty = try self.checkExpr(inner);
                 const descriptor = self.facts.table.desc(ty);
                 if (self.ctx.in_pipeline and descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) {
@@ -15648,7 +15787,7 @@ const Checker = struct {
         }
         if (operand.kind == .env_string) return self.checkPropagationType(try self.checkExpr(operand), e.span);
         if (operand.kind == .retry_delays) return self.checkPropagationType(try self.checkExpr(inner), e.span);
-        if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name) {
+        if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name and operand.kind != .spawn) {
             return self.unsupportedTypeExpr(e, "this Result propagation in a retry attempt");
         }
         if (inner.kind == .aggregate_pipeline and inner.kind.aggregate_pipeline.operator != .sum) {
@@ -15657,7 +15796,7 @@ const Checker = struct {
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;
-        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or (static_module != null and static_module.?.ref == .module)) {
+        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .spawn or (static_module != null and static_module.?.ref == .module)) {
             const saved_callback_try = self.ctx.callback_try;
             self.ctx.callback_try = if (inner.kind == .call) inner.id else null;
             defer self.ctx.callback_try = saved_callback_try;

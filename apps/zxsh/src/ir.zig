@@ -111,6 +111,12 @@ pub const Op = enum(u16) {
     process_command,
     process_run,
     process_exit_code,
+    /// `spawn`: a = Result[ProcessHandle], b = operands (argv words, or
+    /// the plan when c is 1).
+    spawn,
+    /// A ProcessHandle or `process` module operation: a = result, b =
+    /// operands, c = ProcessCall, d = which optional operands are present.
+    process_call,
     map_new,
     map_collect,
     map_get,
@@ -413,6 +419,11 @@ pub const call_observe_result: u32 = 0;
 pub const constraint_caller_span: u32 = 0;
 pub const stream_delegate_pull: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
+
+pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, list };
+
+pub const process_signal_given: u32 = 1;
+pub const process_grace_given: u32 = 2;
 
 pub const Inst = struct {
     op: Op,
