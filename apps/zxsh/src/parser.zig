@@ -107,6 +107,7 @@ const Parser = struct {
     /// may have one.
     block_param: ?*?Span = null,
     stream_header: bool = false,
+    index_recovery: bool = false,
     key_item: ?[]const u8 = null,
     explicit_item: ?[]const u8 = null,
     item_used: ?*bool = null,
@@ -430,6 +431,7 @@ const Parser = struct {
         field_before_block: bool,
         parsing_cli_default: bool,
         block_param: @FieldType(Parser, "block_param"),
+        index_recovery: bool,
         places: usize,
         loop_break: ?bool,
         diagnostics: usize,
@@ -446,6 +448,7 @@ const Parser = struct {
             .field_before_block = self.field_before_block,
             .parsing_cli_default = self.parsing_cli_default,
             .block_param = self.block_param,
+            .index_recovery = self.index_recovery,
             .places = self.place_assignments.items.len,
             .loop_break = if (self.loop_break) |flag| flag.* else null,
             .diagnostics = self.diags.items.items.len,
@@ -462,6 +465,7 @@ const Parser = struct {
         self.field_before_block = saved.field_before_block;
         self.parsing_cli_default = saved.parsing_cli_default;
         self.block_param = saved.block_param;
+        self.index_recovery = saved.index_recovery;
         self.place_assignments.shrinkRetainingCapacity(saved.places);
         if (saved.loop_break) |flag| self.loop_break.?.* = flag;
         self.diags.items.shrinkRetainingCapacity(saved.diagnostics);
@@ -3739,6 +3743,8 @@ const Parser = struct {
                     return e;
                 },
                 .dot => {
+                    var dot_probe = self.lex;
+                    if ((self.bracket_depth > 0 or self.index_recovery) and dot_probe.next().tag == .dot) return e;
                     const dot = self.tok.span;
                     self.advance();
                     if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected field name after `.`", self.tok.span, "expected field name after `.`");
@@ -3834,9 +3840,16 @@ const Parser = struct {
             }
             break :bounds .{ .index = index, .end = @as(?*ast.Expr, null), .slice = false };
         };
-        if (self.tok.tag != .rbracket) return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
-        const close = self.tok.span;
-        self.advance();
+        const close = if (self.tok.tag == .rbracket) blk: {
+            const span = self.tok.span;
+            self.advance();
+            break :blk span;
+        } else blk: {
+            const message = "expected `]` after index expression";
+            try self.diags.add(.{ .code = "parse.expected-token", .message = message, .span = self.tok.span, .label = message });
+            self.index_recovery = true;
+            break :blk if (bounds.end orelse bounds.index) |end| end.span else target.span;
+        };
         if (bounds.slice) return self.newExpr(target.span.join(close), .{ .slice = .{ .target = target, .start = bounds.index, .end = bounds.end, .access = access } });
         return self.newExpr(target.span.join(close), .{ .index = .{ .target = target, .index = bounds.index.?, .access = access } });
     }
@@ -4347,6 +4360,16 @@ const Parser = struct {
 
     fn parsePrimary(self: *Parser) Error!*ast.Expr {
         const t = self.tok;
+        if (self.index_recovery) {
+            self.index_recovery = false;
+            if (t.tag == .dot) {
+                var probe = self.lex;
+                if (probe.next().tag == .dot) {
+                    self.advance();
+                    return self.fail("parse.expected-ident", "expected field name after `.`", self.tok.span, "expected field name after `.`");
+                }
+            }
+        }
         switch (t.tag) {
             .invalid_octal => {
                 const label = if (self.text(t.span).len == 2) "expected octal digits after 0o" else "octal literals use digits 0 through 7";
