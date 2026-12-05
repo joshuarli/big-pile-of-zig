@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 176
+Next: 180
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -117,6 +117,42 @@ Next: 176
 - **Where:** core/tests/test-timeout.xsh, tests/xsh/par-map-stop.xsh, tests/xsh/error-resource-ownership.xsh; libs/process
 - **Problem:** The three unchanged suites have 42 reference IDs and no zxsh matches. The frontier names spawn, run, within, and deferred expressions. Language-only worker witnesses do not cover child teardown.
 - **Recommendation:** Match all 42 IDs with the original child status, escalation, and cleanup observations; start with the first missing capability in the timeout consumer.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-176 · P2 · Match try-block Result propagation and retry attempt failures
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/check.zig try/retry checking; lower.zig, eval.zig
+- **Problem:** Z3 closing-set files refuse try-block and retry constructs in their nested test scripts: "Result propagation in a try block", "`?` on this expression", "a proc call in a try block", "this statement in a try block", "a call with an implicit error in a retry attempt", "mixed retry failure types". Owners: tests/xsh/assert.xsh, defer-blocks.xsh, ground-producer-contracts.xsh, statement-value-contracts.xsh, assertions.xsh.
+- **Recommendation:** Implement each refused form as Rust XSH 2c92eebef does, with paired cases first, until those labels leave the frontier and the affected native IDs match unchanged.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-177 · P2 · Match defer, loop-exit and guarded control flow forms
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/check.zig control-flow checking; lower.zig
+- **Problem:** Z3 closing-set files refuse: "control flow escaping a defer block", "control flow in a defer block", "`break` or `continue` outside a loop", "a break value outside a value loop", "statement modifiers", "a `guard` whose `else` can fall through", "a value branch paired with an early return". Owners: tests/xsh/defer-blocks.xsh, guarded-control.xsh, sugar-conditionals.xsh, statement-value-contracts.xsh.
+- **Recommendation:** Match Rust XSH diagnostics and behavior for each form (several are Rust rejections that zxsh must report with the same codes), paired cases first.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-178 · P2 · Match test declarations and assertion helper surface
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/check.zig test and assertion builtins
+- **Problem:** Z3 closing-set files refuse: "`export test`", "calling a test", "an operator on a typed error or Result", "`test.contains`", "`test.ok` with named arguments", "a non-scalar schema argument", "an assertion in a typed Result callable", "an inferred return type", "this method", "this type". Owners: tests/xsh/test-declarations.xsh, assertions.xsh.
+- **Recommendation:** Implement or diagnose each as Rust XSH does at 2c92eebef, paired cases first; run both native files unchanged.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-179 · P2 · Match remaining Z3 language refusals
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/check.zig, parser.zig
+- **Problem:** Z3 closing-set files refuse: "an empty enum" (enum-declarations.xsh), "`range`" and "`Err`" (operand-order-collections.xsh, statement-value-contracts.xsh), "this dynamic named pattern" (statement-route-oracles.xsh), "ERR check.redundant-parens" and "propagating this typed error" (statement-value-contracts.xsh), "interpolation width specs" and "an empty list without a declared type" (ground-producer-contracts.xsh), "this command argument type" (command-operation-boundaries.xsh).
+- **Recommendation:** Match each against Rust XSH 2c92eebef with paired cases, then confirm the owning native IDs match unchanged.
 - **Fix with:** reference-parity
 - **Effort:** L
 

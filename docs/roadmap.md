@@ -732,6 +732,11 @@ The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires u
 | BPOZ-172 scoped directories and environments | `test-pwd.xsh` and the moved environment and directory fixtures | BPOZ-171 |
 | BPOZ-173 applet file and descriptor ownership | `test-bb-cat.xsh`, `test-bb-head.xsh` | BPOZ-172 |
 | BPOZ-174 deadline and child cleanup | `test-timeout.xsh`, `par-map-stop.xsh`, `error-resource-ownership.xsh` | BPOZ-173 |
+| BPOZ-119 SIGTERM relay and cancellation cleanup | paired signal witnesses during `run` | BPOZ-103 |
+| BPOZ-176 try blocks and retry attempts | `assert.xsh`, `defer-blocks.xsh`, `ground-producer-contracts.xsh`, `statement-value-contracts.xsh`, `assertions.xsh` | BPOZ-136 |
+| BPOZ-177 defer, loop-exit and guarded control flow | `defer-blocks.xsh`, `guarded-control.xsh`, `sugar-conditionals.xsh`, `statement-value-contracts.xsh` | BPOZ-176 |
+| BPOZ-178 test declarations and assertion helpers | `test-declarations.xsh`, `assertions.xsh` | BPOZ-177 |
+| BPOZ-179 remaining language refusals | `enum-declarations.xsh`, `operand-order-collections.xsh`, `statement-route-oracles.xsh`, `statement-value-contracts.xsh`, `ground-producer-contracts.xsh`, `command-operation-boundaries.xsh` | BPOZ-178 |
 
 The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `net.start` and belongs to Z4. `try-capture.xsh` and `typed-causes.xsh` need `test.run_xsht_trace` with raw JSONL output and belong to Z5. These files remain in the native inventory. BPOZ-136 moves to Z3 because `sugar-conditionals.xsh`, in the closing set, exposes the Unit-as-data refusal.
 
