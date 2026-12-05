@@ -12,5 +12,5 @@
         .text = .{ .path = "../../libs/text" },
         .zio = .{ .path = "../../vendor/zio" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "compat/inventory/api.tsv" },
 }

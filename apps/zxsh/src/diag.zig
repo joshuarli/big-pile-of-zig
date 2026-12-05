@@ -15,6 +15,7 @@ const Span = @import("source.zig").Span;
 const scalarCount = @import("source.zig").scalarCount;
 
 pub const Secondary = struct { span: Span, label: []const u8 };
+pub const SourceEdit = struct { span: Span, replacement: []const u8 };
 
 pub const Diagnostic = struct {
     severity: enum { err, note, warn } = .err,
@@ -27,6 +28,8 @@ pub const Diagnostic = struct {
     note: ?[]const u8 = null,
     additional_notes: []const []const u8 = &.{},
     help: ?[]const u8 = null,
+    migration_edit: ?SourceEdit = null,
+    primary_marker: ?u8 = null,
     /// XSH reports a stage's diagnostics grouped by pass: lexing before
     /// parsing; module docs and cycles, constant preparation, grouping,
     /// purity, then everything else when checking. Within a phase they keep
@@ -64,7 +67,7 @@ pub const List = struct {
 pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
     try w.print("{s}[{s}]: {s}\n", .{ @tagName(d.severity), d.code, d.message });
     if (d.secondary.len == 0) {
-        try excerptWithMarker(w, source, d.span, d.label, if (d.severity == .warn) '-' else '^');
+        try excerptWithMarker(w, source, d.span, d.label, d.primary_marker orelse if (d.severity == .warn) '-' else '^');
     } else {
         const pos = source.position(d.span.start);
         try w.print("  {s}:{d}:{d}\n", .{ source.pathAt(d.span.start), pos.line, pos.column });

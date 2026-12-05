@@ -35,6 +35,7 @@ EXTRA_INPUTS = {
     'tracy': ('vendor/tracy',),
     'utf': ('build/pools.zig',),
     'walk': ('include',),
+    'zxsh': ('compat/inventory/api.tsv',),
 }
 
 DONOR_ROOTS = ('donor', 'deps', 'tb-donor')

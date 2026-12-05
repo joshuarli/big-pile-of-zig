@@ -58,8 +58,8 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
         if (!ir.isTerminator(p.code[f.code.end() - 1].op)) {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
-        for (p.code[f.code.start..f.code.end()], 0..) |inst, ii| {
-            if (try checkInst(gpa, p, f, inst, typed_errors, module_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
+        for (0..f.code.len) |ii| {
+            if (try checkInst(gpa, p, f, ii, typed_errors, module_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
         }
         if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (deferTemporaryUse(p, f)) |at| return fail(index, at, "defer temporary used outside its action");
@@ -731,7 +731,8 @@ fn checkRetryFailure(slots: Slots, source: ir.Type, destination: u32) ?[]const u
     };
 }
 
-fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const bool, module_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
+fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, module_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
+    const inst = p.code[f.code.start + offset];
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
     if (f.worker_slots != null and ir.escapesWorker(inst)) return "a worker propagates control out of its callback";
@@ -884,7 +885,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (pure or desc != .result or !s.is(inst.b, .env_path_list) or inst.d > 2 or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad environment path change";
             if (inst.d == 2) {
                 if (inst.c != ir.none or desc.result != .path) return "bad environment path pop";
-            } else if (desc.result != .unit or !(s.is(inst.c, .path) or s.is(inst.c, .str) or s.is(inst.c, .bytes))) return "bad environment path argument";
+            } else if (desc.result != .unit or !s.flows(inst.c, .path)) return "bad environment path argument";
         },
         .env_get => {
             const result = s.typeOf(inst.a) orelse return "bad env.get result";
@@ -1138,7 +1139,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 return null;
             }
             if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";
-            if (inst.d == ir.none and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
+            if (inst.d == ir.none and s.table().desc(enclosing_return) == .typed_result) {
+                const in_action = for (p.code[f.code.start..f.code.start + offset]) |registration| {
+                    if (registration.op == .defer_register and offset >= registration.a and offset < registration.b) break true;
+                } else false;
+                if (!in_action) return "untyped error cannot propagate to a typed return";
+            }
             if (f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
             if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
@@ -1968,8 +1974,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         .process_call => {
             if (pure) return "a pure function calls a process operation";
             const args = operands(p, inst.b) orelse return "process operands out of bounds";
-            if (inst.c > @intFromEnum(ir.ProcessCall.list)) return "bad process call";
-            const call: ir.ProcessCall = @enumFromInt(inst.c);
+            const call = std.enums.fromInt(ir.ProcessCall, inst.c) orelse return "bad process call";
             if (call == .pid) {
                 if (args.len != 1 or !s.is(args[0], .process_handle) or !s.is(inst.a, .int)) return "bad process handle pid";
                 return null;
@@ -1987,6 +1992,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 .signal => args.len == 1 and s.is(args[0], .str) and s.table().desc(result.result) == .record,
                 .wait_timeout => args.len == 2 and s.is(args[1], .duration) and s.table().desc(result.result) == .optional,
                 .list => args.len == 0 and s.table().isList(result.result),
+                .wait => args.len == 1 and (if (s.is(args[0], .process_handle))
+                    result.result == .process_status
+                else
+                    s.list(args[0]) and s.item(args[0]) == .process_handle and s.table().isList(result.result) and s.table().item(result.result) == .process_status),
             };
             if (!valid) return "bad process call operands";
         },

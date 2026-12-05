@@ -2787,6 +2787,12 @@ const Checker = struct {
             if (!self.callbackEffects(application).subsetOf(allowed)) try self.callbackEffectViolation(application.span);
         }
         for (self.facts.funcs, 0..) |info, caller_index| {
+            if (info.declared == null and info.scheme != null and info.unknown_effect_chain.len != 0 and
+                (info.decl.kind == .proc or info.decl.kind == .stream))
+            {
+                const message = "generic effectful callable requires a known checked effect contract";
+                try self.err("check.local-inference", message, info.decl.body.span, message);
+            }
             const declared = info.declared orelse continue;
             for (info.sites.items) |site| switch (site) {
                 .direct => |d| if (!d.reported and !allows(declared, d.effect)) {
@@ -3917,7 +3923,7 @@ const Checker = struct {
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.iterable) or
                 stage.named_callback != null or self.recoveryCallbackCallsProc(stage.body),
-            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream, .spawn => true,
+            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream, .spawn, .wait => true,
             .parallel_pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.source) or
                 (if (stage.jobs) |jobs| self.callsProc(jobs) else false) or stage.callback.named != null or
                 self.recoveryCallbackCallsProc(stage.callback.body),
@@ -6307,7 +6313,7 @@ const Checker = struct {
         if (tail.kind == .@"while") return ast.literalBool(tail.kind.@"while".cond) == true;
         if (tail.kind == .@"return") {
             const value = unparen(tail.kind.@"return" orelse return false);
-            return value.kind == .name and self.module_funcs[info.module].contains(value.kind.name);
+            return value.kind == .wait or (value.kind == .name and self.module_funcs[info.module].contains(value.kind.name));
         }
         if (tail.kind == .@"if") {
             const branch = tail.kind.@"if";
@@ -6318,13 +6324,14 @@ const Checker = struct {
         return switch (unparen(tail.kind.expr).kind) {
             .@"try" => |operand| direct: {
                 const call = unparen(operand);
+                if (call.kind == .wait) break :direct true;
                 if (call.kind != .call) break :direct false;
                 const callee = self.module_funcs[info.module].get(call.kind.call.callee) orelse break :direct false;
                 const target = self.facts.funcs[callee].decl.ret orelse break :direct false;
                 break :direct target.module == null and std.mem.eql(u8, target.name, "Result");
             },
             .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
-            .sort_pipeline, .name, .int, .boolean, .null, .record => true,
+            .sort_pipeline, .name, .int, .boolean, .null, .record, .wait => true,
             .binary => |binary| binary.op.isEquality() or binary.op.isOrdering(),
             .scalar_match => |match| for (match.arms) |arm| {
                 if (unparen(arm.value).kind != .boolean) break false;
@@ -6337,10 +6344,12 @@ const Checker = struct {
                 break :direct target.kind == .pure and target.ret == null and literalBlockTail(target.body);
             },
             .method => |method| direct: {
-                if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "io") or
-                    !std.mem.eql(u8, method.name, "write_stderr") or self.bindingInScope("io") != null)
-                    break :direct false;
-                for (declaration.params) |param| if (std.mem.eql(u8, param.name, "io")) break :direct false;
+                if (method.receiver.kind != .name) break :direct false;
+                const module = method.receiver.kind.name;
+                const returns_result = (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
+                    (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail"));
+                if (!returns_result or self.bindingInScope(module) != null) break :direct false;
+                for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct false;
                 for ([_][]const *const ast.Stmt{ self.module_statements, stmts }) |scope| {
                     for (scope) |stmt| {
                         if (stmt.span.start >= tail.span.start) break;
@@ -6348,8 +6357,8 @@ const Checker = struct {
                             .let => |binding| binding,
                             else => continue,
                         };
-                        if ((binding.name != null and std.mem.eql(u8, binding.name.?, "io")) or
-                            (binding.fields != null and pendingFieldsContain(binding.fields.?, "io", 0)))
+                        if ((binding.name != null and std.mem.eql(u8, binding.name.?, module)) or
+                            (binding.fields != null and pendingFieldsContain(binding.fields.?, module, 0)))
                             break :direct false;
                     }
                 }
@@ -6772,7 +6781,7 @@ const Checker = struct {
         }
         if ((self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) or
             (self.facts.callback_calls.contains(unparen(e).id) and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit)) {
-            if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
+            if (!self.ctx.in_defer and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
             if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                 const failure = if (descriptor == .result) try self.facts.table.errorValue(self.arena) else descriptor.typed_result.failure;
                 _ = try self.inferPureStatementPropagation(failure, e.span);
@@ -7354,7 +7363,7 @@ const Checker = struct {
                     }
                 }
                 if (a.target) |target| {
-                    try self.checkPlaceAssignment(stmt, a.name, a.name_span, target, a.op, a.value);
+                    try self.checkPlaceAssignment(stmt, a.name, target, a.op, a.value);
                     return;
                 }
                 if (self.lookup(a.name)) |binding| if (binding.mutable and binding.ref == .local and self.facts.table.desc(binding.ty) == .stream) {
@@ -7380,7 +7389,15 @@ const Checker = struct {
                     try self.facts.stream_bindings.put(self.arena, stmt, stream);
                     return;
                 };
-                const target_type = if (self.lookup(a.name)) |target| target.ty else null;
+                var binding = self.lookup(a.name) orelse {
+                    try self.undeclaredAssignment(stmt.span, a.name, a.op == .set);
+                    if (a.op == .set) {
+                        const recovered = try self.checkExpr(a.value);
+                        _ = try self.declare(a.name, recovered, true, stmt.span);
+                    }
+                    return;
+                };
+                const target_type: ?Type = binding.ty;
                 var expected: ?Type = null;
                 if (target_type) |ty| {
                     if (a.op != .set and self.facts.table.desc(ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
@@ -7411,10 +7428,6 @@ const Checker = struct {
                     try self.checkArgAs(a.value, target_type.?);
                     break :blk self.facts.types[a.value.id];
                 } else try self.checkExprExpected(a.value, expected);
-                var binding = self.lookup(a.name) orelse {
-                    const message = try self.diags.fmt("unresolved name `{s}`", .{a.name});
-                    return self.err("check.unresolved-name", message, a.name_span, "unresolved name");
-                };
                 if (binding.inferred_nullable_payload) |payload| {
                     if (a.op != .set) return self.unsupported(stmt.span, "compound assignment to an inferred nullable local");
                     if (value_ty != .null) {
@@ -7518,6 +7531,7 @@ const Checker = struct {
                 }
                 if (a.op == .add and self.facts.table.desc(binding.ty) == .map) return self.rejectMapAddition(stmt.span, binding.ty);
                 if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
+                    if (binding.ty == .path or binding.ty == .rel_path) return self.rejectPathAssignment(stmt.span, a.op, binding.ty);
                     return self.unsupported(stmt.span, "this compound assignment");
                 }
                 const found = try self.pathLiteralAs(a.value, value_ty, binding.ty);
@@ -10000,7 +10014,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn, .wait => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
             .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
@@ -10608,12 +10622,19 @@ const Checker = struct {
         };
     }
 
-    fn checkPlaceAssignment(self: *Checker, stmt: *const ast.Stmt, name: []const u8, name_span: Span, target: *const ast.Expr, op: ast.AssignOp, value: *const ast.Expr) error{OutOfMemory}!void {
+    fn undeclaredAssignment(self: *Checker, span: Span, name: []const u8, plain_set: bool) error{OutOfMemory}!void {
+        try self.diags.add(.{
+            .code = "check.undefined-name",
+            .message = try self.diags.fmt("assignment to undefined name `{s}`; declare it with `let` or `var`", .{name}),
+            .span = self.terminatedStatementSpan(span),
+            .label = "assignment to undefined name",
+            .help = if (plain_set) "declare it with `let` -> let " else null,
+        });
+    }
+
+    fn checkPlaceAssignment(self: *Checker, stmt: *const ast.Stmt, name: []const u8, target: *const ast.Expr, op: ast.AssignOp, value: *const ast.Expr) error{OutOfMemory}!void {
         const assignment_span = self.terminatedStatementSpan(stmt.span);
-        const binding = self.lookup(name) orelse {
-            const message = try self.diags.fmt("unresolved name `{s}`", .{name});
-            return self.err("check.unresolved-name", message, name_span, "unresolved name");
-        };
+        const binding = self.lookup(name) orelse return self.undeclaredAssignment(stmt.span, name, false);
         if (!binding.mutable) {
             const message = try self.diags.fmt("cannot assign to `{s}`: it is not a `var`; declare with `var` to allow reassignment", .{name});
             return self.err("check.assign-let", message, assignment_span, message);
@@ -11264,6 +11285,10 @@ const Checker = struct {
                         .message = message,
                         .span = e.span,
                         .label = "unresolved name",
+                        .note = if (literal == null and resemblesEnvironmentName(name))
+                            try self.diags.fmt("environment variables are not names in XSH; read this one with `env.Str.{s}?`", .{name})
+                        else
+                            null,
                         .help = if (literal) |replacement| try self.diags.fmt("XSH spells it `{s}` -> {s}", .{ replacement, replacement }) else null,
                     });
                     return .poison;
@@ -11549,6 +11574,40 @@ const Checker = struct {
                 }
                 try self.requireEffect(.process, e.span, "`spawn` requires the `process` effect");
                 return self.facts.table.result(self.arena, .process_handle);
+            },
+            .wait => |target| {
+                var denied = false;
+                if (self.ctx.kind == .pure) {
+                    const message = "`wait` forms are not allowed in pure functions";
+                    try self.err("check.pure-run", message, e.span, message);
+                    denied = true;
+                } else {
+                    const message = "`wait` requires the `process` effect";
+                    denied = self.ctx.kind == .proc and if (self.facts.funcs[self.ctx.func.?].declared) |effects| !allows(effects, .process) else false;
+                    if (denied) try self.err("check.effect-violation", message, e.span, message);
+                    try self.recordEffect(.{ .effect = .process, .span = e.span, .message = message, .reported = denied });
+                }
+                if (unparen(target).kind == .list) self.list_expected = try self.listOf(.process_handle);
+                const ty = try self.checkExpr(target);
+                if (self.isList(ty)) {
+                    try self.mismatch(target.span, .process_handle, self.itemOf(ty));
+                    if (denied) return .poison;
+                    return self.facts.table.result(self.arena, try self.facts.table.list(self.arena, .process_status));
+                }
+                switch (ty) {
+                    .process_handle, .poison => {},
+                    .any => {
+                        const message = "unchecked Any used as a wait target must be validated; validate with `.require(Type)` or use a checked type pattern";
+                        try self.err("check.dynamic-boundary", message, target.span, message);
+                        return .poison;
+                    },
+                    else => {
+                        const message = "`wait` expects ProcessHandle or List[ProcessHandle]";
+                        try self.err("check.wait-target", message, target.span, message);
+                    },
+                }
+                if (denied) return .poison;
+                return self.facts.table.result(self.arena, .process_status);
             },
             .record => |fields| {
                 if (opaqueRecordLiteralMessage(result_expected orelse .poison)) |message| {
@@ -11900,8 +11959,15 @@ const Checker = struct {
                         try self.unsupported(e.span, "this TestContext field");
                         return .poison;
                     }
-                    const message = try self.diags.fmt("unknown field `{s}` on known record type", .{f.name});
-                    try self.err("check.unknown-field", message, e.span, "unknown field on known record type");
+                    var nearest: NearestName = .{ .unknown = f.name };
+                    for (view.desc(target).record) |field| try nearest.consider(self.arena, field.name);
+                    try self.diags.add(.{
+                        .code = "check.unknown-field",
+                        .message = try self.diags.fmt("unknown field `{s}` on known record type", .{f.name}),
+                        .span = e.span,
+                        .label = "unknown field on known record type",
+                        .note = if (nearest.name) |name| try self.diags.fmt("did you mean `{s}`?", .{name}) else null,
+                    });
                     return .poison;
                 }
                 if (view.isOptional(target)) {
@@ -12014,9 +12080,11 @@ const Checker = struct {
             },
             .block => |b| {
                 const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
-                const collection = if (result_expected) |want| self.facts.table.view().present(want) else null;
-                const context = if (collection) |ty| (if (self.isList(ty) or self.facts.table.desc(ty) == .map or self.facts.table.desc(ty) == .set or
-                    opaqueRecordLiteralMessage(result_expected.?) != null) result_expected else null) else null;
+                const context = if (result_expected) |want| context: {
+                    const ty = self.facts.table.view().present(want);
+                    break :context if (self.isResultType(ty) or self.isList(ty) or self.facts.table.desc(ty) == .map or
+                        self.facts.table.desc(ty) == .set or opaqueRecordLiteralMessage(want) != null) want else null;
+                } else null;
                 return self.blockValueExpected(b, if (completion) .proc_completion else .expression, context);
             },
             .value_loop => |body| {
@@ -15292,9 +15360,32 @@ const Checker = struct {
         for (m.args) |arg| _ = try self.checkExpr(arg);
         if (receiver != .poison) {
             if (self.facts.table.view().isOptional(receiver)) return self.rejectOptionalMethod(e, m.name, receiver);
+            if (receiver == .str and try self.rejectUnknownStrMethod(e.span, m.name)) return .poison;
             try self.unsupported(e.span, "this method");
         }
         return .poison;
+    }
+
+    fn rejectUnknownStrMethod(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
+        var methods = ApiNames.init("method.Str.");
+        var suggestions: std.ArrayList([]const u8) = .empty;
+        while (methods.next()) |method| {
+            if (std.mem.eql(u8, method, name)) return false;
+            if (try nearbyDistance(self.arena, name, method) != null) {
+                try suggestions.append(self.arena, try self.diags.fmt("`{s}()`", .{method}));
+            }
+        }
+        try self.diags.add(.{
+            .code = "check.unknown-method",
+            .message = try self.diags.fmt("unknown method `{s}` on Str", .{name}),
+            .span = span,
+            .label = try self.diags.fmt("`{s}` is not defined for Str", .{name}),
+            .note = if (suggestions.items.len != 0)
+                try self.diags.fmt("available methods include: {s}", .{try std.mem.join(self.arena, ", ", suggestions.items)})
+            else
+                null,
+        });
+        return true;
     }
 
     fn pathTouchMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
@@ -15329,8 +15420,17 @@ const Checker = struct {
             if (!pop) {
                 if (m.named.len != 0 and !std.mem.eql(u8, m.named[0].name, "path")) return self.unsupportedTypeExpr(e, "this env.PATH named argument");
                 const argument = if (m.args.len != 0) m.args[0] else m.named[0].value;
-                const arg = try self.checkExpr(argument);
-                if (arg != .path and arg != .str and arg != .bytes and arg != .poison) try self.err("check.type-mismatch", "expected Path", argument.span, "expected Path");
+                const span = if (m.args.len != 0) argument.span else m.named[0].span;
+                const actual = try self.checkExpr(argument);
+                const arg = try self.pathLiteralAs(argument, actual, .path);
+                if (arg == .any) {
+                    try self.mismatch(span, .path, arg);
+                } else if (arg == .str and argument.kind == .string) {
+                    const message = "a Path cannot contain NUL, so this string literal cannot be a Path";
+                    try self.err("check.type-mismatch", message, argument.span, message);
+                } else if (!self.facts.table.assignable(arg, .path)) {
+                    try self.err("check.type-mismatch", "expected Path", span, "expected Path");
+                }
             }
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             const message = try self.diags.fmt("method `{s}` requires the `env` effect", .{m.name});
@@ -15524,6 +15624,24 @@ const Checker = struct {
     fn rejectMapAddition(self: *Checker, span: Span, ty: Type) error{OutOfMemory}!void {
         const message = try self.diags.fmt("`+=` is not defined for {s}", .{try self.typeName(ty)});
         return self.err("check.operator-type", message, span, "compound assignment requires Int or Float operands");
+    }
+
+    fn rejectPathAssignment(self: *Checker, span: Span, op: ast.AssignOp, ty: Type) error{OutOfMemory}!void {
+        const operator = switch (op) {
+            .set => unreachable,
+            .add => "+=",
+            .sub => "-=",
+            .mul => "*=",
+            .div => "/=",
+            .rem => "%=",
+        };
+        try self.diags.add(.{
+            .code = "check.operator-type",
+            .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ operator, try self.typeName(ty) }),
+            .span = self.terminatedStatementSpan(span),
+            .label = "compound assignment requires Int or Float operands",
+            .note = path_operator_note,
+        });
     }
 
     fn listJoinType(self: *Checker, e: *const ast.Expr, m: anytype, receiver: Type) error{OutOfMemory}!Type {
@@ -16836,6 +16954,7 @@ const Checker = struct {
         if (m.named.len != 0 and isStandardModule(module)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            if (std.mem.eql(u8, module, "fs") and try self.rejectUnknownFsApi(e.span, m.name)) return .poison;
             const what = try self.diags.fmt("`{s}.{s}` with named arguments", .{ module, m.name });
             try self.unsupported(e.span, what);
             return .poison;
@@ -16894,9 +17013,27 @@ const Checker = struct {
             return .int;
         }
         for (m.args) |arg| _ = try self.checkExpr(arg);
+        if (std.mem.eql(u8, module, "fs") and try self.rejectUnknownFsApi(e.span, m.name)) return .poison;
         const what = try self.diags.fmt("`{s}.{s}`", .{ module, m.name });
         try self.unsupported(e.span, what);
         return .poison;
+    }
+
+    fn rejectUnknownFsApi(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
+        var APIs = ApiNames.init("module.fs.");
+        var nearest: NearestName = .{ .unknown = name };
+        while (APIs.next()) |api| {
+            if (std.mem.eql(u8, api, name)) return false;
+            try nearest.consider(self.arena, api);
+        }
+        try self.diags.add(.{
+            .code = "check.unknown-module-api",
+            .message = try self.diags.fmt("unknown module API `fs.{s}`", .{name}),
+            .span = span,
+            .label = "unknown module API",
+            .note = if (nearest.name) |api| try self.diags.fmt("did you mean `fs.{s}`?", .{api}) else null,
+        });
+        return true;
     }
 
     fn rewrappedFailure(self: *Checker, argument: *const ast.Expr) bool {
@@ -17439,9 +17576,9 @@ const Checker = struct {
             }
         }
         if (self.ctx.in_recovery) {
-            if (inner.kind == .spawn or inner.kind == .call or inner.kind == .name or inner.kind == .method or operand.kind == .@"try" or operand.kind == .recovery) {
+            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or operand.kind == .@"try" or operand.kind == .recovery) {
                 const ty = switch (inner.kind) {
-                    .spawn, .call, .name => try self.checkExpr(inner),
+                    .spawn, .wait, .call, .name => try self.checkExpr(inner),
                     .method => try self.recoveryMethodOperand(inner, e.span),
                     else => try self.groupedPropagationOperand(inner),
                 };
@@ -17507,7 +17644,7 @@ const Checker = struct {
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;
-        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .spawn or (static_module != null and static_module.?.ref == .module)) {
+        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .spawn or inner.kind == .wait or (static_module != null and static_module.?.ref == .module)) {
             const saved_callback_try = self.ctx.callback_try;
             self.ctx.callback_try = if (inner.kind == .call) inner.id else null;
             defer self.ctx.callback_try = saved_callback_try;
@@ -18009,8 +18146,7 @@ const Checker = struct {
         const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .result or view.desc(ty) == .typed_result or
             (view.isRecord(ty) and recordBlockMatches(branch.then, view, ty) and
                 (if (branch.otherwise) |other| recordBlockMatches(other, view, ty) else false)) or
-            (branch.pattern == .present and view.desc(subject) == .variable and view.isOptional(ty) and
-                view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
+            (branch.pattern == .present and view.isOptional(ty) and view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
         const matched = blk: {
             try self.pushScope();
             defer self.popScope();
@@ -18095,7 +18231,7 @@ const Checker = struct {
         const fallback_type = if (value_type == null and self.isList(matched) and isEmptyListBlock(other)) matched else value_type;
         const fallback = try self.blockValueExpected(other, if (position == .proc_completion) .proc_completion else .expression, fallback_type);
         if (position == .proc_completion and try self.joinProcResult(stmt, matched, fallback)) return self.ctx.ret;
-        return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span);
+        return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span, position == .proc_completion);
     }
 
     fn ifValue(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition) error{OutOfMemory}!Type {
@@ -18246,7 +18382,7 @@ const Checker = struct {
             .block => |b| if (b.stmts.len != 0) b.stmts[b.stmts.len - 1].span else b.span,
             .@"if" => |nested| nested.span,
         };
-        return self.joinIfValues(stmt, then, otherwise, else_span);
+        return self.joinIfValues(stmt, then, otherwise, else_span, position == .proc_completion);
     }
 
     fn joinProcResult(self: *Checker, stmt: *const ast.Stmt, then: Type, otherwise: Type) error{OutOfMemory}!bool {
@@ -18310,7 +18446,7 @@ const Checker = struct {
         return null;
     }
 
-    fn joinIfValues(self: *Checker, stmt: *const ast.Stmt, then: Type, otherwise: Type, else_span: Span) error{OutOfMemory}!Type {
+    fn joinIfValues(self: *Checker, stmt: *const ast.Stmt, then: Type, otherwise: Type, else_span: Span, proc_completion: bool) error{OutOfMemory}!Type {
         const view = self.facts.table.view();
         const declared_payload = view.present(self.ctx.ret);
         const declared_optional_join = view.isOptional(self.ctx.ret) and
@@ -18321,7 +18457,9 @@ const Checker = struct {
         else
             false;
         const copied = if (inferred_branch) self.guardedCopiedBranch(then, otherwise) else null;
-        const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
+        const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (proc_completion and self.ctx.inferred_proc)
+            try self.joinCompletions(then, otherwise, stmt.span)
+        else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };
@@ -19049,7 +19187,7 @@ const Checker = struct {
         const domain_note: ?[]const u8 = switch (desc) {
             .result, .typed_result => "unwrap the Result with `?` or `??` before using its value",
             .optional => "handle `null` with `??` or a null test before using the value",
-            else => if (left == .path or left == .rel_path) "operators never join paths; build the path with an `fp\"...\"` literal" else null,
+            else => if (left == .path or left == .rel_path) path_operator_note else null,
         };
         const invalid = domain_note != null or left == .bool or left == .bytes or left == .process_status or left == .erased_record or
             (left == .str and op != .add) or (self.isList(left) and op != .add) or
@@ -25176,6 +25314,71 @@ fn divergesWithTargets(block: *const ast.Block, targets: ControlTargets) bool {
 /// Names XSH's registry defines at the compatibility target, one per line.
 /// A call to one is unsupported rather than unresolved.
 const xsh_names = @embedFile("xsh_names.txt");
+const path_operator_note = "operators never join paths; build the path with an `fp\"...\"` literal";
+
+fn resemblesEnvironmentName(name: []const u8) bool {
+    if (name.len < 2) return false;
+    for (name) |byte| {
+        if (!std.ascii.isUpper(byte) and !std.ascii.isDigit(byte) and byte != '_') return false;
+    }
+    return true;
+}
+
+const ApiNames = struct {
+    lines: std.mem.TokenIterator(u8, .scalar),
+    prefix: []const u8,
+
+    fn init(prefix: []const u8) ApiNames {
+        return .{ .lines = std.mem.tokenizeScalar(u8, @embedFile("xsh_api"), '\n'), .prefix = prefix };
+    }
+
+    fn next(self: *ApiNames) ?[]const u8 {
+        while (self.lines.next()) |line| {
+            var columns = std.mem.splitScalar(u8, line, '\t');
+            _ = columns.next();
+            const id = columns.next() orelse continue;
+            if (!std.mem.startsWith(u8, id, self.prefix)) continue;
+            const name = id[self.prefix.len..];
+            if (std.mem.indexOfScalar(u8, name, '.') == null) return name;
+        }
+        return null;
+    }
+};
+
+const NearestName = struct {
+    unknown: []const u8,
+    name: ?[]const u8 = null,
+    distance: usize = std.math.maxInt(usize),
+
+    fn consider(self: *NearestName, arena: std.mem.Allocator, candidate: []const u8) error{OutOfMemory}!void {
+        if (@import("source.zig").scalarCount(self.unknown) < 3) return;
+        const distance = (try nearbyDistance(arena, self.unknown, candidate)) orelse return;
+        if (distance < self.distance or (distance == self.distance and std.mem.lessThan(u8, candidate, self.name.?))) {
+            self.name = candidate;
+            self.distance = distance;
+        }
+    }
+};
+
+fn nearbyDistance(allocator: std.mem.Allocator, unknown: []const u8, candidate: []const u8) error{OutOfMemory}!?usize {
+    const width = @import("source.zig").scalarCount(candidate);
+    const limit = @max(@import("source.zig").scalarCount(unknown), width) / 3 + 1;
+    const row = try allocator.alloc(usize, width + 1);
+    defer allocator.free(row);
+    for (row, 0..) |*distance, i| distance.* = i;
+    var left = (std.unicode.Utf8View.initUnchecked(unknown)).iterator();
+    while (left.nextCodepoint()) |lhs| {
+        var diagonal = row[0];
+        row[0] += 1;
+        var right = (std.unicode.Utf8View.initUnchecked(candidate)).iterator();
+        for (row[1..], 0..) |*distance, i| {
+            const previous = distance.*;
+            distance.* = @min(@min(previous, row[i]) + 1, diagonal + @intFromBool(lhs != right.nextCodepoint().?));
+            diagonal = previous;
+        }
+    }
+    return if (row[width] <= limit) row[width] else null;
+}
 
 fn isXshName(name: []const u8) bool {
     var lines = std.mem.tokenizeScalar(u8, xsh_names, '\n');
