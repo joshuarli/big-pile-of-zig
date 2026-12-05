@@ -1312,7 +1312,7 @@ const WorkerFault = struct {
     }
 };
 
-const CliExit = enum { help, usage };
+const CliExit = union(enum) { help, usage: u8 };
 
 const CliStop = struct {
     exit: CliExit,
@@ -1423,12 +1423,16 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
                     .help => host.out,
                     .usage => host.err,
                 };
-                try writer.print("{s}\n", .{stop.message});
+                switch (stop.exit) {
+                    .help => try writer.writeAll(stop.message),
+                    .usage => try cli_schema.writeUsageDiagnostic(writer, stop.message),
+                }
+                try writer.writeByte('\n');
                 try host.out.flush();
                 try host.err.flush();
                 return switch (stop.exit) {
                     .help => 0,
-                    .usage => 2,
+                    .usage => |status| status,
                 };
             }
             try host.out.flush();
@@ -4498,7 +4502,7 @@ const Machine = struct {
             error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "{s} is not supported by zxsh yet", .{reader.problem.message}), .span = inst.span } }),
             error.Rejected => {
                 const failure = try self.failureValue(reader.problem.message, reader.problem.kind.label(), null);
-                failure.result_fail.cli_stop = if (reader.problem.kind == .help) .help else if (reader.problem.usage) .usage else null;
+                failure.result_fail.cli_stop = if (reader.problem.kind == .help) .help else if (reader.problem.usage_status) |status| .{ .usage = status } else null;
                 self.store(&slots[inst.a], failure);
                 return;
             },
@@ -4515,23 +4519,26 @@ const Machine = struct {
             const rootless = if (slots_used[2] == ir.none) "" else slots[slots_used[2]].str.bytes;
             const fallback = if (slots_used[3] == ir.none) null else try self.cliPairs(slots[slots_used[3]].record, 0);
             const set = try reader.commands(schema, fallback);
-            return self.cliRecord(try reader.dispatch(argv, rootless, set), success);
+            return self.cliRecord(try reader.dispatch(argv, rootless, set), success, null);
         }
-        const specs = try reader.schema(schema, operation.policy());
+        const descriptor = try reader.schema(schema, operation.policy());
         const environment: []const cli_schema.Pair = if (operation == .parse_full and slots_used[2] != ir.none) try self.cliPairs(slots[slots_used[2]].record, 0) else &.{};
         const command_operand = slots_used[if (operation == .parse_full) 3 else 2];
         const base = std.fs.path.basename(self.host.source.path);
         const stem = if (std.mem.endsWith(u8, base, ".xsh")) base[0 .. base.len - 4] else base;
         const command = if (command_operand == ir.none) stem else slots[command_operand].str.bytes;
-        const parsed = try reader.parse(argv, specs, environment, operation.policy(), command);
-        if (operation != .parse_full) return self.cliRecord(parsed.values, success);
-        const warnings = try self.arena.alloc(cli_schema.Datum, parsed.warnings.len);
-        for (parsed.warnings, warnings) |warning, *datum| datum.* = .{ .str = warning };
-        return self.cliRecord(&.{
-            .{ .name = "sources", .value = .{ .record = parsed.sources } },
-            .{ .name = "values", .value = .{ .record = parsed.values } },
-            .{ .name = "warnings", .value = .{ .list = warnings } },
-        }, success);
+        const parsed = try reader.parse(argv, descriptor, environment, operation.policy(), command, self.activeEnv());
+        if (operation != .parse_full) return self.cliRecord(parsed.values, success, descriptor);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(success).record;
+        const sources = try self.cliRecord(parsed.sources, fields[0].ty, null);
+        defer self.release(sources);
+        const values = try self.cliRecord(parsed.values, fields[1].ty, descriptor);
+        defer self.release(values);
+        const warnings = try self.newList(&.{}, parsed.warnings.len);
+        defer self.release(.{ .list = warnings });
+        for (parsed.warnings) |warning| try self.appendString(warnings, warning);
+        return .{ .record = try self.newRecord(fields, &.{ sources, values, .{ .list = warnings } }) };
     }
 
     fn cliPairs(self: *Machine, record: *const RecordObj, depth: usize) (Error || cli_schema.Error)![]const cli_schema.Pair {
@@ -4567,7 +4574,7 @@ const Machine = struct {
             .duration => |item| .{ .duration = item },
             .str => |item| try self.ownStr(try self.heap.dupe(u8, item)),
             .path => |item| try self.ownPath(try self.heap.dupe(u8, item)),
-            .record => |pairs| try self.cliRecord(pairs, ty),
+            .record => |pairs| try self.cliRecord(pairs, ty, null),
             .list => |items| list: {
                 const view: ir.types.View = .{ .descs = self.p.types };
                 const item_type: ir.Type = if (ty != .any and ty != .erased_record and view.desc(ty) == .list) view.desc(ty).list else .any;
@@ -4580,7 +4587,7 @@ const Machine = struct {
         };
     }
 
-    fn cliRecord(self: *Machine, pairs: []const cli_schema.Pair, ty: ir.Type) Error!Slot {
+    fn cliRecord(self: *Machine, pairs: []const cli_schema.Pair, ty: ir.Type, schema: ?cli_schema.Schema) Error!Slot {
         const sorted = try self.arena.dupe(cli_schema.Pair, pairs);
         std.mem.sort(cli_schema.Pair, sorted, {}, cli_schema.Pair.less);
         const view: ir.types.View = .{ .descs = self.p.types };
@@ -4611,7 +4618,10 @@ const Machine = struct {
         for (declared) |candidate| {
             const index = for (fields, 0..) |field, i| {
                 if (std.mem.eql(u8, field.name, candidate.name)) break i;
-            } else unreachable;
+            } else {
+                std.debug.assert(schema.?.mayOmit(candidate.name));
+                continue;
+            };
             std.debug.assert(self.holds(values[index], candidate.ty));
         }
         names.* = .{ .fields = fields };
@@ -8129,35 +8139,26 @@ const Machine = struct {
                     for (values, r.values) |op, *v| v.* = share(s[op]);
                     self.store(&s[inst.a], .{ .record = r });
                 },
-                .record_get => {
+                .record_get, .record_read, .field_get_result, .field_get => {
                     const record = s[inst.b].record;
-                    const key = s[inst.c].str.bytes;
-                    const result = for (record.names, record.values) |field, value| {
-                        if (std.mem.eql(u8, key, field.name)) break try self.successValue(share(value));
-                    } else blk: {
+                    const key = switch (inst.op) {
+                        .record_get, .record_read => s[inst.c].str.bytes,
+                        else => key: {
+                            const view: ir.types.View = .{ .descs = self.p.types };
+                            const ty = self.p.slot_types[f.slots.start + inst.b];
+                            break :key view.desc(ty).record[inst.c].name;
+                        },
+                    };
+                    const checked = inst.op == .record_get or inst.op == .field_get_result;
+                    const value: Slot = for (record.names, record.values) |field, item| {
+                        if (std.mem.eql(u8, field.name, key)) break if (checked) try self.successValue(share(item)) else share(item);
+                    } else missing: {
+                        if (!checked) return self.fail(.{ .missing_field = .{ .name = try self.arena.dupe(u8, key), .span = inst.span } });
                         const failure = try self.arena.create(ResultFailure);
                         failure.* = .{ .kind = .missing_field, .detail = .fromText(try std.fmt.allocPrint(self.arena, "missing field `{s}`", .{key})) };
-                        break :blk Slot{ .result_fail = failure };
+                        break :missing .{ .result_fail = failure };
                     };
-                    self.store(&s[inst.a], result);
-                },
-                .record_read => {
-                    const record = s[inst.b].record;
-                    const key = s[inst.c].str.bytes;
-                    const value = for (record.names, record.values) |field, value| {
-                        if (std.mem.eql(u8, key, field.name)) break value;
-                    } else return self.fail(.{ .missing_field = .{ .name = try self.arena.dupe(u8, key), .span = inst.span } });
-                    self.store(&s[inst.a], share(value));
-                },
-                .field_get => {
-                    const view: ir.types.View = .{ .descs = self.p.types };
-                    const static_type = self.p.slot_types[f.slots.start + inst.b];
-                    const name = view.desc(static_type).record[inst.c].name;
-                    const record = s[inst.b].record;
-                    const index = for (record.names, 0..) |field, i| {
-                        if (std.mem.eql(u8, field.name, name)) break i;
-                    } else unreachable;
-                    self.store(&s[inst.a], share(record.values[index]));
+                    self.store(&s[inst.a], value);
                 },
                 .field_set => {
                     const args = self.operands(inst.b);
@@ -8167,7 +8168,7 @@ const Machine = struct {
                     const record = s[args[0]].record;
                     const index = for (record.names, 0..) |field, i| {
                         if (std.mem.eql(u8, field.name, name)) break i;
-                    } else unreachable;
+                    } else return self.fail(.{ .missing_field = .{ .name = name, .span = inst.span } });
                     const copy = try self.cloneRecord(record);
                     self.store(&copy.values[index], share(s[args[1]]));
                     self.store(&s[inst.a], .{ .record = copy });
@@ -8522,7 +8523,7 @@ const Machine = struct {
             if (source.ty == target.ty) continue;
             const index = for (record.names, 0..) |field, i| {
                 if (std.mem.eql(u8, field.name, source.name)) break i;
-            } else unreachable;
+            } else return false;
             const item = record.values[index];
             if (source.ty == .int and view.present(target.ty) == .uint and item.int < 0) return false;
             if (view.isRecord(source.ty) and view.isRecord(target.ty) and !self.uintRecordHolds(item, source.ty, target.ty, depth + 1)) return false;
@@ -8854,7 +8855,7 @@ const Machine = struct {
         const context = s[ops[0]].record;
         const root_index = for (context.names, 0..) |field, i| {
             if (std.mem.eql(u8, field.name, "temp_root")) break i;
-        } else unreachable;
+        } else return self.fail(.{ .runtime_error = .{ .kind = "missing-field", .message = "missing `temp_root`", .span = inst.span } });
         const root = context.values[root_index].path.bytes;
         const name = if (ops[1] == ir.none) "" else s[ops[1]].str.bytes;
         const path = try self.scriptPath(root, name);
@@ -9266,32 +9267,32 @@ const Machine = struct {
         defer scratch.deinit();
         const arena = scratch.allocator();
         const records = source.items.items;
-        const first = if (records.len == 0) null else records[0].record;
-        const names = if (first) |record| record.names else &.{};
-        const count = if (configured) |chosen| chosen.items.items.len else names.len;
+        var names: std.StringArrayHashMapUnmanaged(void) = .empty;
+        if (configured == null) for (records) |slot| {
+            for (slot.record.names) |field| try names.put(arena, field.name, {});
+        };
+        const count = if (configured) |chosen| chosen.items.items.len else names.count();
         const columns = try arena.alloc(table.Column, count);
         const cell_count = std.math.mul(usize, records.len, count) catch return error.OutOfMemory;
         const cells = try arena.alloc([]const u8, cell_count);
         const view = ir.types.View{ .descs = self.p.types };
         for (columns, 0..) |*column, index| {
-            const name = if (configured) |chosen| chosen.items.items[index].str.bytes else names[index].name;
+            const name = if (configured) |chosen| chosen.items.items[index].str.bytes else names.keys()[index];
             column.* = .{ .header = try table.sanitize(arena, name), .right_aligned = false };
-            const field = for (names, 0..) |definition, entry| {
-                if (std.mem.eql(u8, definition.name, name)) break entry;
-            } else null;
-            if (field) |entry| {
-                for (records, 0..) |slot, ordinal| {
-                    const value = slot.record.values[entry];
-                    const typed = view.present(slot.record.names[entry].ty);
+            for (records, 0..) |slot, ordinal| {
+                const cell = &cells[ordinal * count + index];
+                cell.* = "";
+                for (slot.record.names, slot.record.values) |field, value| {
+                    if (!std.mem.eql(u8, field.name, name)) continue;
+                    const typed = view.present(field.ty);
                     if (ordinal == 0) column.right_aligned = switch (value) {
                         .int => typed != .uint,
                         .duration, .float => true,
                         else => false,
                     };
-                    cells[ordinal * count + index] = try table.sanitize(arena, try tableCell(arena, value, typed));
+                    cell.* = try table.sanitize(arena, try tableCell(arena, value, typed));
+                    break;
                 }
-            } else {
-                for (0..records.len) |ordinal| cells[ordinal * count + index] = "";
             }
         }
         const terminal = if (self.host.stdout_file) |file| table.stdoutColumns(file) else null;
