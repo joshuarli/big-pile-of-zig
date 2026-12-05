@@ -4,6 +4,7 @@ const types = @import("types.zig");
 const ir = zxsh.ir;
 const verify = zxsh.verify;
 const process = @import("process");
+const test_heap = @import("test_heap.zig");
 
 const testing = std.testing;
 
@@ -2320,7 +2321,9 @@ test "regex captures are released on reuse and allocation failure" {
     try testing.expectEqual(0, ran.stats.live_bytes);
     const program = try zxsh.prepare(allocator, "t.xsh", source, .run);
     try testing.expect(program == .program);
-    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
+    try testing.checkAllAllocationFailures(heap.allocator(), runUnderAllocator, .{ program, 0 });
 }
 
 test "entry stream captures are refused" {
@@ -2809,7 +2812,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let x = 1\nlet s = {x, true}\n",
         "let xs = [b\"\"\"abc\"\"\"]\n",
         "match 1 {\n}\n",
-        "let g = g\"*.txt\"\n",
+        "run printf @g\"*.txt\"\n",
         "type Plugin = module {\n  proc run()\n}\n",
         "run.stream --text ls\n",
         "print @args\n",
@@ -3496,8 +3499,8 @@ test "a rejected literal, sigil or operator is named by its form" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
-        .{ .source = "let g = g\"*.txt\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
-        .{ .source = "let pattern = g\"*.zig\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
+        .{ .source = "run printf g\"*.txt\"\n", .code = "check.argv-conversion", .message = "value of type `List[Path]` cannot be a command argument" },
+        .{ .source = "pure expand() -> List[Path] { g\"*.zig\" }\n", .code = "check.pure-effect", .message = "glob expansion is not allowed in pure functions" },
         .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let r = rx\"(?i)a\"\n", .message = "this regex pattern is not supported by zxsh yet" },
         .{ .source = "let r = rx\"a\".find(\"a\")\n", .message = "`Regex.find` is not supported by zxsh yet" },
@@ -5133,6 +5136,10 @@ test "callback loop control reports only the originating diagnostic" {
 /// Prepares and runs `text` with `env` as its whole environment, counting
 /// what the run allocates. The test allocator also fails the test on a leak.
 fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]const u8) !Ran {
+    return runCountedWithHeap(arena, text, env, testing.allocator);
+}
+
+fn runCountedWithHeap(arena: std.mem.Allocator, text: []const u8, env: []const [2][]const u8, heap: std.mem.Allocator) !Ran {
     const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p,
         .rejected => |r| {
@@ -5146,7 +5153,7 @@ fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]cons
     var err: std.Io.Writer.Allocating = .init(arena);
     var stats: zxsh.eval.Stats = .{};
     const status = try zxsh.eval.run(arena, .{
-        .gpa = testing.allocator,
+        .gpa = heap,
         .io = testing.io,
         .out = &out.writer,
         .err = &err.writer,
@@ -5270,6 +5277,8 @@ test "a failed run releases every value it held" {
 }
 
 test "strings a loop overwrites do not accumulate" {
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -5285,7 +5294,7 @@ test "strings a loop overwrites do not accumulate" {
             \\print $s
             \\
         , .{count});
-        const ran = try runCounted(arena, text, &.{});
+        const ran = try runCountedWithHeap(arena, text, &.{}, heap.allocator());
         try testing.expectEqual(@as(u8, 0), ran.status);
         peak.* = ran.stats.peak_live_bytes;
     }
@@ -5295,6 +5304,8 @@ test "strings a loop overwrites do not accumulate" {
 }
 
 test "discarded failures do not accumulate" {
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -5311,7 +5322,7 @@ test "discarded failures do not accumulate" {
             \\}}
             \\
         , .{count});
-        const ran = try runCounted(arena, text, &.{});
+        const ran = try runCountedWithHeap(arena, text, &.{}, heap.allocator());
         try testing.expectEqual(@as(u8, 0), ran.status);
         try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
         peak.* = ran.stats.peak_live_bytes;
@@ -6165,6 +6176,8 @@ test "capturing a typed failure acquires its payload after fallible formatting" 
 }
 
 test "discarded typed errors release their payloads during a loop" {
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -6186,7 +6199,7 @@ test "discarded typed errors release their payloads during a loop" {
     ;
     var peaks: [2]u64 = undefined;
     for ([_][]const u8{ "20", "2000" }, &peaks) |count, *peak| {
-        const ran = try runCounted(arena, source, &.{.{ "TYPED_ERROR_COUNT", count }});
+        const ran = try runCountedWithHeap(arena, source, &.{.{ "TYPED_ERROR_COUNT", count }}, heap.allocator());
         try testing.expectEqual(@as(u8, 0), ran.status);
         try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
         peak.* = ran.stats.peak_live_bytes;
@@ -6195,6 +6208,8 @@ test "discarded typed errors release their payloads during a loop" {
 }
 
 fn failureLoopStorage(p: zxsh.Prepared, path: []const u8, count: []const u8) !struct { arena: usize, heap: zxsh.eval.Stats } {
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
     var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
     defer runtime.deinit();
     const arena = runtime.allocator();
@@ -6203,7 +6218,7 @@ fn failureLoopStorage(p: zxsh.Prepared, path: []const u8, count: []const u8) !st
     var err: std.Io.Writer.Allocating = .init(arena);
     var stats: zxsh.eval.Stats = .{};
     const status = try zxsh.eval.run(arena, .{
-        .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
+        .gpa = heap.allocator(), .io = testing.io, .out = &out.writer, .err = &err.writer,
         .executable = "zxsh", .args = &.{ path, count }, .env = &env,
         .source = p.program.source, .compile_module = zxsh.prepareModule, .stats = &stats,
     }, p.program.ir);
@@ -6246,6 +6261,8 @@ test "discarded sqlite and module failures stay bounded during execution" {
 }
 
 fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8, count: []const u8) !usize {
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -6253,7 +6270,7 @@ fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8, count: []const
     var out: std.Io.Writer.Allocating = .init(arena);
     var err: std.Io.Writer.Allocating = .init(arena);
     const status = try zxsh.eval.run(arena, .{
-        .gpa = testing.allocator,
+        .gpa = heap.allocator(),
         .io = testing.io,
         .out = &out.writer,
         .err = &err.writer,
@@ -6357,7 +6374,9 @@ test "every allocation failure during a run leaves nothing allocated" {
     ;
     const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", text, .run);
     try testing.expect(p == .program);
-    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+    var heap = test_heap.init();
+    defer _ = heap.deinit();
+    try testing.checkAllAllocationFailures(heap.allocator(), runUnderAllocator, .{ p, 0 });
 }
 
 test "allocation failure releases map values and comprehension output" {
@@ -10585,6 +10604,14 @@ test "allocation failures release map literal spreads" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "allocation failures release glob literal expansion" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "glob.xsh", "assert g\".\" == [p\".\"]\n", .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "inferred pure generic result keeps explicit success completions" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -10691,10 +10718,27 @@ test "iterating a typed Result map source checks its failure against the context
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    for ([_][]const u8{
-        "pure good() -> Result[Map[Int], Str] { {first: 4} }\nfor {key, value} in good() { print $key $value }\n",
-        "pure good() -> Result[Map[Int], Str] { {first: 4} }\nproc f() -> Result[Int] {\n  var n = 0\n  for {key, value} in good() { n += value }\n  return Ok(n)\n}\nprint \"${f()?}\"\n",
-    }) |source| try expectRefusedSource(arena, source);
+    const script = try runCounted(arena,
+        \\pure good() -> Result[Map[Int], Str] { {first: 4} }
+        \\for {key, value} in good() { print $key $value }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), script.status);
+    try testing.expectEqualStrings("first 4\n", script.stdout);
+    const incompatible = try zxsh.prepare(arena, "test.xsh",
+        \\pure good() -> Result[Map[Int], Str] { {first: 4} }
+        \\proc f() -> Result[Int] {
+        \\  var n = 0
+        \\  for {key, value} in good() { n += value }
+        \\  return Ok(n)
+        \\}
+        \\print "${f()?}"
+        \\
+    , .run);
+    switch (incompatible) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |details| try testing.expectEqualStrings("check.try-error", details.diagnostics[0].code),
+    }
     const ran = try runCounted(arena,
         \\error E = Bad
         \\pure good() -> Result[Map[Int], E] { {first: 4} }

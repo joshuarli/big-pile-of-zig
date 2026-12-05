@@ -38,6 +38,7 @@ pub const Call = enum(u32) {
     unix_fd_info,
     unix_redirect_fd,
     bytes_read_at,
+    bytes_squeeze,
     io_stdin_read,
     env_entries,
     applet_current_exe,
@@ -232,6 +233,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "offset", .arg = .int },
         .{ .name = "length", .arg = .int },
         .{ .name = "regular", .arg = .bool, .optional = true },
+    } },
+    .bytes_squeeze = .{ .owner = .module, .module = "bytes", .name = "squeeze", .output = .bytes, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "byte", .arg = .int },
     } },
     .io_stdin_read = .{ .owner = .module, .module = "io", .name = "stdin_read", .output = .bytes, .effects = &.{.io}, .params = &.{
         .{ .name = "max_bytes", .arg = .int },

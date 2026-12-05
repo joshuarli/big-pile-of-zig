@@ -139,6 +139,7 @@ pub const Op = enum(u16) {
     path_normalize,
     path_name,
     path_basename,
+    glob_literal,
     process_script_path,
     env_path_value,
     env_path_change,

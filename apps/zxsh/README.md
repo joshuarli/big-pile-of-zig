@@ -46,8 +46,9 @@ unsupported.
 
 `Regex.captures` returns the full match followed by its capture groups, with
 empty strings for unmatched groups and an empty list for no match. Capture
-patterns use `libs/regex`. Some Unicode scalar patterns, such as `^.$`, are
-available only to `Regex.matches`; inline flags remain unsupported.
+patterns use `libs/regex`. Some Unicode scalar patterns, such as
+`[\x{300}-\x{36f}]` and `^.$`, are available only to `Regex.matches`.
+Inline flags remain unsupported.
 
 | Exit status | Meaning |
 | --- | --- |
@@ -864,6 +865,8 @@ integers toward the exclusive end without pulling the source.
 `shuffle(seed: Int)` returns a deterministic permutation.
 The `text.lines()` and `bytes.lines()` methods split Str and Bytes values
 into lines without their line endings. `bytes.concat(chunks)` joins a list of byte strings in order.
+`bytes.squeeze(data, byte)` returns the bytes with consecutive copies of the
+selected byte collapsed. Values outside 0 through 255 return a `bytes-squeeze` error.
 `Bytes.slice(offset, length:)` takes a byte range and reports invalid offsets
 and negative lengths; `Bytes.base64()` encodes with standard padding.
 `bytes.chunks(size)` splits Bytes into pieces of up to the

@@ -166,13 +166,13 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 }
             },
             .host_call => switch (std.enums.fromInt(host.Call, inst.c) orelse return false) {
-                .fs_lock, .fs_unlock => {},
+                .fs_lock, .fs_unlock, .bytes_squeeze => {},
                 else => return false,
             },
             .resource_enter, .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
             .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback,
             .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_path_change, .env_get, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
-            .path_write_atomic,
+            .path_write_atomic, .glob_literal,
             .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .main_arity,
@@ -833,6 +833,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad fs.open_root result");
             if (pure or result != .result or result.result != .fs_root or !s.is(inst.b, .path) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad fs.open_root";
         },
+        .glob_literal => {
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad glob result");
+            if (pure or result != .list or result.list != .path or inst.b >= p.strings.len or inst.span >= p.spans.len) return "bad glob literal";
+        },
         .fs_cwd => {
             const result = s.typeOf(inst.a) orelse return "bad fs.cwd result";
             if (pure or s.table().desc(result) != .result or s.table().desc(result).result != .path) return "bad fs.cwd result";
@@ -1027,8 +1031,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
                 const ret = s.table().desc(enclosing_return);
                 const failure = s.table().desc(t).typed_result.failure;
-                const entry_failure = (f.kind == .entry or f.kind == .@"test") and inst.d == ir.none and s.table().desc(failure) == .error_family;
-                const plain_proc_failure = f.kind == .proc and f.explicit_plain_return and f.worker_slots == null and ret != .result and ret != .typed_result and inst.d == ir.none and s.table().desc(failure) == .error_family;
+                const outward_failure = s.table().desc(failure) == .error_family or s.table().present(failure) == .str;
+                const entry_failure = (f.kind == .entry or f.kind == .@"test") and inst.d == ir.none and outward_failure;
+                const plain_proc_failure = f.kind == .proc and f.explicit_plain_return and f.worker_slots == null and ret != .result and ret != .typed_result and inst.d == ir.none and outward_failure;
                 const recovered_failure = inst.d == 1 and s.table().desc(failure) == .error_family;
                 const worker_recovery = if (f.worker_recovery) |recovery| blk: {
                     const recovery_desc = s.table().desc(recovery);
@@ -1079,7 +1084,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             }
             if (source == .typed_result) {
                 const target = s.table().desc(enclosing_return);
-                const outward_failure = (f.kind == .entry or f.kind == .@"test" or (f.kind == .proc and f.worker_slots == null and target != .typed_result)) and s.table().desc(source.typed_result.failure) == .error_family;
+                const failure = source.typed_result.failure;
+                const nominal = s.table().desc(failure) == .error_family;
+                const text = s.table().present(failure) == .str;
+                const outward_failure = ((f.kind == .entry or f.kind == .@"test") and (nominal or text)) or
+                    (f.kind == .proc and f.worker_slots == null and target != .typed_result and (nominal or (text and f.explicit_plain_return and target != .result)));
                 const recovered_failure = inst.d == 1 and s.table().desc(source.typed_result.failure) == .error_family;
                 const worker_recovery = if (f.worker_recovery) |recovery| blk: {
                     const recovery_desc = s.table().desc(recovery);
@@ -2178,6 +2187,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 /// operand lists come from the extra pool.
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
     return switch (inst.op) {
+        .glob_literal => &.{},
         .path_resolve => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
         .scope_enter => if (inst.d == ir.none) &.{} else blk: { buffer[0] = inst.d; break :blk buffer[0..1]; },
@@ -2484,6 +2494,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
+        .glob_literal => inst.a,
         .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test => inst.a,
         .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
