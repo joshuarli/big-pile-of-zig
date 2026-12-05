@@ -6337,10 +6337,12 @@ const Checker = struct {
                 break :direct target.kind == .pure and target.ret == null and literalBlockTail(target.body);
             },
             .method => |method| direct: {
-                if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "io") or
-                    !std.mem.eql(u8, method.name, "write_stderr") or self.bindingInScope("io") != null)
-                    break :direct false;
-                for (declaration.params) |param| if (std.mem.eql(u8, param.name, "io")) break :direct false;
+                if (method.receiver.kind != .name) break :direct false;
+                const module = method.receiver.kind.name;
+                const returns_result = (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
+                    (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail"));
+                if (!returns_result or self.bindingInScope(module) != null) break :direct false;
+                for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct false;
                 for ([_][]const *const ast.Stmt{ self.module_statements, stmts }) |scope| {
                     for (scope) |stmt| {
                         if (stmt.span.start >= tail.span.start) break;
@@ -6348,8 +6350,8 @@ const Checker = struct {
                             .let => |binding| binding,
                             else => continue,
                         };
-                        if ((binding.name != null and std.mem.eql(u8, binding.name.?, "io")) or
-                            (binding.fields != null and pendingFieldsContain(binding.fields.?, "io", 0)))
+                        if ((binding.name != null and std.mem.eql(u8, binding.name.?, module)) or
+                            (binding.fields != null and pendingFieldsContain(binding.fields.?, module, 0)))
                             break :direct false;
                     }
                 }
@@ -6772,7 +6774,7 @@ const Checker = struct {
         }
         if ((self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) or
             (self.facts.callback_calls.contains(unparen(e).id) and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit)) {
-            if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
+            if (!self.ctx.in_defer and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
             if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                 const failure = if (descriptor == .result) try self.facts.table.errorValue(self.arena) else descriptor.typed_result.failure;
                 _ = try self.inferPureStatementPropagation(failure, e.span);
@@ -12014,9 +12016,11 @@ const Checker = struct {
             },
             .block => |b| {
                 const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
-                const collection = if (result_expected) |want| self.facts.table.view().present(want) else null;
-                const context = if (collection) |ty| (if (self.isList(ty) or self.facts.table.desc(ty) == .map or self.facts.table.desc(ty) == .set or
-                    opaqueRecordLiteralMessage(result_expected.?) != null) result_expected else null) else null;
+                const context = if (result_expected) |want| context: {
+                    const ty = self.facts.table.view().present(want);
+                    break :context if (self.isResultType(ty) or self.isList(ty) or self.facts.table.desc(ty) == .map or
+                        self.facts.table.desc(ty) == .set or opaqueRecordLiteralMessage(want) != null) want else null;
+                } else null;
                 return self.blockValueExpected(b, if (completion) .proc_completion else .expression, context);
             },
             .value_loop => |body| {
