@@ -395,7 +395,12 @@ const Relay = struct {
     const grace: std.Io.Duration = .fromMilliseconds(150);
 
     fn checkpoint(self: *Relay) process.Checkpoint {
-        return .{ .context = self, .run = relay };
+        return .{ .context = self, .run = relay, .interrupted = if (self.hook_owner != null) hookPending else null };
+    }
+
+    fn hookPending(context: *anyopaque) bool {
+        const self: *Relay = @ptrCast(@alignCast(context));
+        return shutdown.escalation.load(.acquire) == 0 and self.hook_owner.?.pendingHook() != null;
     }
 
     fn relay(context: *anyopaque, status: *process.Status) void {
@@ -406,7 +411,7 @@ const Relay = struct {
         const escalated = shutdown.escalation.load(.acquire) != 0;
         if (self.hook_owner) |machine| if (!escalated) {
             if (machine.hook_frame != null) machine.forwardOverdueHook();
-            if (machine.hook_frame != null or machine.pendingHook() != null) return;
+            if (machine.shutdown_handled or machine.pendingHook() != null) return;
         };
         if (self.signal == 0) {
             self.signal = first;
@@ -7219,6 +7224,23 @@ const Machine = struct {
         return if (self.signal_hooks[@intFromEnum(signal)] != null) signal else null;
     }
 
+    fn propagatingInterruptedPlan(self: *Machine) bool {
+        const frame = self.frames.items[self.frames.items.len - 1];
+        const code = self.p.functions[frame.func].code;
+        if (frame.pc == 0 or frame.pc >= code.len) return false;
+        const prior = self.p.code[code.start + frame.pc - 1];
+        if (prior.op != .process_run) return false;
+        const next = self.p.code[code.start + frame.pc];
+        const operand = switch (next.op) {
+            .result_propagate => next.a,
+            .result_unwrap, .result_value => next.b,
+            else => return false,
+        };
+        if (operand != prior.a) return false;
+        const value = self.slotsOf(frame)[operand];
+        return value == .result_fail and std.mem.eql(u8, value.result_fail.kindName(), "canceled");
+    }
+
     fn step(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         const event = try self.runInstructions();
         if (event != .returned or self.hook_frame != self.frames.items.len) return event;
@@ -7239,7 +7261,9 @@ const Machine = struct {
 
     fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
-            if (self.shutdownRequested()) {
+            const requested = self.shutdownRequested();
+            const propagating_interrupted_plan = requested and self.propagatingInterruptedPlan();
+            if (requested and !propagating_interrupted_plan) {
                 const pending = self.pendingHook();
                 self.shutdown_handled = true;
                 if (pending) |signal| {
@@ -8520,6 +8544,7 @@ const Machine = struct {
                             self.parallel_worker.?.propagated = true;
                         }
                         if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
+                        if (propagating_interrupted_plan) self.shutdown_handled = true;
                         return self.fail(.{ .result_failure = failure });
                     } else if (inst.op == .result_unwrap or inst.op == .result_value) {
                         self.store(&s[inst.a], share(result.result_ok.?.value));
@@ -10242,8 +10267,9 @@ const Machine = struct {
         };
         var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = false, .next = null };
         if (clock) |active| if (inherited) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
+        var transferred = false;
         defer {
-            child.deinit(self.host.io);
+            if (!transferred) child.deinit(self.host.io);
             if (clock) |active| if (inherited) active.removeWorkerGroup(&tracked) else active.finishChild();
         }
         const limit: std.Io.Timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
@@ -10258,7 +10284,16 @@ const Machine = struct {
             };
             if (plan_bounded) timeout = .{ .deadline = end };
         }
-        var result = child.exchange(self.host.gpa, self.host.io, if (values[4] == .bytes) values[4].bytes.bytes else "", .{ .timeout = timeout }) catch |err| {
+        var relay: Relay = .{ .io = self.host.io, .hook_owner = self };
+        var result = child.exchange(self.host.gpa, self.host.io, if (values[4] == .bytes) values[4].bytes.bytes else "", .{
+            .timeout = timeout,
+            .checkpoint = relay.checkpoint(),
+        }) catch |err| {
+            if (err == error.Interrupted) {
+                try self.saveInterruptedCommand(child, clock);
+                transferred = true;
+                return;
+            }
             if (err == error.OutOfMemory) return error.OutOfMemory;
             self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-wait", inst.span));
             return;
@@ -10274,7 +10309,11 @@ const Machine = struct {
         }
         if (result.timed_out) {
             if (scope) |active| if (timeout == .deadline and timeout.deadline.compare(.eq, active.when)) {
-                _ = child.cancelGroup(self.host.io, .fromMilliseconds(150)) catch |err| {
+                const waited = if (relay.signal != 0)
+                    child.waitChecking(self.host.io, .none, relay.checkpoint())
+                else
+                    child.cancelGroup(self.host.io, Relay.grace);
+                _ = waited catch |err| {
                     self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-wait", inst.span));
                     return;
                 };
@@ -10289,6 +10328,13 @@ const Machine = struct {
             };
             if (clock) |active| return self.failTestDeadline(active);
             self.store(&s[inst.a], try self.failureValue("process timed out", "process-timeout", inst.span));
+            return;
+        }
+        if (relay.signal != 0) {
+            const message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{relay.signal});
+            const canceled = try self.failureValue(message, "canceled", inst.span);
+            canceled.result_fail.origin = null;
+            self.store(&s[inst.a], canceled);
             return;
         }
         const status: ProcessStatus = switch (result.term) { .exited => |code| .{ .exited = code }, .signal, .stopped => |signal| .{ .signal = signal } };
@@ -10655,8 +10701,7 @@ const Machine = struct {
         const prior = earlierDeadline(io, own, test_deadline);
         const deadline = earlierDeadline(io, if (scope) |active| active.when else null, prior);
         const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
-        const can_dispatch = !self.shutdown_handled and (self.signal_hooks[0] != null or self.signal_hooks[1] != null);
-        var relay: Relay = .{ .io = io, .hook_owner = if (capturing) null else self };
+        var relay: Relay = .{ .io = io, .hook_owner = self };
         var captured: ?process.Output = null;
         defer if (captured) |*output| output.deinit(self.heap);
         const term: process.Term = if (capturing) term: {
@@ -10666,7 +10711,14 @@ const Machine = struct {
                 .enforcement = if (scope_first) .kill_on_overflow else .kill_group,
                 .end = .child_exit,
                 .checkpoint = relay.checkpoint(),
-            }) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+            }) catch |err| {
+                if (err == error.Interrupted) {
+                    try self.saveInterruptedCommand(child, launch_clock);
+                    transferred = true;
+                    return;
+                }
+                return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+            };
             const output = captured.?;
             if (relay.signal != 0 and !(scope_first and output.timed_out)) return self.commandCanceled(relay.signal, inst.span);
             if (output.stdout_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured stdout exceeded the capture limit", .span = inst.span } });
@@ -10679,22 +10731,15 @@ const Machine = struct {
             }
             break :term output.term;
         } else while (true) {
-            const wait_deadline = if (self.parallel_worker != null or can_dispatch) earlierDeadline(io, timeoutDeadline(io, 10), deadline) else deadline;
-            if (child.waitChecking(io, wait_deadline, relay.checkpoint()) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) |term| break term;
-            if (can_dispatch) {
-                if (self.pendingHook() != null) {
-                    if (launch_clock) |active| if (!active.beginWorkerLaunch()) return self.failTestDeadline(active);
-                    self.interrupted_command = .{ .pid = child.status.pid, .child = child, .clock = launch_clock,
-                        .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
-                        .relay = .{ .io = io }, .deadline = null, .owner = self };
-                    const saved = &self.interrupted_command.?;
-                    self.live_handles.append(&saved.node);
-                    if (launch_clock) |active| active.finishWorkerLaunch(&saved.group);
+            const wait_deadline = if (self.parallel_worker != null) earlierDeadline(io, timeoutDeadline(io, 10), deadline) else deadline;
+            if (child.waitChecking(io, wait_deadline, relay.checkpoint()) catch |err| {
+                if (err == error.Interrupted) {
+                    try self.saveInterruptedCommand(child, launch_clock);
                     transferred = true;
                     return;
                 }
-                if (deadline == .none or !deadlineReached(io, deadline.deadline)) continue;
-            }
+                return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+            }) |term| break term;
             if (self.parallel_worker) |worker| {
                 if (worker.stage.stop.canceled.load(.acquire)) {
                     _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
@@ -10794,6 +10839,22 @@ const Machine = struct {
         }
         record.* = .{ .refs = 1, .names = names, .values = values };
         self.store(&s[inst.a], .{ .record = record });
+    }
+
+    fn saveInterruptedCommand(self: *Machine, child: process.Child, clock: ?*TestClock) error{Failed}!void {
+        if (clock) |active| if (!active.beginWorkerLaunch()) return self.failTestDeadline(active);
+        self.interrupted_command = .{
+            .pid = child.status.pid,
+            .child = child,
+            .clock = clock,
+            .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
+            .relay = .{ .io = self.host.io },
+            .deadline = null,
+            .owner = self,
+        };
+        const saved = &self.interrupted_command.?;
+        self.live_handles.append(&saved.node);
+        if (clock) |active| active.finishWorkerLaunch(&saved.group);
     }
 
     fn expireRun(self: *Machine, child: *process.Child, relay: *Relay, argv: []const []const u8, span: u32) (Error || error{Failed, WithinExpired}) {
