@@ -7,6 +7,9 @@ dependencies = ["boto3>=1.43", "click>=8.5", "ec2bench", "pydantic>=2.14", "rich
 [project.scripts]
 bench = "ec2bench.cli:main"
 
+[tool.uv]
+environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
+
 [tool.uv.sources]
 ec2bench = { git = "https://github.com/baskingspot/infra", rev = "v0.1.0", subdirectory = "harness" }
 
