@@ -474,8 +474,18 @@ const ResultSuccess = struct { refs: u32, value: Slot };
 
 const FsRoot = struct {
     refs: usize = 1,
-    root: Root,
+    root: ?Root,
+    temporary_path: ?[]u8,
 };
+
+const FsLock = struct {
+    owner: u64,
+    id: u64,
+    path: Str,
+    shared: bool,
+};
+
+var next_lock_owner: std.atomic.Value(u64) = .init(1);
 
 const Database = struct {
     refs: u32,
@@ -494,6 +504,12 @@ const ResultFailureKind = enum {
     cleanup,
     nul_argv,
     env_value,
+    env_name,
+    cwd,
+    cwd_not_directory,
+    fs_temp_dir,
+    fs_remove,
+    fs_mkdir,
     assertion_failed,
     parse_int,
     parse_uint,
@@ -514,6 +530,12 @@ const ResultFailureKind = enum {
             .empty_stream => "empty-stream",
             .nul_argv => "nul-argv",
             .env_value => "env-value",
+            .env_name => "env-name",
+            .cwd => "cwd",
+            .cwd_not_directory => "cwd-not-directory",
+            .fs_temp_dir => "fs-temp-dir",
+            .fs_remove => "fs-remove",
+            .fs_mkdir => "fs-mkdir",
             .missing_field => "missing-field",
             .validation => "validation",
             .module_load => "module-load",
@@ -651,7 +673,6 @@ test "contextual module read failures retain path and cause through worker trans
         .base = 0,
         .ret_slot = ir.none,
         .call_span = ir.none,
-        .resource_base = 0,
         .cleanup_base = 0,
         .recovery = .{ .slot = 0, .end = 0, .cleanup_base = 0 },
     });
@@ -965,6 +986,7 @@ const Slot = union(enum) {
     regex: Str,
     database: *Database,
     fs_root: *FsRoot,
+    fs_lock: FsLock,
     module_handle: *ChildModule,
     module_callable: struct { child: *ChildModule, ty: ir.Type, export_index: u32 },
     function_ref: u32,
@@ -1085,7 +1107,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .database => "SqliteDb", .fs_root => "FsRoot", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .database => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -1107,7 +1129,6 @@ const Frame = struct {
     observes_result: bool = false,
     boxes_unit: bool = false,
     completes_as_result: bool = false,
-    resource_base: usize,
     cleanup_base: usize,
     stream: ?*StreamCursor = null,
     machine_depth: u32 = 1,
@@ -1116,6 +1137,21 @@ const Frame = struct {
 };
 
 const SavedEnvironment = struct { previous: ?std.process.Environ.Map };
+
+const SavedCwd = struct { previous: []const u8 };
+
+const ScopedTempdir = struct { path: []u8, span: u32 };
+
+const ScopeFailure = struct { kind: ResultFailureKind, message: []const u8 };
+
+const HostPath = struct {
+    bytes: []const u8,
+    owned: ?[]u8 = null,
+
+    fn deinit(self: HostPath, heap: std.mem.Allocator) void {
+        if (self.owned) |bytes| heap.free(bytes);
+    }
+};
 
 const Deadline = struct { when: std.Io.Clock.Timestamp, scope: ?Within };
 
@@ -1134,8 +1170,10 @@ const Within = struct {
 const Cleanup = union(enum) {
     within,
     scope: ?Str,
-    resource,
+    resource: struct { value: Slot, span: u32 },
     environment: *SavedEnvironment,
+    cwd: *SavedCwd,
+    tempdir: *ScopedTempdir,
     action: u32,
     error_action: u32,
     stream: *StreamCursor,
@@ -1367,9 +1405,14 @@ const CleanupFailure = struct {
     from_stream_close: bool = false,
 };
 
+const ScopeLeave = struct {
+    result: u32,
+    transfer: bool,
+};
+
 const Step = union(enum) {
     next,
-    scope: u32,
+    scope: ScopeLeave,
     returned: Slot,
     halt: u8,
     exit: struct { status: u8, span: u32 },
@@ -1381,7 +1424,7 @@ const Unwind = struct {
     owner: usize,
     base: usize,
     mode: union(enum) {
-        scope: u32,
+        scope: ScopeLeave,
         returned: Slot,
         convert: struct { failure: CleanupFailure, observed: ?RecoverableError = null },
         fatal: CleanupFailure,
@@ -1691,6 +1734,8 @@ const ParallelWorker = struct {
 
 const Machine = struct {
     cwd: []const u8 = ".",
+    process_cwd: []const u8 = ".",
+    scope_failure: ?ScopeFailure = null,
     arena: std.mem.Allocator,
     heap: std.mem.Allocator,
     host: Host,
@@ -1702,7 +1747,9 @@ const Machine = struct {
     initialized: []bool = &.{},
     frames: std.ArrayList(Frame) = .empty,
     stack: std.ArrayList(Slot) = .empty,
-    resources: std.ArrayList(*Database) = .empty,
+    lock_owner: u64 = 0,
+    next_lock: u64 = 0,
+    locks: std.AutoHashMapUnmanaged(u64, std.posix.fd_t) = .empty,
     cleanups: std.ArrayList(Cleanup) = .empty,
     unwinds: std.ArrayList(Unwind) = .empty,
     outer_recoveries: std.ArrayList(Recovery) = .empty,
@@ -1738,7 +1785,9 @@ const Machine = struct {
         self.heap.free(self.initialized);
         self.frames.deinit(self.heap);
         self.stack.deinit(self.heap);
-        self.resources.deinit(self.heap);
+        var locks = self.locks.valueIterator();
+        while (locks.next()) |fd| _ = std.c.close(fd.*);
+        self.locks.deinit(self.heap);
         self.cleanups.deinit(self.heap);
         self.deadlines.deinit(self.heap);
         self.outer_recoveries.deinit(self.heap);
@@ -1773,6 +1822,7 @@ const Machine = struct {
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .fs_root => |root| root.refs += 1,
+            .fs_lock => |lock| if (lock.path.obj) |path| { path.refs += 1; },
             .module_handle => |child| child.refs += 1,
             .module_callable => |callable| callable.child.refs += 1,
             .result_ok => |result| if (result) |value| { value.refs += 1; },
@@ -1789,7 +1839,16 @@ const Machine = struct {
             .scope => |label| if (label) |value| self.release(.{ .str = value }),
             .stream => |stream| self.release(.{ .stream = stream }),
             .environment => |saved| self.restoreEnvironment(saved),
-            .action, .error_action, .resource, .within => {},
+            .cwd => |saved| self.restoreCwd(saved),
+            .tempdir => |scoped| {
+                const span = scoped.span;
+                if (self.removeTempdir(scoped) catch null) |failure| {
+                    defer self.release(failure);
+                    self.reportReleaseFailure(failure.result_fail, span + 1) catch return;
+                }
+            },
+            .resource => |resource| self.release(resource.value),
+            .action, .error_action, .within => {},
         }
     }
 
@@ -1877,10 +1936,15 @@ const Machine = struct {
             .fs_root => |root| {
                 root.refs -= 1;
                 if (root.refs == 0) {
-                    root.root.close();
-                    self.heap.destroy(root);
+                    defer self.heap.destroy(root);
+                    if (root.root) |dir| dir.close();
+                    if (root.temporary_path) |path| {
+                        defer self.heap.free(path);
+                        std.Io.Dir.cwd().deleteTree(self.host.io, path) catch return;
+                    }
                 }
             },
+            .fs_lock => |lock| self.release(.{ .path = lock.path }),
             .module_callable => |callable| self.release(.{ .module_handle = callable.child }),
             .module_handle => |child| {
                 child.refs -= 1;
@@ -2289,6 +2353,11 @@ const Machine = struct {
                 copy.annotations = annotations;
                 break :blk .{ .result_fail = copy };
             },
+            .fs_lock => |lock| blk: {
+                var copy = lock;
+                copy.path = (try self.transferSlot(.{ .path = lock.path }, span)).path;
+                break :blk .{ .fs_lock = copy };
+            },
             .stream, .database, .fs_root, .module_handle, .module_callable => self.fail(.{ .dynamic_unsupported = .{
                 .message = "sharing a resource with a multi-worker par-map callback is not supported by zxsh yet", .span = span,
             } }),
@@ -2370,7 +2439,7 @@ const Machine = struct {
         for (workers) |*worker| worker.* = .{
             .stage = &stage,
             .arena = .init(heap),
-            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null },
+            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null },
         };
         defer {
             for (output) |value| workers[0].machine.release(value);
@@ -3009,7 +3078,7 @@ const Machine = struct {
         const slots = try self.stack.addManyAsSlice(self.heap, f.slots.len);
         @memset(slots, .none);
         const machine_depth = if (self.frames.getLastOrNull()) |caller| caller.machine_depth else 1;
-        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .resource_base = self.resources.items.len, .cleanup_base = self.cleanups.items.len, .machine_depth = machine_depth });
+        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .cleanup_base = self.cleanups.items.len, .machine_depth = machine_depth });
     }
 
     fn popFrame(self: *Machine) void {
@@ -3020,19 +3089,24 @@ const Machine = struct {
             self.outer_recoveries.shrinkRetainingCapacity(bottom);
         };
         if (frame.stream) |stream| stream.finished = true;
-        while (self.resources.items.len > frame.resource_base) self.closeResource();
         for (self.slotsOf(frame)) |slot| self.release(slot);
         self.stack.shrinkRetainingCapacity(frame.base);
         if (frame.stream_close_action != null) self.release(.{ .stream = frame.stream.? });
     }
 
-    fn closeResource(self: *Machine) void {
-        const db = self.resources.pop().?;
-        if (db.connection) |*connection| {
-            connection.close() catch unreachable;
-            db.connection = null;
-        }
-        self.release(.{ .database = db });
+    fn closeResource(self: *Machine, value: Slot, span: u32) Error!Slot {
+        return switch (value) {
+            .database => |db| blk: {
+                if (db.connection) |*connection| {
+                    connection.close() catch |err| break :blk self.databaseFailure("close", .sqlite_closed, @errorName(err));
+                    db.connection = null;
+                }
+                break :blk .{ .result_ok = null };
+            },
+            .fs_root => |root| self.closeFsRoot(root, true, span),
+            .fs_lock => |lock| self.unlockFile(lock, true, span),
+            else => unreachable,
+        };
     }
 
     fn contextMessage(self: *Machine, message: []const u8, base: usize) error{OutOfMemory}![]const u8 {
@@ -3130,6 +3204,7 @@ const Machine = struct {
     }
 
     fn commandDirectory(self: *Machine) error{OutOfMemory}![]const u8 {
+        if (self.childCwd()) |cwd| return cwd;
         return std.process.currentPathAlloc(self.host.io, self.arena) catch |err| switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             else => ".",
@@ -3253,16 +3328,131 @@ const Machine = struct {
         defer scratch.deinit();
         const allocator = scratch.allocator();
         const absolute = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(allocator, &.{ self.cwd, path });
-        const resource = try self.heap.create(FsRoot);
         const root = Root.open(absolute) catch |err| {
-            self.heap.destroy(resource);
             const detail = try fileErrorDetail(allocator, err);
             const failure = try self.failureValue(detail.message, "fs-root", span);
             failure.result_fail.errno = detail.errno;
             return failure;
         };
-        resource.* = .{ .root = root };
+        return self.ownFsRoot(root, null);
+    }
+
+    fn ownFsRoot(self: *Machine, root: Root, temporary_path: ?[]u8) Error!Slot {
+        const resource = self.heap.create(FsRoot) catch |err| {
+            root.close();
+            return err;
+        };
+        resource.* = .{ .root = root, .temporary_path = temporary_path };
         return self.successValue(.{ .fs_root = resource });
+    }
+
+    fn closeFsRoot(self: *Machine, root: *FsRoot, if_open: bool, span: u32) Error!Slot {
+        const dir = root.root orelse return if (if_open) .{ .result_ok = null } else self.inactiveRoot(span);
+        dir.close();
+        root.root = null;
+        if (root.temporary_path) |path| {
+            root.temporary_path = null;
+            defer self.heap.free(path);
+            std.Io.Dir.cwd().deleteTree(self.host.io, path) catch |err| {
+                if (err == error.Canceled) return error.Canceled;
+                const detail = try fileErrorDetail(self.arena, err);
+                const message = try std.fmt.allocPrint(self.arena, "could not remove temporary root: {s} at path \"{s}\"", .{ detail.message, path });
+                return self.failureValue(message, "fs-root", span);
+            };
+        }
+        return .{ .result_ok = null };
+    }
+
+    fn inactiveRoot(self: *Machine, span: u32) Error!Slot {
+        return self.failureValue("root handle is not active", "fs-root", span);
+    }
+
+    fn rootFileFailure(self: *Machine, operation: []const u8, err: anyerror, span: u32) Error!Slot {
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        if (err == error.Canceled) return error.Canceled;
+        const detail = try fileErrorDetail(self.arena, err);
+        const failure = try self.failureValue(detail.message, operation, span);
+        failure.result_fail.errno = detail.errno;
+        return failure;
+    }
+
+    fn rootedHostCall(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) Error!Slot {
+        const resource = args.get(0).?.fs_root;
+        if (call == .root_close) return self.closeFsRoot(resource, false, span);
+        const root = resource.root orelse return self.inactiveRoot(span);
+        if (call == .root_path) {
+            const dir: std.Io.Dir = .{ .handle = root.fd };
+            var buffer: [std.fs.max_path_bytes]u8 = undefined;
+            const len = dir.realPath(self.host.io, &buffer) catch |err| return self.rootFileFailure("fs-root", err, span);
+            return self.successValue(try self.ownPath(try self.heap.dupe(u8, buffer[0..len])));
+        }
+        const path = args.path(1);
+        switch (call) {
+            .root_open_root => {
+                const fd = rootfs.confine.open(root.fd, path, .dir, 0, false) catch |err| return self.rootFileFailure("fs-root", err, span);
+                return self.ownFsRoot(.{ .fd = fd }, null);
+            },
+            .root_exists => {
+                const file = root.openFile(path) catch |err| switch (err) {
+                    error.FileNotFound => return self.successValue(.{ .boolean = false }),
+                    else => return self.rootFileFailure("fs-root-exists", err, span),
+                };
+                file.close(self.host.io);
+                return self.successValue(.{ .boolean = true });
+            },
+            .root_read_text => {
+                const bytes = root.readAlloc(self.host.io, self.heap, path, std.math.maxInt(usize)) catch |err| return self.rootFileFailure("fs-root-read", err, span);
+                if (!std.unicode.utf8ValidateSlice(bytes)) {
+                    const offset = invalidUtf8Offset(bytes);
+                    self.heap.free(bytes);
+                    return self.failureValue(try std.fmt.allocPrint(self.arena, "file is not valid UTF-8 at byte {d}", .{offset}), "invalid-utf8", span);
+                }
+                return self.successValue(try self.ownStr(bytes));
+            },
+            .root_write => {
+                const value = args.get(2).?;
+                const bytes = if (value == .str) value.str.bytes else value.bytes.bytes;
+                root.write(self.host.io, path, bytes, 0o666) catch |err| return self.rootFileFailure("fs-root-write", err, span);
+                return .{ .result_ok = null };
+            },
+            else => unreachable,
+        }
+    }
+
+    fn lockFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const shown = args.get(0).?.path;
+        const path = try self.hostPath(scratch, shown.bytes);
+        const fd = switch (hostOpen(path, .{ .ACCMODE = .RDWR, .CREAT = true, .CLOEXEC = true }, 0o666)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure("fs-lock", null, code, span),
+        };
+        var owned = true;
+        defer if (owned) { _ = std.c.close(fd); };
+        const shared = args.flag(1, false);
+        const mode: c_int = if (shared) std.posix.LOCK.SH else std.posix.LOCK.EX;
+        const nonblocking: c_int = if (args.flag(2, false)) std.posix.LOCK.NB else 0;
+        const flags = mode | nonblocking;
+        const status = std.posix.errno(std.c.flock(fd, flags));
+        if (status != .SUCCESS) return self.hostFailure("fs-lock", null, status, span);
+        if (self.lock_owner == 0) self.lock_owner = next_lock_owner.fetchAdd(1, .monotonic);
+        self.next_lock += 1;
+        const id = self.next_lock;
+        const lock: FsLock = .{ .owner = self.lock_owner, .id = id, .path = share(.{ .path = shown }).path, .shared = shared };
+        const result = try self.successValue(.{ .fs_lock = lock });
+        errdefer self.release(result);
+        try self.locks.put(self.heap, id, fd);
+        owned = false;
+        return result;
+    }
+
+    fn unlockFile(self: *Machine, lock: FsLock, if_held: bool, span: u32) Error!Slot {
+        if (lock.owner != self.lock_owner) return self.failureValue("lock handle is not active", "fs-lock", span);
+        const entry = self.locks.fetchRemove(lock.id) orelse return if (if_held)
+            .{ .result_ok = null }
+        else
+            self.failureValue("lock handle is not active", "fs-lock", span);
+        defer _ = std.c.close(entry.value);
+        return self.hostUnit(std.posix.errno(std.c.flock(entry.value, std.posix.LOCK.UN)), "fs-lock", null, span);
     }
 
     const RootObservationError = union(enum) {
@@ -3302,7 +3492,7 @@ const Machine = struct {
             return self.failureValue(std.fmt.comptimePrint("max_bytes must be between 0 and {d}", .{fs_root_contract.max_read_limit}), "fs-root-read-result", span);
         }
         const limit: usize = @intCast(max_bytes);
-        const fd = switch (rootfs.confine.openObservation(root.root.fd, path, .read)) {
+        const fd = switch (rootfs.confine.openObservation((root.root orelse return self.inactiveRoot(span)).fd, path, .read)) {
             .fd => |fd| fd,
             .invalid_path => return self.rootReadRecord(result_type, null, .invalid_path, false),
             .errno => |code| return self.rootReadRecord(result_type, null, .{ .errno = code }, false),
@@ -3384,7 +3574,7 @@ const Machine = struct {
         if (std.mem.indexOfScalar(u8, path, 0) != null) return self.failureValue("rooted path cannot contain an embedded NUL byte", kind, span);
         const leaf = rootLeaf(path) orelse return self.failureValue("path must name an entry below the root", kind, span);
         const name = std.posix.toPosixPath(leaf.name) catch return self.rootLinkRecord(result_type, .none, .{ .errno = .NAMETOOLONG });
-        const parent = switch (rootfs.confine.openObservation(root.root.fd, leaf.parent, .directory)) {
+        const parent = switch (rootfs.confine.openObservation((root.root orelse return self.inactiveRoot(span)).fd, leaf.parent, .directory)) {
             .fd => |fd| fd,
             .invalid_path => return self.rootLinkRecord(result_type, .none, .invalid_path),
             .errno => |code| return self.rootLinkRecord(result_type, .none, .{ .errno = code }),
@@ -3429,7 +3619,7 @@ const Machine = struct {
 
     fn rootedMetadata(self: *Machine, root: *FsRoot, path: Slot, result_type: ir.Type, span: u32) Error!Slot {
         const raw = path.path.bytes;
-        const fd = switch (rootfs.confine.openObservation(root.root.fd, raw, .read)) {
+        const fd = switch (rootfs.confine.openObservation((root.root orelse return self.inactiveRoot(span)).fd, raw, .read)) {
             .fd => |fd| fd,
             .invalid_path => return self.failureValue(if (raw.len == 0) "path cannot be empty" else if (raw[0] == '/') "rooted path must be relative" else "path cannot contain an embedded NUL byte", "fs-root-stat", span),
             .errno => |code| return self.rootMetadataFailure(code, span),
@@ -3685,9 +3875,13 @@ const Machine = struct {
         defer buffer.deinit();
         const scratch = buffer.allocator();
         switch (call) {
+            .fs_lock => return self.lockFile(scratch, args, span),
+            .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
+            .fs_tempdir => return self.temporaryRoot(span),
+            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write => return self.rootedHostCall(call, args, span),
             .fs_stat => {
                 const raw = args.path(0);
-                const stat = switch (hostStat(-1, try scratch.dupeSentinel(u8, raw, 0), args.flag(1, false))) {
+                const stat = switch (hostStat(-1, try self.hostPath(scratch, raw), args.flag(1, false))) {
                     .stat => |value| value,
                     .errno => |code| return self.hostFailure("fs-stat", try lossyUtf8(scratch, raw), code, span),
                 };
@@ -5366,6 +5560,7 @@ const Machine = struct {
             error.OutOfMemory => return error.OutOfMemory,
             else => ".",
         };
+        self.process_cwd = self.cwd;
         self.globals = try self.heap.alloc(Slot, self.p.global_types.len);
         @memset(self.globals, .none);
         self.initialized = try self.heap.alloc(bool, self.p.global_types.len);
@@ -5836,6 +6031,7 @@ const Machine = struct {
             else => unreachable,
         };
         if (std.mem.indexOfScalar(u8, text, 0) != null) return self.propagateOrdinary(.nul_argv, "argv items cannot contain NUL bytes", span);
+        if (!validEnvName(key)) return self.propagateOrdinary(.env_name, "environment names must be identifiers", span);
         try self.cleanups.ensureUnusedCapacity(self.heap, 1);
         var next = try state.get().clone(self.heap);
         errdefer next.deinit();
@@ -5844,6 +6040,205 @@ const Machine = struct {
         saved.* = .{ .previous = state.current };
         state.current = next;
         self.cleanups.appendAssumeCapacity(.{ .environment = saved });
+    }
+
+    fn enterCwd(self: *Machine, target: Slot, span: u32) (Error || error{Failed})!void {
+        const path = switch (target) {
+            .str, .path => |value| value.bytes,
+            else => unreachable,
+        };
+        try self.cleanups.ensureUnusedCapacity(self.heap, 1);
+        const next = if (std.fs.path.isAbsolute(path)) try self.heap.dupe(u8, path) else try joinCwd(self.heap, self.cwd, path);
+        errdefer self.heap.free(next);
+        const stat = std.Io.Dir.cwd().statFile(self.host.io, next, .{}) catch |err| {
+            if (err == error.Canceled) return error.Canceled;
+            const detail = try fileErrorDetail(self.arena, err);
+            return self.propagateOrdinary(.cwd, detail.message, span);
+        };
+        if (stat.kind != .directory) return self.propagateOrdinary(.cwd_not_directory, "cwd target is not a directory", span);
+        const saved = try self.heap.create(SavedCwd);
+        saved.* = .{ .previous = self.cwd };
+        self.cwd = next;
+        self.cleanups.appendAssumeCapacity(.{ .cwd = saved });
+    }
+
+    fn makeTemporaryDirectory(self: *Machine, span: u32) Error!Slot {
+        const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        const parent = self.host.env.get("TMPDIR") orelse "/tmp";
+        const io = self.host.io;
+        for (0..32) |_| {
+            var name: [10]u8 = undefined;
+            @memcpy(name[0..4], ".tmp");
+            io.random(name[4..]);
+            for (name[4..]) |*byte| byte.* = alphabet[byte.* % alphabet.len];
+            const path = try joinCwd(self.heap, parent, &name);
+            const value = try self.ownPath(path);
+            errdefer self.release(value);
+            std.Io.Dir.cwd().createDir(io, path, .fromMode(0o700)) catch |err| {
+                if (err == error.Canceled) return error.Canceled;
+                if (err == error.PathAlreadyExists) {
+                    self.release(value);
+                    continue;
+                }
+                const detail = try fileErrorDetail(self.arena, err);
+                const message = try std.fmt.allocPrint(self.arena, "{s} at path \"{s}\"", .{ detail.message, path });
+                const failure = try self.failureValue(message, "fs-temp-dir", span);
+                self.release(value);
+                return failure;
+            };
+            return value;
+        }
+        return self.failureValue("could not reserve a unique temporary directory", "fs-temp-dir", span);
+    }
+
+    fn rollbackTemporaryDirectory(self: *Machine, path: []const u8, span: u32) void {
+        std.Io.Dir.cwd().deleteTree(self.host.io, path) catch |err| {
+            if (err == error.Canceled) return;
+            const detail = fileErrorDetail(self.arena, err) catch return;
+            const message = std.fmt.allocPrint(self.arena, "{s}: {s}", .{ path, detail.message }) catch return;
+            const secondary = self.cleanupDiagnostic(null, "fs-remove", message, span) catch return;
+            self.host.err.writeAll(secondary) catch return;
+        };
+    }
+
+    fn temporaryRoot(self: *Machine, span: u32) Error!Slot {
+        const result = try self.makeTemporaryDirectory(span);
+        if (result == .result_fail) return result;
+        defer self.release(result);
+        const path = result.path.bytes;
+        var transferred = false;
+        defer if (!transferred) self.rollbackTemporaryDirectory(path, span);
+        const root = Root.open(path) catch |err| return self.rootFileFailure("fs-root", err, span);
+        var owns_root = true;
+        defer if (owns_root) root.close();
+        const owned = try self.heap.dupe(u8, path);
+        defer if (owns_root) self.heap.free(owned);
+        const resource = try self.heap.create(FsRoot);
+        resource.* = .{ .root = root, .temporary_path = owned };
+        transferred = true;
+        owns_root = false;
+        return self.successValue(.{ .fs_root = resource });
+    }
+
+    fn enterTempdir(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "a `tempdir` scope in a parallel worker is not supported by zxsh yet", .span = inst.span } });
+        try self.cleanups.ensureUnusedCapacity(self.heap, 1);
+        const io = self.host.io;
+        var fresh_value: Slot = .none;
+        defer self.release(fresh_value);
+        const named: []const u8, const host: []u8 = if (inst.b == ir.none) fresh: {
+            fresh_value = try self.makeTemporaryDirectory(inst.span);
+            if (fresh_value == .result_fail) {
+                const detail = try fresh_value.result_fail.detail.display(self.arena);
+                return self.propagateOrdinary(.fs_temp_dir, try self.arena.dupe(u8, detail.bytes), inst.span);
+            }
+            const path = fresh_value.path.bytes;
+            const acquired = self.heap.dupe(u8, path) catch |err| {
+                self.rollbackTemporaryDirectory(path, inst.span);
+                return err;
+            };
+            break :fresh .{ path, acquired };
+        } else at: {
+            const path = switch (s[inst.b]) {
+                .str, .path => |value| value.bytes,
+                else => unreachable,
+            };
+            const resolved = try self.scopedPath(path);
+            const host = if (resolved.owned) |owned| owned else try self.heap.dupe(u8, resolved.bytes);
+            errdefer self.heap.free(host);
+            const existing = std.Io.Dir.cwd().statFile(io, host, .{ .follow_symlinks = false }) catch |err| switch (err) {
+                error.FileNotFound => null,
+                else => return self.tempdirPathFailure(.fs_remove, err, path, inst.span),
+            };
+            if (existing) |stat| {
+                const removed = if (stat.kind == .directory) std.Io.Dir.cwd().deleteTree(io, host) else std.Io.Dir.cwd().deleteFile(io, host);
+                removed catch |err| return self.tempdirPathFailure(.fs_remove, err, path, inst.span);
+            }
+            std.Io.Dir.cwd().createDirPath(io, host) catch |err| return self.tempdirPathFailure(.fs_mkdir, err, path, inst.span);
+            break :at .{ path, host };
+        };
+        const scoped = self.heap.create(ScopedTempdir) catch |err| {
+            defer self.heap.free(host);
+            self.rollbackTemporaryDirectory(host, inst.span);
+            return err;
+        };
+        scoped.* = .{ .path = host, .span = inst.span };
+        self.cleanups.appendAssumeCapacity(.{ .tempdir = scoped });
+        self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, named)));
+    }
+
+    fn captureScopeFailure(self: *Machine, err: (Error || error{Failed}), inst: ir.Inst) (Error || error{Failed})!void {
+        if (err != error.Failed or inst.d != 1) return err;
+        const failure = self.failure.?;
+        if (failure != .propagated or failure.propagated.kind != .ordinary) return err;
+        self.scope_failure = .{ .kind = failure.propagated.kind.ordinary, .message = failure.propagated.message };
+        self.failure = null;
+    }
+
+    fn scopeFailureValue(self: *Machine, entry: ScopeFailure) Error!Slot {
+        return self.unlocatedFailureValue(entry.message, entry.kind.name());
+    }
+
+    fn unlocatedFailureValue(self: *Machine, text: []const u8, kind: []const u8) Error!Slot {
+        const message = try self.ownStr(try self.heap.dupe(u8, text));
+        errdefer self.release(message);
+        const failure = try self.heap.create(ResultFailure);
+        failure.* = .{ .detail = .{ .text = message.str }, .kind_label = kind, .refs = 1 };
+        return .{ .result_fail = failure };
+    }
+
+    fn tempdirPathFailure(self: *Machine, kind: ResultFailureKind, err: anyerror, path: []const u8, span: u32) (Error || error{Failed}) {
+        if (err == error.Canceled) return error.Canceled;
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
+        const detail = try fileErrorDetail(self.arena, err);
+        return self.propagateOrdinary(kind, try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ shown, detail.message }), span);
+    }
+
+    fn removeTempdir(self: *Machine, scoped: *ScopedTempdir) Error!?Slot {
+        defer {
+            self.heap.free(scoped.path);
+            self.heap.destroy(scoped);
+        }
+        std.Io.Dir.cwd().deleteTree(self.host.io, scoped.path) catch |err| {
+            if (err == error.Canceled) return error.Canceled;
+            const detail = try fileErrorDetail(self.arena, err);
+            const path = if (std.fs.path.isAbsolute(scoped.path)) scoped.path else try joinCwd(self.arena, self.process_cwd, scoped.path);
+            const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ path, detail.message });
+            const failure = try self.failureValue(message, "fs-remove", null);
+            failure.result_fail.errno = detail.errno;
+            return failure;
+        };
+        return null;
+    }
+
+    fn reportReleaseFailure(self: *Machine, result: *ResultFailure, span: u32) Error!void {
+        const detail = try result.detail.display(self.arena);
+        try self.host.err.writeAll(try self.cleanupDiagnostic(null, result.kindName(), detail.bytes, span));
+    }
+
+    fn recordReleaseFailure(self: *Machine, index: usize, result: *ResultFailure, span: u32) Error!void {
+        const job = self.unwinds.items[index];
+        if (job.mode != .scope or job.mode.scope.transfer or job.failure != null) return self.reportReleaseFailure(result, span);
+        const rendered = try self.propagatedFailure(result, 0, null);
+        rendered.origin = span;
+        self.failure = .{ .result_failure = rendered };
+        var captured = try self.captureFailure();
+        if (captured.recoverable) |*recoverable| recoverable.origin = null;
+        captured.result = share(.{ .result_fail = result }).result_fail;
+        try self.addCleanupFailure(index, captured);
+    }
+
+    fn restoreCwd(self: *Machine, saved: *SavedCwd) void {
+        self.heap.free(self.cwd);
+        self.cwd = saved.previous;
+        self.heap.destroy(saved);
+    }
+
+    fn scopedPath(self: *const Machine, path: []const u8) error{OutOfMemory}!HostPath {
+        if (std.fs.path.isAbsolute(path) or std.mem.eql(u8, self.cwd, self.process_cwd)) return .{ .bytes = path };
+        const joined = try joinCwd(self.heap, self.cwd, path);
+        return .{ .bytes = joined, .owned = joined };
     }
 
     fn restoreEnvironment(self: *Machine, saved: *SavedEnvironment) void {
@@ -5903,6 +6298,8 @@ const Machine = struct {
 
     fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, atomic: bool, span: u32) Error!Slot {
         const io = self.host.io;
+        const host = try self.scopedPath(path);
+        defer host.deinit(self.heap);
         if (mode) |raw_mode| {
             if (raw_mode < 0 or raw_mode > 0o7777) {
                 var buffer = std.heap.ArenaAllocator.init(self.heap);
@@ -5913,7 +6310,7 @@ const Machine = struct {
                 return self.failureValue(message, "fs-chmod", span);
             }
             const permissions: std.posix.mode_t = @intCast(raw_mode);
-            var file = std.Io.Dir.cwd().createFile(io, path, .{ .truncate = false, .permissions = .fromMode(permissions) }) catch |err| return self.pathFailure("fs-write", err, path, span);
+            var file = std.Io.Dir.cwd().createFile(io, host.bytes, .{ .truncate = false, .permissions = .fromMode(permissions) }) catch |err| return self.pathFailure("fs-write", err, path, span);
             defer file.close(io);
             file.setPermissions(io, .fromMode(permissions)) catch |err| return self.pathFailure("fs-chmod", err, path, span);
             file.setLength(io, 0) catch |err| return self.pathFailure("fs-write", err, path, span);
@@ -5922,10 +6319,10 @@ const Machine = struct {
             return self.successValue(.unit);
         }
         if (!atomic) {
-            std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = data }) catch |err| return self.pathFailure("fs-write", err, path, span);
+            std.Io.Dir.cwd().writeFile(io, .{ .sub_path = host.bytes, .data = data }) catch |err| return self.pathFailure("fs-write", err, path, span);
             return self.successValue(.unit);
         }
-        var file = std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true }) catch |err| return self.pathFailure("fs-write", err, path, span);
+        var file = std.Io.Dir.cwd().createFileAtomic(io, host.bytes, .{ .replace = true }) catch |err| return self.pathFailure("fs-write", err, path, span);
         defer file.deinit(io);
         file.file.writeStreamingAll(io, data) catch |err| return self.pathFailure("fs-write", err, path, span);
         file.replace(io) catch |err| return self.pathFailure("fs-write", err, path, span);
@@ -5941,7 +6338,9 @@ const Machine = struct {
     }
 
     fn openFileLinesResult(self: *Machine, path: []const u8, binary: bool, span: u32) Error!Slot {
-        const file = std.Io.Dir.cwd().openFile(self.host.io, path, .{}) catch |err| {
+        const host = try self.scopedPath(path);
+        defer host.deinit(self.heap);
+        const file = std.Io.Dir.cwd().openFile(self.host.io, host.bytes, .{}) catch |err| {
             if (err == error.Canceled) return error.Canceled;
             const host_path = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(self.arena, &.{ self.cwd, path });
             const detail = try fileErrorDetail(self.arena, err);
@@ -5965,7 +6364,9 @@ const Machine = struct {
     }
 
     fn openFileLines(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!Slot {
-        const file = std.Io.Dir.cwd().openFile(self.host.io, path, .{}) catch |err| {
+        const host = try self.scopedPath(path);
+        defer host.deinit(self.heap);
+        const file = std.Io.Dir.cwd().openFile(self.host.io, host.bytes, .{}) catch |err| {
             if (err == error.Canceled) return error.Canceled;
             const host_path = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(self.arena, &.{ self.cwd, path });
             const detail = try fileErrorDetail(self.arena, err);
@@ -6058,8 +6459,21 @@ const Machine = struct {
                     const item = self.cleanups.pop().?;
                     switch (item) {
                         .within => _ = self.deadlines.pop(),
-                        .resource => self.closeResource(),
+                        .resource => |resource| {
+                            defer self.release(resource.value);
+                            const result = try self.closeResource(resource.value, resource.span);
+                            defer self.release(result);
+                            if (result == .result_fail) try self.recordReleaseFailure(index, result.result_fail, resource.span);
+                        },
                         .environment => |saved| self.restoreEnvironment(saved),
+                        .cwd => |saved| self.restoreCwd(saved),
+                        .tempdir => |scoped| {
+                            const span = scoped.span;
+                            if (try self.removeTempdir(scoped)) |failure| {
+                                defer self.release(failure);
+                                try self.recordReleaseFailure(index, failure.result_fail, span + 1);
+                            }
+                        },
                         .scope => {
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
@@ -6096,8 +6510,14 @@ const Machine = struct {
                 }
                 _ = self.unwinds.pop();
                 switch (job.mode) {
-                    .scope => {
+                    .scope => |leave| {
                         if (job.failure) |failure| {
+                            if (leave.result != ir.none) if (failure.result) |result| {
+                                const frame = self.frames.items[job.owner];
+                                self.store(&self.slotsOf(frame)[leave.result], share(.{ .result_fail = result }));
+                                self.releaseCapturedPayload(failure);
+                                continue;
+                            };
                             const owner = self.frames.items.len - 1;
                             const inside_action = if (self.activeAction()) |action| self.unwinds.items[action].owner == owner else false;
                             const frame = self.frames.items[owner];
@@ -6289,9 +6709,9 @@ const Machine = struct {
             };
             switch (event) {
                 .next => {},
-                .scope => |span| {
+                .scope => |leave| {
                     const frame = self.frames.items[self.frames.items.len - 1];
-                    try self.beginUnwind(.{ .scope = span }, frame.cleanup_base);
+                    try self.beginUnwind(.{ .scope = leave }, frame.cleanup_base);
                 },
                 .returned => |value| {
                     var owned = true;
@@ -7075,7 +7495,9 @@ const Machine = struct {
                 .path_read_text, .path_read_bytes, .path_read_lines => {
                     const path = s[inst.b].path.bytes;
                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
-                    const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, self.heap, .unlimited) catch |err| {
+                    const host = try self.scopedPath(path);
+                    defer host.deinit(self.heap);
+                    const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, self.heap, .unlimited) catch |err| {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
                         if (err == error.Canceled) return error.Canceled;
                         if (!wraps) return self.propagate("fs-read", @errorName(err), inst.span);
@@ -7121,7 +7543,9 @@ const Machine = struct {
                 },
                 .path_resolve => {
                     var buffer: [std.fs.max_path_bytes]u8 = undefined;
-                    const size = std.Io.Dir.cwd().realPathFile(self.host.io, s[inst.b].path.bytes, &buffer) catch |err| {
+                    const host = try self.scopedPath(s[inst.b].path.bytes);
+                    defer host.deinit(self.heap);
+                    const size = std.Io.Dir.cwd().realPathFile(self.host.io, host.bytes, &buffer) catch |err| {
                         if (err == error.Canceled) return error.Canceled;
                         var scratch = std.heap.ArenaAllocator.init(self.heap);
                         defer scratch.deinit();
@@ -7137,8 +7561,12 @@ const Machine = struct {
                 .path_stream => self.store(&s[inst.a], try self.openFileLinesResult(s[inst.b].path.bytes, inst.c != 0, inst.span)),
                 .path_touch_from => {
                     const dir = std.Io.Dir.cwd();
-                    const destination = s[inst.b].path.bytes;
-                    const reference = switch (s[inst.c]) { .path => |value| value.bytes, .str, .bytes => |value| value.bytes, else => unreachable };
+                    const destination_host = try self.scopedPath(s[inst.b].path.bytes);
+                    defer destination_host.deinit(self.heap);
+                    const destination = destination_host.bytes;
+                    const reference_host = try self.scopedPath(switch (s[inst.c]) { .path => |value| value.bytes, .str, .bytes => |value| value.bytes, else => unreachable });
+                    defer reference_host.deinit(self.heap);
+                    const reference = reference_host.bytes;
                     const file = dir.createFile(self.host.io, destination, .{ .truncate = false }) catch |err| {
                         self.store(&s[inst.a], try self.pathTouchFailure(err, inst.span));
                         continue;
@@ -7158,7 +7586,9 @@ const Machine = struct {
                     const path = s[inst.b].path.bytes;
                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
                     const predicate = blk: {
-                        const stat = std.Io.Dir.cwd().statFile(self.host.io, path, .{ .follow_symlinks = false }) catch |err| {
+                        const host = try self.scopedPath(path);
+                        defer host.deinit(self.heap);
+                        const stat = std.Io.Dir.cwd().statFile(self.host.io, host.bytes, .{ .follow_symlinks = false }) catch |err| {
                             if (inst.op == .path_exists and err == error.FileNotFound) break :blk false;
                             const kind = if (inst.op == .path_exists) "fs-exists" else "fs-metadata";
                             var scratch = std.heap.ArenaAllocator.init(self.heap);
@@ -7184,7 +7614,9 @@ const Machine = struct {
                 },
                 .path_mkdir => {
                     const path = s[inst.b].path.bytes;
-                    std.Io.Dir.cwd().createDirPath(self.host.io, path) catch |err| {
+                    const host = try self.scopedPath(path);
+                    defer host.deinit(self.heap);
+                    std.Io.Dir.cwd().createDirPath(self.host.io, host.bytes) catch |err| {
                         self.store(&s[inst.a], try self.pathFailure("fs-mkdir", err, path, inst.span));
                         continue;
                     };
@@ -7330,7 +7762,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .fs_root, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .stream, .list, .set, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .stream, .list, .set, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -7379,7 +7811,15 @@ const Machine = struct {
                         try self.failureValue("environment value is unset", "env-missing", inst.span);
                     self.store(&s[inst.a], result);
                 },
-                .fs_cwd => self.store(&s[inst.a], try self.successValue(.{ .path = .{ .bytes = self.cwd, .obj = null } })),
+                .fs_cwd => self.store(&s[inst.a], try self.successValue(if (std.mem.eql(u8, self.cwd, self.process_cwd))
+                    .{ .path = .{ .bytes = self.cwd, .obj = null } }
+                else
+                    try self.ownPath(try self.heap.dupe(u8, self.cwd)))),
+                .fs_lock_field => {
+                    const lock = s[inst.b].fs_lock;
+                    const ty = self.p.slot_types[f.slots.start + inst.a];
+                    self.store(&s[inst.a], if (ty == .path) share(.{ .path = lock.path }) else .{ .boolean = lock.shared });
+                },
                 .fs_open_root => self.store(&s[inst.a], try self.openFsRoot(s[inst.b].path.bytes, inst.span)),
                 .fs_root_read => {
                     const max_bytes = if (inst.d == ir.none) fs_root_contract.default_read_limit else s[inst.d].int;
@@ -7429,22 +7869,20 @@ const Machine = struct {
                     const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
                     self.cleanups.appendAssumeCapacity(.{ .scope = label });
                 },
-                .scope_leave => return .{ .scope = inst.span },
+                .scope_leave => return .{ .scope = .{ .result = inst.d, .transfer = inst.c == ir.scope_transfer } },
                 .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = inst.a } else .{ .action = inst.a }),
                 .defer_end => return .{ .action_end = inst.span },
-                .env_enter => try self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span),
-                .resource_enter => {
-                    const db = s[inst.a].database;
-                    try self.resources.append(self.heap, db);
-                    db.refs += 1;
-                    errdefer self.closeResource();
-                    try self.cleanups.append(self.heap, .resource);
+                .env_enter => self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
+                .cwd_enter => self.enterCwd(s[inst.a], inst.span) catch |err| try self.captureScopeFailure(err, inst),
+                .tempdir_enter => self.enterTempdir(s, inst) catch |err| try self.captureScopeFailure(err, inst),
+                .scope_entered => {
+                    const failure = self.scope_failure;
+                    self.scope_failure = null;
+                    self.store(&s[inst.a], if (failure) |entry| try self.scopeFailureValue(entry) else .{ .result_ok = null });
                 },
-                .resource_leave => {
-                    if (self.cleanups.items.len <= frame.cleanup_base or self.cleanups.items[self.cleanups.items.len - 1] != .resource) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
-                    _ = self.cleanups.pop();
-                    if (self.resources.items.len <= frame.resource_base) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
-                    self.closeResource();
+                .resource_enter => {
+                    try self.cleanups.ensureUnusedCapacity(self.heap, 1);
+                    self.cleanups.appendAssumeCapacity(.{ .resource = .{ .value = share(s[inst.a]), .span = inst.span } });
                 },
                 .unwrap => {
                     const to = self.p.slot_types[f.slots.start + inst.a];
@@ -8163,7 +8601,7 @@ const Machine = struct {
                     const items = s[inst.b].list.items.items;
                     const raw = s[inst.c].int;
                     const len: i64 = @intCast(items.len);
-                    const index = if (raw < 0) raw + len else raw;
+                    const index = if (inst.d == ir.list_index_from_end and raw < 0) raw + len else raw;
                     if (index < 0 or index >= len) return self.fail(.{ .list_index = .{ .span = inst.span } });
                     self.store(&s[inst.a], share(items[@intCast(index)]));
                 },
@@ -8707,6 +9145,7 @@ const Machine = struct {
             .poison => false,
             .sqlite_db => v == .database,
             .fs_root => v == .fs_root,
+            .fs_lock => v == .fs_lock,
             .command => v == .command,
             .process_status => v == .process_status,
             _ => switch (view.desc(t)) {
@@ -8985,6 +9424,10 @@ const Machine = struct {
         self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, path)));
     }
 
+    fn childCwd(self: *const Machine) ?[]const u8 {
+        return if (std.mem.eql(u8, self.cwd, self.process_cwd)) null else self.cwd;
+    }
+
     fn runCommandPlan(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const values = s[inst.b].command.items.items;
         const target = switch (values[0]) { .path => |p| p.bytes, .str => |v| v.bytes, else => unreachable };
@@ -9046,11 +9489,14 @@ const Machine = struct {
             try self.host.out.flush();
             try self.host.err.flush();
         }
+        const explicit_cwd = if (values[2] == .path) try self.scopedPath(values[2].path.bytes) else null;
+        defer if (explicit_cwd) |path| path.deinit(self.heap);
+        const cwd = if (explicit_cwd) |path| path.bytes else self.childCwd();
         const clock = if (self.host.scripts) |host| host.clock else null;
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv.items,
-            .cwd = if (values[2] == .path) values[2].path.bytes else null,
+            .cwd = cwd,
             .environ_map = &environment,
             .inherited_file = observation,
             .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else .inherit,
@@ -9135,7 +9581,9 @@ const Machine = struct {
     }
 
     fn openRedirect(self: *Machine, path: []const u8, flags: std.c.O) Error!HostOpened {
-        const name = try self.heap.dupeSentinel(u8, path, 0);
+        const resolved = try self.scopedPath(path);
+        defer resolved.deinit(self.heap);
+        const name = try self.heap.dupeSentinel(u8, resolved.bytes, 0);
         defer self.heap.free(name);
         return openPlanRedirection(name, flags);
     }
@@ -9447,6 +9895,7 @@ const Machine = struct {
         const foreground = if (self.parallel_worker == null) foregroundTerminal() else null;
         var child = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
+            .cwd = self.childCwd(),
             .environ_map = if (environment) |*map| map else self.activeEnv(),
             .argv0 = .resolved_executable,
             .stdin = if (stdin_file) |file| .{ .file = file } else .inherit,
@@ -9687,7 +10136,9 @@ const Machine = struct {
     fn notExecutable(self: *Machine, name: []const u8, environment: *const std.process.Environ.Map) error{OutOfMemory}!?Failure.NotExecutable {
         const io = self.host.io;
         if (std.mem.indexOfScalar(u8, name, '/') != null) {
-            const stat = std.Io.Dir.cwd().statFile(io, name, .{}) catch return null;
+            const resolved = try self.scopedPath(name);
+            defer resolved.deinit(self.heap);
+            const stat = std.Io.Dir.cwd().statFile(io, resolved.bytes, .{}) catch return null;
             return if (stat.kind != .file or stat.permissions.toMode() & 0o111 == 0) .path else null;
         }
         const search = environment.get("PATH") orelse return null;
@@ -9695,7 +10146,9 @@ const Machine = struct {
         var dirs = std.mem.splitScalar(u8, search, ':');
         while (dirs.next()) |dir| {
             const candidate = try std.fs.path.join(self.arena, &.{ if (dir.len == 0) "." else dir, name });
-            const stat = std.Io.Dir.cwd().statFile(io, candidate, .{}) catch |err| {
+            const resolved = try self.scopedPath(candidate);
+            defer resolved.deinit(self.heap);
+            const stat = std.Io.Dir.cwd().statFile(io, resolved.bytes, .{}) catch |err| {
                 if (err == error.AccessDenied or err == error.PermissionDenied) found = true;
                 continue;
             };
@@ -9769,6 +10222,7 @@ const Machine = struct {
         const foreground = foregroundTerminal();
         var child = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
+            .cwd = self.childCwd(),
             .environ_map = self.activeEnv(),
             .argv0 = .resolved_executable,
             .stdin = .inherit,
@@ -10519,6 +10973,18 @@ fn specialFloat(value: f64) ?[]const u8 {
     return null;
 }
 
+fn joinCwd(heap: std.mem.Allocator, cwd: []const u8, path: []const u8) error{OutOfMemory}![]u8 {
+    const separator: []const u8 = if (std.mem.endsWith(u8, cwd, "/")) "" else "/";
+    return std.mem.concat(heap, u8, &.{ cwd, separator, path });
+}
+
+fn validEnvName(name: []const u8) bool {
+    if (name.len == 0) return false;
+    if (!std.ascii.isAlphabetic(name[0]) and name[0] != '_') return false;
+    for (name[1..]) |byte| if (!std.ascii.isAlphanumeric(byte) and byte != '_') return false;
+    return true;
+}
+
 fn durationParts(value: u64) struct { u64, []const u8 } {
     for ([_]struct { u64, []const u8 }{ .{ 3600000, "h" }, .{ 60000, "m" }, .{ 1000, "s" } }) |unit| {
         if (value % unit[0] == 0) return .{ value / unit[0], unit[1] };
@@ -10545,7 +11011,7 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
 fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!void {
     if (depth == debug_depth_limit) return w.writeAll(slotTypeName(v));
     switch (v) {
-        .typed_error, .database, .fs_root, .command, .process_status, .module_handle, .stream => try w.writeAll(slotTypeName(v)),
+        .typed_error, .database, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .set => try w.writeAll("Set"),
@@ -10797,6 +11263,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),
         .database => |db| db == b.database,
         .fs_root => |root| root == b.fs_root,
+        .fs_lock => |lock| lock.owner == b.fs_lock.owner and lock.id == b.fs_lock.id,
         .module_handle => |handle| handle == b.module_handle,
         .module_callable => |callable| callable.child == b.module_callable.child and callable.export_index == b.module_callable.export_index,
         .stream => |stream| stream == b.stream,
