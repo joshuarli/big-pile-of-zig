@@ -17372,11 +17372,6 @@ const Checker = struct {
             try self.unsupported(e.span, "an operator on a typed error or Result");
             return .poison;
         }
-        if (b.op == .add and view.desc(lhs) == .map) {
-            const shown = try self.typeName(lhs);
-            try self.err("check.operator-type", try self.diags.fmt("`+` is not defined for {s}", .{shown}), b.lhs.span, try self.diags.fmt("this operand is {s}", .{shown}));
-            return .poison;
-        }
         if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean() and !b.op.isMembership()) {
             for ([_]struct { *const ast.Expr, Type }{ .{ b.lhs, lhs }, .{ b.rhs, rhs } }) |operand| {
                 if (!view.isOptional(operand[1]) and operand[1] != .null) continue;
@@ -17559,6 +17554,29 @@ const Checker = struct {
             else => return false,
         }
         if (self.ctx.func == null) return false;
+        if (b.op == .add or b.op == .sub or b.op == .mul or b.op == .div or b.op == .rem) {
+            const descriptor = view.desc(lhs);
+            const invalid = lhs == .path or lhs == .rel_path or lhs == .bool or lhs == .bytes or
+                lhs == .process_status or lhs == .erased_record or
+                (lhs == .str and b.op != .add) or (self.isList(lhs) and b.op != .add) or
+                descriptor == .set or descriptor == .map or descriptor == .record or descriptor == .result;
+            if (invalid) {
+                const shown = try self.typeName(lhs);
+                try self.diags.add(.{
+                    .code = "check.operator-type",
+                    .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ b.op.text(), shown }),
+                    .span = lhs_span,
+                    .label = try self.diags.fmt("this operand is {s}", .{shown}),
+                    .note = if (lhs == .path or lhs == .rel_path)
+                        "operators never join paths; build the path with an `fp\"...\"` literal"
+                    else if (descriptor == .result)
+                        "unwrap the Result with `?` or `??` before using its value"
+                    else
+                        null,
+                });
+                return .poison;
+            }
+        }
         self.solver.markEarlyFix(payload);
         try self.unifyTypes(payload, default, span);
         return true;
