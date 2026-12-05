@@ -479,7 +479,10 @@ const Parser = struct {
 
     fn parseBoundedMatch(self: *Parser) Error!*ast.Stmt {
         const saved = self.snapshot();
-        if (self.parseResultMatch()) |statement| return statement else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
+        if (self.parseResultMatch()) |statement| return statement else |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            if (self.diags.items.items.len > saved.diagnostics and std.mem.eql(u8, self.diags.items.items[self.diags.items.items.len - 1].code, "parse.expected-pattern")) return error.Reported;
+        }
         self.restore(saved);
         if (self.parseConstructorMatch(.statement)) |expression| return self.newStmt(expression.span, .{ .expr = expression }) else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
         self.restore(saved);
@@ -558,7 +561,13 @@ const Parser = struct {
                 .value = value,
             } });
         }
-        if (self.tok.tag != .ident or isKeyword(self.text(self.tok.span))) {
+        if (self.tok.tag == .ident and isKeyword(self.text(self.tok.span))) {
+            const name = self.text(self.tok.span);
+            const message = try self.diags.fmt("expected binding name, found reserved word `{s}`", .{name});
+            const label = try self.diags.fmt("`{s}` is reserved and cannot be used as a name; rename it, for example `{s}_value`", .{ name, name });
+            return self.fail("parse.expected-ident", message, self.tok.span, label);
+        }
+        if (self.tok.tag != .ident) {
             return self.fail("parse.expected-ident", "expected binding name", self.tok.span, "expected binding name");
         }
         const name_span = self.tok.span;
@@ -1077,6 +1086,12 @@ const Parser = struct {
         if (explicit_ok) {
             _ = try self.expect(.lparen, "`(`");
             if (self.tok.tag != .ident or self.capitalized(self.tok.span)) return self.unsupported(self.tok.span, "this match binding");
+            if (isKeyword(self.text(self.tok.span))) {
+                const name = self.text(self.tok.span);
+                const message = try self.diags.fmt("expected pattern, found reserved word `{s}`", .{name});
+                const label = try self.diags.fmt("`{s}` is reserved and cannot be used as a name; rename it, for example `{s}_value`", .{ name, name });
+                return self.fail("parse.expected-pattern", message, self.tok.span, label);
+            }
             success_name = self.tok.span;
             self.advance();
             const close = try self.expect(.rparen, "`)`");
@@ -1258,6 +1273,12 @@ const Parser = struct {
                 const next = probe.next().tag;
                 break :blk next != .lparen and next != .pipe and next != .dot;
             }) {
+                if (isKeyword(self.text(self.tok.span))) {
+                    const name = self.text(self.tok.span);
+                    const message = try self.diags.fmt("expected pattern, found reserved word `{s}`", .{name});
+                    const label = try self.diags.fmt("`{s}` is reserved and cannot be used as a name; rename it, for example `{s}_value`", .{ name, name });
+                    return self.fail("parse.expected-pattern", message, self.tok.span, label);
+                }
                 binding = .{ .name = self.text(self.tok.span), .span = self.tok.span };
                 self.advance();
             } else {
