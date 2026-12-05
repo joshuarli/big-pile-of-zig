@@ -19,6 +19,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "zio", .module = zio },
         .{ .name = "sqlite", .module = sqlite },
         .{ .name = "text", .module = text },
+        .{ .name = "xsh_api", .module = b.createModule(.{ .root_source_file = b.path("compat/inventory/api.tsv") }) },
     };
 
     const root = b.createModule(.{

@@ -5614,7 +5614,13 @@ const Parser = struct {
                 }
                 return self.unsupportedLiteral(t.span);
             },
-            .dollar => return self.unsupported(t.span, "this `$` expression"),
+            .dollar => {
+                var next = self.lex;
+                const name = next.next();
+                if (name.tag != .ident or name.span.start != t.span.end) return self.unsupported(t.span, "this `$` expression");
+                const label = try self.diags.fmt("use `{s}` here, not `${s}`", .{ self.text(name.span), self.text(name.span) });
+                return self.fail("parse.expected-expression", "`$name` is command-word syntax; in expression context, use `name` directly", t.span.join(name.span), label);
+            },
             .at => return self.unsupported(t.span, "this `@` expression"),
             else => return self.expectedExpression(),
         }
