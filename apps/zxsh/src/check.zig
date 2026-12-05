@@ -15067,7 +15067,7 @@ const Checker = struct {
                 .span = argument.span,
                 .label = try self.diags.fmt("write `{s}: ...`", .{param.name}),
                 .note = try self.diags.fmt("`{s}:` says which operand this is, so two operands of one type cannot be swapped unnoticed", .{param.name}),
-                .help = try self.diags.fmt("pass `{s}` by name -> {s}:", .{ param.name, param.name }),
+                .help = try self.diags.fmt("pass `{s}` by name -> {s}: ", .{ param.name, param.name }),
             });
             return self.facts.table.result(self.arena, try host.outputType(signature.output, &self.facts.table, self.arena));
         }
