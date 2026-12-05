@@ -2172,8 +2172,9 @@ const Lowerer = struct {
         defer if (stream_scope) { self.cleanup_depth -= 1; };
         const plan = if (self.facts.callback_calls.contains(e.id)) try self.callbackPlan(e, callee) else self.facts.call_plans.get(e.id);
         const ret = irType(callee.ret);
-        const dst = if (ret == .unit) ir.none else try self.temp(ret);
-        var default_return: DefaultReturn = .{ .result = dst, .ret = ret, .owner = target, .call_span = e.span, .cleanup_depth = self.cleanup_depth };
+        const call_result = if (ret == .unit and self.facts.implicit_unit_results.contains(e.id)) self.typeOf(e) else ret;
+        const dst = if (call_result == .unit) ir.none else try self.temp(call_result);
+        var default_return: DefaultReturn = .{ .result = dst, .ret = call_result, .owner = target, .call_span = e.span, .cleanup_depth = self.cleanup_depth };
         const saved_default_return = self.pending_default_return;
         self.pending_default_return = &default_return;
         defer self.pending_default_return = saved_default_return;
@@ -2183,11 +2184,11 @@ const Lowerer = struct {
             break :blk try self.mainArguments(info.decl, info.params, source, if (script_args) self.entry_status_span else e.span, !script_args);
         } else try self.argumentsWithMode(positional, named, plan, .{ .call = .{ .callee = callee, .span = try self.span(e.span) } });
         const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span), plan);
-        const observes_result = self.facts.table.view().observesFailure(ret) and self.observesResult(e);
+        const observes_result = self.facts.table.view().observesFailure(call_result) and self.observesResult(e);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
         for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
         if (stream_scope) try self.emit(.{ .op = .scope_leave, .span = stream_span });
-        if (self.facts.callback_calls.contains(e.id) or self.facts.implicit_unit_results.contains(e.id)) {
+        if (self.facts.callback_calls.contains(e.id)) {
             const expected = self.typeOf(e);
             const desc = self.facts.table.desc(expected);
             const returned = self.facts.table.desc(ret);
@@ -4619,7 +4620,11 @@ const Lowerer = struct {
                         if ((call == .kill or call == .kill_group) and count == 2) given |= ir.process_signal_given;
                     }
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .process_call, .a = dst, .b = try self.list(operands[0..count]), .c = @intFromEnum(call), .d = given, .span = try self.span(e.span) });
+                    const call_span = switch (call) {
+                        .kill, .kill_group, .wait_timeout => try self.spanPair(e.span, self.throughTerminator(self.statement_span orelse e.span)),
+                        else => try self.span(e.span),
+                    };
+                    try self.emit(.{ .op = .process_call, .a = dst, .b = try self.list(operands[0..count]), .c = @intFromEnum(call), .d = given, .span = call_span });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .process_run) {
@@ -5045,7 +5050,7 @@ const Lowerer = struct {
             },
             .spawn => |spawned| {
                 const operands = switch (spawned) {
-                    .command => |cmd| try self.commandOperands(cmd),
+                    .run => |segments| try self.commandOperands(segments[0].command),
                     .plan => |plan| try self.list(&.{try self.expr(plan)}),
                 };
                 const dst = try self.temp(self.typeOf(e));
@@ -5087,7 +5092,7 @@ const Lowerer = struct {
                 }
                 if (self.facts.builtins[inner.id] == .process_run) {
                     const value = try self.expr(inner);
-                    return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, inner.span), inner.span);
+                    return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
                 if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_list, .host_call, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
                     const value = try self.expr(inner);
@@ -6094,11 +6099,7 @@ const Lowerer = struct {
             }
         }
         const value = try self.expr(arm.value);
-        if (dst != ir.none) {
-            if (self.facts.table.desc(self.slots.items[dst]) == .result and (value == ir.none or self.slots.items[value] != self.slots.items[dst])) {
-                try self.emit(.{ .op = .result_ok, .a = dst, .b = value });
-            } else try self.copyInto(dst, value);
-        }
+        try self.copyIfValue(dst, value, arm.value.span);
     }
 
     fn listPatternCondition(self: *Lowerer, value: u32, pattern: ast.ListPattern, condition: u32) Error!void {

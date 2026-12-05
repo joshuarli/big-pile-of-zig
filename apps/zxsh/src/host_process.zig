@@ -4,6 +4,25 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
+const DarwinFdSet = [32]u32;
+const darwin_fionread = 0x4004667f;
+extern "c" fn select(nfds: c_int, readfds: ?*DarwinFdSet, writefds: ?*DarwinFdSet, exceptfds: ?*DarwinFdSet, timeout: *std.c.timeval) c_int;
+
+/// Darwin poll can omit EOF readiness on a FIFO after the last writer closes.
+pub fn darwinFifoReadiness(fd: std.posix.fd_t) i16 {
+    if (comptime builtin.os.tag != .macos) return 0;
+    const fd_count = @bitSizeOf(DarwinFdSet);
+    if (fd < 0 or fd >= fd_count) return 0;
+    const bit: usize = @intCast(fd);
+    var readers: DarwinFdSet = @splat(0);
+    readers[bit / 32] = @as(u32, 1) << @intCast(bit % 32);
+    var timeout: std.c.timeval = .{ .sec = 0, .usec = 0 };
+    if (select(fd + 1, &readers, null, null, &timeout) != 1) return 0;
+    var buffered: c_int = 0;
+    if (std.c.ioctl(fd, darwin_fionread, &buffered) == 0 and buffered > 0) return std.posix.POLL.IN;
+    return std.posix.POLL.HUP;
+}
+
 pub const Signal = struct { name: []const u8, number: u8 };
 
 pub const SignalError = error{ Empty, Unknown, OutOfRange };

@@ -1,6 +1,5 @@
-//! Standard-library calls that bind their arguments like a callable and
-//! report every host failure as an `Err` value. One table describes each
-//! call to the checker, the lowering, the verifier and the evaluator.
+//! One signature table describes standard-library operations to the checker,
+//! lowering, verifier and evaluator.
 const std = @import("std");
 const types = @import("types.zig");
 const ast = @import("ast.zig");
@@ -45,6 +44,24 @@ pub const Call = enum(u32) {
     system_uname,
     applet_current_exe,
     unix_exec_env,
+    unix_dup_fd,
+    unix_poll_fd,
+    unix_isatty,
+    io_flush_stderr,
+    regex_replace,
+    system_long_double_precision,
+    bytes_chunks,
+    bytes_lower,
+    bytes_zero,
+    bytes_unpack_float,
+    float_abs,
+    float_floor,
+    float_log,
+    process_signal_action,
+    process_set_signal_action,
+    regex_find_bytes,
+    time_format,
+    fs_children,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -54,9 +71,11 @@ pub const Call = enum(u32) {
 pub const Arg = enum {
     path,
     int,
+    float,
     bool,
     bytes,
     str,
+    regex,
     str_list,
     command,
     exec_environment,
@@ -70,9 +89,11 @@ pub const Arg = enum {
         return switch (arg) {
             .path => .path,
             .int => .int,
+            .float => .float,
             .bool => .bool,
             .bytes => .bytes,
             .str => .str,
+            .regex => .regex,
             .command => .command,
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
@@ -101,7 +122,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, bool, path, bytes, str, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname, regex_matches, directory_entries };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -110,12 +131,18 @@ pub const Owner = enum {
     path_type,
     path_method,
     root_method,
+    regex_method,
+    bytes_method,
+    float_method,
 
     pub fn receiver(owner: Owner) ?Arg {
         return switch (owner) {
             .module, .path_type => null,
             .path_method => .path,
             .root_method => .fs_root,
+            .regex_method => .regex,
+            .bytes_method => .bytes,
+            .float_method => .float,
         };
     }
 };
@@ -126,6 +153,7 @@ pub const Signature = struct {
     name: []const u8,
     params: []const Param,
     output: Output,
+    fallible: bool = true,
     effects: []const ast.Effect,
 };
 
@@ -255,6 +283,65 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "argv0", .arg = .optional_str, .optional = true },
         .{ .name = "block_signals", .arg = .str_list, .optional = true },
     } },
+    .unix_dup_fd = .{ .owner = .module, .module = "unix", .name = "dup_fd", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "source", .arg = .int },
+        .{ .name = "target", .arg = .int },
+    } },
+    .unix_poll_fd = .{ .owner = .module, .module = "unix", .name = "poll_fd", .output = .str_list, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "events", .arg = .str_list },
+        .{ .name = "timeout_ms", .arg = .int, .optional = true },
+    } },
+    .unix_isatty = .{ .owner = .module, .module = "unix", .name = "isatty", .output = .bool, .fallible = false, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int, .optional = true },
+    } },
+    .io_flush_stderr = .{ .owner = .module, .module = "io", .name = "flush_stderr", .output = .unit, .effects = &.{.io}, .params = &.{} },
+    .regex_replace = .{ .owner = .regex_method, .module = "Regex", .name = "replace", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "text", .arg = .str },
+        .{ .name = "with", .arg = .str, .labeled = true },
+    } },
+    .system_long_double_precision = .{ .owner = .module, .module = "system", .name = "long_double_precision", .output = .int, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_chunks = .{ .owner = .bytes_method, .module = "Bytes", .name = "chunks", .output = .bytes_list, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "size", .arg = .int },
+    } },
+    .bytes_lower = .{ .owner = .bytes_method, .module = "Bytes", .name = "lower", .output = .bytes, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_zero = .{ .owner = .module, .module = "bytes", .name = "zero", .output = .bytes, .effects = &.{}, .params = &.{
+        .{ .name = "length", .arg = .int },
+    } },
+    .bytes_unpack_float = .{ .owner = .module, .module = "bytes", .name = "unpack_float", .output = .float, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "offset", .arg = .int },
+        .{ .name = "format", .arg = .str },
+        .{ .name = "endian", .arg = .str },
+    } },
+    .float_abs = .{ .owner = .float_method, .module = "Float", .name = "abs", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
+    .float_floor = .{ .owner = .float_method, .module = "Float", .name = "floor", .output = .int, .effects = &.{}, .params = &.{} },
+    .float_log = .{ .owner = .float_method, .module = "Float", .name = "log", .output = .float, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "base", .arg = .float },
+    } },
+    .process_signal_action = .{ .owner = .module, .module = "process", .name = "signal_action", .output = .str, .effects = process, .params = &.{
+        .{ .name = "signal", .arg = .str },
+    } },
+    .process_set_signal_action = .{ .owner = .module, .module = "process", .name = "set_signal_action", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "signal", .arg = .str },
+        .{ .name = "action", .arg = .str },
+    } },
+    .regex_find_bytes = .{ .owner = .module, .module = "regex", .name = "find_bytes", .output = .regex_matches, .effects = &.{}, .params = &.{
+        .{ .name = "pattern", .arg = .str },
+        .{ .name = "input", .arg = .bytes },
+        .{ .name = "extended", .arg = .bool, .optional = true },
+        .{ .name = "ignore_case", .arg = .bool, .optional = true },
+    } },
+    .time_format = .{ .owner = .module, .module = "time", .name = "format", .output = .str, .effects = &.{.time}, .params = &.{
+        .{ .name = "epoch_ns", .arg = .int },
+        .{ .name = "format", .arg = .str },
+        .{ .name = "utc", .arg = .bool, .optional = true },
+    } },
+    .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "stat", .arg = .bool, .optional = true },
+        .{ .name = "ordered", .arg = .bool, .optional = true },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -329,6 +416,11 @@ pub const env_entry_fields = [_]ShapeField{
     .{ .name = "value", .item = .bytes },
 };
 
+const regex_match_fields = [_]ShapeField{
+    .{ .name = "end", .item = .int },
+    .{ .name = "start", .item = .int },
+};
+
 fn shapeType(fields: []const ShapeField, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     const entries = try arena.alloc(types.Field, fields.len);
     for (fields, entries) |field, *entry| entry.* = .{ .name = field.name, .ty = switch (field.wrap) {
@@ -354,25 +446,33 @@ fn matchesShape(fields: []const ShapeField, view: types.RuntimeView, ty: types.T
     return true;
 }
 
-/// The value an `Ok` result of `output` holds.
+/// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .int, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
         .uname => shapeType(&uname_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
         .env_entries => table.list(arena, try shapeType(&env_entry_fields, table, arena)),
+        .str_list => table.list(arena, .str),
+        .bytes_list => table.list(arena, .bytes),
+        .regex_matches => table.list(arena, try shapeType(&regex_match_fields, table, arena)),
+        .directory_entries => table.stream(arena, try fs_root_contract.record(fs_root_contract.MetadataField, table, arena)),
     };
 }
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .int, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .uname => matchesShape(&uname_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),
         .env_entries => view.desc(ty) == .list and matchesShape(&env_entry_fields, view, view.desc(ty).list),
+        .str_list => view.desc(ty) == .list and view.desc(ty).list == .str,
+        .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
+        .regex_matches => view.desc(ty) == .list and matchesShape(&regex_match_fields, view, view.desc(ty).list),
+        .directory_entries => view.desc(ty) == .stream and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, view.desc(ty).stream),
     };
 }

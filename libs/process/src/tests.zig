@@ -342,3 +342,27 @@ test "a capture checkpoint can signal the child it collects" {
     try testing.expect(!output.timed_out);
     try testing.expectEqual(@as(u8, @intFromEnum(std.posix.SIG.TERM)), output.term.signal);
 }
+
+test "interrupting an exchange leaves its child and open pipes owned" {
+    const Pause = struct {
+        fn run(_: *anyopaque, _: *process.Status) void {}
+        fn requested(_: *anyopaque) bool {
+            return true;
+        }
+    };
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/cat" },
+        .stdin = .pipe,
+    });
+    defer child.deinit(io);
+    try testing.expectError(error.Interrupted, child.exchange(testing.allocator, io, "first", .{
+        .checkpoint = .{ .context = &child, .run = Pause.run, .interrupted = Pause.requested },
+        .timeout = timeout(5000),
+    }));
+    var output = try child.exchange(testing.allocator, io, "second", .{ .timeout = timeout(5000) });
+    defer output.deinit(testing.allocator);
+    try testing.expect(!output.timed_out);
+    try testing.expect(output.term.succeeded());
+    try testing.expectEqualStrings("second", output.stdout);
+}

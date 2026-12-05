@@ -98,6 +98,7 @@ fn run(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.me
         .arg_number_start = 2,
         .env = env,
         .stdout_file = .stdout(),
+        .stderr_file = .stderr(),
         .stdin_closed = stdin_closed,
         .checked_stdout = &script_out,
         .preparation_observation = if (observation) |observed| observed.file else null,
