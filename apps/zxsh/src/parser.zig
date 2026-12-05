@@ -2397,11 +2397,67 @@ const Parser = struct {
         if (raw.len == 0) return "\"\"";
         if (std.mem.startsWith(u8, raw, "p\"") or std.mem.startsWith(u8, raw, "fp\"") or std.mem.startsWith(u8, raw, "f\"")) return raw;
         if (raw[0] == '(' and raw[raw.len - 1] == ')') return if (cwd) raw else raw[1 .. raw.len - 1];
-        if (std.mem.startsWith(u8, raw, "${") and raw[raw.len - 1] == '}') return raw[2 .. raw.len - 1];
-        if (raw[0] == '$' and isIdentText(raw[1..])) return if (cwd) raw else raw[1..];
-        if (std.mem.indexOfAny(u8, raw, "$@~*?[]\\") != null) return null;
-        const literal = if (raw[0] == '"' and raw[raw.len - 1] == '"') raw else try self.diags.fmt("\"{s}\"", .{raw});
-        return if (cwd) try self.diags.fmt("p{s}", .{literal}) else literal;
+        var text_bytes: std.ArrayList(u8) = .empty;
+        var display: std.ArrayList(u8) = .empty;
+        var single_value: ?[]const u8 = null;
+        var interpolation_count: usize = 0;
+        var quoted = false;
+        var index: usize = 0;
+        while (index < raw.len) {
+            const byte = raw[index];
+            index += 1;
+            switch (byte) {
+                '"' => quoted = !quoted,
+                '\\' => {
+                    if (!quoted or index == raw.len) return null;
+                    try text_bytes.appendSlice(self.arena, raw[index - 1 .. index + 1]);
+                    try display.appendSlice(self.arena, raw[index - 1 .. index + 1]);
+                    index += 1;
+                },
+                '$' => {
+                    if (index == raw.len) return null;
+                    const start = index;
+                    const value = if (raw[index] == '{') value: {
+                        const end = std.mem.indexOfScalarPos(u8, raw, index + 1, '}') orelse return null;
+                        index = end + 1;
+                        break :value raw[start + 1 .. end];
+                    } else value: {
+                        if (!std.ascii.isAlphabetic(raw[index]) and raw[index] != '_') return null;
+                        index += 1;
+                        while (index < raw.len) : (index += 1) {
+                            const next = raw[index];
+                            if (std.ascii.isAlphanumeric(next) or next == '_') continue;
+                            if (next == '.' and index + 1 < raw.len and (std.ascii.isAlphabetic(raw[index + 1]) or raw[index + 1] == '_')) continue;
+                            break;
+                        }
+                        break :value raw[start..index];
+                    };
+                    interpolation_count += 1;
+                    single_value = value;
+                    try display.append(self.arena, '{');
+                    try display.appendSlice(self.arena, value);
+                    try display.append(self.arena, '}');
+                },
+                else => {
+                    if (!quoted and std.mem.indexOfScalar(u8, "*?[]~'()<>|&;`", byte) != null) return null;
+                    try text_bytes.append(self.arena, byte);
+                    try display.append(self.arena, byte);
+                    if (byte == '{' or byte == '}') try display.append(self.arena, byte);
+                },
+            }
+        }
+        if (quoted) return null;
+        if (interpolation_count != 0) {
+            if (interpolation_count == 1 and text_bytes.items.len == 0) return single_value;
+            return try self.diags.fmt("{s}\"{s}\"", .{ if (cwd) "fp" else "f", display.items });
+        }
+        if (cwd) {
+            var segments = std.mem.splitScalar(u8, raw, '.');
+            while (segments.next()) |segment| {
+                if (!isIdentText(segment)) break;
+            } else return raw;
+        }
+        return try self.diags.fmt("{s}\"{s}\"", .{ if (cwd) "p" else "", text_bytes.items });
     }
 
     fn removedScopeCommand(self: *Parser, kind: ast.ContextScope) Error {
@@ -2569,6 +2625,7 @@ const Parser = struct {
             else => return self.fail("parse.expected-terminator", "expected statement terminator", self.tok.span, "expected statement terminator"),
         }
         const span = statement.span.join(cond.span);
+        statement.postfix_guarded = true;
         const body = try self.singleStatementBlock(statement);
         if (inverted) {
             const empty = try self.arena.create(ast.Block);
@@ -2600,6 +2657,25 @@ const Parser = struct {
         const cond = try self.parseCondition();
         if (!self.isIdent("else")) return self.unsupported(self.tok.span, "this `guard` form");
         self.advance();
+        if (self.isIdent("fail") and self.operandFollowsOnLine()) {
+            const fail_start = self.tok.span;
+            self.advance();
+            const failure = try self.parseExpr();
+            const fail_span = fail_start.join(failure.span);
+            const span = switch (self.tok.tag) {
+                .newline, .semicolon => start.join(self.tok.span),
+                else => start.join(fail_span),
+            };
+            try self.diags.add(.{
+                .code = "parse.guard-else-fail",
+                .message = "`guard CONDITION else fail FAILURE` was removed",
+                .span = span,
+                .label = "put the `fail` in braces",
+                .note = try self.diags.fmt("write `guard {s} else {{ {s} }}`", .{ self.text(cond.span), self.text(fail_span) }),
+            });
+            const fail_stmt = try self.newStmt(fail_span, .{ .@"fail" = failure });
+            return self.newStmt(span, .{ .guard = .{ .cond = cond, .otherwise = try self.singleStatementBlock(fail_stmt) } });
+        }
         const otherwise = try self.parseBlock();
         return self.newStmt(start.join(otherwise.span), .{ .guard = .{ .cond = cond, .otherwise = otherwise } });
     }

@@ -4047,6 +4047,11 @@ const Lowerer = struct {
                 return dst;
             },
             .field => |f| {
+                if (self.facts.builtins[e.id] == .path_name) {
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .path_name, .a = dst, .b = try self.expr(f.target) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .status_ok) {
                     const dst = try self.temp(.bool);
                     try self.emit(.{ .op = .status_test, .a = dst, .b = try self.expr(f.target), .c = @intFromEnum(ir.StatusTest.ok), .span = try self.span(e.span) });

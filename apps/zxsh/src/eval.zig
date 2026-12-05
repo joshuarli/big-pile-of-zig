@@ -9203,7 +9203,11 @@ const Machine = struct {
                     .result_fail => |failure| if (view.present(result.failure) == .str) failure.typed_string and (!failure.typed_null or view.isOptional(result.failure)) else if (failure.errorVariant()) |variant| variant.family == result.failure else false,
                     else => false,
                 },
-                .error_family => v == .typed_error and v.typed_error.family == t,
+                .error_family => switch (v) {
+                    .typed_error => |typed| typed.family == t,
+                    .result_fail => |failure| if (failure.errorVariant()) |variant| variant.family == t else false,
+                    else => false,
+                },
                 .list => v == .list,
                 .nonempty => v == .list and v.list.items.items.len != 0,
                 .set => v == .set,

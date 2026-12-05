@@ -2145,7 +2145,7 @@ const Checker = struct {
                     continue;
                 }
                 if (try self.unitBindingCommand(stmt.kind.expr, ty)) continue;
-                try self.statementValue(stmt.kind.expr, ty);
+                try self.statementValue(stmt.kind.expr, ty, stmt.postfix_guarded);
                 continue;
             }
             try self.checkListedStmt(stmt, .command);
@@ -6368,7 +6368,7 @@ const Checker = struct {
                 if (stmt.kind == .expr and (self.ctx.inferred_pure or self.ctx.inferred_proc) and !self.bareCommandName(stmt.kind.expr)) try self.allowDeclarationValue(stmt.kind.expr);
                 const ty = if (stmt.kind == .expr) try self.checkValueExpression(stmt.kind.expr, position) else try self.ifValue(stmt, position);
                 if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
-                    try self.statementValue(stmt.kind.expr, ty);
+                    try self.statementValue(stmt.kind.expr, ty, stmt.postfix_guarded);
                     continue;
                 }
                 if (self.ctx.inferred_pure or self.ctx.inferred_proc) {
@@ -6411,7 +6411,7 @@ const Checker = struct {
                     if (ty == .bool) {
                         try self.boolStatement(stmt.kind.expr.span, .expression);
                     } else if (stmt.kind.expr.kind == .name) {
-                        try self.ignoredValue(stmt.kind.expr.span, ty, null);
+                        try self.ignoredValue(stmt.kind.expr.span, ty, if (stmt.postfix_guarded) .postfix_guard else .plain);
                     } else try self.mismatch(unparen(stmt.kind.expr).span, .unit, ty);
                     continue;
                 }
@@ -6593,7 +6593,7 @@ const Checker = struct {
         return true;
     }
 
-    fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
+    fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type, postfix_guarded: bool) error{OutOfMemory}!void {
         const builtin = self.facts.builtins[unparen(e).id];
         if (ty != .poison and (builtin == .test_eq or builtin == .test_ne or builtin == .test_ok)) {
             if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and (self.ctx.in_test or self.facts.table.desc(self.ctx.ret) == .result)) {
@@ -6658,7 +6658,7 @@ const Checker = struct {
         switch (ty) {
             .unit, .poison => {},
             .bool => try self.boolStatement(e.span, .expression),
-            else => try self.ignoredValue(e.span, ty, "discard with `let _ =` -> let _ = "),
+            else => try self.ignoredValue(e.span, ty, if (postfix_guarded) .postfix_guard else .discard_fix),
         }
     }
 
@@ -6723,13 +6723,16 @@ const Checker = struct {
         return true;
     }
 
-    fn ignoredValue(self: *Checker, at: Span, value: Type, help: ?[]const u8) error{OutOfMemory}!void {
+    fn ignoredValue(self: *Checker, at: Span, value: Type, discard: enum { plain, discard_fix, postfix_guard }) error{OutOfMemory}!void {
         try self.diags.add(.{
             .code = "check.ignored-result",
             .message = try self.diags.fmt("ignored `{s}` value", .{try self.typeName(value)}),
             .span = at,
-            .label = "bind it, return it, or discard it with `let _ = ...`",
-            .help = help,
+            .label = if (discard == .postfix_guard)
+                "bind it, return it, or discard it in an `if`: `if COND { let _ = ... }`"
+            else
+                "bind it, return it, or discard it with `let _ = ...`",
+            .help = if (discard == .discard_fix) "discard with `let _ =` -> let _ = " else null,
         });
     }
 
@@ -6822,10 +6825,10 @@ const Checker = struct {
                 if (e.kind == .@"try" and self.facts.builtins[e.kind.@"try".id] == .test_script) return;
                 if (self.ctx.command_statement == e.id and try self.unitBindingCommand(e, ty)) return;
                 if (unit_tail and e.kind == .name and ty != .unit and ty != .bool and ty != .poison and !self.isResultType(ty)) {
-                    try self.ignoredValue(e.span, ty, null);
+                    try self.ignoredValue(e.span, ty, if (stmt.postfix_guarded) .postfix_guard else .plain);
                 } else if (unit_tail and ty != .bool and e.kind != .run_capture and !self.isResultType(ty)) {
                     try self.mismatch(unparen(e).span, .unit, ty);
-                } else try self.statementValue(e, ty);
+                } else try self.statementValue(e, ty, stmt.postfix_guarded);
             },
             .let => |l| {
                 if (l.pipeline_input) {
@@ -8716,7 +8719,7 @@ const Checker = struct {
                 self.ctx.statement_expr = unparen(expression).id;
                 defer self.ctx.statement_expr = saved;
                 const ty = try self.checkExpr(expression);
-                try self.statementValue(expression, ty);
+                try self.statementValue(expression, ty, false);
             }
             return .unit;
         }
@@ -11168,7 +11171,7 @@ const Checker = struct {
                 if (value == .bool and expected != null and self.facts.table.desc(expected.?) == .result and self.facts.table.desc(expected.?).result == .unit) {
                     const tail = body.stmts[body.stmts.len - 1];
                     if (tail.kind == .expr) {
-                        try self.statementValue(tail.kind.expr, value);
+                        try self.statementValue(tail.kind.expr, value, tail.postfix_guarded);
                         return .poison;
                     }
                 }
@@ -11379,6 +11382,10 @@ const Checker = struct {
                     try self.facts.tested_error_variants.put(self.arena, e.id, @intCast(variant));
                     return .bool;
                 }
+                if (value_desc == .failure and view.desc(tested) == .error_family) {
+                    self.facts.tested[e.id] = tested;
+                    return .bool;
+                }
                 if (value == .any and tested != .null and tested != .unit and !tested.isScalar()) {
                     try self.unsupported(x.ty.span, "a non-scalar type pattern");
                     return .bool;
@@ -11436,6 +11443,10 @@ const Checker = struct {
                 }
                 try self.redundantParens(f.target, .postfix);
                 const target = try self.solver.substitute(try self.checkOperand(f.target), &.{}, &.{});
+                if (target == .path and std.mem.eql(u8, f.name, "name")) {
+                    self.facts.builtins[e.id] = .path_name;
+                    return .str;
+                }
                 if (target == .fs_lock) {
                     if (std.mem.eql(u8, f.name, "path")) return .path;
                     if (std.mem.eql(u8, f.name, "shared")) return .bool;
@@ -17225,7 +17236,7 @@ const Checker = struct {
         {
             const value = unparen(expression);
             if (value.kind == .call or value.kind == .method) {
-                try self.statementValue(expression, actual);
+                try self.statementValue(expression, actual, false);
                 if (value != expression and self.facts.eager_result_uses.contains(value.id)) {
                     try self.facts.eager_result_uses.put(self.arena, expression.id, {});
                 }
