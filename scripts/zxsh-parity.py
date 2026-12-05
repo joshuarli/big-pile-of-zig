@@ -77,6 +77,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -264,9 +265,19 @@ PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 
 
+@contextlib.contextmanager
+def git_objects() -> Iterator[subprocess.Popen[bytes]]:
+    command = ['git', '-C', str(XSH_REPO), 'cat-file', '--batch']
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        yield process
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, command)
+
+
 class TargetTree:
     """Files of the XSH repository at one revision, read through git."""
     trees: dict[str, 'TargetTree'] = {}
+    readers = contextlib.ExitStack()
 
     def __init__(self, target: str):
         self.target = target
@@ -274,6 +285,7 @@ class TargetTree:
                                 capture_output=True, text=True, check=True).stdout
         self.paths = set(listed.splitlines())
         self.blobs: dict[str, bytes] = {}
+        self.objects = self.readers.enter_context(git_objects())
 
     @classmethod
     def at(cls, target: str) -> 'TargetTree':
@@ -285,8 +297,23 @@ class TargetTree:
         if rel not in self.paths:
             return None
         if rel not in self.blobs:
-            self.blobs[rel] = subprocess.run(['git', '-C', str(XSH_REPO), 'show', f'{self.target}:{rel}'],
-                                             capture_output=True, check=True).stdout
+            query = f'{self.target}:{rel}'
+            requests, replies = self.objects.stdin, self.objects.stdout
+            assert requests is not None and replies is not None
+            requests.write(os.fsencode(query) + b'\n')
+            requests.flush()
+            header = replies.readline().split()
+            if len(header) != 3:
+                raise ValueError(f'git could not read {query}: {header!r}')
+            _, kind, raw_size = header
+            size = int(raw_size)
+            contents = replies.read(size)
+            if len(contents) != size or replies.read(1) != b'\n':
+                raise ValueError(f'incomplete git object for {query}')
+            if kind != b'blob':
+                contents = subprocess.run(['git', '-C', str(XSH_REPO), 'show', query],
+                                          capture_output=True, check=True).stdout
+            self.blobs[rel] = contents
         return self.blobs[rel]
 
     def project(self, entry: str) -> tuple[str | None, list[str]]:
@@ -1790,7 +1817,9 @@ def on_sigterm(signum, frame) -> None:
 def cli() -> int:
     signal.signal(signal.SIGTERM, on_sigterm)
     try:
-        return main()
+        with TargetTree.readers:
+            TargetTree.readers.callback(TargetTree.trees.clear)
+            return main()
     except (KeyboardInterrupt, Terminated) as stopped:
         signum = signal.SIGINT if isinstance(stopped, KeyboardInterrupt) else signal.SIGTERM
         print('zxsh-parity: interrupted; no result recorded', file=sys.stderr)
