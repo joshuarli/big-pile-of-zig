@@ -24895,7 +24895,7 @@ const Checker = struct {
             .paren => |inner| inner,
             else => return self.ambiguousGrouping(e, position),
         };
-        if (position == .none and self.ctx.statement_root == e.id and inner.kind == .name) return;
+        if (position == .none and self.ctx.statement_root == e.id and (inner.kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
         if (parensRequired(inner, position)) return;
         if (e.span.start != 0 and self.source.text[e.span.start - 1] == '{' and self.source.text[inner.span.start] == '{') return;
         try self.diags.add(.{
