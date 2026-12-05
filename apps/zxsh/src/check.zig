@@ -1532,6 +1532,20 @@ const Checker = struct {
                     .func => |f| f,
                     else => continue,
                 };
+                if (func.signal) |signal| {
+                    if (!module.entry) {
+                        const message = "signal hooks are entry-script-only in v1";
+                        try self.err("check.signal-hook-module", message, stmt.span, message);
+                    } else for (funcs.items) |earlier| {
+                        if (earlier.module != mi or earlier.decl.signal != signal) continue;
+                        try self.diags.add(.{
+                            .code = "check.duplicate-signal-hook", .message = "duplicate signal hook", .span = stmt.span,
+                            .label = try self.diags.fmt("duplicate hook for `{s}`", .{if (signal == .interrupt) "INT" else "TERM"}),
+                            .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = earlier.decl.span, .label = "first hook declared here" }}),
+                        });
+                        break;
+                    }
+                }
                 if (untypedProcMainParam(func)) |param| {
                     const stmts = module.program.stmts;
                     if (!module.entry or func.exported or (stmts[stmts.len - 1].kind != .exit and !quantifiedImplicitMain(func, stmts))) {
@@ -5358,6 +5372,17 @@ const Checker = struct {
                 try self.unsupported(span, "a stream in a callable signature");
             }
         }
+        if (func.signal != null and self.diags.items.items.len == diagnostic_start) {
+            const valid = switch (self.facts.table.desc(info.ret)) {
+                .result => |item| item == .unit,
+                .typed_result => |result| result.item == .unit,
+                else => info.ret == .unit or info.ret == .process_status or info.ret == .poison,
+            };
+            if (!valid or resultTail(func.body, "Err") != null) {
+                const message = "signal hook body must produce Unit, Status, or Result[Unit]";
+                try self.diags.add(.{ .code = "check.signal-hook", .message = message, .span = func.body.span, .label = message, .phase = 5 });
+            }
+        }
         info.has_checked_unit_completion = func.kind == .proc and func.ret == null and info.ret == .unit and
             self.diags.items.items.len == diagnostic_start;
     }
@@ -7211,6 +7236,12 @@ const Checker = struct {
                 }
             },
             .@"return" => |value| {
+                if (self.ctx.func) |index| if (self.facts.funcs[index].decl.signal != null) {
+                    const message = "`return` is not allowed in signal hooks";
+                    try self.err("check.signal-hook", message, stmt.span, message);
+                    if (value) |v| try self.mismatch(v.span, try self.facts.table.result(self.arena, .unit), try self.checkExpr(v));
+                    return;
+                };
                 if (self.ctx.in_defer) {
                     if (self.ctx.kind == .entry) try self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
                     const message = "`return` cannot leave a deferred cleanup block";
@@ -7372,6 +7403,7 @@ const Checker = struct {
             },
             .exit => |e| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "`exit` in a pure function");
+                if (self.ctx.func) |index| if (self.facts.funcs[index].decl.signal != null) try self.requireEffect(.process, stmt.span, "`exit` requires the `process` effect");
                 try self.mismatch(e.span, .int, try self.checkExpr(e));
             },
             .guard => |g| {
@@ -7385,7 +7417,10 @@ const Checker = struct {
                 if (diverges(g.otherwise)) self.restoreProofState(before);
                 try self.assume(g.cond, true);
             },
-            .func => |f| try self.err(
+            .func => |f| if (f.signal != null) {
+                const message = "signal hooks are allowed only at the entry script top level";
+                try self.err("check.signal-hook", message, f.span, message);
+            } else try self.err(
                 "check.nested-declaration",
                 "declarations are allowed only at the top level of a script or module",
                 f.span.join(f.body.span),

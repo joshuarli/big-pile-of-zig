@@ -734,6 +734,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
     }
     switch (inst.op) {
         .match_no_arm => {},
+        .register_hook => {
+            if (f.kind != .entry or inst.span == ir.none or inst.a > @intFromEnum(ir.HookSignal.terminate) or inst.b == 0 or inst.b >= p.functions.len) return "bad signal hook";
+            const hook = p.functions[inst.b];
+            if (hook.kind != .proc or hook.params != 0 or hook.worker_slots != null) return "bad signal hook body";
+        },
         .scope_enter, .scope_leave, .defer_end => {
             if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span";
             if (inst.op == .scope_enter and inst.d != ir.none and !s.is(inst.d, .str)) return "bad context label";
@@ -2135,6 +2140,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
     return switch (inst.op) {
         .path_resolve => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
+        .register_hook => &.{},
         .scope_enter => if (inst.d == ir.none) &.{} else blk: { buffer[0] = inst.d; break :blk buffer[0..1]; },
         .cli_call => blk: {
             var len: usize = 0;

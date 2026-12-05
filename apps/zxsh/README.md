@@ -1020,8 +1020,12 @@ A proc exported from the entry module requires parameter annotations.
   which gets `SIGKILL` 150 ms later, or at once on a second signal; once the
   child is reaped, the command fails with `canceled` and cleanup runs. With
   no child running, the script stops at its next instruction with status 3
-  and no diagnostic after running its cleanup. Signal hooks (`on SIGINT`)
-  are unsupported.
+  after running its cleanup. At entry-script top level, `on INT [effects]`
+  and `on TERM [effects]` register a hook when execution reaches the
+  declaration. The hook captures the current bindings, runs its own cleanup,
+  and can choose the exit status with `exit`. A second signal escalates
+  shutdown. The spellings `SIGINT` and `SIGTERM` select the same hooks.
+  Other hook signals and hook options are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
 - Rust XSH refuses a generic call argument whose traced literal shape fans
   out past a work budget sized from its own compact IR (for example, 17

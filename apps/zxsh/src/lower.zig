@@ -30,7 +30,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     var top: std.ArrayList(*const ast.Stmt) = .empty;
     for (order) |mi| {
         for (modules[mi].program.stmts) |stmt| {
-            if (stmt.kind != .func and stmt.kind != .use and stmt.kind != .type_decl) try top.append(arena, stmt);
+            if ((stmt.kind != .func or stmt.kind.func.signal != null) and stmt.kind != .use and stmt.kind != .type_decl) try top.append(arena, stmt);
         }
     }
     const entry = modules[0].program.stmts;
@@ -3043,7 +3043,11 @@ const Lowerer = struct {
                 try self.block(g.otherwise);
                 self.body.items[branch].b = self.here();
             },
-            .func, .use, .type_decl => {},
+            .func => |func| if (func.signal) |signal| {
+                const target = self.facts.func_index.get(func).?;
+                try self.emit(.{ .op = .register_hook, .a = @intFromEnum(signal), .b = self.facts.function_instances[target] + 1, .span = try self.span(func.span) });
+            },
+            .use, .type_decl => {},
             .@"break" => {
                 const loop = &self.loops.items[self.loops.items.len - 1];
                 try self.leaveForLoopTransfer(loop, s.span);

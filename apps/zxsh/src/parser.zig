@@ -297,6 +297,7 @@ const Parser = struct {
             }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
             if (eqlAny(word, &.{ "pure", "proc", "stream" }) or (std.mem.eql(u8, word, "cli") and !self.nextIsDot())) return self.parseFunc(word);
+            if (std.mem.eql(u8, word, "on")) return self.parseSignalHook();
             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
             if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
@@ -706,6 +707,32 @@ const Parser = struct {
         const result = try self.arena.create(ast.TypeExpr);
         result.* = .{ .name = self.text(start), .span = start.join(ret.span), .args = &.{}, .callable_type = .{ .kind = kind, .params = try params.toOwnedSlice(self.arena), .ret = ret, .effects = effects } };
         return result;
+    }
+
+    fn parseSignalHook(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const name = self.tok.span;
+        const signal: @import("ir.zig").HookSignal = if (self.isIdent("INT") or self.isIdent("SIGINT")) .interrupt
+            else if (self.isIdent("TERM") or self.isIdent("SIGTERM")) .terminate
+            else return self.unsupported(name, "this signal hook");
+        self.advance();
+        if (self.tok.tag == .minus) return self.unsupported(self.tok.span, "signal hook options");
+        if (self.tok.tag != .lbracket) {
+            const message = "signal hooks require an effect list";
+            return self.fail("parse.signal-hook", message, self.tok.span, message);
+        }
+        const effects = try self.parseEffects();
+        const saved_break = self.loop_break;
+        self.loop_break = null;
+        defer self.loop_break = saved_break;
+        const body = try self.parseBlock();
+        const func = try self.arena.create(ast.Func);
+        func.* = .{
+            .kind = .proc, .signal = signal, .name = try std.fmt.allocPrint(self.arena, "on {s} at {d}", .{ self.text(name), start.start }),
+            .name_span = name, .params = &.{}, .ret = null, .effects = effects, .body = body, .span = start.join(body.span),
+        };
+        return self.newStmt(func.span, .{ .func = func });
     }
 
     fn parseFunc(self: *Parser, word: []const u8) Error!*ast.Stmt {

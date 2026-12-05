@@ -36,7 +36,10 @@ pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, s
 
 pub const IntBitset = enum(u32) { bit_and, bit_or, clear_bits };
 
+pub const HookSignal = enum(u32) { interrupt, terminate };
+
 pub const Op = enum(u16) {
+    register_hook,
     /// a = dst, b = int pool index
     const_int,
     enum_new,

@@ -549,6 +549,7 @@ pub const Effect = enum {
 
 pub const Func = struct {
     kind: FuncKind,
+    signal: ?@import("ir.zig").HookSignal = null,
     cli: bool = false,
     cli_path: []const []const u8 = &.{},
     cli_metadata: ?*Expr = null,
