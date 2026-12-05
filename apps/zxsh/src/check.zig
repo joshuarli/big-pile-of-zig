@@ -8999,15 +8999,11 @@ const Checker = struct {
             try self.err("check.try-context", message, cond.span, message);
             return true;
         }
-        if (self.ctx.kind == .entry and typed_text) {
-            try self.unsupported(cond.span, "propagating this typed error");
-            return true;
-        }
         if (self.ctx.kind == .pure or self.ctx.retry_attempt != null or self.ctx.parallel_worker or self.ctx.in_recovery or self.ctx.in_defer) {
             try self.unsupported(cond.span, "a `Result` condition");
             return true;
         }
-        if (typed_text and target != .typed_result) {
+        if (typed_text and target != .typed_result and self.ctx.kind != .entry and !self.ctx.in_test) {
             try self.unsupported(cond.span, "a `Result` condition");
             return true;
         }
@@ -16755,10 +16751,19 @@ const Checker = struct {
                 }
                 const context = self.facts.table.desc(self.ctx.ret);
                 const nominal = self.facts.table.desc(result.failure) == .error_family;
+                const text = self.facts.table.view().present(result.failure) == .str;
+                if (text and context == .result and !self.ctx.in_recovery) {
+                    try self.requireEffect(.@"error", at, "`?` requires the `error` effect");
+                    const label = try self.diags.fmt("cannot propagate {s} from function returning Error", .{try self.typeName(result.failure)});
+                    try self.err("check.try-error", "incompatible propagated error", at, label);
+                    return result.item;
+                }
                 const stream_failure = in_stream and nominal;
-                const entry_failure = self.ctx.kind == .entry and !self.ctx.in_defer and !self.ctx.in_default and nominal;
+                const entry_failure = !self.ctx.in_defer and !self.ctx.in_default and
+                    ((nominal and self.ctx.kind == .entry) or (text and !self.ctx.in_recovery and (self.ctx.kind == .entry or self.ctx.in_test)));
                 const outward_failure = nominal and !in_stream and !self.ctx.in_recovery and !self.ctx.in_defer and !self.ctx.in_default;
-                const plain_proc_failure = outward_failure and self.ctx.kind == .proc and context != .result and context != .typed_result and
+                const plain_text = text and !in_stream and !self.ctx.in_recovery and !self.ctx.in_defer and !self.ctx.in_default;
+                const plain_proc_failure = (outward_failure or plain_text) and self.ctx.kind == .proc and context != .result and context != .typed_result and
                     self.facts.funcs[self.ctx.func.?].decl.ret != null;
                 const untyped_failure = outward_failure and (context == .result or (self.ctx.kind == .proc and self.ctx.ret == .unit));
                 if (untyped_failure) self.facts.outward_error = try self.facts.table.errorValue(self.arena);
@@ -16770,6 +16775,9 @@ const Checker = struct {
                     if (self.ctx.inferred_nominal_failure) |prior| {
                         if (prior != result.failure) try self.unsupported(at, "inferred mixed Result failure types");
                     } else self.ctx.inferred_nominal_failure = result.failure;
+                } else if (plain_text and self.ctx.kind == .pure and context != .result and context != .typed_result and !self.ctx.inferred_pure) {
+                    try self.requirePropagation(at);
+                    return result.item;
                 } else if (!(self.ctx.inferred_proc and !self.ctx.in_default and self.facts.table.desc(result.failure) == .variable and self.ctx.callback_failure == result.failure) and
                     !stream_failure and !entry_failure and !untyped_failure and !plain_proc_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
                     try self.unsupported(at, "propagating this typed error");

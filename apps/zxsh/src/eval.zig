@@ -8076,8 +8076,10 @@ const Machine = struct {
                         const worker_transfer = f.worker_slots != null and inst.d == ir.none;
                         const returns_result = worker_transfer or (inst.d == ir.none and
                             self.returnsResult(frame.*));
-                        const call: ?ResultCall = if (returns_result and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
+                        const returns_text = returns_result and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .typed_result;
+                        const call: ?ResultCall = if (returns_result and !returns_text and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
+                        if (returns_text) failure.origin = null;
                         if (inst.op == .result_propagate and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .result) {
                             failure.kind_label = "propagated";
                             failure.typed_string = false;
@@ -10839,12 +10841,23 @@ const Machine = struct {
                 const message = try self.contextMessage(detail, 0);
                 const last_frame = self.frames.items.len - 1;
                 const call_site = self.resultFailureCallSpan();
-                if (call_site != null or crossed) {
+                const plain_text = e.typed_string and e.annotations == null;
+                if (!plain_text and (call_site != null or crossed)) {
                     const header_span = e.payload_span orelse call_site orelse e.origin.?;
                     try w.print("err[runtime.error]: {s}\n", .{message});
                     try diag.excerpt(w, source, self.p.spans[header_span], "");
                 }
-                if (e.annotations) |annotations| {
+                if (plain_text) {
+                    if (call_site) |at| {
+                        const typed_message = if (e.typed_null) "stream stage failed with Null" else stream_stage_message;
+                        try w.print("err[runtime.error]: {s}\n", .{typed_message});
+                        try diag.excerpt(w, source, self.p.spans[at], "");
+                        try w.writeAll("err: runtime-error: runtime error\n");
+                    } else {
+                        try w.writeAll("err: error: propagated error\n");
+                    }
+                    try w.print("executable: {s}\nat ", .{self.host.executable});
+                } else if (e.annotations) |annotations| {
                     try w.writeAll("err: ");
                     if (e.typed == null and e.kind_label == null and e.kind == .validation) try w.writeAll("Error.");
                     try w.print("{s}: ", .{e.kindName()});

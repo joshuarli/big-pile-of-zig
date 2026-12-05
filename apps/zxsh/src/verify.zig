@@ -1025,8 +1025,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
                 const ret = s.table().desc(enclosing_return);
                 const failure = s.table().desc(t).typed_result.failure;
-                const entry_failure = (f.kind == .entry or f.kind == .@"test") and inst.d == ir.none and s.table().desc(failure) == .error_family;
-                const plain_proc_failure = f.kind == .proc and f.explicit_plain_return and f.worker_slots == null and ret != .result and ret != .typed_result and inst.d == ir.none and s.table().desc(failure) == .error_family;
+                const outward_failure = s.table().desc(failure) == .error_family or s.table().present(failure) == .str;
+                const entry_failure = (f.kind == .entry or f.kind == .@"test") and inst.d == ir.none and outward_failure;
+                const plain_proc_failure = f.kind == .proc and f.explicit_plain_return and f.worker_slots == null and ret != .result and ret != .typed_result and inst.d == ir.none and outward_failure;
                 const recovered_failure = inst.d == 1 and s.table().desc(failure) == .error_family;
                 const worker_recovery = if (f.worker_recovery) |recovery| blk: {
                     const recovery_desc = s.table().desc(recovery);
@@ -1077,7 +1078,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             }
             if (source == .typed_result) {
                 const target = s.table().desc(enclosing_return);
-                const outward_failure = (f.kind == .entry or f.kind == .@"test" or (f.kind == .proc and f.worker_slots == null and target != .typed_result)) and s.table().desc(source.typed_result.failure) == .error_family;
+                const failure = source.typed_result.failure;
+                const nominal = s.table().desc(failure) == .error_family;
+                const text = s.table().present(failure) == .str;
+                const outward_failure = ((f.kind == .entry or f.kind == .@"test") and (nominal or text)) or
+                    (f.kind == .proc and f.worker_slots == null and target != .typed_result and (nominal or (text and f.explicit_plain_return and target != .result)));
                 const recovered_failure = inst.d == 1 and s.table().desc(source.typed_result.failure) == .error_family;
                 const worker_recovery = if (f.worker_recovery) |recovery| blk: {
                     const recovery_desc = s.table().desc(recovery);
