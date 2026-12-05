@@ -2243,18 +2243,18 @@ const Machine = struct {
         };
     }
 
-    fn assertionPayload(self: *Machine, family: ir.Type, message: []const u8) Error!*TypedError {
+    fn messageErrorPayload(self: *Machine, family: ir.Type, variant: u32, message: []const u8) Error!*TypedError {
         const text = try self.ownStr(try self.heap.dupe(u8, message));
         errdefer self.release(text);
         const fields = try self.heap.dupe(Slot, &.{text});
         errdefer self.heap.free(fields);
         const typed = try self.heap.create(TypedError);
-        typed.* = .{ .refs = 1, .family = family, .variant = 0, .fields = fields };
+        typed.* = .{ .refs = 1, .family = family, .variant = variant, .fields = fields };
         return typed;
     }
 
     fn comparisonFailure(self: *Machine, family: ir.Type, message: []const u8) Error!Slot {
-        const typed = try self.assertionPayload(family, message);
+        const typed = try self.messageErrorPayload(family, 0, message);
         defer self.release(.{ .typed_error = typed });
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
@@ -5614,11 +5614,13 @@ const Machine = struct {
         return self.stack.items[frame.base..][0..self.p.functions[frame.func].slots.len];
     }
 
-    fn catchesImplicitFailure(self: *const Machine, frame: Frame, recovery: Recovery) bool {
+    fn catchesImplicitFailure(self: *const Machine, frame: Frame, recovery: Recovery, failure: Failure) bool {
         if (!recovery.retry) return true;
         const function = self.p.functions[frame.func];
         const ty = self.p.slot_types[function.slots.start + recovery.slot];
-        return self.p.types[@intFromEnum(ty)] == .result;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        if (view.desc(ty) == .result) return true;
+        return (failure == .command or failure == .process) and view.isProcessResult(ty);
     }
 
     fn fail(self: *Machine, failure: Failure) error{Failed} {
@@ -6239,6 +6241,33 @@ const Machine = struct {
         };
     }
 
+    fn captureProcessFailure(self: *Machine, failure: Failure, base: usize) error{OutOfMemory}!RecoverableError {
+        const types = @import("types.zig");
+        var captured: RecoverableError = switch (failure) {
+            .command => |command| captured: {
+                var summary = try self.commandSummary(command.argv, command.kind);
+                summary.payload_span = command.span;
+                break :captured summary;
+            },
+            .process => |process_failure| .{
+                .label = process_failure.kind,
+                .detail = .fromText(process_failure.message),
+                .payload_span = process_failure.span,
+            },
+            else => unreachable,
+        };
+        captured.detail = .fromText(try self.contextMessage(captured.detail.text.bytes, base));
+        const kind = captured.label.?;
+        if (std.mem.eql(u8, kind, "not-found")) captured.facets.insert(.not_found);
+        if (std.mem.eql(u8, kind, "timeout")) captured.facets.insert(.timeout);
+        for (self.p.types, 0..) |desc, family| {
+            if (desc != .error_family or !types.isProcessErrorFamily(desc.error_family)) continue;
+            captured.error_variant = .{ .family = @enumFromInt(family), .variant = types.processErrorVariant(kind) };
+            break;
+        }
+        return captured;
+    }
+
     fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
         const primary = self.failure.?;
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
@@ -6247,7 +6276,7 @@ const Machine = struct {
         const recovery: ?usize = recovery: {
             while (frames.next()) |frame| {
                 if (frame.recovery) |scope| {
-                    if (self.catchesImplicitFailure(frame, scope)) break :recovery scope.cleanup_base;
+                    if (self.catchesImplicitFailure(frame, scope, primary)) break :recovery scope.cleanup_base;
                 }
             }
             break :recovery null;
@@ -6258,12 +6287,7 @@ const Machine = struct {
                 .ordinary => |kind| try self.captureOrdinary(kind, failure.message, base),
                 .runtime => |label| .{ .detail = .fromText(try self.contextMessage(failure.message, base)), .label = label },
             },
-            .command => |failure| command: {
-                var summary = try self.commandSummary(failure.argv, failure.kind);
-                summary.payload_span = failure.span;
-                break :command summary;
-            },
-            .process => |failure| .{ .label = failure.kind, .detail = .fromText(failure.message), .payload_span = failure.span },
+            .command, .process => try self.captureProcessFailure(primary, base),
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .stream_producer => |failure| .{
                 .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, base)), .label = failure.kind, .origin = failure.span + 1,
@@ -6301,6 +6325,10 @@ const Machine = struct {
         };
         const observed_error: ?RecoverableError = if (observer) |base| switch (primary) {
             .worker_fault => |fault| try self.recoverWorkerFailure(fault, base),
+            .command, .process => if (self.returnsResult(self.frames.items[self.frames.items.len - 1]))
+                if (recovery == observer) recoverable else try self.captureProcessFailure(primary, base)
+            else
+                null,
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .propagated => |failure| if (failure.kind == .ordinary)
                 try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
@@ -6362,10 +6390,14 @@ const Machine = struct {
             // even when the callee's assertion had no lexical try block.
             for (self.p.types, 0..) |desc, index| {
                 if (desc == .error_family and @import("types.zig").isAssertionErrorFamily(desc.error_family)) {
-                    break :assertion try self.assertionPayload(@enumFromInt(index), captured.detail.text.bytes);
+                    break :assertion try self.messageErrorPayload(@enumFromInt(index), 0, captured.detail.text.bytes);
                 }
             }
             break :assertion null;
+        } else if (captured.error_variant) |variant| process_error: {
+            const family = self.p.types[@intFromEnum(variant.family)].error_family;
+            if (!@import("types.zig").isProcessErrorFamily(family)) break :process_error null;
+            break :process_error try self.messageErrorPayload(variant.family, variant.variant, captured.detail.text.bytes);
         } else null;
         if (captured.annotations) |annotations| annotations.refs += 1;
         result.* = .{
@@ -6463,7 +6495,7 @@ const Machine = struct {
             // escapes the action. A try already being unwound cannot.
             for (self.frames.items[action.owner..], action.owner..) |frame, index| {
                 if (failure.recoverable != null) if (frame.recovery) |recovery| {
-                    if (self.catchesImplicitFailure(frame, recovery) and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
+                    if (self.catchesImplicitFailure(frame, recovery, failure.failure) and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
                 };
                 if (failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
             }
@@ -6477,7 +6509,7 @@ const Machine = struct {
     fn routeFailure(self: *Machine, failure: CleanupFailure) Error!void {
         const frame = self.frames.items[self.frames.items.len - 1];
         if (frame.recovery) |recovery| {
-            if (self.catchesImplicitFailure(frame, recovery) and failure.recoverable != null) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
+            if (failure.recoverable != null and self.catchesImplicitFailure(frame, recovery, failure.failure)) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
         }
         if (frame.observes_result) {
             if (failure.observed_error) |observed| {
@@ -7485,7 +7517,7 @@ const Machine = struct {
                             const frame = self.frames.items[owner];
                             const function = self.p.functions[frame.func];
                             const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
-                            const recovered = if (frame.recovery) |recovery| failure.recoverable != null and self.catchesImplicitFailure(frame, recovery) else false;
+                            const recovered = if (frame.recovery) |recovery| failure.recoverable != null and self.catchesImplicitFailure(frame, recovery, failure.failure) else false;
                             if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and (frame.completes_as_result or self.p.types[@intFromEnum(function.ret)] == .result)) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
@@ -11416,6 +11448,7 @@ const Machine = struct {
         try self.host.err.flush();
         const unchecked_status = form == .status and accept == null;
         const status_failure_slot = if (unchecked_status) &s[inst.a] else null;
+        const launch_form = if (form == .status and !unchecked_status) null else form;
         const stdin_path = if (flags.stdin != .none) s[takeOperand(&trailing)].str.bytes else null;
         const stdout_path = if (flags.stdout != .none) s[takeOperand(&trailing)].str.bytes else null;
         const stderr_path = if (flags.stderr != .none) s[takeOperand(&trailing)].str.bytes else null;
@@ -11486,7 +11519,7 @@ const Machine = struct {
         var child = launched catch |err| {
             if (worker_clock) |supervisor| supervisor.finishWorkerLaunch(null);
             if (launch_clock) |active| active.cancelChildLaunch();
-            return self.launchFailed(s, inst, form, err, argv);
+            return self.launchFailed(s, inst, launch_form, err, argv);
         };
         if (worker_clock) |supervisor| {
             worker_group = .{ .pid = child.status.pid, .next = null };
@@ -11689,11 +11722,11 @@ const Machine = struct {
     /// XSH's accept-policy checks, for a list computed at run time.
     fn acceptedExitCodes(self: *Machine, value: Slot, span: u32) error{Failed}!std.StaticBitSet(256) {
         const codes = value.list.items.items;
-        if (codes.len == 0) return self.fail(.{ .process = .{ .kind = "accept-policy", .message = "accepted exit codes must be a nonempty List[Int]", .span = span } });
+        if (codes.len == 0) return self.fail(.{ .runtime_error = .{ .kind = "accept-policy", .message = "accepted exit codes must be a nonempty List[Int]", .span = span } });
         var set: std.StaticBitSet(256) = .empty;
         for (codes) |code| {
-            if (code.int < 0 or code.int > 255) return self.fail(.{ .process = .{ .kind = "accept-policy", .message = "accepted exit codes must be in 0..255", .span = span } });
-            if (set.isSet(@intCast(code.int))) return self.fail(.{ .process = .{ .kind = "accept-policy", .message = "accepted exit codes must not contain duplicates", .span = span } });
+            if (code.int < 0 or code.int > 255) return self.fail(.{ .runtime_error = .{ .kind = "accept-policy", .message = "accepted exit codes must be in 0..255", .span = span } });
+            if (set.isSet(@intCast(code.int))) return self.fail(.{ .runtime_error = .{ .kind = "accept-policy", .message = "accepted exit codes must not contain duplicates", .span = span } });
             set.set(@intCast(code.int));
         }
         return set;

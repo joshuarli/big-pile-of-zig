@@ -568,10 +568,13 @@ and 8,192 items) and nothing is live at the end.
   exits on the first failed match. Its bindings are local to the loop body.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
   infer Result return types. Private procs with inferred parameters can infer
-  Result returns; inferred failure declarations and Result conditions remain
-  unsupported. A failed command or assertion
-  that leaves a call whose result is used is reported with XSH's
-  `runtime.error` header.
+  Result returns. A propagating `run` contributes a `ProcessError` to a
+  private proc's inferred return. A caller can inspect a failed command
+  as `Err` after the proc's scopes and deferred actions have exited.
+  `try { ... }` and `retry` capture a failed command and infer `ProcessError`
+  when commands are the sole source of failure. A command failure inside
+  `within` continues through the enclosing Result boundary.
+  An unchecked `run.status` reports a nonzero child exit as `Status`.
 - Effect clauses on `proc`, with inference over the call graph: `run`
   needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
   `io` implies the host effects, and a clause bounds the body and its
