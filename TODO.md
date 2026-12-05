@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 234
+Next: 235
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -533,6 +533,15 @@ Next: 234
 - **Recommendation:** Add the verifier checks with ill-formed IR tests; replace the two refusal examples with constructs Rust accepts and zxsh still refuses, and pair the two Rust rejections.
 - **Fix with:** reference-parity
 - **Effort:** S
+
+### BPOZ-234 · P2 · Core applet tests differ or are rejected: diff, find, grep, tty, fold
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-bb-diff.xsh, test-bb-find.xsh, test-bb-grep.xsh, test-tty.xsh, test-uu-tty.xsh, test-gnu-fold.xsh
+- **Problem:** Found by the full native run on f76725ca at 2c92eebef (receipt 20261205T224545Z-native-16576.json), in tests that executed for the first time. Differ: test-bb-diff (test_bb_diff_diff_always_takes_context_from_old_file_93415550, test_bb_diff_diff_of_stdin_twice_3a25d51e), test-bb-find (test_bb_find_find_name_9fe1cb1f), test-bb-grep (test_bb_grep_grep_w_doesn_t_stop_on_1st_mismatch_cae47651, test_bb_grep_grep_w_str_doesn_t_match_str_not_at_the_beginning_28444e7f), test-tty (test_tty_closed_output_obeys_the_inherited_sigpipe_action), test-uu-tty (test_uu_tty_stdout_fail). test-gnu-fold.xsh is rejected as a whole file (9 tests). The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to the zxsh builtin, method or process form the applet uses, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
