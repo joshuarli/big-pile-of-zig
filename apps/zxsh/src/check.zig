@@ -6058,6 +6058,13 @@ const Checker = struct {
         }
         if (tail.kind != .expr) return false;
         return switch (unparen(tail.kind.expr).kind) {
+            .@"try" => |operand| direct: {
+                const call = unparen(operand);
+                if (call.kind != .call) break :direct false;
+                const callee = self.module_funcs[info.module].get(call.kind.call.callee) orelse break :direct false;
+                const target = self.facts.funcs[callee].decl.ret orelse break :direct false;
+                break :direct target.module == null and std.mem.eql(u8, target.name, "Result");
+            },
             .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
             .sort_pipeline, .name, .int, .boolean, .null, .record => true,
             .binary => |binary| binary.op.isEquality() or binary.op.isOrdering(),
@@ -6300,6 +6307,10 @@ const Checker = struct {
             }
             if (last and ret != .unit and (isValueIf(stmt) or mixedValueIf(stmt))) {
                 const desc = self.facts.table.desc(ret);
+                if (desc == .result and desc.result == .unit and !tailUsesResultContext(stmt)) {
+                    try self.checkStmt(stmt);
+                    continue;
+                }
                 const contextual_completion = stmt.kind == .@"if" and self.facts.funcs[self.ctx.func.?].decl.ret != null and switch (desc) {
                     .result => |item| item != .unit,
                     .typed_result => |result| result.item != .unit,
@@ -6444,6 +6455,11 @@ const Checker = struct {
             }
             try self.facts.eager_result_uses.put(self.arena, unparen(e).id, {});
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+            return;
+        }
+        if (descriptor == .typed_result and descriptor.typed_result.item == .unit and descriptor.typed_result.failure == .str and self.facts.table.desc(self.ctx.ret) == .result) {
+            try self.facts.eager_result_uses.put(self.arena, unparen(e).id, {});
+            try self.requireResultPropagation(e.span, "statement failure propagation requires the `error` effect", null);
             return;
         }
         if ((self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) or
@@ -16940,8 +16956,10 @@ const Checker = struct {
     fn joinProcResult(self: *Checker, stmt: *const ast.Stmt, then: Type, otherwise: Type) error{OutOfMemory}!bool {
         const ret_desc = self.facts.table.desc(self.ctx.ret);
         if (ret_desc != .result or then == .unit or otherwise == .unit) return false;
-        if (!((self.facts.table.assignable(then, self.ctx.ret) and self.facts.table.assignable(otherwise, ret_desc.result)) or
-            (self.facts.table.assignable(otherwise, self.ctx.ret) and self.facts.table.assignable(then, ret_desc.result)))) return false;
+        const then_result = self.facts.table.assignable(then, self.ctx.ret);
+        const else_result = self.facts.table.assignable(otherwise, self.ctx.ret);
+        if (!(then_result and else_result or then_result and self.facts.table.assignable(otherwise, ret_desc.result) or
+            else_result and self.facts.table.assignable(then, ret_desc.result))) return false;
         try self.facts.value_ifs.put(self.arena, stmt, self.ctx.ret);
         return true;
     }
@@ -23591,6 +23609,44 @@ fn namedErrorConstructor(e: *const ast.Expr) bool {
         !std.mem.eql(u8, value.kind.call.callee, "Err")) return false;
     const payload = unparen(value.kind.call.args[0]);
     return payload.kind == .method or payload.kind == .field or payload.kind == .name;
+}
+
+fn blockUsesResultContext(block: *const ast.Block) bool {
+    return block.stmts.len != 0 and tailUsesResultContext(block.stmts[block.stmts.len - 1]);
+}
+
+fn tailUsesResultContext(stmt: *const ast.Stmt) bool {
+    return switch (stmt.kind) {
+        .expr => |expression| exprUsesResultContext(expression),
+        .@"if" => |branch| blockUsesResultContext(branch.then) or if (branch.otherwise) |other| switch (other) {
+            .block => |block| blockUsesResultContext(block),
+            .@"if" => |nested| tailUsesResultContext(nested),
+        } else false,
+        .if_let => |branch| blockUsesResultContext(branch.then) or (branch.otherwise != null and blockUsesResultContext(branch.otherwise.?)),
+        .result_match => |match| tailUsesResultContext(match.success) or tailUsesResultContext(match.failure),
+        .env_scope, .@"with" => true,
+        else => false,
+    };
+}
+
+fn exprUsesResultContext(expression: *const ast.Expr) bool {
+    const value = unparen(expression);
+    return switch (value.kind) {
+        .recovery, .within_scope => true,
+        .call => resultConstructor(value),
+        .block => |block| blockUsesResultContext(block),
+        .error_context => |scope| blockUsesResultContext(scope.body),
+        .if_expr => |branch| blockUsesResultContext(branch.then) or blockUsesResultContext(branch.otherwise),
+        .if_let_expr => |branch| tailUsesResultContext(branch),
+        .scalar_match => |match| for (match.arms) |arm| {
+            if (exprUsesResultContext(arm.value)) break true;
+        } else false,
+        .result_match_values => |match| for (match.arms) |arm| {
+            if (exprUsesResultContext(arm.value)) break true;
+        } else false,
+        .result_match => |match| exprUsesResultContext(match.failure) or exprUsesResultContext(match.otherwise),
+        else => false,
+    };
 }
 
 fn contextualResultConstructor(e: *const ast.Expr) bool {

@@ -830,7 +830,7 @@ const Lowerer = struct {
                 break;
             };
             if (last and self.current_return != .unit and s.kind == .expr) {
-                var slot, const completion_span = try self.returnExpression(s.kind.expr);
+                var slot, const completion_span = try self.functionTailExpression(s.kind.expr);
                 if (return_item != null and !self.canReturnAs(slot, ret)) {
                     const result = try self.temp(ret);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
@@ -2202,6 +2202,19 @@ const Lowerer = struct {
         return self.spanPair(origin, .{ .start = at.start, .end = end });
     }
 
+    fn spanStatementEnd(self: *Lowerer, s: Span) Error!u32 {
+        var end = s.end;
+        const text = self.source.text;
+        while (end < text.len and (text[end] == ' ' or text[end] == '\t' or text[end] == '\r')) end += 1;
+        if (end == text.len) return self.span(s);
+        switch (text[end]) {
+            '\n', ';' => end += 1,
+            '#' => {},
+            else => return self.span(s),
+        }
+        return self.span(.{ .start = s.start, .end = end });
+    }
+
     fn spanAssignment(self: *Lowerer, s: Span) Error!u32 {
         var end = s.end;
         const text = self.source.text;
@@ -3375,6 +3388,26 @@ const Lowerer = struct {
         const unit = try self.temp(.unit);
         try self.emit(.{ .op = .const_unit, .a = unit });
         return unit;
+    }
+
+    fn functionTailExpression(self: *Lowerer, expression: *const ast.Expr) Error!struct { u32, u32 } {
+        const view = self.facts.table.view();
+        const owner = self.facts.funcs[self.instance.?.func];
+        const propagates = (owner.declared orelse owner.effects).contains(.@"error");
+        if (propagates and view.fallbackPayload(self.current_return) == .unit and
+            self.facts.calls[expression.id] < self.facts.funcs.len and
+            view.fallbackPayload(self.typeOf(expression)) == .unit)
+        {
+            const saved = self.result_completion;
+            self.result_completion = expression.id;
+            defer self.result_completion = saved;
+            const value = try self.expr(expression);
+            const origin = try self.span(expression.span);
+            _ = try self.spanStatementEnd(expression.span);
+            try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
+            return .{ value, ir.none };
+        }
+        return self.returnExpression(expression);
     }
 
     // A call returned directly forwards a failure instead of observing it as data.
@@ -6192,22 +6225,9 @@ const Lowerer = struct {
         const value = try self.expr(e);
         if (self.facts.table.desc(self.typeOf(e)) == .result or self.facts.table.desc(self.typeOf(e)) == .typed_result) {
             const origin = try self.span(e.span);
-            _ = if (self.deferred_try == e.id) try self.span(e.span) else try self.spanThroughLine(e.span);
-            const source = self.facts.table.desc(self.typeOf(e));
-            const target = self.facts.table.desc(self.current_return);
+            _ = if (self.deferred_try == e.id) try self.span(e.span) else try self.spanStatementEnd(e.span);
             if (self.recovery != null and !self.recovery.?.retry) {
                 try self.emit(.{ .op = .result_propagate, .a = value, .d = 1, .span = origin });
-            } else if (source == .typed_result and target == .result) {
-                const failed = try self.temp(.bool);
-                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
-                const branch = self.here();
-                try self.emit(.{ .op = .branch, .a = failed, .b = branch + 1 });
-                const failure = try self.temp(source.typed_result.failure);
-                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = origin });
-                const result = try self.temp(self.current_return);
-                try self.emit(.{ .op = .result_fail, .a = result, .b = failure });
-                try self.emit(.{ .op = .ret, .a = result });
-                self.body.items[branch].c = self.here();
             } else {
                 try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
             }

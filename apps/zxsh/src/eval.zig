@@ -7557,6 +7557,10 @@ const Machine = struct {
                             self.returnsResult(frame.*));
                         const call: ?ResultCall = if (returns_result and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
+                        if (inst.op == .result_propagate and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .result) {
+                            failure.kind_label = "propagated";
+                            failure.typed_string = false;
+                        }
                         if (inst.d == ir.retry_propagation and inst.op != .result_value) {
                             const recovery = frame.recovery.?;
                             {
