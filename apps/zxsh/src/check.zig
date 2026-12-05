@@ -6226,7 +6226,7 @@ const Checker = struct {
                 }
                 if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit and ty.isScalar()) {
                     if (ty == .bool) {
-                        try self.boolStatement(stmt.kind.expr.span);
+                        try self.boolStatement(stmt.kind.expr.span, .expression);
                     } else if (stmt.kind.expr.kind == .name) {
                         try self.ignoredValue(stmt.kind.expr.span, ty, null);
                     } else try self.mismatch(unparen(stmt.kind.expr).span, .unit, ty);
@@ -6413,7 +6413,7 @@ const Checker = struct {
         }
         switch (ty) {
             .unit, .poison => {},
-            .bool => try self.boolStatement(e.span),
+            .bool => try self.boolStatement(e.span, .expression),
             else => try self.ignoredValue(e.span, ty, "discard with `let _ =` -> let _ = "),
         }
     }
@@ -6448,13 +6448,13 @@ const Checker = struct {
         });
     }
 
-    fn boolStatement(self: *Checker, at: Span) error{OutOfMemory}!void {
+    fn boolStatement(self: *Checker, at: Span, source: enum { expression, named_callback }) error{OutOfMemory}!void {
         try self.diags.add(.{
             .code = "check.bool-statement",
             .message = "Bool expression statement is not an assertion",
             .span = at,
             .label = "use `assert <expr>` to assert it, or `let _ = <expr>` to discard it",
-            .help = "insert `assert` -> assert ",
+            .help = if (source == .expression) "insert `assert` -> assert " else null,
         });
     }
 
@@ -11887,7 +11887,7 @@ const Checker = struct {
                         if (view.desc(self.ctx.ret) == .typed_result) return self.unsupportedTypeExpr(expression, "propagating an observer into a typed Result");
                         try self.requirePropagation(at);
                     } else if (mapped.item_type == .bool) {
-                        try self.boolStatement(at);
+                        try self.boolStatement(at, if (pipeline.named_callback == null) .expression else .named_callback);
                     } else try self.mismatch(at, .unit, mapped.item_type);
                 }
                 if (pipeline.stage == .each) break :blk .unit;
@@ -16343,7 +16343,7 @@ const Checker = struct {
             _ = try self.checkArgType(expression, want, .branch_value);
             return want;
         }
-        if (block.stmts.len == 1 and expression.kind == .paren and expression.kind.paren.kind == .name) return self.checkOperand(expression);
+        if (expression.kind == .paren and expression.kind.paren.kind == .name) return self.checkOperand(expression);
         return self.checkValueExpression(expression, position);
     }
 

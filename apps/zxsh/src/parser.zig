@@ -102,6 +102,7 @@ const Parser = struct {
     field_before_block: bool = false,
     depth: u32 = 0,
     block_depth: u32 = 0,
+    match_arm_body: ?struct { block_depth: u32, bracket_depth: u32 } = null,
     collect_depth: u32 = 0,
     /// Where the next block stores a leading `|name|` parameter, when it
     /// may have one.
@@ -724,6 +725,13 @@ const Parser = struct {
             try cli_path.append(self.arena, self.text(self.tok.span));
             self.advance();
         };
+        if (self.tok.tag != .lparen and !std.mem.eql(u8, word, "cli")) {
+            const message = if (std.mem.eql(u8, word, "stream"))
+                "stream producer signatures are required"
+            else
+                "function signatures are required";
+            return self.fail("parse.required-signature", message, self.tok.span, message);
+        }
         _ = try self.expect(.lparen, "`(`");
         var params: std.ArrayList(ast.Param) = .empty;
         self.skipNewlines();
@@ -1226,6 +1234,17 @@ const Parser = struct {
         var saw_else = false;
         while (self.tok.tag != .rbrace) {
             const constructor_start = self.tok.span;
+            const inferred_head = self.tok.tag == .dot and self.nextIsIdent();
+            if (inferred_head) {
+                var probe = self.lex;
+                try self.diags.add(.{
+                    .code = "parse.inferred-variant-arm",
+                    .message = "a match arm head must qualify its variant",
+                    .span = constructor_start.join(probe.next().span),
+                    .label = "spell the variant in full, as `Variant`, `module.Variant`, or `Family.Variant`",
+                    .note = "a line that begins with `.name` continues the line before it, so an arm cannot start with a target-typed variant; inside a pattern, as in `Err(.Name)`, it can",
+                });
+            }
             const side: ?@FieldType(ast.ResultConstructor, "side") = if (self.isIdent("Ok")) .ok else if (self.isIdent("Err")) .err else null;
             if (side == null and !self.startsScalarMatchArm()) return self.unsupported(self.tok.span, "this match pattern");
             if (side != null) {
@@ -1284,7 +1303,7 @@ const Parser = struct {
                     self.advance();
                 }
             }
-            if (self.tok.tag == .lbrace and patterns.items.len == 1 and patterns.items[0].kind == .field) {
+            if (self.tok.tag == .lbrace and patterns.items.len == 1 and (patterns.items[0].kind == .field or inferred_head)) {
                 error_fields = (try self.parseBindingFields(&error_literals)).fields;
             }
             if (self.isIdent("as")) {
@@ -1320,6 +1339,9 @@ const Parser = struct {
     }
 
     fn parseMatchArm(self: *Parser, context: MatchArmContext) Error!*ast.Expr {
+        const saved = self.match_arm_body;
+        defer self.match_arm_body = saved;
+        self.match_arm_body = .{ .block_depth = self.block_depth, .bracket_depth = self.bracket_depth };
         if (context == .expression) return self.parseExpr();
         const statement = try self.parseResultArmStatement();
         if (statement.kind == .expr) return statement.kind.expr;
@@ -2330,6 +2352,11 @@ const Parser = struct {
         var buffer: std.ArrayList(u8) = .empty;
         var only_bare = true;
 
+        if (std.mem.startsWith(u8, t[start..], "rx\"")) {
+            var probe = lexer.Lexer.init(t, start, @intCast(t.len));
+            const literal = probe.next();
+            if (literal.tag == .invalid) return self.unterminatedLiteral(literal.span);
+        }
         if (startsTypedArgument(t, start)) {
             const typed = try self.parseEmbedded(start, @intCast(t.len), true);
             try self.rejectCommandCall(typed);
@@ -2487,11 +2514,15 @@ const Parser = struct {
         const t = self.source.text;
         var end = open;
         while (end < t.len and t[end] != '\n') end += 1;
+        return self.unterminatedLiteral(.{ .start = open, .end = end });
+    }
+
+    fn unterminatedLiteral(self: *Parser, span: Span) Error {
         try self.diags.add(.{
             .phase = 0,
             .code = "lex.unterminated-string",
             .message = "unterminated string literal",
-            .span = .{ .start = open, .end = end },
+            .span = span,
             .label = "string literal starts here",
         });
         return error.Reported;
@@ -3611,6 +3642,23 @@ const Parser = struct {
         return self.parsePostfixOn(try self.parsePrimary());
     }
 
+    fn startsMatchArmOnNextLine(self: *Parser, probe_start: lexer.Lexer) bool {
+        const body = self.match_arm_body orelse return false;
+        if (body.block_depth != self.block_depth or body.bracket_depth != self.bracket_depth) return false;
+        var probe = probe_start;
+        var depth: u32 = 0;
+        while (true) switch (probe.next().tag) {
+            .lparen, .lbracket, .lbrace => depth += 1,
+            .rparen, .rbracket, .rbrace => if (depth == 0) return false else {
+                depth -= 1;
+            },
+            .fat_arrow => if (depth == 0) return true,
+            .newline => if (depth == 0) return false,
+            .eof => return false,
+            else => {},
+        };
+    }
+
     fn parsePostfixOn(self: *Parser, primary: *ast.Expr) Error!*ast.Expr {
         var e = primary;
         while (true) {
@@ -3619,7 +3667,10 @@ const Parser = struct {
                 const dot = probe.next();
                 if (dot.tag == .dot) {
                     const name = probe.next();
-                    if (name.tag == .ident and name.span.start == dot.span.end) self.advance();
+                    if (name.tag == .ident and name.span.start == dot.span.end) {
+                        if (self.startsMatchArmOnNextLine(probe)) return e;
+                        self.advance();
+                    }
                 }
             }
             switch (self.tok.tag) {
@@ -4341,6 +4392,7 @@ const Parser = struct {
                 const first = self.source.text[t.span.start];
                 if (first == '"') return self.unterminated(t.span.start);
                 if (first == '\'') return self.singleQuoted(t.span.start);
+                if (std.mem.startsWith(u8, self.text(t.span), "rx\"")) return self.unterminatedLiteral(t.span);
                 return self.expectedExpression();
             },
             .slash => return self.barePath(t.span.start),
