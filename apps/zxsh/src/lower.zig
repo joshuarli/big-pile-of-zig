@@ -993,16 +993,25 @@ const Lowerer = struct {
         const input = first.kind.pipeline.iterable;
         const item = self.facts.map_pipelines.get(first.id).?.item;
         const direct = self.pipelineStream(first.id);
+        var input_call = input;
+        while (input_call.kind == .paren) input_call = input_call.kind.paren;
+        const files = self.facts.host_calls.get(input_call.id) == .fs_files;
+        const streaming = direct != null or files;
         const where = try self.span(input.span);
-        if (direct != null) {
+        if (streaming) {
             try self.emit(.{ .op = .scope_enter, .span = where });
             self.cleanup_depth += 1;
         }
-        defer if (direct != null) {
+        defer if (streaming) {
             self.cleanup_depth -= 1;
         };
         const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
-        const source = if (direct) |stream| try self.openStream(stream, where) else blk: {
+        const source = if (direct) |stream| try self.openStream(stream, where) else if (files) blk: {
+            const cursor = self.facts.table.desc(self.typeOf(input_call)).result;
+            const slot = try self.hostMethod(input_call, .fs_files, cursor);
+            try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
+            break :blk slot;
+        } else blk: {
             const input_list = if (leading) |take| take.source else input;
             const saved = try self.temp(self.typeOf(input_list));
             try self.copyInto(saved, try self.expr(input_list));
@@ -1016,19 +1025,19 @@ const Lowerer = struct {
         } else if (result != ir.none) {
             try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
         }
-        const bounded = direct == null or pipeline.suffix == .take;
+        const bounded = !streaming or pipeline.suffix == .take;
         const cursor = if (bounded) try self.constInt(0) else ir.none;
         const limit = if (bounded) try self.temp(.int) else ir.none;
-        if (direct == null) {
+        if (!streaming) {
             try self.emit(.{ .op = .list_len, .a = limit, .b = source });
             if (leading) |take| try self.capListLength(limit, take.limit);
         }
         if (pipeline.suffix == .take) {
-            if (direct != null) {
+            if (streaming) {
                 try self.copyInto(limit, try self.expr(pipeline.suffix.take));
             } else try self.capListLength(limit, pipeline.suffix.take);
         }
-        const next = if (direct) |stream| try self.temp(stream.next) else ir.none;
+        const next = if (direct) |stream| try self.temp(stream.next) else if (files) try self.temp(self.facts.aggregate_stream_next.get(self.slots.items[source]).?) else ir.none;
         const top = self.here();
         const bound_branch = if (bounded) blk: {
             const more = try self.temp(.bool);
@@ -1037,7 +1046,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
             break :blk branch;
         } else ir.none;
-        const stream_end = if (direct != null) blk: {
+        const stream_end = if (streaming) blk: {
             const step = try self.nextStreamValue(source, next, self.slots.items[item], where);
             try self.copyInto(item, step.item);
             break :blk step.end_branch;
@@ -1132,7 +1141,7 @@ const Lowerer = struct {
             if (truth) self.body.items[decision].b = self.here() else self.body.items[decision].c = self.here();
         }
         if (consumer_loop) |loop| for (loop.breaks.items) |at| self.patchTarget(at, self.here());
-        if (direct != null) {
+        if (streaming) {
             self.body.items[stream_end].b = self.here();
             try self.emit(.{ .op = .scope_leave, .span = where });
         }
@@ -4493,13 +4502,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .host_call) {
-                    const call = self.facts.host_calls.get(e.id).?;
-                    const receiver: ?u32 = if (call.signature().owner.receiver() != null) try self.lowerGivenArgument(m.receiver, .snapshot) else null;
-                    const args = try self.argumentsWithMode(m.args, m.named, self.facts.call_plans.get(e.id).?, .snapshot);
-                    const operands = if (receiver) |value| try std.mem.concat(self.arena, u32, &.{ &.{value}, args }) else args;
-                    const result = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .span = try self.spanPair(e.span, e.span) });
-                    return result;
+                    return self.hostMethod(e, self.facts.host_calls.get(e.id).?, self.typeOf(e));
                 }
                 switch (self.facts.builtins[e.id]) {
                     .fs_root_read, .fs_root_metadata, .fs_root_readlink => |builtin| {
@@ -5090,7 +5093,7 @@ const Lowerer = struct {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
-                if (self.facts.builtins[inner.id] == .process_run) {
+                if (self.facts.builtins[inner.id] == .process_run or self.facts.builtins[inner.id] == .result_context) {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
@@ -5573,6 +5576,16 @@ const Lowerer = struct {
         };
         const result = try self.temp(ty);
         try self.emit(.{ .op = .field_set, .a = result, .b = try self.list(&.{ record, value }), .c = position, .span = where });
+        return result;
+    }
+
+    fn hostMethod(self: *Lowerer, expression: *const ast.Expr, call: @import("host.zig").Call, result_type: ir.Type) Error!u32 {
+        const method = expression.kind.method;
+        const receiver: ?u32 = if (call.signature().owner.receiver() != null) try self.lowerGivenArgument(method.receiver, .snapshot) else null;
+        const args = try self.argumentsWithMode(method.args, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
+        const operands = if (receiver) |value| try std.mem.concat(self.arena, u32, &.{ &.{value}, args }) else args;
+        const result = try self.temp(result_type);
+        try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .span = try self.spanPair(expression.span, expression.span) });
         return result;
     }
 

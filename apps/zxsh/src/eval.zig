@@ -19,6 +19,7 @@ const process = @import("process");
 const regex = @import("regex");
 const sqlite = @import("sqlite");
 const rootfs = @import("rootfs");
+const file_walk = @import("walk").xsh;
 const Root = rootfs.Root;
 const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
@@ -973,10 +974,16 @@ const StreamCursor = struct {
 };
 
 const DirectoryEntries = struct {
-    handle: ?*std.c.DIR,
+    source: union(enum) {
+        children: *std.c.DIR,
+        walk: struct { root: Root, walker: file_walk.Walker },
+        single: Machine.HostStat,
+        closed,
+    },
     path: []u8,
     fields: []const ir.types.Field,
     stat: bool,
+    extensions: ?*ListObj = null,
 };
 
 /// The child of a `run.stream --text` and the stdout it has not yet split
@@ -2044,7 +2051,8 @@ const Machine = struct {
                     self.heap.destroy(lines);
                 },
                 .directory => |entries| {
-                    closeDirectory(stream);
+                    self.closeDirectory(stream);
+                    if (entries.extensions) |extensions| self.release(.{ .list = extensions });
                     self.heap.free(entries.path);
                     self.heap.destroy(entries);
                 },
@@ -4251,6 +4259,12 @@ const Machine = struct {
         defer buffer.deinit();
         const scratch = buffer.allocator();
         switch (call) {
+            .process_argv_words => return self.argvWords(args.get(0).?.str.bytes, span),
+            .path_ext => {
+                const extension = std.fs.path.extension(args.path(0));
+                const text = if (extension.len == 0) "" else try lossyUtf8(scratch, extension[1..]);
+                return self.ownStr(try self.heap.dupe(u8, text));
+            },
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_tempdir => return self.temporaryRoot(span),
@@ -4311,6 +4325,22 @@ const Machine = struct {
                 return self.successValue(try self.metadataEntry(fields, path, stat, hostKind(stat.mode, false)));
             },
             .fs_children => return self.openDirectory(scratch, args, result_type, span),
+            .fs_files => {
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const result = view.desc(result_type);
+                const value = try self.openFiles(scratch, args, if (result == .result) result.result else result_type, span);
+                if (result == .result) return if (value == .result_fail) value else self.successValue(value);
+                if (value == .result_fail) return self.failDirectory(value, span);
+                return value;
+            },
+            .status_signal_number => {
+                const status = args.get(0).?;
+                if (status == .result_fail) return self.failedStatusMethod("signal_number", span);
+                return switch (status.process_status) {
+                    .signal => |signal| self.successValue(.{ .int = signal }),
+                    else => self.failureValue("status was not a signal", "status-kind", null),
+                };
+            },
             .path_readlink => {
                 const path = try self.hostPath(scratch, args.path(0));
                 return switch (try hostReadlink(scratch, path)) {
@@ -4724,6 +4754,51 @@ const Machine = struct {
                 };
             },
         }
+    }
+
+    fn argvWords(self: *Machine, text: []const u8, span: u32) Error!Slot {
+        const syntax = "|<>;&$`*?[](){}";
+        const list: Slot = .{ .list = try self.newList(&.{}, 0) };
+        defer self.release(list);
+        var word: std.ArrayList(u8) = .empty;
+        defer word.deinit(self.heap);
+        var input = std.unicode.Utf8View.initUnchecked(text).iterator();
+        var quote: enum { none, single, double } = .none;
+        var started = false;
+        while (input.nextCodepointSlice()) |part| {
+            const scalar = std.unicode.utf8Decode(part) catch unreachable;
+            if (quote == .none and isWhiteSpace(scalar)) {
+                if (started) try self.appendString(list.list, word.items);
+                word.clearRetainingCapacity();
+                started = false;
+                continue;
+            }
+            started = true;
+            if (quote != .double and scalar == '\'') {
+                quote = if (quote == .single) .none else .single;
+                continue;
+            }
+            if (quote != .single and scalar == '"') {
+                quote = if (quote == .double) .none else .double;
+                continue;
+            }
+            const escaped = quote != .single and scalar == '\\';
+            const literal = if (escaped) input.nextCodepointSlice() orelse return self.failureValue("trailing escape", "argv-words", span) else part;
+            const rejected = quote == .none or (quote == .double and !escaped);
+            const rejected_chars: []const u8 = if (quote == .none) syntax else "$`";
+            if (rejected and literal.len == 1 and std.mem.indexOfScalar(u8, rejected_chars, literal[0]) != null) {
+                const message = try std.fmt.allocPrint(self.arena, "shell syntax character `{s}` is not accepted", .{literal});
+                return self.failureValue(message, "argv-words", span);
+            }
+            try word.appendSlice(self.heap, literal);
+        }
+        switch (quote) {
+            .single => return self.failureValue("unterminated single quote", "argv-words", span),
+            .double => return self.failureValue("unterminated double quote", "argv-words", span),
+            .none => {},
+        }
+        if (started) try self.appendString(list.list, word.items);
+        return self.successValue(share(list));
     }
 
     fn execEnv(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
@@ -7013,7 +7088,7 @@ const Machine = struct {
             const copied = try self.heap.dupe(u8, path);
             const view: ir.types.View = .{ .descs = self.p.types };
             const fields = view.desc(view.desc(view.desc(result_type).result).stream).record;
-            entries.* = .{ .handle = handle, .path = copied, .fields = fields, .stat = args.flag(1, true) };
+            entries.* = .{ .source = .{ .children = handle }, .path = copied, .fields = fields, .stat = args.flag(1, true) };
             cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory = entries } };
             break :directory .{ .stream = cursor };
         };
@@ -7046,23 +7121,120 @@ const Machine = struct {
         return self.successValue(.{ .stream = snapshot });
     }
 
-    fn closeDirectory(cursor: *StreamCursor) void {
+    fn openFiles(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, stream_type: ir.Type, span: u32) Error!Slot {
+        const path = try self.hostPath(scratch, args.path(0));
+        const stat = switch (hostStat(-1, path, false)) {
+            .stat => |value| value,
+            .errno => |code| return self.hostFailure("fs-walk", null, code, span),
+        };
+        const value: Slot = directory: {
+            const entries = try self.heap.create(DirectoryEntries);
+            errdefer self.heap.destroy(entries);
+            const cursor = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(cursor);
+            const copied = try self.heap.dupe(u8, path);
+            const extensions = args.get(3);
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const fields = view.desc(view.desc(stream_type).stream).record;
+            entries.* = .{
+                .source = .closed,
+                .path = copied,
+                .fields = fields,
+                .stat = args.flag(2, true),
+                .extensions = if (extensions) |list| share(list).list else null,
+            };
+            cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory = entries } };
+            break :directory .{ .stream = cursor };
+        };
+        defer self.release(value);
+        value.stream.source.directory.source = switch (stat.mode & std.posix.S.IFMT) {
+            std.posix.S.IFDIR => directory: {
+                var root = Root.open(path) catch |err| return self.rootFileFailure("fs-walk", err, span);
+                const ignore = args.flag(1, true);
+                const walker = file_walk.Walker.init(self.heap, self.host.io, root, path, .{
+                    .sources = .{ .gitignore = ignore, .fdignore = ignore, .dot_ignore = ignore },
+                    .hidden = args.flag(4, false),
+                    .emit = .files,
+                }) catch |err| {
+                    root.close();
+                    return self.rootFileFailure("fs-walk", err, span);
+                };
+                break :directory .{ .walk = .{ .root = root, .walker = walker } };
+            },
+            std.posix.S.IFREG => .{ .single = stat },
+            else => .closed,
+        };
+        return share(value);
+    }
+
+    fn closeDirectory(self: *Machine, cursor: *StreamCursor) void {
         const entries = cursor.source.directory;
-        if (entries.handle) |handle| {
-            _ = std.c.closedir(handle);
-            entries.handle = null;
+        switch (entries.source) {
+            .children => |handle| _ = std.c.closedir(handle),
+            .walk => |*tree| {
+                tree.walker.deinit(self.heap, self.host.io);
+                tree.root.close();
+            },
+            .single, .closed => {},
         }
+        entries.source = .closed;
         cursor.finished = true;
+    }
+
+    fn matchesFileExtension(entries: *const DirectoryEntries, path: []const u8) bool {
+        const extensions = entries.extensions orelse return true;
+        if (extensions.items.items.len == 0) return true;
+        const suffix = std.fs.path.extension(path);
+        for (extensions.items.items) |item| {
+            const extension = item.str.bytes;
+            if (extension.len == 0) {
+                if (suffix.len == 0) return true;
+            } else if (suffix.len > 1 and std.mem.eql(u8, suffix[1..], extension)) return true;
+        }
+        return false;
+    }
+
+    fn readFileTree(self: *Machine, scratch: std.mem.Allocator, cursor: *StreamCursor) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const entries = cursor.source.directory;
+        switch (entries.source) {
+            .single => |stat| {
+                self.closeDirectory(cursor);
+                return if (matchesFileExtension(entries, entries.path))
+                    self.metadataEntry(entries.fields, entries.path, if (entries.stat) stat else null, "file")
+                else
+                    .none;
+            },
+            .walk => |*tree| {
+                while (true) {
+                    try self.checkInputWait();
+                    const entry = (tree.walker.next(self.heap, self.host.io) catch |err| {
+                        if (err == error.OutOfMemory) return error.OutOfMemory;
+                        return self.failureValue(tree.walker.diagnostic.message, "fs-walk", cursor.origin);
+                    }) orelse {
+                        self.closeDirectory(cursor);
+                        return .none;
+                    };
+                    if (entry.kind != .file or !matchesFileExtension(entries, entry.name)) continue;
+                    const path = try std.fs.path.joinZ(scratch, &.{ entries.path, entry.path });
+                    const stat = if (entries.stat) switch (hostStat(-1, path, false)) {
+                        .stat => |value| value,
+                        .errno => |code| return self.hostFailure("fs-walk", null, code, cursor.origin),
+                    } else null;
+                    return self.metadataEntry(entries.fields, path, stat, "file");
+                }
+            },
+            .closed, .children => unreachable,
+        }
     }
 
     fn readDirectoryEntry(self: *Machine, scratch: std.mem.Allocator, cursor: *StreamCursor) Error!Slot {
         const entries = cursor.source.directory;
-        const handle = entries.handle orelse return .none;
+        const handle = entries.source.children;
         while (true) {
             std.c._errno().* = 0;
             const entry = std.c.readdir(handle) orelse {
                 const code: std.posix.E = @enumFromInt(std.c._errno().*);
-                closeDirectory(cursor);
+                self.closeDirectory(cursor);
                 if (code == .SUCCESS) return .none;
                 return self.hostFailure("fs-ls", null, code, cursor.origin);
             };
@@ -7087,14 +7259,19 @@ const Machine = struct {
 
     fn nextDirectoryEntry(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         if (cursor.finished or cursor.remaining == 0) {
-            if (cursor.source == .directory) closeDirectory(cursor);
+            if (cursor.source == .directory) self.closeDirectory(cursor);
             return .none;
         }
         const value = if (cursor.source == .directory) direct: {
             try self.checkInputWait();
             var buffer = std.heap.ArenaAllocator.init(self.heap);
             defer buffer.deinit();
-            break :direct try self.readDirectoryEntry(buffer.allocator(), cursor);
+            const scratch = buffer.allocator();
+            break :direct switch (cursor.source.directory.source) {
+                .children => try self.readDirectoryEntry(scratch, cursor),
+                .single, .walk => try self.readFileTree(scratch, cursor),
+                .closed => .none,
+            };
         } else snapshot: {
             const snapshot = &cursor.source.directory_snapshot;
             if (snapshot.next == snapshot.entries.items.items.len) {
@@ -7106,15 +7283,20 @@ const Machine = struct {
             break :snapshot entry;
         };
         if (value == .result_fail) {
-            defer self.release(value);
-            closeDirectory(cursor);
-            const message = try self.arena.dupe(u8, value.result_fail.detail.text.bytes);
-            return self.fail(.{ .adapter_error = .{ .kind = "fs-ls", .message = message, .span = span } });
+            const failure_span = if (cursor.source.directory.source == .walk) cursor.origin else span;
+            self.closeDirectory(cursor);
+            return self.failDirectory(value, failure_span);
         }
         if (value != .none) if (cursor.remaining) |*remaining| {
             remaining.* -= 1;
         };
         return value;
+    }
+
+    fn failDirectory(self: *Machine, value: Slot, span: u32) (Error || error{Failed}) {
+        defer self.release(value);
+        const message = try self.arena.dupe(u8, value.result_fail.detail.text.bytes);
+        return self.fail(.{ .adapter_error = .{ .kind = value.result_fail.kindName(), .message = message, .span = span } });
     }
 
     fn nextFileLine(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
@@ -7252,7 +7434,7 @@ const Machine = struct {
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source == .file_lines) self.closeFileLines(stream);
                             if (stream.source == .process_lines) self.closeProcessLines(stream);
-                            if (stream.source == .directory) closeDirectory(stream);
+                            if (stream.source == .directory) self.closeDirectory(stream);
                             if (stream.source == .directory_snapshot) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
