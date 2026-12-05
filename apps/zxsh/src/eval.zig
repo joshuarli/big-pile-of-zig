@@ -6951,11 +6951,11 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .str = share(s[inst.b]).bytes });
                 },
                 .path_convert => {
-                    const bytes = switch (s[inst.b]) {
-                        .str => |value| value.bytes,
-                        .bytes => |value| value.bytes,
+                    const text = switch (s[inst.b]) {
+                        .str, .bytes => |value| value,
                         else => unreachable,
                     };
+                    const bytes = text.bytes;
                     if (std.mem.indexOfScalar(u8, bytes, 0) != null) {
                         const result = try self.failureValue("paths cannot contain NUL bytes", "nul-path", inst.span);
                         defer self.release(result);
@@ -6965,24 +6965,26 @@ const Machine = struct {
                         if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
                         return self.fail(.{ .result_failure = failure });
                     }
-                    self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, bytes)));
+                    self.store(&s[inst.a], share(.{ .path = text }));
                 },
                 .path_interpolate => {
-                    var bytes: std.ArrayList(u8) = .empty;
-                    defer bytes.deinit(self.heap);
-                    for (self.operands(inst.b)) |arg| {
+                    const fragments = self.operands(inst.b);
+                    var joined: std.ArrayList(u8) = .empty;
+                    defer joined.deinit(self.heap);
+                    var single: ?Str = null;
+                    for (fragments) |arg| {
                         const fragment = switch (s[arg]) {
-                            .str => |value| value.bytes,
-                            .path => |value| value.bytes,
+                            .str, .path => |value| value,
                             else => unreachable,
                         };
-                        try bytes.appendSlice(self.heap, fragment);
+                        if (fragments.len == 1) single = fragment else try joined.appendSlice(self.heap, fragment.bytes);
                     }
-                    if (std.mem.indexOfScalar(u8, bytes.items, 0) != null) return self.fail(.{ .nul_path = .{ .span = inst.span } });
-                    if (self.p.slot_types[f.slots.start + inst.a] == .rel_path and @import("types.zig").relativePathProblem(bytes.items) != null) {
+                    const bytes = if (single) |fragment| fragment.bytes else joined.items;
+                    if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.fail(.{ .nul_path = .{ .span = inst.span } });
+                    if (self.p.slot_types[f.slots.start + inst.a] == .rel_path and @import("types.zig").relativePathProblem(bytes) != null) {
                         return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = "Path", .expected = .rel_path } });
                     }
-                    self.store(&s[inst.a], try self.ownPath(try bytes.toOwnedSlice(self.heap)));
+                    self.store(&s[inst.a], if (single) |fragment| share(.{ .path = fragment }) else try self.ownPath(try joined.toOwnedSlice(self.heap)));
                 },
                 .path_bytes => {
                     const path = share(s[inst.b]).path;
