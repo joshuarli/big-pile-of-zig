@@ -5410,6 +5410,20 @@ test "the verifier refuses malformed list and environment instructions" {
     }
 }
 
+test "spawn releases the handle and its operands after allocation failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "spawn.xsh",
+        \\let data = bytes.concat([b"payload", b"\n"])
+        \\let child = spawn run --accept=[7] SPAWN_TEST=child /bin/sh -c "read line; test \"\$line\" = payload && test \"\$SPAWN_TEST\" = child && exit 7" < $data ?
+        \\let status = wait child?
+        \\assert status.exited_with(7)
+        \\
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 fn runUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, expected_status: u8) !void {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

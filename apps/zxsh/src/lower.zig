@@ -3301,18 +3301,18 @@ const Lowerer = struct {
         switch (cmd.kind) {
             .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush) }),
             .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush) }),
-            .run => try self.emit(.{ .op = .run, .a = operands, .b = runFlags(cmd), .span = try self.span(s.span) }),
+            .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(runFlags(cmd)), .span = try self.span(s.span) }),
         }
     }
 
     fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
         const operands = try self.commandOperands(capture.command);
         const dst = try self.temp(self.typeOf(e));
-        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = runFlags(capture.command), .d = @intFromEnum(runForm(capture.form)), .span = try self.span(e.span) });
+        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(runFlags(capture.command)), .d = @intFromEnum(runForm(capture.form)), .span = try self.span(e.span) });
         return dst;
     }
 
-    fn runFlags(cmd: ast.Command) u32 {
+    fn runFlags(cmd: ast.Command) ir.RunFlags {
         var flags: ir.RunFlags = .{ .timeout = cmd.timeout != null, .accept = cmd.accept != null, .cpumax = cmd.cpumax != null, .overlays = @intCast(cmd.overlays.len) };
         for (cmd.redirects) |redirect| {
             const mode: ir.RunFlags.Redirect = if (redirect.append) .append else .file;
@@ -3322,7 +3322,25 @@ const Lowerer = struct {
                 .stderr => flags.stderr = mode,
             }
         }
-        return @bitCast(flags);
+        return flags;
+    }
+
+    fn spawnRunFlags(self: *Lowerer, cmd: ast.Command) ir.RunFlags {
+        var flags = runFlags(cmd);
+        for (cmd.redirects, 0..) |redirect, index| {
+            const stream: ir.RunFlags.Stream = switch (redirect.stream) {
+                .stdin => .stdin,
+                .stdout => .stdout,
+                .stderr => .stderr,
+            };
+            flags.redirect_order |= @as(u6, @intFromEnum(stream)) << @as(u3, @intCast(index * 2));
+            if (stream == .stdin and redirect.target.parts.len == 1 and redirect.target.parts[0] == .value and
+                self.typeOf(redirect.target.parts[0].value) == .bytes)
+            {
+                flags.stdin = .bytes;
+            }
+        }
+        return flags;
     }
 
     fn commandOperands(self: *Lowerer, cmd: ast.Command) Error!u32 {
@@ -3342,6 +3360,87 @@ const Lowerer = struct {
             try args.append(self.arena, try self.wordText(overlay.value));
         }
         return self.list(args.items);
+    }
+
+    const SpawnOption = struct {
+        expr: *const ast.Expr,
+        kind: enum { timeout, accept, cpumax },
+
+        fn comesBefore(_: void, left: SpawnOption, right: SpawnOption) bool {
+            return left.expr.span.start < right.expr.span.start;
+        }
+    };
+
+    fn spawnRunOperands(self: *Lowerer, cmd: ast.Command, flags: ir.RunFlags, at: u32) Error!u32 {
+        const option_exprs = [_]?*const ast.Expr{ cmd.timeout, cmd.accept, cmd.cpumax };
+        var options: [option_exprs.len]SpawnOption = undefined;
+        var option_count: usize = 0;
+        for (option_exprs, 0..) |maybe, index| {
+            const expr_node = maybe orelse continue;
+            options[option_count] = .{ .expr = expr_node, .kind = @enumFromInt(index) };
+            option_count += 1;
+        }
+        std.mem.sort(SpawnOption, options[0..option_count], {}, SpawnOption.comesBefore);
+        var option_slots: [option_exprs.len]?u32 = @splat(null);
+        for (options[0..option_count]) |option| {
+            const slot = try self.expr(option.expr);
+            option_slots[@intFromEnum(option.kind)] = slot;
+            const validation: ir.SpawnOperandCheck = switch (option.kind) {
+                .timeout => continue,
+                .accept => .accept,
+                .cpumax => .cpumax,
+            };
+            try self.emit(.{ .op = .spawn_operand_check, .a = slot, .b = @intFromEnum(validation), .span = at });
+        }
+
+        var overlays: std.ArrayList(u32) = .empty;
+        for (cmd.overlays) |overlay| {
+            try overlays.append(self.arena, try self.constStr(overlay.name));
+            try overlays.append(self.arena, try self.spawnOverlayValue(overlay.value));
+        }
+        var args: std.ArrayList(u32) = .empty;
+        var redirects = cmd.redirects;
+        var redirect_slots: std.EnumArray(ast.Redirect.Stream, ?u32) = .initFill(null);
+        var words = cmd.words;
+        while (words.len != 0 or redirects.len != 0) {
+            if (redirects.len != 0 and (words.len == 0 or redirects[0].target.span.start < words[0].span.start)) {
+                const redirect = redirects[0];
+                const slot = if (redirect.stream == .stdin and flags.stdin == .bytes)
+                    try self.expr(redirect.target.parts[0].value)
+                else
+                    try self.spawnWord(redirect.target);
+                redirect_slots.set(redirect.stream, slot);
+                redirects = redirects[1..];
+            } else {
+                try args.append(self.arena, try self.spawnWord(words[0]));
+                words = words[1..];
+            }
+        }
+        for (option_slots) |maybe| if (maybe) |slot| try args.append(self.arena, slot);
+        for ([_]ast.Redirect.Stream{ .stdin, .stdout, .stderr }) |stream| {
+            if (redirect_slots.get(stream)) |slot| try args.append(self.arena, slot);
+        }
+        try args.appendSlice(self.arena, overlays.items);
+        return self.list(args.items);
+    }
+
+    fn spawnOverlayValue(self: *Lowerer, word: ast.Word) Error!u32 {
+        if (word.parts.len == 1 and word.parts[0] == .value) {
+            const value = word.parts[0].value;
+            if (self.facts.table.view().isList(self.typeOf(value))) {
+                const dst = try self.temp(.str);
+                try self.emit(.{ .op = .spawn_env_paths, .a = dst, .b = try self.expr(value), .span = try self.span(word.span) });
+                return dst;
+            }
+        }
+        return self.spawnWord(word);
+    }
+
+    fn spawnWord(self: *Lowerer, word: ast.Word) Error!u32 {
+        const value = try self.wordText(word);
+        const validation: ir.SpawnOperandCheck = if (word.parts.len == 1 and word.parts[0] == .value) .argv_item else .word;
+        try self.emit(.{ .op = .spawn_operand_check, .a = value, .b = @intFromEnum(validation), .span = try self.span(word.span) });
+        return value;
     }
 
     fn wordText(self: *Lowerer, word: ast.Word) Error!u32 {
@@ -5073,12 +5172,16 @@ const Lowerer = struct {
                 return dst;
             },
             .spawn => |spawned| {
-                const operands = switch (spawned) {
-                    .run => |segments| try self.commandOperands(segments[0].command),
-                    .plan => |plan| try self.list(&.{try self.expr(plan)}),
-                };
                 const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .spawn, .a = dst, .b = operands, .c = @intFromBool(spawned == .plan), .span = try self.span(e.span) });
+                const at = try self.span(e.span);
+                switch (spawned) {
+                    .run => |segments| {
+                        const cmd = segments[0].command;
+                        const flags = self.spawnRunFlags(cmd);
+                        try self.emit(.{ .op = .spawn, .a = dst, .b = try self.spawnRunOperands(cmd, flags, at), .c = @bitCast(flags), .span = at });
+                    },
+                    .plan => |plan| try self.emit(.{ .op = .spawn, .a = dst, .b = try self.list(&.{try self.expr(plan)}), .c = ir.none, .span = at }),
+                }
                 return dst;
             },
             .wait => |target| {

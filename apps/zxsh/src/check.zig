@@ -9382,6 +9382,17 @@ const Checker = struct {
         }
     }
 
+    fn runIntLiteral(expr: *const ast.Expr) ?i64 {
+        return switch (unparen(expr).kind) {
+            .int => |value| value,
+            .unary => |unary| if (unary.op == .neg and unparen(unary.operand).kind == .int)
+                std.math.negate(unparen(unary.operand).kind.int) catch null
+            else
+                null,
+            else => null,
+        };
+    }
+
     /// XSH checks a literal accept list before the run; a computed list is
     /// checked when the run starts.
     fn checkAcceptPolicy(self: *Checker, accept: *const ast.Expr) error{OutOfMemory}!void {
@@ -9395,10 +9406,7 @@ const Checker = struct {
             if (items.len == 0) break :message "accepted exit codes must be a nonempty List[Int]";
             var seen: std.StaticBitSet(256) = .empty;
             for (items) |item| {
-                const code = switch (item.kind) {
-                    .int => |value| value,
-                    else => return,
-                };
+                const code = runIntLiteral(item) orelse return;
                 if (code < 0 or code > 255) break :message "accepted exit codes must be in 0..255";
                 if (seen.isSet(@intCast(code))) break :message "accepted exit codes must not contain duplicates";
                 seen.set(@intCast(code));
@@ -9411,13 +9419,14 @@ const Checker = struct {
     fn checkCpumax(self: *Checker, limit: *const ast.Expr) error{OutOfMemory}!void {
         if (@import("builtin").os.tag == .linux) return self.unsupported(limit.span, "`--cpumax` on Linux");
         try self.checkArgAs(limit, .int);
-        switch (unparen(limit).kind) {
-            .int => |value| if (value <= 0) try self.err("check.cpumax", "`--cpumax` must be positive", limit.span, "`--cpumax` must be positive"),
-            else => {},
+        if (runIntLiteral(limit)) |value| {
+            if (value <= 0) try self.err("check.cpumax", "`--cpumax` must be positive", limit.span, "`--cpumax` must be positive");
         }
     }
 
-    fn checkRunWord(self: *Checker, word: ast.Word) error{OutOfMemory}!void {
+    const RunWord = enum { text, spawn_env, spawn_input, spawn_output };
+
+    fn checkRunWord(self: *Checker, word: ast.Word, kind: RunWord) error{OutOfMemory}!void {
         for (word.parts) |part| switch (part) {
             .text => {},
             .value => |e| {
@@ -9426,6 +9435,15 @@ const Checker = struct {
                     try self.unsupported(e.span, "display of an inferred type");
                     continue;
                 }
+                if (word.parts.len == 1) switch (kind) {
+                    .spawn_input, .spawn_output => {
+                        if (ty == .str or (kind == .spawn_input and ty == .bytes)) continue;
+                        try self.mismatch(word.span, .path, ty);
+                        continue;
+                    },
+                    .spawn_env => if (self.isList(ty) and self.itemOf(ty) == .path) continue,
+                    .text => {},
+                };
                 if (ty == .poison or self.facts.table.view().isDisplayable(ty)) continue;
                 try self.unsupported(e.span, "this command argument type");
             },
@@ -9478,17 +9496,24 @@ const Checker = struct {
                 else
                     try self.checkRunFailure(span, "`?` requires the `error` effect", "a capturing run form propagates a failed command as `?` does; write `try run...` to keep the failure as a value"),
             }
+        }
+        if (cmd.kind == .run) {
+            if (cmd.overlays.len > std.math.maxInt(@FieldType(ir.RunFlags, "overlays"))) {
+                return self.unsupported(span, "this number of command environment overlays");
+            }
             if (cmd.timeout) |limit| try self.checkArgAs(limit, .duration);
             if (cmd.accept) |accept| {
-                if (propagation == .status) {
+                if (propagation == .status or self.command_spawned) {
                     try self.checkRunFailure(accept.span, "explicit process completion validation requires the `error` effect", null);
                     if (self.ctx.retry_attempt == null and !self.ctx.in_recovery) try self.requireEffect(.@"error", accept.span, "statement failure propagation requires the `error` effect");
                 }
                 try self.checkAcceptPolicy(accept);
             }
             if (cmd.cpumax) |limit| try self.checkCpumax(limit);
-            for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value);
-            for (cmd.redirects) |redirect| try self.checkRunWord(redirect.target);
+            for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value, if (self.command_spawned) .spawn_env else .text);
+            for (cmd.redirects) |redirect| {
+                try self.checkRunWord(redirect.target, if (!self.command_spawned) .text else if (redirect.stream == .stdin) .spawn_input else .spawn_output);
+            }
         }
         for (cmd.words) |word| {
             if (cmd.kind != .run) {

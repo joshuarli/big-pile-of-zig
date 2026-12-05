@@ -547,6 +547,8 @@ const ProcessHandle = struct {
     group: TestClock.WorkerGroup,
     relay: Relay,
     deadline: ?std.Io.Clock.Timestamp,
+    accept: ?SpawnAccept = null,
+    input: ?SpawnInput = null,
     owner: ?*Machine = null,
     hook_owned: bool = false,
     node: std.DoublyLinkedList.Node = .{},
@@ -555,6 +557,22 @@ const ProcessHandle = struct {
         if (self.owner) |owner| owner.live_handles.remove(&self.node);
         self.owner = null;
     }
+};
+
+const SpawnAccept = struct {
+    target: Str,
+    codes: std.StaticBitSet(256),
+};
+
+const SpawnInput = struct {
+    bytes: Str,
+    written: usize = 0,
+};
+
+const SpawnPolicy = struct {
+    timeout: ?u64 = null,
+    accept: ?SpawnAccept = null,
+    input: ?Str = null,
 };
 
 const handle_release_grace_ms = 250;
@@ -2272,6 +2290,7 @@ const Machine = struct {
                 if (handle.refs == 0) {
                     const signal = shutdown.primary.load(.acquire);
                     self.stopHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
+                    if (handle.accept) |accept| self.release(.{ .str = accept.target });
                     self.heap.destroy(handle);
                 }
             },
@@ -10119,6 +10138,13 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .command = plan });
                 },
                 .process_run => try self.commandPlan(s, inst, inst.b),
+                .spawn_operand_check => try self.checkSpawnOperand(s[inst.a], @enumFromInt(inst.b), inst.span),
+                .spawn_env_paths => {
+                    var joined: std.ArrayList(u8) = .empty;
+                    defer joined.deinit(self.heap);
+                    _ = try self.environmentBytes(s[inst.b], &joined, inst.span, .assignment);
+                    self.store(&s[inst.a], try self.ownStr(try joined.toOwnedSlice(self.heap)));
+                },
                 .spawn => try self.spawnChild(s, inst),
                 .process_call => try self.processCall(s, inst),
                 .process_exit_code => {
@@ -10864,25 +10890,113 @@ const Machine = struct {
         };
     }
 
-    fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!void {
-        const items = self.operands(inst.b);
-        if (inst.c == 1) return self.commandPlan(s, inst, items[0]);
-        var argv: std.ArrayList([]const u8) = .empty;
-        defer argv.deinit(self.heap);
-        for (items) |slot| try argv.append(self.heap, s[slot].str.bytes);
-        try self.host.out.flush();
-        try self.host.err.flush();
-        return self.launchHandle(s, inst, .{
-            .argv = argv.items,
-            .argv0 = .resolved_executable,
-            .environ_map = self.activeEnv(),
-            .cwd = self.childCwd(),
-            .stdout = .inherit,
-            .stderr = .inherit,
-        }, "", null);
+    fn checkSpawnOperand(self: *Machine, value: Slot, check: ir.SpawnOperandCheck, span: u32) error{Failed}!void {
+        switch (check) {
+            .accept => _ = try self.acceptedExitCodes(value, span),
+            .cpumax => if (value.int <= 0) {
+                return self.fail(.{ .runtime_error = .{ .kind = "cpu-max", .message = "cpu_max must be positive", .span = span } });
+            },
+            .word, .argv_item => if (std.mem.indexOfScalar(u8, value.str.bytes, 0) != null) {
+                if (check == .word) return self.fail(.{ .nul_path = .{ .span = span } });
+                return self.fail(.{ .runtime_error = .{ .kind = "nul-argv", .message = "argv items cannot contain NUL bytes", .span = span } });
+            },
+        }
     }
 
-    fn launchHandle(self: *Machine, s: []Slot, inst: ir.Inst, options: process.SpawnOptions, input: []const u8, timeout: ?u64) (Error || error{Failed, WithinExpired})!void {
+    fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!void {
+        const items = self.operands(inst.b);
+        if (inst.c == ir.none) return self.commandPlan(s, inst, items[0]);
+        const flags: ir.RunFlags = @bitCast(inst.c);
+        const args = items[0 .. items.len - flags.trailing()];
+        var trailing = items[args.len..];
+        const target = s[args[0]].str;
+        const timeout = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
+        const accept: ?SpawnAccept = if (flags.accept) .{
+            .target = target,
+            .codes = try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span),
+        } else null;
+        if (flags.cpumax) try self.checkSpawnOperand(s[takeOperand(&trailing)], .cpumax, inst.span);
+        const stdin_slot = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
+        const input = if (flags.stdin == .bytes) stdin_slot.bytes else null;
+        const paths: std.EnumArray(ir.RunFlags.Stream, []const u8) = .init(.{
+            .none = "",
+            .stdin = if (flags.stdin == .file) stdin_slot.str.bytes else "",
+            .stdout = if (flags.stdout != .none) s[takeOperand(&trailing)].str.bytes else "",
+            .stderr = if (flags.stderr != .none) s[takeOperand(&trailing)].str.bytes else "",
+        });
+        var environment: ?std.process.Environ.Map = null;
+        defer if (environment) |*map| map.deinit();
+        if (flags.overlays != 0) {
+            environment = try self.activeEnv().clone(self.heap);
+            for (0..flags.overlays) |_| {
+                const name = s[takeOperand(&trailing)].str.bytes;
+                try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
+            }
+        }
+        const env = if (environment) |*map| map else self.activeEnv();
+        try self.host.out.flush();
+        try self.host.err.flush();
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const resolution = try self.resolveExec(scratch.allocator(), self.cwd, target.bytes, env.get("PATH"));
+        if (resolution != .path) {
+            self.store(&s[inst.a], try self.execResolutionFailure(scratch.allocator(), resolution, target.bytes, inst.span));
+            return;
+        }
+        const argv = try scratch.allocator().alloc([]const u8, args.len);
+        argv[0] = resolution.path;
+        for (args[1..], argv[1..]) |slot, *arg| arg.* = s[slot].str.bytes;
+
+        var files: std.EnumArray(ir.RunFlags.Stream, ?std.Io.File) = .initFill(null);
+        defer for (files.values) |file| if (file) |open| open.close(self.host.io);
+        var previous: ir.RunFlags.Stream = .none;
+        var previous_path: []const u8 = "";
+        var shared: ?std.Io.File = null;
+        for (0..3) |index| {
+            const stream = flags.redirectStream(@intCast(index));
+            if (stream == .none) break;
+            const mode = flags.redirectMode(stream);
+            defer previous = stream;
+            if (mode == .bytes) continue;
+            const path = try absoluteHostPath(scratch.allocator(), self.cwd, paths.get(stream));
+            defer previous_path = path;
+            if ((stream == .stdout and previous == .stderr or stream == .stderr and previous == .stdout) and
+                mode == flags.redirectMode(previous) and sameRedirectionPath(path, previous_path))
+            {
+                shared = files.get(previous);
+                continue;
+            }
+            const file = try self.openRunRedirection(path, if (stream == .stdin) .none else mode, inst.span, &s[inst.a]) orelse return;
+            files.set(stream, file);
+        }
+        return self.launchHandle(s, inst, .{
+            .argv = argv,
+            .environ_map = env,
+            .cwd = self.childCwd(),
+            .stdin = if (files.get(.stdin)) |file| .{ .file = file } else if (flags.stdin == .bytes) .pipe else .inherit,
+            .stdout = if (files.get(.stdout) orelse shared) |file| .{ .file = file } else .inherit,
+            .stderr = if (files.get(.stderr) orelse shared) |file| .{ .file = file } else .inherit,
+        }, .{ .timeout = timeout, .accept = accept, .input = input });
+    }
+
+    fn sameRedirectionPath(left: []const u8, right: []const u8) bool {
+        var left_components = std.mem.tokenizeScalar(u8, left, '/');
+        var right_components = std.mem.tokenizeScalar(u8, right, '/');
+        while (true) {
+            const a = nextRedirectionComponent(&left_components) orelse return nextRedirectionComponent(&right_components) == null;
+            const b = nextRedirectionComponent(&right_components) orelse return false;
+            if (!std.mem.eql(u8, a, b)) return false;
+        }
+    }
+
+    fn nextRedirectionComponent(components: *std.mem.TokenIterator(u8, .scalar)) ?[]const u8 {
+        while (components.next()) |part| {
+            if (!std.mem.eql(u8, part, ".")) return part;
+        }
+        return null;
+    }
+
+    fn launchHandle(self: *Machine, s: []Slot, inst: ir.Inst, options: process.SpawnOptions, policy: SpawnPolicy) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
         const handle = try self.heap.create(ProcessHandle);
@@ -10899,8 +11013,10 @@ const Machine = struct {
         handle.* = .{
             .id = self.next_process_handle_id, .pid = child.status.pid, .child = child, .clock = clock,
             .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
-            .relay = .{ .io = io }, .deadline = timeoutDeadline(io, timeout),
+            .relay = .{ .io = io }, .deadline = timeoutDeadline(io, policy.timeout),
+            .accept = policy.accept,
         };
+        if (policy.accept) |accept| _ = share(.{ .str = accept.target });
         self.next_process_handle_id += 1;
         handle.owner = self;
         handle.hook_owned = self.hook_frame != null;
@@ -10909,19 +11025,28 @@ const Machine = struct {
         const value = Slot{ .process_handle = handle };
         const result = try self.successValue(value);
         errdefer self.release(result);
-        try self.writeSpawnInput(&handle.child.?, input, inst.span);
+        if (policy.input) |input| {
+            if (inst.c == ir.none) {
+                try self.writeSpawnInput(&handle.child.?, input.bytes, inst.span);
+            } else {
+                handle.input = .{ .bytes = share(.{ .bytes = input }).bytes };
+                const input_error = prepareSpawnPipe(handle.child.?.stdin.?) orelse self.pumpSpawnInput(handle);
+                if (input_error) |code| {
+                    const failure = try self.spawnInputFailure(handle, code, inst.span);
+                    self.store(&s[inst.a], failure);
+                    self.release(result);
+                    return;
+                }
+            }
+        }
         try self.ownHost(value);
         self.store(&s[inst.a], result);
     }
 
     fn writeSpawnInput(self: *Machine, child: *process.Child, input: []const u8, span: u32) error{Failed, WithinExpired}!void {
         const pipe = child.stdin orelse return;
-        if (input.len != 0) {
-            const flags = std.c.fcntl(pipe.handle, std.c.F.GETFL);
-            const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
-            if (flags < 0 or std.c.fcntl(pipe.handle, std.c.F.SETFL, flags | nonblocking) < 0)
-                return self.propagate("process-spawn", "could not write standard input", span);
-        }
+        if (input.len != 0 and prepareSpawnPipe(pipe) != null)
+            return self.propagate("process-spawn", "could not write standard input", span);
         var written: usize = 0;
         while (written < input.len) {
             if (self.shutdownRequested() or (self.hook_frame != null and shutdown.escalation.load(.acquire) != 0)) return;
@@ -10947,12 +11072,56 @@ const Machine = struct {
         child.closeStdin(self.host.io);
     }
 
+    fn prepareSpawnPipe(pipe: std.Io.File) ?std.posix.E {
+        const flags = std.c.fcntl(pipe.handle, std.c.F.GETFL);
+        if (flags < 0) return std.posix.errno(flags);
+        const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
+        const rc = std.c.fcntl(pipe.handle, std.c.F.SETFL, flags | nonblocking);
+        return if (rc < 0) std.posix.errno(rc) else null;
+    }
+
+    fn pumpSpawnInput(self: *Machine, handle: *ProcessHandle) ?std.posix.E {
+        const input = if (handle.input) |*input| input else return null;
+        const pending = input.bytes.bytes[input.written..];
+        if (pending.len != 0) {
+            const count = std.c.write(handle.child.?.stdin.?.handle, pending.ptr, @min(pending.len, 64 * 1024));
+            switch (std.posix.errno(count)) {
+                .SUCCESS => {
+                    if (count == 0) return .IO;
+                    input.written += @intCast(count);
+                    if (input.written < input.bytes.bytes.len) return null;
+                },
+                .PIPE => {},
+                .INTR, .AGAIN => return null,
+                else => |code| return code,
+            }
+        }
+        handle.child.?.closeStdin(self.host.io);
+        self.clearSpawnInput(handle);
+        return null;
+    }
+
+    fn clearSpawnInput(self: *Machine, handle: *ProcessHandle) void {
+        if (handle.input) |input| self.release(.{ .bytes = input.bytes });
+        handle.input = null;
+    }
+
+    fn spawnInputFailure(self: *Machine, handle: *ProcessHandle, code: std.posix.E, span: u32) Error!Slot {
+        self.stopHandle(handle, @intFromEnum(std.posix.SIG.KILL), 0);
+        const message = try osErrorMessage(self.heap, code);
+        defer self.heap.free(message);
+        const result = try self.failureValue(message, "io", span);
+        result.result_fail.errno = @intFromEnum(code);
+        return result;
+    }
+
     /// Signals the handle's process group, waits `grace_ms` for the child to
     /// exit, then kills the group and reaps the child.
     fn stopHandle(self: *Machine, handle: *ProcessHandle, signal: u8, grace_ms: u64) void {
         const io = self.host.io;
         var child = handle.child orelse return;
         handle.child = null;
+        self.clearSpawnInput(handle);
         handle.unlink();
         defer if (handle.clock) |clock| clock.removeWorkerGroup(&handle.group);
         if (handle.relay.signal == 0) {
@@ -11004,6 +11173,7 @@ const Machine = struct {
         if (handle.clock) |clock| clock.removeWorkerGroup(&handle.group);
         handle.child.?.deinit(self.host.io);
         handle.child = null;
+        self.clearSpawnInput(handle);
         handle.unlink();
     }
 
@@ -11019,6 +11189,10 @@ const Machine = struct {
             try self.checkTestDeadline();
             try self.checkWorkerStop();
             if (!self.shutdown_handled) Relay.relay(&handle.relay, child.status);
+            if (self.pumpSpawnInput(handle)) |code| {
+                const failure = try self.spawnInputFailure(handle, code, span);
+                return failure;
+            }
             if (child.tryWait()) |term| break term;
             if (deadlineReached(io, handle.deadline)) {
                 self.stopHandle(handle, @intFromEnum(std.posix.SIG.KILL), 0);
@@ -11038,7 +11212,25 @@ const Machine = struct {
             const failure = try self.failureValue(detail, "canceled", span);
             return failure;
         }
-        return statusSlot(term);
+        const status = statusSlot(term);
+        return (try self.rejectedSpawnStatus(handle, status.process_status, span)) orelse status;
+    }
+
+    fn rejectedSpawnStatus(self: *Machine, handle: *const ProcessHandle, status: ProcessStatus, span: u32) Error!?Slot {
+        if (handle.accept) |accept| switch (status) {
+            .exited => |code| if (!accept.codes.isSet(code)) {
+                const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with unaccepted status {d}", .{ accept.target.bytes, code });
+                const failure = try self.failureValue(message, "unexpected-exit", span);
+                return failure;
+            },
+            .signal => |signal| {
+                const message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ accept.target.bytes, signal });
+                const failure = try self.failureValue(message, "signal", span);
+                return failure;
+            },
+            .exec => unreachable,
+        };
+        return null;
     }
 
     fn waitHandles(self: *Machine, target: Slot, span: u32) (Error || error{ Failed, WithinExpired })!?Slot {
@@ -11144,16 +11336,25 @@ const Machine = struct {
                 while (true) {
                     for (handles, 0..) |value, index| {
                         const handle = value.process_handle;
-                        var child = handle.child orelse {
+                        const child = if (handle.child) |*child| child else {
                             self.store(&s[inst.a], try self.failureValue("process handle is no longer live", "unknown", inst.span));
                             return;
                         };
+                        if (self.pumpSpawnInput(handle)) |code| {
+                            self.store(&s[inst.a], try self.spawnInputFailure(handle, code, inst.span));
+                            return;
+                        }
                         const term = child.tryWait() orelse {
                             if (deadlineReached(io, handle.deadline)) child.status.sendGroupKill();
                             continue;
                         };
                         self.finishHandle(handle);
-                        const record = try self.newRecord(fields, &.{ .{ .int = @intCast(index) }, .{ .int = handle.pid }, statusSlot(term) });
+                        const status = statusSlot(term);
+                        if (try self.rejectedSpawnStatus(handle, status.process_status, inst.span)) |failure| {
+                            self.store(&s[inst.a], failure);
+                            return;
+                        }
+                        const record = try self.newRecord(fields, &.{ .{ .int = @intCast(index) }, .{ .int = handle.pid }, status });
                         self.store(&s[inst.a], try self.successValue(.{ .record = record }));
                         return;
                     }
@@ -11278,7 +11479,10 @@ const Machine = struct {
             .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else .inherit,
         };
         if (inst.op == .spawn) {
-            return self.launchHandle(s, inst, options, if (values[4] == .bytes) values[4].bytes.bytes else "", if (values[9] == .duration) values[9].duration else null);
+            return self.launchHandle(s, inst, options, .{
+                .timeout = if (values[9] == .duration) values[9].duration else null,
+                .input = if (values[4] == .bytes) values[4].bytes else null,
+            });
         }
         const clock = if (self.host.scripts) |host| host.clock else null;
         const inherited = options.process_group == .inherited;
