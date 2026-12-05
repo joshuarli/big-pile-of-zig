@@ -17845,7 +17845,10 @@ const Checker = struct {
             const saved_stream_iterator = self.stream_result_iterator;
             defer self.stream_result_iterator = saved_stream_iterator;
             self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and expression.kind == .call) expression.id else null;
-            const position: Position = if (stmt != null and !stmt.?.kind.@"for".pipeline) .for_body else .none;
+            const position: Position = if (stmt) |statement| position: {
+                const iteration = statement.kind.@"for";
+                break :position if (iteration.pipeline or iteration.comprehension) .none else .for_body;
+            } else .none;
             break :value try self.checkExprAt(iterable, null, position);
         };
         if (collected) |id| if (try self.collectValueItem(id, iterable, ty)) |item| return item;
