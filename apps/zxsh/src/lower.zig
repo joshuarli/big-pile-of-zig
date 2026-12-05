@@ -3585,6 +3585,11 @@ const Lowerer = struct {
             try self.emit(.{ .op = .const_pure_handle, .a = slot, .b = self.facts.function_instances[handle.target] + 1 });
             return slot;
         }
+        if (self.facts.proc_values.get(e.id)) |target| {
+            const slot = try self.temp(.proc_handle);
+            try self.emit(.{ .op = .const_proc_handle, .a = slot, .b = self.facts.function_instances[target] + 1 });
+            return slot;
+        }
         if (self.facts.function_values.contains(e.id)) {
             const slot = try self.temp(self.typeOf(e));
             const handle = if (self.facts.function_handles.get(e.id)) |target| self.facts.function_instances[target] + 1 else 0;
@@ -4553,17 +4558,18 @@ const Lowerer = struct {
                 if (self.facts.builtins[e.id] == .any_require) {
                     return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
                 }
-                if (self.facts.builtins[e.id] == .pure_call) {
+                const erased_proc = self.facts.builtins[e.id] == .proc_call;
+                if (self.facts.builtins[e.id] == .pure_call or erased_proc) {
                     const operands = try self.arena.alloc(u32, m.args.len + 1);
-                    operands[0] = try self.temp(.pure_handle);
+                    operands[0] = try self.temp(if (erased_proc) .proc_handle else .pure_handle);
                     try self.copyInto(operands[0], receiver);
                     for (m.args, operands[1..]) |argument, *slot| {
                         const value = try self.expr(argument);
                         slot.* = try self.temp(self.typeOf(argument));
                         try self.copyInto(slot.*, value);
                     }
-                    const result = try self.temp(.any);
-                    try self.emit(.{ .op = .pure_call, .a = result, .b = try self.list(operands), .span = try self.span(e.span) });
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = if (erased_proc) .proc_call else .pure_call, .a = result, .b = try self.list(operands), .span = try self.span(e.span) });
                     return result;
                 }
                 if (record_get) |get| {
@@ -4944,6 +4950,10 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .d = boundary, .span = lookup_span });
                     return dst;
                 }
+                if (self.facts.builtins[inner.id] == .proc_call) {
+                    const value = try self.expr(inner);
+                    return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
+                }
                 if (self.facts.builtins[inner.id] == .process_run) {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, inner.span), inner.span);
@@ -5011,6 +5021,7 @@ const Lowerer = struct {
                 }
                 const dst = try self.temp(self.typeOf(e));
                 switch (self.facts.builtins[inner.id]) {
+                    .proc_call => unreachable,
                     .path_resolve => return self.propagateResult(try self.expr(inner), self.typeOf(e), try self.spanPair(propagation_span, propagation_span), propagation_span),
                     .int_bitset => unreachable,
                     .list_get => {

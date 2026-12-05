@@ -196,6 +196,7 @@ pub const Builtin = enum {
     str_lower,
     any_require,
     pure_call,
+    proc_call,
     indexed_closed_call,
     field_closed_call,
     bytes_from_text,
@@ -342,7 +343,7 @@ pub const EffectSet = std.EnumSet(ast.Effect);
 pub const EffectSite = union(enum) {
     direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false, needs_result: bool = false, note: ?[]const u8 = null, guards: []const u32 = &.{}, check_exclusions: bool = true },
     call: struct { callee: u32, span: Span, expression: ?u32 = null, source: ?*const ast.Expr = null, handles_error: bool = false, guards: []const u32 = &.{} },
-    erased_pure_call: Span,
+    erased_call: struct { span: Span, name: []const u8 },
 };
 
 const ComponentRequirements = struct {
@@ -845,6 +846,7 @@ pub const Facts = struct {
     function_handles: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     enum_constructors: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     pure_values: std.AutoHashMapUnmanaged(u32, struct { target: u32, span: Span }) = .empty,
+    proc_values: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     closed_values: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     closed_calls: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
     callback_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -2690,8 +2692,8 @@ const Checker = struct {
                     const call = switch (site) {
                         .call => |call| call,
                         .direct => continue,
-                        .erased_pure_call => {
-                            if (try self.updateUnknownEffects(info, "Pure.call", &.{})) changed = true;
+                        .erased_call => |erased| {
+                            if (try self.updateUnknownEffects(info, erased.name, &.{})) changed = true;
                             continue;
                         },
                     };
@@ -2731,9 +2733,9 @@ const Checker = struct {
                     try self.diags.add(.{ .code = "check.effect-violation", .message = d.message, .span = d.span, .label = d.message, .note = d.note });
                     if (d.needs_result) try self.err("check.try-context", "`?` requires a Result-returning context", d.span, "`?` requires a Result-returning context");
                 },
-                .erased_pure_call => |span| {
-                    const message = "callable `Pure.call` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration";
-                    try self.err("check.effect-violation", message, span, message);
+                .erased_call => |erased| {
+                    const message = try self.diags.fmt("callable `{s}` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration", .{erased.name});
+                    try self.err("check.effect-violation", message, erased.span, message);
                 },
                 .call => |call| {
                     const unknown = self.calleeUnknownEffects(call);
@@ -2827,7 +2829,7 @@ const Checker = struct {
             const entry = incoming.get(index).?;
             const supplies = if (info.declared) |declared| declared.contains(effect) else for (info.sites.items) |site| switch (site) {
                 .direct => |direct| if (direct.effect == effect and self.activeEffectGuards(direct.guards, entry)) { break true; },
-                .call, .erased_pure_call => {},
+                .call, .erased_call => {},
             } else false;
             if (supplies) {
                 found = index;
@@ -2835,7 +2837,7 @@ const Checker = struct {
             }
             if (info.declared != null) continue;
             for (info.sites.items) |site| switch (site) {
-                .direct, .erased_pure_call => {},
+                .direct, .erased_call => {},
                 .call => |edge| {
                     if (effect == .@"error" and edge.handles_error) continue;
                     if (!self.activeEffectGuards(edge.guards, entry)) continue;
@@ -2929,7 +2931,7 @@ const Checker = struct {
         if (callee.declared != null or call.source == null) return self.rawCallEffects(call);
         var inactive = false;
         for (callee.sites.items) |site| {
-            const guards = switch (site) { .direct => |direct| direct.guards, .call => |nested| nested.guards, .erased_pure_call => continue };
+            const guards = switch (site) { .direct => |direct| direct.guards, .call => |nested| nested.guards, .erased_call => continue };
             for (guards) |parameter| if (self.argumentIsNullThrough(chain, parameter)) { inactive = true; break; };
             if (inactive) break;
         }
@@ -2944,7 +2946,7 @@ const Checker = struct {
                 .call => |nested| if (self.activeEffectGuardsThrough(nested.guards, chain)) {
                     required.setUnion(self.callEffectsIn(nested, stack, calls, depth + 1));
                 },
-                .erased_pure_call => {},
+                .erased_call => {},
             }
         }
         if (call.expression) |expression| if (self.callback_effects.get(expression)) |application| required.setUnion(self.callbackEffects(application));
@@ -3861,8 +3863,11 @@ const Checker = struct {
                 self.recoveryCallbackCallsProc(stage.callback.body),
             .fold_pipeline => |fold| !self.ctx.in_recovery or self.callsProc(fold.source) or self.callsProc(fold.initial) or self.recoveryCallbackCallsProc(fold.body),
             .method => |m| blk: {
+                if (self.facts.builtins[e.id] == .proc_call) break :blk true;
                 if (m.receiver.kind == .name) {
-                    if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
+                    if (self.lookup(m.receiver.kind.name)) |binding| {
+                        if (binding.ref == .module or (binding.ty == .proc_handle and std.mem.eql(u8, m.name, "call"))) break :blk true;
+                    }
                 }
                 if (self.callsProc(m.receiver)) break :blk true;
                 for (m.args) |arg| if (self.callsProc(arg)) break :blk true;
@@ -7149,13 +7154,19 @@ const Checker = struct {
                     const message = "an environment variable is set only with `=`";
                     try self.err("check.assign-target", message, at, message);
                 }
+                const value = unparen(a.value);
+                if (value.kind == .list and value.kind.list.len == 0) {
+                    const message = "indexed IR could not encode `full_ir_verification`: environment assignment value has no closed conversion domain";
+                    const start = self.source.fileAt(stmt.span.start).start;
+                    return self.err("compact.indexed-build", message, .{ .start = start, .end = start + 1 }, message);
+                }
                 const ty = try self.checkExpr(a.value);
                 if (ty == .any) {
                     const message = "unchecked Any used as a command word must be validated; validate with `.require(Type)` or use a checked type pattern";
                     try self.err("check.dynamic-boundary", message, a.value.span, message);
-                } else if (ty != .bytes and !literalIsEnvAbsence(a.value) and self.envValueClass(ty) == .unsupported) {
+                } else if (self.envValueClass(ty) == .unsupported) {
                     try self.unsupported(a.value.span, "this environment assignment value");
-                } else if (literalIsEnvAbsence(a.value) or (ty != .bytes and self.envValueClass(ty) == .invalid)) {
+                } else if (self.envValueClass(ty) == .invalid) {
                     const message = try self.diags.fmt("environment value of type `{s}` cannot convert to one value", .{try self.typeName(ty)});
                     try self.err("check.env-value", message, a.value.span, message);
                 }
@@ -7571,7 +7582,7 @@ const Checker = struct {
                             ((node.kind == .record or node.kind == .record_spread or node.kind == .block) and opaqueRecordLiteralMessage(self.ctx.ret) != null) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
                         if (self.closedReturnItem(v, self.ctx.ret)) |item| break :blk try self.checkExprExpected(v, item);
-                        break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or contextual_branch) self.ctx.ret else null);
+                        break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or self.ctx.ret == .proc_handle or contextual_branch) self.ctx.ret else null);
                     };
                     if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
                         const item = self.facts.table.desc(self.ctx.ret).typed_result.item;
@@ -10664,10 +10675,32 @@ const Checker = struct {
         return .any;
     }
 
+    fn liftProcHandle(self: *Checker, expression: *const ast.Expr, target: u32) error{OutOfMemory}!Type {
+        const info = &self.facts.funcs[target];
+        if (info.decl.kind != .proc) {
+            const found = if (info.decl.kind == .pure) "Pure" else "Stream";
+            const label = try self.diags.fmt("expected Proc, found {s}", .{found});
+            try self.err("check.type-mismatch", "type mismatch", expression.span, label);
+            return .poison;
+        }
+        if (info.decl.cli or info.scheme != null or info.signature == .pending or info.signature == .active) return self.unsupportedTypeExpr(expression, "a Proc handle without a concrete signature");
+        for (info.decl.params, info.params) |parameter, ty| {
+            if (parameter.rest or parameter.default != null or !self.facts.table.view().supportsPureHandleArgument(ty)) return self.unsupportedTypeExpr(expression, "this Proc handle parameter contract");
+        }
+        const payload = switch (self.facts.table.desc(info.ret)) {
+            .result => |item| item,
+            .typed_result => |result| result.item,
+            else => info.ret,
+        };
+        if (!self.facts.table.assignable(payload, .any)) return self.unsupportedTypeExpr(expression, "this Proc handle result contract");
+        try self.facts.proc_values.put(self.arena, expression.id, target);
+        return .proc_handle;
+    }
+
     fn noteErasedPureCall(self: *Checker, span: Span) error{OutOfMemory}!void {
         if (self.ctx.kind == .proc) {
             const info = &self.facts.funcs[self.ctx.func.?];
-            try info.sites.append(self.arena, .{ .erased_pure_call = span });
+            try info.sites.append(self.arena, .{ .erased_call = .{ .span = span, .name = "Pure.call" } });
             if (info.declared != null) return;
         }
         try self.excludeCallableEffects(span, "Pure.call", null);
@@ -10803,6 +10836,7 @@ const Checker = struct {
             if (self.facts.table.desc(present) == .callable) {
                 if (self.callableAliasTarget(e)) |target| return self.liftClosedCallable(e, target, present);
             }
+            if (present == .proc_handle) if (self.callableAliasTarget(e)) |target| return self.liftProcHandle(e, target);
         }
         const handle_expected = if (result_expected) |expected| self.facts.table.view().present(expected) == .pure_handle else false;
         if ((handle_expected or self.ctx.in_default) and (e.kind == .name or e.kind == .field)) {
@@ -14680,20 +14714,26 @@ const Checker = struct {
             return self.facts.table.result(self.arena, map.value);
         }
         if (receiver == .proc_handle and std.mem.eql(u8, m.name, "call")) {
-            for (m.args) |argument| _ = try self.checkExpr(argument);
-            for (m.named) |argument| _ = try self.checkExpr(argument.value);
-            if (self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].declared != null) {
-                const message = "callable `Proc.call` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration";
-                try self.err("check.effect-violation", message, e.span, message);
+            if (self.ctx.kind == .pure) {
+                const message = "effectful method is not allowed in pure functions";
+                try self.err("check.pure-effect", message, e.span, message);
+            }
+            if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .erased_call = .{ .span = e.span, .name = "Proc.call" } });
+            if (self.ctx.kind != .proc or self.facts.funcs[self.ctx.func.?].declared == null) try self.excludeCallableEffects(e.span, "Proc.call", null);
+            if (m.named.len != 0) {
+                const message = "named arguments require a statically checked callable signature";
+                try self.err("check.named-arg", message, m.named[0].span, message);
                 return .poison;
             }
-            if (self.ctx.excluded.len != 0) {
-                const bound = self.ctx.excluded[self.ctx.excluded.len - 1];
-                const message = try self.diags.fmt("callable `Proc.call` has an unknown or unrestricted effect contract, so `without {s}` cannot hold; call a named callable with checked effects", .{@tagName(bound.effect)});
-                try self.reportExclusion(e.span, bound, message);
-                return .poison;
+            for (m.args) |argument| {
+                if (argument.kind == .spread) return self.unsupportedTypeExpr(argument, "a splice in a dynamic Proc call");
+                const ty = try self.checkExpr(argument);
+                if (ty == .poison) return .poison;
+                if (ty == .unit or !self.facts.table.assignable(ty, .any)) return self.unsupportedTypeExpr(argument, "this dynamic Proc call argument");
             }
-            return self.unsupportedTypeExpr(e, "a dynamic Proc call");
+            self.invalidateMutableFacts(.all);
+            self.facts.builtins[e.id] = .proc_call;
+            return self.facts.table.result(self.arena, .any);
         }
         if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
         if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) return self.dynamicPureCall(e, m);
@@ -17606,7 +17646,7 @@ const Checker = struct {
         for (info.sites.items[start..]) |*site| switch (site.*) {
             .direct => |*direct| direct.guards = try std.mem.concat(self.arena, u32, &.{ direct.guards, &.{binding.ref.local} }),
             .call => |*call| call.guards = try std.mem.concat(self.arena, u32, &.{ call.guards, &.{binding.ref.local} }),
-            .erased_pure_call => {},
+            .erased_call => {},
         };
     }
 

@@ -346,9 +346,11 @@ pub const Op = enum(u16) {
     /// a = slot whose type identifies the callable declaration.
     const_function_ref,
     const_pure_handle,
+    const_proc_handle,
     const_closed_callable,
     closed_call,
     pure_call,
+    proc_call,
     list_sort,
     table_print,
     str_ends_with,

@@ -767,9 +767,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         },
         .env_enter, .env_set => {
             const value = s.typeOf(inst.a) orelse return "bad environment scope";
-            if (!s.is(inst.b, .str) or (inst.d != ir.none and inst.d != 1)) return "bad environment scope";
+            if (!s.is(inst.b, .str) or (inst.d != ir.none and (inst.op == .env_set or inst.d != 1))) return "bad environment operation";
             const listed = s.list(inst.a) and (s.item(inst.a) == .path or s.item(inst.a) == .rel_path);
-            if (pure or (!listed and value != .str and value != .path and value != .rel_path and !(inst.op == .env_set and value == .bytes))) return "bad environment value";
+            if (pure or (!listed and value != .str and value != .path and value != .rel_path)) return "bad environment value";
             if (inst.span == ir.none or (inst.op == .env_enter and (p.spans.len < 2 or inst.span > p.spans.len - 2))) return "bad environment span";
         },
         .cwd_enter => {
@@ -1234,13 +1234,31 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         .const_pure_handle => {
             if (!s.is(inst.a, .pure_handle) or inst.b == 0 or inst.b >= p.functions.len or p.functions[inst.b].pure_entrypoints == null) return "bad Pure handle";
         },
-        .pure_call => {
-            if (!s.is(inst.a, .any) or inst.span == ir.none) return "bad Pure call destination";
-            const args = operands(p, inst.b) orelse return "bad Pure call operands";
-            if (args.len == 0 or !s.is(args[0], .pure_handle)) return "bad Pure receiver";
+        .const_proc_handle => {
+            if (!s.is(inst.a, .proc_handle) or inst.b == 0 or inst.b >= p.functions.len) return "bad Proc handle";
+            const target = p.functions[inst.b];
+            if (target.kind != .proc or target.worker_slots != null) return "bad Proc target";
+            const payload = switch (s.table().desc(target.ret)) {
+                .result => |item| item,
+                .typed_result => |result| result.item,
+                else => target.ret,
+            };
+            if (!s.table().assignable(payload, .any)) return "bad Proc result type";
+            for (p.slot_types[target.slots.start..][0..target.params]) |ty| if (!s.table().supportsPureHandleArgument(ty)) return "bad Proc parameter type";
+        },
+        .pure_call, .proc_call => {
+            const erased_proc = inst.op == .proc_call;
+            const destination = s.typeOf(inst.a) orelse return "bad erased call destination";
+            if (inst.span == ir.none or (erased_proc and pure)) return "bad erased call";
+            if (erased_proc) {
+                const result = s.table().desc(destination);
+                if (result != .result or result.result != .any) return "bad Proc call result";
+            } else if (destination != .any) return "bad Pure call result";
+            const args = operands(p, inst.b) orelse return "bad erased call operands";
+            if (args.len == 0 or !s.is(args[0], if (erased_proc) .proc_handle else .pure_handle)) return "bad erased call receiver";
             for (args[1..]) |arg| {
-                const ty = s.typeOf(arg) orelse return "bad Pure argument";
-                if (ty == .unit or !s.table().assignable(ty, .any)) return "bad Pure argument type";
+                const ty = s.typeOf(arg) orelse return "bad erased call argument";
+                if (ty == .unit or !s.table().assignable(ty, .any)) return "bad erased call argument type";
             }
         },
         .const_function_ref => {
@@ -2209,8 +2227,8 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .pure_call, .closed_call => operands(p, inst.b).?,
-        .match_no_arm, .const_pure_handle, .const_closed_callable, .recovery_begin, .recovery_end, .empty_stream, .set_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .defer_register, .defer_end, .io_stdin_bytes, .env_path_value, .fs_cwd, .process_script_path, .time_now => &.{},
+        .pure_call, .proc_call, .closed_call => operands(p, inst.b).?,
+        .match_no_arm, .const_pure_handle, .const_proc_handle, .const_closed_callable, .recovery_begin, .recovery_end, .empty_stream, .set_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .defer_register, .defer_end, .io_stdin_bytes, .env_path_value, .fs_cwd, .process_script_path, .time_now => &.{},
         .env_enter, .env_set => blk: {
             buffer[0] = inst.a;
             buffer[1] = inst.b;
@@ -2485,6 +2503,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
+        .const_proc_handle, .proc_call => inst.a,
         .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test => inst.a,
         .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
