@@ -165,15 +165,6 @@ Next: 168
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-161 · P2 · Optional generic field accepted in string interpolation that Rust rejects
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig display checks for interpolated optional values; generic record instantiation
-- **Problem:** `type Box[T] = {value: T?}` then `let a: Box[Int?] = {value: null}` then `print ${a.value ?? 4}`: Rust XSH 389b6ab57 rejects with check.display-conversion, zxsh accepts and prints 4. Found by the generic constructor lane; it probably predates that lane.
-- **Recommendation:** Make the display check see the declared field type T? substituted with Int? (a nested optional) the way Rust does, add the program as a paired parity case, and confirm the native ratchet holds.
-- **Fix with:** root-cause
-- **Effort:** S
-
 ### BPOZ-165 · P2 · Filesystem failures under `?` stay fatal in procs that return Result
 
 - **Area:** XSH campaign Z2
@@ -254,15 +245,6 @@ Next: 168
 - **Recommendation:** Decide whether parity should match Rust's usual lowest-index outcome; if so, make zxsh select deterministically within the SPEC without starting new items after the stop, and add a multi-failure paired case run repeatedly.
 - **Fix with:** reference-parity
 - **Effort:** M
-
-### BPOZ-159 · P3 · Verifier admits result_ok of a Stream inside try without a cleanup-base check
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/verify.zig result_ok Stream rule (requires only a proc); apps/zxsh/src/eval.zig promoteStreamCleanup and try cleanup_base
-- **Problem:** Unproven. promoteStreamCleanup moves a stream's cleanup to the frame base, shifting entries under a try block's saved absolute cleanup_base. Hand-written IR with result_ok(stream) inside a try could make recovery run an outer cleanup early. The checker only emits Ok(stream) in return or tail position, so source programs cannot reach it, but the verifier is meant to reject malformed IR on its own.
-- **Recommendation:** Write a hand-IR verifier test with result_ok(stream) inside a try; if it verifies and misorders cleanup, restrict the rule to return or tail position.
-- **Fix with:** none
-- **Effort:** S
 
 ### BPOZ-164 · P3 · Value block under a list annotation is checked without the annotation context
 
