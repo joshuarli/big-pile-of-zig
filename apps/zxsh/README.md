@@ -309,6 +309,8 @@ and 8,192 items) and nothing is live at the end.
   A constructor can infer type arguments from its supplied fields or a
   declared destination type. Unanchored parameters require an explicit
   specialization. Nested template applications are limited to 64 levels.
+  A `T?` field whose type argument is optional stays nested: `Box[Int?]`
+  has an `Int??` field, as in XSH.
   Validated types are not implemented. Concrete callable contracts support
   named values and homogeneous lists; an indexed callable uses the checked
   signature and evaluates its receiver before its arguments.
