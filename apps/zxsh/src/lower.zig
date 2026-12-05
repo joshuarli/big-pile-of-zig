@@ -5805,8 +5805,8 @@ const Lowerer = struct {
         }
         const result_type = self.facts.with_results.get(statement);
         const result = if (result_type) |ty| try self.temp(ty) else ir.none;
-        const completes = !blockReturns(scope.body);
-        const tail = if (result_type != null and completes and check.endsInValue(scope.body))
+        const completes = self.scopeBodyCompletes(scope.body);
+        const tail = if (result_type != null and completes and self.facts.table.desc(result_type.?).result != .unit)
             try self.blockValue(scope.body)
         else body: {
             try self.block(scope.body);
@@ -5821,7 +5821,8 @@ const Lowerer = struct {
 
     fn envScopeResult(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
         const scope = s.kind.env_scope;
-        const result = try self.temp(self.facts.result_env_scopes.get(s).?);
+        const result_type = self.facts.result_env_scopes.get(s).?;
+        const result = try self.temp(result_type);
         const overlay = try self.envOverlay(s);
         try self.emit(.{ .op = .scope_enter, .span = try self.span(s.span) });
         var failed: std.ArrayList(u32) = .empty;
@@ -5829,14 +5830,17 @@ const Lowerer = struct {
             self.cleanup_depth += 1;
             defer self.cleanup_depth -= 1;
             try self.enterEnvOverlay(overlay, try self.spanPair(s.span, s.span), .{ .result = result, .failed = &failed });
-            if (check.endsInValue(scope.body)) {
-                const value = try self.blockValue(scope.body);
-                try self.emit(.{ .op = .result_ok, .a = result, .b = value });
-            } else {
+            const completes = self.scopeBodyCompletes(scope.body);
+            const value = if (completes and self.facts.table.desc(result_type).result != .unit)
+                try self.blockValue(scope.body)
+            else body: {
                 try self.block(scope.body);
-                if (!blockReturns(scope.body)) try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
+                break :body ir.none;
+            };
+            if (completes) {
+                try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+                try self.emit(.{ .op = .scope_leave, .d = result, .span = try self.span(s.span) });
             }
-            if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .d = result, .span = try self.span(s.span) });
         }
         const done = self.here();
         try self.emit(.{ .op = .jump });
@@ -5863,9 +5867,20 @@ const Lowerer = struct {
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
         try self.enterEnvOverlay(overlay, try self.spanPair(s.span, s.span), null);
+        if (!self.scopeBodyCompletes(scope.body)) {
+            try self.block(scope.body);
+            return self.temp(self.facts.value_env_scopes.get(s).?);
+        }
         const value = try self.blockValue(scope.body);
         try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
         return value;
+    }
+
+    fn scopeBodyCompletes(self: *Lowerer, body: *const ast.Block) bool {
+        for (body.stmts) |statement| {
+            if (!self.facts.result_env_scopes.contains(statement) and statementReturns(statement)) return false;
+        }
+        return true;
     }
 
     fn blockValueWithLabel(self: *Lowerer, b: *const ast.Block, label: u32) Error!u32 {
@@ -5880,6 +5895,8 @@ const Lowerer = struct {
             defer if (first < self.here()) { self.body.items[first].checkpoint = true; };
             if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (self.facts.with_results.contains(tail)) {
                 value = try self.withScope(tail);
+            } else if (self.facts.result_env_scopes.contains(tail)) {
+                value = try self.envScopeResult(tail);
             } else if (self.facts.value_env_scopes.contains(tail)) {
                 value = try self.envScopeValue(tail);
             } else if (self.facts.result_match_value_forms.get(tail)) |expression| {
@@ -6110,7 +6127,11 @@ const Lowerer = struct {
                 _ = try self.ifValueIn(tail, .{ .outer = chain, .span = b.span });
                 return;
             }
-            if (self.facts.value_env_scopes.contains(tail)) {
+            if (self.facts.with_results.contains(tail)) {
+                value = try self.withScope(tail);
+            } else if (self.facts.result_env_scopes.contains(tail)) {
+                value = try self.envScopeResult(tail);
+            } else if (self.facts.value_env_scopes.contains(tail)) {
                 value = try self.envScopeValue(tail);
             } else if (self.facts.result_match_value_forms.get(tail)) |expression| {
                 value = try self.expr(expression);

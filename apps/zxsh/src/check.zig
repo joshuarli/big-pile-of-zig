@@ -503,7 +503,7 @@ const ProjectionAccess = union(enum) {
 const ProjectionSite = union(enum) { declaration: Span, application: Span, write_argument: Span, payload_argument: Span };
 const CallbackUse = union(enum) { value, pure_statement, proc_statement, propagation, proc_tail: Type };
 const CallbackForwarding = enum { direct, forwarded, effect_outside_scheme, refused };
-const ValuePosition = enum { expression, proc_completion };
+const ValuePosition = enum { expression, proc_completion, scope_body };
 pub const MapPipeline = struct { item: u32, mode: enum { complete, count_empty, produce } };
 pub const KeyStageLayout = struct { item: u32, keys: ?Type = null };
 pub const ParallelLayout = union(enum) { identity, single_worker: u32, workers: u32 };
@@ -936,7 +936,7 @@ pub const Facts = struct {
     /// an `if` expression.
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     /// `env` scopes whose body's tail value is the value of the scope.
-    value_env_scopes: std.AutoHashMapUnmanaged(*const ast.Stmt, void) = .empty,
+    value_env_scopes: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     result_env_scopes: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     with_bindings: std.AutoHashMapUnmanaged(*const ast.ResourceBinding, Ref) = .empty,
     with_results: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
@@ -1411,6 +1411,7 @@ const OriginChecks = struct {
 };
 
 const Checker = struct {
+    scope_result_names: std.AutoHashMapUnmanaged(*const ast.Stmt, []const u8) = .empty,
     solver: infer.Solver = undefined,
     inference_conflicts: std.ArrayList(Span) = .empty,
     origins: ?*OriginChecks = null,
@@ -6376,6 +6377,10 @@ const Checker = struct {
                 } else if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
                 continue;
             }
+            if (last and ret != .unit and ret != .poison and !self.ctx.inferred_ret and scopeAtTail(stmt) != null) {
+                _ = try self.checkScopeTail(stmt, ret);
+                continue;
+            }
             if (last and ret != .unit and stmt.kind == .expr) {
                 const saved_return_expression = self.return_expression;
                 self.return_expression = .{ .id = stmt.kind.expr.id, .expected = ret };
@@ -6486,43 +6491,9 @@ const Checker = struct {
                 try self.checkTailGuard(stmt, ret);
                 continue;
             }
-            if (last and ret != .unit and ret != .poison and isValueEnvScope(stmt) and !self.ctx.inferred_ret) {
-                const item: Type = switch (self.facts.table.desc(ret)) {
-                    .result => |item| item,
-                    .typed_result => |result| result.item,
-                    else => ret,
-                };
-                _ = try self.checkEnvScopeValue(stmt, .expression, item);
-                continue;
-            }
-            if (last and stmt.kind == .env_scope and !stmt.kind.env_scope.propagated and !self.ctx.inferred_ret and
-                (endsInValue(stmt.kind.env_scope.body) or self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit))
-            {
-                const expected = switch (self.facts.table.desc(ret)) {
-                    .result => |item| item,
-                    else => null,
-                };
-                const actual = try self.checkEnvScopeResult(stmt, expected);
-                try self.mismatch(stmt.span, ret, actual);
-                continue;
-            }
-            if (last and stmt.kind == .@"with" and !alwaysReturns(stmt) and !self.ctx.inferred_ret) {
-                const desc = self.facts.table.desc(ret);
-                if (desc == .result or desc == .typed_result) {
-                    const item = if (desc == .result) desc.result else desc.typed_result.item;
-                    try self.mismatch(stmt.span, ret, try self.checkWith(stmt, .value, item));
-                    continue;
-                }
-            }
             const declared_unit = ret == .unit and self.facts.funcs[self.ctx.func.?].decl.ret != null;
             try self.checkListedStmt(stmt, if (!last) .command else if (declared_unit) .unit_tail else .tail);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
-            if (last and stmt.kind == .env_scope and ret != .unit and !alwaysReturns(stmt) and
-                !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit))
-            {
-                try self.unsupported(stmt.span, contextScopeMessage(stmt.kind.env_scope.kind, "completing a value"));
-                continue;
-            }
             const command_unit = stmt.kind == .command and (ret == .any or
                 (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .any));
             if (last and ret != .unit and ret != .poison and self.ctx.return_reachable and !command_unit and return_item != .unit) {
@@ -7973,14 +7944,66 @@ const Checker = struct {
             try self.checkBlock(scope.body);
             return .unit;
         }
-        const item = if (diverges(scope.body) or !endsInValue(scope.body)) blk: {
-            try self.checkBlock(scope.body);
-            break :blk if (diverges(scope.body)) expected orelse .unit else .unit;
-        } else try self.blockValueExpected(scope.body, .expression, expected);
-        if (item == .poison) return .poison;
-        const result = try self.facts.table.result(self.arena, item);
+        const result = try self.checkScopeResultBody(stmt, scope.body, expected);
+        if (result == .poison) return .poison;
         try self.facts.with_results.put(self.arena, stmt, result);
         return result;
+    }
+
+    fn scopeResultItem(self: *Checker, expected: ?Type) ?Type {
+        return switch (self.facts.table.desc(expected orelse return null)) {
+            .result => |item| item,
+            .typed_result => |result| result.item,
+            else => null,
+        };
+    }
+
+    fn checkScopeTail(self: *Checker, tail: *const ast.Stmt, expected: ?Type) error{OutOfMemory}!Type {
+        const stmt = scopeAtTail(tail).?;
+        const item = self.scopeResultItem(expected);
+        const propagated = stmt.kind == .env_scope and stmt.kind.env_scope.propagated;
+        const result = if (propagated)
+            try self.checkEnvScopeValue(stmt, item orelse expected)
+        else if (stmt.kind == .@"with")
+            try self.checkWith(stmt, .value, item)
+        else
+            try self.checkEnvScopeResult(stmt, item);
+        if (tail.kind == .expr) {
+            var expression = tail.kind.expr;
+            while (true) {
+                self.facts.types[expression.id] = result;
+                if (expression.kind != .paren) break;
+                expression = expression.kind.paren;
+            }
+        }
+        if (expected) |want| {
+            if (!propagated and !self.facts.table.assignable(result, want)) {
+                if (self.scope_result_names.get(stmt)) |name| {
+                    const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(want), name });
+                    try self.err("check.type-mismatch", "type mismatch", tail.span, label);
+                } else try self.mismatch(tail.span, want, result);
+            }
+        }
+        return result;
+    }
+
+    fn checkScopeResultBody(self: *Checker, stmt: *const ast.Stmt, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
+        _ = self.scope_result_names.remove(stmt);
+        const value = if (expected == .unit) blk: {
+            try self.checkBlockWithTail(body, .unit_completion);
+            break :blk Type.unit;
+        } else try self.blockValueExpected(body, .scope_body, expected);
+        if (value == .poison) return .poison;
+        const exits = divergesWithTargets(body, .{ .scope_value = true });
+        const item = if (exits) expected orelse .unit else value;
+        const name: ?[]const u8 = if (exits)
+            "<unknown>"
+        else if (value != .unit and body.stmts.len != 0)
+            if (scopeAtTail(body.stmts[body.stmts.len - 1])) |tail| self.scope_result_names.get(tail) else null
+        else
+            null;
+        if (name) |payload| try self.scope_result_names.put(self.arena, stmt, try self.diags.fmt("Result[{s}, Error]", .{payload}));
+        return self.facts.table.result(self.arena, item);
     }
 
     fn checkEnvScope(self: *Checker, stmt: *const ast.Stmt, overlay: ?*const ast.Expr, body: *const ast.Block, propagated: bool) error{OutOfMemory}!void {
@@ -7991,14 +8014,16 @@ const Checker = struct {
         try self.checkBlock(body);
     }
 
-    fn checkEnvScopeValue(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
+    fn checkEnvScopeValue(self: *Checker, stmt: *const ast.Stmt, expected: ?Type) error{OutOfMemory}!Type {
         const scope = stmt.kind.env_scope;
         if (!try self.checkEnvScopeHead(stmt, scope.overlay, if (scope.propagated) .propagate else .statement)) return .poison;
-        try self.facts.value_env_scopes.put(self.arena, stmt, {});
         try self.pushScope();
         defer self.popScope();
         try self.declareTempdir(stmt);
-        return self.blockValueExpected(scope.body, position, expected);
+        const actual = try self.blockValueExpected(scope.body, .scope_body, expected);
+        const value = if (divergesWithTargets(scope.body, .{ .scope_value = true })) expected orelse .unit else actual;
+        try self.facts.value_env_scopes.put(self.arena, stmt, value);
+        return value;
     }
 
     fn checkEnvScopeResult(self: *Checker, stmt: *const ast.Stmt, expected: ?Type) error{OutOfMemory}!Type {
@@ -8007,12 +8032,8 @@ const Checker = struct {
         try self.pushScope();
         defer self.popScope();
         try self.declareTempdir(stmt);
-        const item = if (endsInValue(scope.body)) try self.blockValueExpected(scope.body, .expression, expected) else blk: {
-            try self.checkBlock(scope.body);
-            break :blk Type.unit;
-        };
-        if (item == .poison) return .poison;
-        const result = try self.facts.table.result(self.arena, item);
+        const result = try self.checkScopeResultBody(stmt, scope.body, expected);
+        if (result == .poison) return .poison;
         try self.facts.result_env_scopes.put(self.arena, stmt, result);
         return result;
     }
@@ -11775,15 +11796,10 @@ const Checker = struct {
             },
             .scope => |scope| {
                 if (scope.kind == .@"with") {
-                    const item = if (result_expected) |ty| switch (self.facts.table.desc(ty)) {
-                        .result => |payload| payload,
-                        else => null,
-                    } else null;
-                    return self.checkWith(scope, .value, item);
+                    return self.checkWith(scope, .value, self.scopeResultItem(result_expected));
                 }
-                if (!scope.kind.env_scope.propagated) return self.checkEnvScopeResult(scope, null);
-                if (!isValueEnvScope(scope)) return self.unsupportedTypeExpr(e, contextScopeMessage(scope.kind.env_scope.kind, "used as a value"));
-                return self.checkEnvScopeValue(scope, .expression, null);
+                if (!scope.kind.env_scope.propagated) return self.checkEnvScopeResult(scope, self.scopeResultItem(result_expected));
+                return self.checkEnvScopeValue(scope, result_expected);
             },
             .if_expr => |i| {
                 const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
@@ -16850,7 +16866,12 @@ const Checker = struct {
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const operand = unparen(inner);
         if (operand.kind == .scope and operand.kind.scope.kind == .@"with") {
-            const ty = try self.checkExpr(inner);
+            const item = if (self.return_expression) |tail|
+                if (tail.id == e.id) self.scopeResultItem(tail.expected) orelse tail.expected else expected
+            else
+                expected;
+            const context = if (item) |want| try self.facts.table.result(self.arena, want) else null;
+            const ty = try self.checkExprExpected(inner, context);
             if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
             return self.checkPropagationType(ty, e.span);
         }
@@ -17151,7 +17172,8 @@ const Checker = struct {
     }
 
     fn blockValueExpected(self: *Checker, block: *const ast.Block, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
-        if ((expected != null or self.ctx.in_default or self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
+        const scope_body = position == .scope_body;
+        if (!scope_body and (expected != null or self.ctx.in_default or self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
             try self.checkBlock(block);
             return .poison;
         }
@@ -17167,6 +17189,7 @@ const Checker = struct {
         } else false;
         if (block.stmts.len == 0) {
             if (unit_completion) return expected.?;
+            if (scope_body) return .unit;
             if (expected) |want| try self.mismatch(block.span, want, .unit);
             return if (expected != null) .poison else .unit;
         }
@@ -17174,8 +17197,7 @@ const Checker = struct {
         for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkListedStmt(stmt, .command);
         const tail = block.stmts[block.stmts.len - 1];
         if (isValueIf(tail)) return self.ifValueExpected(tail, position, expected);
-        if (isValueEnvScope(tail)) return self.checkEnvScopeValue(tail, position, expected);
-        if (tail.kind == .@"with") return self.checkWith(tail, .value, null);
+        if (scopeAtTail(tail) != null) return self.checkScopeTail(tail, expected);
         if (tail.kind == .result_match) if (tail.kind.result_match.value_form) |expression| {
             const ty = try self.checkExprExpected(expression, expected);
             try self.facts.result_match_value_forms.put(self.arena, tail, expression);
@@ -17184,6 +17206,12 @@ const Checker = struct {
         if (tail.kind != .expr) {
             try self.checkStmt(tail);
             if (unit_completion) return expected.?;
+            if (scope_body) {
+                if (expected) |want| {
+                    if (!divergesWithTargets(block, .{ .scope_value = true })) try self.mismatch(tail.span, want, .unit);
+                }
+                return .unit;
+            }
             if (expected) |want| try self.mismatch(tail.span, want, .unit);
             return if (expected != null) .poison else .unit;
         }
@@ -17203,8 +17231,8 @@ const Checker = struct {
                 };
                 if (item) |success| return self.checkResultCompletionArm(expression, want, success, site);
             }
-            _ = try self.checkArgType(expression, want, site);
-            return want;
+            const found = try self.checkArgType(expression, want, site);
+            return if (scope_body) found else want;
         }
         if (grouped_name) return self.checkOperand(expression);
         return self.checkValueExpression(expression, position);
@@ -20345,7 +20373,7 @@ const Checker = struct {
         const opaque_record = (child.kind == .record or child.kind == .record_spread) and opaqueRecordLiteralMessage(want) != null;
         const context = opaque_record or contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or
             (child.kind == .error_context and (self.isList(view.present(want)) or view.desc(want) == .map)) or child.kind == .if_let_expr or child.kind == .block or
-            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child) or freshListPush(child) or freshMapSet(child) or emptyMapValue(child);
+            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .scope or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child) or freshListPush(child) or freshMapSet(child) or emptyMapValue(child);
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);
@@ -24404,10 +24432,22 @@ fn resultArmHasValue(arm: *const ast.Stmt) bool {
     return expression.kind != .block or endsInValue(expression.kind.block);
 }
 
+fn scopeAtTail(stmt: *const ast.Stmt) ?*const ast.Stmt {
+    return switch (stmt.kind) {
+        .@"with", .env_scope => stmt,
+        .expr => |expr| switch (unparen(expr).kind) {
+            .scope => |scope| scope,
+            else => null,
+        },
+        else => null,
+    };
+}
+
 pub fn endsInValue(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
-    return tail.kind == .expr or (tail.kind == .result_match and tail.kind.result_match.value_form != null) or isValueIf(tail) or isValueEnvScope(tail) or tail.kind == .@"with";
+    return tail.kind == .expr or (tail.kind == .result_match and tail.kind.result_match.value_form != null) or isValueIf(tail) or
+        (tail.kind == .env_scope and endsInValue(tail.kind.env_scope.body)) or tail.kind == .@"with";
 }
 
 fn contextScopeMessage(kind: ast.ContextScope, comptime rest: []const u8) []const u8 {
@@ -24416,12 +24456,6 @@ fn contextScopeMessage(kind: ast.ContextScope, comptime rest: []const u8) []cons
         .cwd => "a `cd` scope " ++ rest,
         .tempdir => "a `tempdir` scope " ++ rest,
     };
-}
-
-fn isValueEnvScope(stmt: *const ast.Stmt) bool {
-    if (stmt.kind != .env_scope) return false;
-    const scope = stmt.kind.env_scope;
-    return scope.propagated and endsInValue(scope.body);
 }
 
 fn containsFail(block: *const ast.Block) bool {
@@ -24471,7 +24505,7 @@ fn statementContains(stmt: *const ast.Stmt, comptime matches: fn (*const ast.Stm
     };
 }
 
-const ControlTargets = struct { callable: bool = true, loop: bool = true };
+const ControlTargets = struct { callable: bool = true, loop: bool = true, scope_value: bool = false };
 
 pub fn withExpressionDiverges(expression: *const ast.Expr) bool {
     return withExpressionDivergesWithTargets(expression, .{});
@@ -24504,7 +24538,7 @@ fn alwaysReturnsWithTargets(stmt: *const ast.Stmt, targets: ControlTargets) bool
         },
         .result_match => |m| alwaysReturnsWithTargets(m.success, targets) and alwaysReturnsWithTargets(m.failure, targets),
         .@"with" => |scope| divergesWithTargets(scope.body, targets),
-        .env_scope => |scope| divergesWithTargets(scope.body, targets),
+        .env_scope => |scope| !targets.scope_value and divergesWithTargets(scope.body, targets),
         .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and divergesWithTargets(guard.otherwise, targets) else false,
         .@"if" => |i| {
             if (ast.literalBool(i.cond)) |value| {
