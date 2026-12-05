@@ -11727,6 +11727,10 @@ const Checker = struct {
 
     fn shapePipelineType(self: *Checker, expression: *const ast.Expr, stage: anytype) error{OutOfMemory}!Type {
         if (stage.operator == .drop and self.namedStreamProducer(stage.source) != null) return self.unsupportedTypeExpr(expression, "drop on a stream");
+        const source = unparen(stage.source);
+        if (stage.operator == .range and source.kind == .list and source.kind.list.len == 0) {
+            self.list_expected = try self.facts.table.list(self.arena, .any);
+        }
         const item = try self.shapeItemType(stage.source, expression);
         if (item == .poison) return .poison;
         switch (stage.operator) {

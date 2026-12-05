@@ -3184,3 +3184,5 @@ local/bpoz171-within-status-explicit-timeout	local:cases/bpoz171/within-status-e
 local/bpoz200-loop-break	local:cases/bpoz200/loop-break.xsh	[]
 local/bpoz200-loop-break-reachable	local:cases/bpoz200/loop-break-reachable.xsh	[]
 local/bpoz200-loop-other	local:cases/bpoz200/loop-other.xsh	[]
+local/bpoz200-range	local:cases/bpoz200/range.xsh	[]
+local/bpoz200-range-source	local:cases/bpoz200/range-source.xsh	[]
