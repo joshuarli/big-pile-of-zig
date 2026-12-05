@@ -318,6 +318,7 @@ const Lowerer = struct {
     statement_span: ?Span = null,
     body: std.ArrayList(ir.Inst) = .empty,
     slots: std.ArrayList(ir.Type) = .empty,
+    slot_depths: std.ArrayList(u32) = .empty,
     loops: std.ArrayList(Loop) = .empty,
     cleanup_depth: u32 = 0,
     collect_slot: ?u32 = null,
@@ -372,6 +373,8 @@ const Lowerer = struct {
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
         self.body = .empty;
         self.slots = .empty;
+        self.slot_depths = .empty;
+        try self.slot_depths.appendNTimes(self.arena, ir.none, locals.len);
         self.loops = .empty;
         self.cleanup_depth = 0;
         try self.slots.appendSlice(self.arena, locals);
@@ -397,7 +400,7 @@ const Lowerer = struct {
     fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt, first: ?*const ast.Stmt) Error!void {
         try self.begin(self.facts.entry_locals.items);
         for (self.facts.entry_locals.items) |ty| if (self.holdsStream(ty)) {
-            try self.emit(.{ .op = .scope_enter, .span = try self.span(if (first) |statement| statement.span else .{ .start = 0, .end = 0 }) });
+            try self.emit(.{ .op = .scope_enter, .c = ir.frame_scope, .span = try self.span(if (first) |statement| statement.span else .{ .start = 0, .end = 0 }) });
             self.cleanup_depth += 1;
             break;
         };
@@ -812,7 +815,7 @@ const Lowerer = struct {
             if (self.holdsStream(ty)) break true;
         } else false;
         if (owns_stream) {
-            try self.emit(.{ .op = .scope_enter, .span = try self.span(info.decl.body.span) });
+            try self.emit(.{ .op = .scope_enter, .c = ir.frame_scope, .span = try self.span(info.decl.body.span) });
             self.cleanup_depth += 1;
         }
         const ret = irType(instance.ret);
@@ -993,16 +996,25 @@ const Lowerer = struct {
         const input = first.kind.pipeline.iterable;
         const item = self.facts.map_pipelines.get(first.id).?.item;
         const direct = self.pipelineStream(first.id);
+        var input_call = input;
+        while (input_call.kind == .paren) input_call = input_call.kind.paren;
+        const files = self.facts.host_calls.get(input_call.id) == .fs_files;
+        const streaming = direct != null or files;
         const where = try self.span(input.span);
-        if (direct != null) {
+        if (streaming) {
             try self.emit(.{ .op = .scope_enter, .span = where });
             self.cleanup_depth += 1;
         }
-        defer if (direct != null) {
+        defer if (streaming) {
             self.cleanup_depth -= 1;
         };
         const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
-        const source = if (direct) |stream| try self.openStream(stream, where) else blk: {
+        const source = if (direct) |stream| try self.openStream(stream, where) else if (files) blk: {
+            const cursor = self.facts.table.desc(self.typeOf(input_call)).result;
+            const slot = try self.hostMethod(input_call, .fs_files, cursor);
+            try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
+            break :blk slot;
+        } else blk: {
             const input_list = if (leading) |take| take.source else input;
             const saved = try self.temp(self.typeOf(input_list));
             try self.copyInto(saved, try self.expr(input_list));
@@ -1016,19 +1028,19 @@ const Lowerer = struct {
         } else if (result != ir.none) {
             try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
         }
-        const bounded = direct == null or pipeline.suffix == .take;
+        const bounded = !streaming or pipeline.suffix == .take;
         const cursor = if (bounded) try self.constInt(0) else ir.none;
         const limit = if (bounded) try self.temp(.int) else ir.none;
-        if (direct == null) {
+        if (!streaming) {
             try self.emit(.{ .op = .list_len, .a = limit, .b = source });
             if (leading) |take| try self.capListLength(limit, take.limit);
         }
         if (pipeline.suffix == .take) {
-            if (direct != null) {
+            if (streaming) {
                 try self.copyInto(limit, try self.expr(pipeline.suffix.take));
             } else try self.capListLength(limit, pipeline.suffix.take);
         }
-        const next = if (direct) |stream| try self.temp(stream.next) else ir.none;
+        const next = if (direct) |stream| try self.temp(stream.next) else if (files) try self.temp(self.facts.aggregate_stream_next.get(self.slots.items[source]).?) else ir.none;
         const top = self.here();
         const bound_branch = if (bounded) blk: {
             const more = try self.temp(.bool);
@@ -1037,7 +1049,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
             break :blk branch;
         } else ir.none;
-        const stream_end = if (direct != null) blk: {
+        const stream_end = if (streaming) blk: {
             const step = try self.nextStreamValue(source, next, self.slots.items[item], where);
             try self.copyInto(item, step.item);
             break :blk step.end_branch;
@@ -1132,9 +1144,9 @@ const Lowerer = struct {
             if (truth) self.body.items[decision].b = self.here() else self.body.items[decision].c = self.here();
         }
         if (consumer_loop) |loop| for (loop.breaks.items) |at| self.patchTarget(at, self.here());
-        if (direct != null) {
+        if (streaming) {
             self.body.items[stream_end].b = self.here();
-            try self.emit(.{ .op = .scope_leave, .span = where });
+            try self.leaveWithValue(result, where);
         }
         if (pipeline.suffix == .sort) {
             const sort = pipeline.suffix.sort;
@@ -1206,7 +1218,7 @@ const Lowerer = struct {
         try self.appendPipelineItem(keys, key);
         if (live) try self.appendPipelineItem(rows, layout.item);
         try self.endKeyIteration(iteration);
-        if (live) try self.emit(.{ .op = .scope_leave, .span = where });
+        if (live) try self.leaveWithValue(rows, where);
         try self.emit(.{ .op = .list_sort_by, .a = rows, .b = keys, .c = descending, .span = try self.span(sort.stage) });
         return rows;
     }
@@ -1302,7 +1314,7 @@ const Lowerer = struct {
             },
         }
         try self.endKeyIteration(iteration);
-        if (direct != null) try self.emit(.{ .op = .scope_leave, .span = where });
+        if (direct != null) try self.leaveWithValue(result, where);
         return result;
     }
 
@@ -1380,7 +1392,7 @@ const Lowerer = struct {
             const cursor = try self.openStream(stream, where);
             if (stage.jobs) |value| try self.emit(.{ .op = .worker_count, .a = try self.expr(value), .span = stage_span });
             const rows = try self.collectStream(cursor, stream.next, stream.collected_list.?, where);
-            try self.emit(.{ .op = .scope_leave, .span = where });
+            try self.leaveWithValue(rows, where);
             break :blk rows;
         } else blk: {
             const rows = try self.temp(self.typeOf(stage.source));
@@ -1424,7 +1436,7 @@ const Lowerer = struct {
         defer self.cleanup_depth -= 1;
         const cursor = try self.openStream(stream, where);
         const items = try self.collectStream(cursor, stream.next, stream.collected_list.?, where);
-        try self.emit(.{ .op = .scope_leave, .span = where });
+        try self.leaveWithValue(items, where);
         return items;
     }
 
@@ -1476,7 +1488,7 @@ const Lowerer = struct {
         try self.emit(.{ .op = .jump, .a = top });
         if (live) {
             self.body.items[branch].b = self.here();
-            try self.emit(.{ .op = .scope_leave, .span = where });
+            try self.leaveWithValue(slots.accumulator, where);
         } else self.body.items[branch].c = self.here();
         return slots.accumulator;
     }
@@ -1582,7 +1594,7 @@ const Lowerer = struct {
                 try self.zipShape(input, right, output, source_span, right_span, where);
             },
         }
-        if (owned) try self.emit(.{ .op = .scope_leave, .span = source_span });
+        if (owned) try self.leaveWithValue(output, source_span);
         return output;
     }
 
@@ -1748,7 +1760,7 @@ const Lowerer = struct {
             .invalid_literal => unreachable,
         }
         try self.endKeyIteration(iteration);
-        if (direct != null) try self.emit(.{ .op = .scope_leave, .span = source_span });
+        if (direct != null) try self.leaveWithValue(result, source_span);
         return result;
     }
 
@@ -1789,7 +1801,14 @@ const Lowerer = struct {
     // Emission ---------------------------------------------------------------
 
     fn emit(self: *Lowerer, inst: ir.Inst) Error!void {
-        try self.body.append(self.arena, inst);
+        var instruction = inst;
+        switch (inst.op) {
+            .copy, .stream_copy, .list_extend => {
+                instruction.c = self.cleanup_depth -| self.slot_depths.items[inst.a];
+            },
+            else => {},
+        }
+        try self.body.append(self.arena, instruction);
     }
 
     fn here(self: *Lowerer) u32 {
@@ -1799,6 +1818,7 @@ const Lowerer = struct {
     fn temp(self: *Lowerer, t: ir.Type) Error!u32 {
         const slot: u32 = @intCast(self.slots.items.len);
         try self.slots.append(self.arena, t);
+        try self.slot_depths.append(self.arena, self.cleanup_depth);
         return slot;
     }
 
@@ -2187,7 +2207,7 @@ const Lowerer = struct {
         const observes_result = self.facts.table.view().observesFailure(call_result) and self.observesResult(e);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
         for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
-        if (stream_scope) try self.emit(.{ .op = .scope_leave, .span = stream_span });
+        if (stream_scope) try self.leaveWithValue(dst, stream_span);
         if (self.facts.callback_calls.contains(e.id)) {
             const expected = self.typeOf(e);
             const desc = self.facts.table.desc(expected);
@@ -2551,6 +2571,10 @@ const Lowerer = struct {
 
     // Statements -------------------------------------------------------------
 
+    fn leaveWithValue(self: *Lowerer, value: u32, where: u32) Error!void {
+        try self.emit(.{ .op = .scope_leave, .b = ir.scope_value, .d = value, .span = where });
+    }
+
     fn block(self: *Lowerer, b: *const ast.Block) Error!void {
         return self.blockWithLabel(b, ir.none);
     }
@@ -2616,6 +2640,9 @@ const Lowerer = struct {
             .expr => |e| try self.statementExpr(e),
             .let => |l| {
                 if (l.constant) return;
+                if (self.facts.bindings.get(s)) |ref| if (ref == .local) {
+                    self.slot_depths.items[ref.local] = self.cleanup_depth;
+                };
                 if (check.withExpressionDiverges(l.value)) {
                     _ = try self.expr(l.value);
                     return;
@@ -3484,7 +3511,10 @@ const Lowerer = struct {
     fn bindRecord(self: *Lowerer, fields: []const ast.BindingField, source: u32) Error!void {
         var selected: std.ArrayList(SelectedBinding) = .empty;
         try self.bindingFields(fields, source, &selected);
-        for (selected.items) |item| try self.write(item.ref, item.slot);
+        for (selected.items) |item| {
+            if (item.ref == .local) self.slot_depths.items[item.ref.local] = self.cleanup_depth;
+            try self.write(item.ref, item.slot);
+        }
     }
 
     fn bindingFields(self: *Lowerer, fields: []const ast.BindingField, source: u32, selected: *std.ArrayList(SelectedBinding)) Error!void {
@@ -4592,13 +4622,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .host_call) {
-                    const call = self.facts.host_calls.get(e.id).?;
-                    const receiver: ?u32 = if (call.signature().owner.receiver() != null) try self.lowerGivenArgument(m.receiver, .snapshot) else null;
-                    const args = try self.argumentsWithMode(m.args, m.named, self.facts.call_plans.get(e.id).?, .snapshot);
-                    const operands = if (receiver) |value| try std.mem.concat(self.arena, u32, &.{ &.{value}, args }) else args;
-                    const result = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .span = try self.spanPair(e.span, e.span) });
-                    return result;
+                    return self.hostMethod(e, self.facts.host_calls.get(e.id).?, self.typeOf(e));
                 }
                 switch (self.facts.builtins[e.id]) {
                     .fs_root_read, .fs_root_metadata, .fs_root_readlink => |builtin| {
@@ -5193,7 +5217,7 @@ const Lowerer = struct {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
-                if (self.facts.builtins[inner.id] == .process_run) {
+                if (self.facts.builtins[inner.id] == .process_run or self.facts.builtins[inner.id] == .result_context) {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
@@ -5341,7 +5365,7 @@ const Lowerer = struct {
                 } else try self.blockValue(scope.body);
                 try self.emit(.{ .op = .result_ok, .a = dst, .b = value });
                 self.body.items[start].b = self.here();
-                try self.emit(.{ .op = .scope_leave, .span = where });
+                try self.leaveWithValue(dst, where);
                 return dst;
             },
             .retry_delays => |retry| return self.retryDelays(e, retry.delays, retry.body),
@@ -5450,7 +5474,7 @@ const Lowerer = struct {
                             break :blk self.resultOrEmptyStream(ret, first.item, first.end_branch);
                         },
                     };
-                    try self.emit(.{ .op = .scope_leave, .span = where });
+                    try self.leaveWithValue(result, where);
                     return result;
                 }
                 const source = try self.expr(aggregate.source);
@@ -5472,7 +5496,7 @@ const Lowerer = struct {
                     if (direct == null) try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
                     const columns = if (table.columns) |option| try self.expr(option) else ir.none;
                     const rows = try self.collectStream(cursor, layout.next, layout.list, where);
-                    try self.emit(.{ .op = .scope_leave, .span = where });
+                    try self.leaveWithValue(rows, where);
                     try self.emit(.{ .op = .table_print, .a = rows, .b = columns });
                     return ir.none;
                 }
@@ -5507,7 +5531,7 @@ const Lowerer = struct {
                     break :bound bound;
                 };
                 const rows = try self.collectStream(stream.slot, stream.next, self.typeOf(e), where);
-                try self.emit(.{ .op = .scope_leave, .span = where });
+                try self.leaveWithValue(rows, where);
                 return rows;
             },
             .if_let_expr => |branch| {
@@ -5679,6 +5703,16 @@ const Lowerer = struct {
         return result;
     }
 
+    fn hostMethod(self: *Lowerer, expression: *const ast.Expr, call: @import("host.zig").Call, result_type: ir.Type) Error!u32 {
+        const method = expression.kind.method;
+        const receiver: ?u32 = if (call.signature().owner.receiver() != null) try self.lowerGivenArgument(method.receiver, .snapshot) else null;
+        const args = try self.argumentsWithMode(method.args, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
+        const operands = if (receiver) |value| try std.mem.concat(self.arena, u32, &.{ &.{value}, args }) else args;
+        const result = try self.temp(result_type);
+        try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .span = try self.spanPair(expression.span, expression.span) });
+        return result;
+    }
+
     fn openStream(self: *Lowerer, stream_value: check.ForStream, where: u32) Error!u32 {
         const cursor = try self.temp(stream_value.cursor);
         try self.emitStreamOpen(stream_value, cursor, where);
@@ -5824,7 +5858,7 @@ const Lowerer = struct {
                 defer self.cleanup_depth -= 1;
                 try self.emit(.{ .op = .stream_own, .a = value, .span = where });
                 const rows = try self.collectStream(value, self.facts.aggregate_stream_next.get(payload).?, result_type, where);
-                try self.emit(.{ .op = .scope_leave, .span = where });
+                try self.leaveWithValue(rows, where);
                 return rows;
             },
             else => {
@@ -6152,7 +6186,7 @@ const Lowerer = struct {
             return self.temp(self.facts.value_env_scopes.get(s).?);
         }
         const value = try self.blockValue(scope.body);
-        try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+        try self.leaveWithValue(value, try self.span(s.span));
         return value;
     }
 
@@ -6188,7 +6222,7 @@ const Lowerer = struct {
             try self.copyInto(snapshot, value);
             value = snapshot;
         }
-        try self.emit(.{ .op = .scope_leave, .span = try self.span(b.span) });
+        try self.leaveWithValue(value, try self.span(b.span));
         return value;
     }
 

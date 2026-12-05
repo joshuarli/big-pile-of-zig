@@ -417,13 +417,17 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
     var work: std.ArrayList(u32) = .empty;
     defer work.deinit(gpa);
     try work.append(gpa, 0);
+    const frame_marker = code[0].op == .scope_enter and code[0].c == ir.frame_scope;
     while (work.pop()) |at| {
         const inst = code[at];
         var depth = depths[at].?;
         if (inst.op == .scope_enter) depth += 1;
+        if (inst.op == .copy or inst.op == .stream_copy or inst.op == .list_extend) {
+            if (inst.c > depth -| @as(usize, @intFromBool(frame_marker))) return at;
+        }
         if ((inst.op == .stream_open or inst.op == .stream_own or inst.op == .path_lines_open or inst.op == .env_enter or inst.op == .cwd_enter or inst.op == .tempdir_enter or inst.op == .resource_enter or inst.op == .within_begin) and depth == 0) return at;
         if (inst.op == .scope_leave) {
-            if (depth == 0) return at;
+            if (depth <= @intFromBool(frame_marker)) return at;
             depth -= 1;
         }
         var targets: [2]u32 = undefined;
@@ -769,11 +773,17 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .scope_enter, .scope_leave, .defer_end => {
             if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span";
+            if (inst.op == .scope_enter and inst.c != 0 and
+                (inst.c != ir.frame_scope or offset != 0 or inst.b != 0 or inst.d != ir.none)) return "bad frame scope";
             if (inst.op == .scope_enter and inst.d != ir.none and !s.is(inst.d, .str)) return "bad context label";
             if (inst.op == .scope_enter and (inst.b > 1 or (inst.b != 0 and (inst.d != ir.none or !s.is(inst.a, .int))))) return "bad par-map item scope";
             if (inst.op == .scope_leave) {
                 if (inst.c != 0 and inst.c != ir.scope_transfer) return "bad scope exit";
-                if (inst.d != ir.none and (inst.c != 0 or s.table().desc(s.typeOf(inst.d) orelse return "bad scope result") != .result)) return "bad scope result";
+                if (inst.b != 0 and inst.b != ir.scope_value) return "bad scope result";
+                if (inst.d != ir.none) {
+                    const ty = s.typeOf(inst.d) orelse return "bad scope result";
+                    if (inst.c != 0 or (inst.b == 0 and s.table().desc(ty) != .result)) return "bad scope result";
+                }
             }
         },
         .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end or inst.c > ir.defer_on_error) return "bad defer range" else {
@@ -852,6 +862,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const result = s.typeOf(inst.a) orelse return "bad host call result";
             const payload = if (signature.fallible) switch (view.desc(result)) {
                 .result => |item| item,
+                .stream => if (call == .fs_files) result else return "bad host call result",
                 else => return "bad host call result",
             } else result;
             if ((pure and signature.effects.len != 0) or !host.matchesOutput(signature.output, view, payload) or
@@ -1656,7 +1667,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .run, .run_capture => {
             if (pure) return "a pure function runs a command";
-            if (s.table().desc(f.ret) == .typed_result) return "a command cannot propagate into a typed return";
+            if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
             if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .bytes or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
             if (inst.op == .run_capture) {
@@ -1681,7 +1692,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .run_stream => {
             if (pure) return "a pure function runs a command";
-            if (s.table().desc(f.ret) == .typed_result) return "a command cannot propagate into a typed return";
+            if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const target = s.typeOf(inst.a) orelse return "bad run_stream result";
             const descriptor = s.table().desc(target);
             if (descriptor != .stream or descriptor.stream != .str or inst.span == ir.none) return "bad run_stream result";
@@ -1690,8 +1701,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             for (args) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
         },
         .assert, .assert_capture => {
-            if (inst.op == .assert and s.table().desc(f.ret) == .typed_result and !s.table().observesFailure(f.ret)) return "an assertion cannot propagate into a typed return";
-            if (inst.op == .assert and pure and !s.table().observesFailure(f.ret)) return "a pure function asserts without a Result";
+            if (inst.op == .assert and s.table().desc(f.ret) == .typed_result and !s.table().observesAssertionFailure(f.ret)) return "an assertion cannot propagate into a typed return";
+            if (inst.op == .assert and pure and !s.table().observesAssertionFailure(f.ret)) return "a pure function asserts without a Result";
             if (inst.op == .assert_capture) {
                 const result = s.typeOf(inst.a) orelse return "bad assertion result";
                 const result_desc = s.table().desc(result);

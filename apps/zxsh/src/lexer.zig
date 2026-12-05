@@ -64,6 +64,7 @@ pub const Tag = enum {
 pub const Token = struct {
     tag: Tag,
     span: Span,
+    has_interpolation: bool = false,
 };
 
 pub const Lexer = struct {
@@ -71,6 +72,10 @@ pub const Lexer = struct {
     pos: u32,
     /// The end of the region being lexed; a nested expression stops here.
     limit: u32,
+    interpolation_depth: u8 = 0,
+    interpolation_limit_reached: bool = false,
+
+    const StringMode = enum { plain, raw, interpolated };
 
     pub fn init(text: []const u8, start: u32, limit: u32) Lexer {
         return .{ .text = text, .pos = start, .limit = limit };
@@ -94,6 +99,7 @@ pub const Lexer = struct {
         if (start >= self.limit) return .{ .tag = .eof, .span = .{ .start = start, .end = start } };
         const c = self.text[start];
         self.pos += 1;
+        var has_interpolation = false;
         const tag: Tag = switch (c) {
             '\n' => .newline,
             ';' => .semicolon,
@@ -121,12 +127,12 @@ pub const Lexer = struct {
             '?' => if (self.eat('?')) .qq else .question,
             '|' => if (self.eat('>')) .pipe_gt else if (self.eat('|')) .pipe_pipe else .pipe,
             '&' => if (self.eat('&')) .amp_amp else .amp,
-            '"' => self.string(false),
+            '"' => self.string(.interpolated, &has_interpolation),
             '0'...'9' => self.number(),
             'A'...'Z', 'a'...'z', '_' => self.identOrPrefixedString(start),
             else => .invalid,
         };
-        return .{ .tag = tag, .span = .{ .start = start, .end = self.pos } };
+        return .{ .tag = tag, .span = .{ .start = start, .end = self.pos }, .has_interpolation = has_interpolation };
     }
 
     fn eat(self: *Lexer, byte: u8) bool {
@@ -196,7 +202,11 @@ pub const Lexer = struct {
             if (std.mem.eql(u8, prefix, k)) {
                 self.pos += 1;
                 const raw = std.mem.eql(u8, prefix, "r") or std.mem.eql(u8, prefix, "rx");
-                const tag = if (std.mem.eql(u8, prefix, "f") or std.mem.eql(u8, prefix, "fp")) self.fstringBody() else if (raw) self.rawString() else self.string(false);
+                var ignored_interpolation = false;
+                const tag = if (std.mem.eql(u8, prefix, "f") or std.mem.eql(u8, prefix, "fp"))
+                    self.fstringBody()
+                else
+                    self.string(if (raw) .raw else .plain, &ignored_interpolation);
                 if (tag == .invalid) return .invalid;
                 return if (tag == .fstring and std.mem.eql(u8, prefix, "f")) .fstring else .string_other;
             }
@@ -206,49 +216,61 @@ pub const Lexer = struct {
 
     /// Scans to the closing quote of an ordinary string; the opening quote is
     /// already consumed. Triple-quoted strings are lexed as `string_other`.
-    fn string(self: *Lexer, raw: bool) Tag {
-        if (self.peekByte(0) == '"' and self.peekByte(1) == '"') {
-            self.pos += 2;
-            while (self.pos + 2 < self.limit) {
-                if (!raw and self.text[self.pos] == '\\') {
-                    self.pos += 2;
-                } else if (std.mem.eql(u8, self.text[self.pos .. self.pos + 3], "\"\"\"")) {
-                    self.pos += 3;
-                    return .string_other;
-                } else {
-                    self.pos += 1;
-                }
-            }
-            self.pos = self.limit;
-            return .invalid;
-        }
+    fn string(self: *Lexer, mode: StringMode, has_interpolation: *bool) Tag {
+        const triple = self.peekByte(0) == '"' and self.peekByte(1) == '"';
+        if (triple) self.pos += 2;
         while (self.pos < self.limit) {
             const b = self.text[self.pos];
-            if (b == '"') {
-                self.pos += 1;
-                return .string;
+            if (b == '"' and (!triple or (self.peekByte(1) == '"' and self.peekByte(2) == '"'))) {
+                self.pos += if (triple) @as(u32, 3) else 1;
+                return if (triple) .string_other else .string;
             }
-            if (b == '\n') return .invalid;
-            if (b == '\\') self.pos += 1;
+            if (b == '\n' and !triple) return .invalid;
+            if (mode != .raw and b == '\\' and self.pos + 1 < self.limit) {
+                self.pos += 2;
+                continue;
+            }
+            if (mode == .interpolated and b == '$' and self.peekByte(1) == '{') {
+                has_interpolation.* = true;
+                self.pos = self.interpolationEnd() orelse self.pos + 2;
+                if (self.interpolation_limit_reached) {
+                    self.pos = self.limit;
+                    return .invalid;
+                }
+                continue;
+            }
             self.pos += 1;
         }
-        self.pos = @min(self.pos, self.limit);
         return .invalid;
     }
 
-    /// Scans a raw string body, in which a backslash is ordinary text.
-    fn rawString(self: *Lexer) Tag {
-        if (self.peekByte(0) == '"' and self.peekByte(1) == '"') return self.string(true);
-        while (self.pos < self.limit) {
-            const b = self.text[self.pos];
-            if (b == '"') {
-                self.pos += 1;
-                return .string_other;
-            }
-            if (b == '\n') return .invalid;
-            self.pos += 1;
+    fn interpolationEnd(self: *Lexer) ?u32 {
+        if (self.interpolation_depth == 128) {
+            self.interpolation_limit_reached = true;
+            return null;
         }
-        return .invalid;
+        var scan = self.*;
+        scan.pos += 2;
+        scan.interpolation_depth += 1;
+        var depth: u32 = 0;
+        while (true) {
+            const token = scan.next();
+            if (scan.interpolation_limit_reached) {
+                self.interpolation_limit_reached = true;
+                return null;
+            }
+            switch (token.tag) {
+                .eof => return null,
+                .lparen, .lbracket, .lbrace => depth += 1,
+                .rparen, .rbracket => depth -|= 1,
+                .rbrace => {
+                    if (depth == 0) return token.span.end;
+                    depth -= 1;
+                },
+                .invalid => if (scan.text[token.span.start] == '"') return null,
+                else => {},
+            }
+        }
     }
 
     fn fstringBody(self: *Lexer) Tag {
@@ -287,7 +309,8 @@ pub const Lexer = struct {
                 '"' => {
                     const quote = self.pos;
                     self.pos += 1;
-                    if (self.string(false) == .invalid) {
+                    var ignored_interpolation = false;
+                    if (self.string(.interpolated, &ignored_interpolation) == .invalid) {
                         if (!triple or std.mem.startsWith(u8, self.text[quote..self.limit], "\"\"\"")) {
                             self.pos = quote + if (triple) @as(u32, 3) else 1;
                             return .fstring;

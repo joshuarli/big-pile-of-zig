@@ -191,8 +191,9 @@ pub const Op = enum(u16) {
     path_mkdir,
     /// a = dst, b = 0 or 1
     const_bool,
-    /// a = dst, b = src (same type)
+    /// a = dst, b = src (same type), c = lexical scopes crossed to dst
     copy,
+    /// Same operands and ownership transfer as copy, for a stream.
     stream_copy,
     /// a = dst, b = global. Fails when the global's initializer has not run
     /// yet, which a function called before it can observe.
@@ -344,7 +345,7 @@ pub const Op = enum(u16) {
     list_concat,
     /// a = list slot, read and written; b = list of the same type, whose
     /// items are appended. Appends in place when nothing else holds the
-    /// list, and copies it first otherwise.
+    /// list, and copies it first otherwise. c = lexical scopes crossed to a.
     list_extend,
     /// a = global, b = list slot: `list_extend` on a global
     list_extend_global,
@@ -468,6 +469,10 @@ pub const constraint_caller_span: u32 = 0;
 pub const stream_delegate_pull: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
+/// scope_enter.c marks the frame's existing owner at function entry.
+pub const frame_scope = 1;
+/// scope_leave.b transfers resources in slot d without catching cleanup failure in it.
+pub const scope_value = 1;
 pub const scope_transfer = 1;
 
 pub const RunFlags = packed struct(u32) {

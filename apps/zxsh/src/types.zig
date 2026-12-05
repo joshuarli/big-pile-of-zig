@@ -88,24 +88,35 @@ pub const ErrorFamily = struct {
 
 pub const ErrorVariant = struct { name: []const u8, fields: []const Field, facets: []const []const u8 = &.{}, implicit_message: bool = false };
 
-const process_error_variants = [_]struct { name: []const u8, facets: []const []const u8 }{
-    .{ .name = "NotFound", .facets = &.{"NotFound"} },
-    .{ .name = "PermissionDenied", .facets = &.{"PermissionDenied"} },
-    .{ .name = "NonzeroExit", .facets = &.{"NonzeroExit"} },
-    .{ .name = "UnexpectedExit", .facets = &.{"ProcessFailure"} },
-    .{ .name = "Signal", .facets = &.{"Signal"} },
-    .{ .name = "Timeout", .facets = &.{"Timeout"} },
-    .{ .name = "Canceled", .facets = &.{"Canceled"} },
-    .{ .name = "CaptureLimit", .facets = &.{"CaptureLimit"} },
-    .{ .name = "InvalidUtf8", .facets = &.{"InvalidData"} },
-    .{ .name = "PipelineFailure", .facets = &.{"ProcessFailure"} },
-    .{ .name = "ExecFailure", .facets = &.{"ProcessFailure"} },
-    .{ .name = "Spawn", .facets = &.{"ProcessFailure"} },
-    .{ .name = "Io", .facets = &.{"HostIo"} },
-    .{ .name = "Redirection", .facets = &.{"HostIo"} },
-    .{ .name = "InvalidTarget", .facets = &.{"InvalidData"} },
-    .{ .name = "Unknown", .facets = &.{} },
+const process_error_variants = [_]struct { name: []const u8, facets: []const []const u8, kinds: []const []const u8 }{
+    .{ .name = "NotFound", .facets = &.{"NotFound"}, .kinds = &.{"not-found"} },
+    .{ .name = "PermissionDenied", .facets = &.{"PermissionDenied"}, .kinds = &.{ "permission-denied", "not-executable" } },
+    .{ .name = "NonzeroExit", .facets = &.{"NonzeroExit"}, .kinds = &.{"nonzero-exit"} },
+    .{ .name = "UnexpectedExit", .facets = &.{"ProcessFailure"}, .kinds = &.{"unexpected-exit"} },
+    .{ .name = "Signal", .facets = &.{"Signal"}, .kinds = &.{"signal"} },
+    .{ .name = "Timeout", .facets = &.{"Timeout"}, .kinds = &.{"timeout"} },
+    .{ .name = "Canceled", .facets = &.{"Canceled"}, .kinds = &.{"canceled"} },
+    .{ .name = "CaptureLimit", .facets = &.{"CaptureLimit"}, .kinds = &.{"capture-limit"} },
+    .{ .name = "InvalidUtf8", .facets = &.{"InvalidData"}, .kinds = &.{"invalid-utf8"} },
+    .{ .name = "PipelineFailure", .facets = &.{"ProcessFailure"}, .kinds = &.{"pipeline-failure"} },
+    .{ .name = "ExecFailure", .facets = &.{"ProcessFailure"}, .kinds = &.{ "exec-failure", "exec-format" } },
+    .{ .name = "Spawn", .facets = &.{"ProcessFailure"}, .kinds = &.{"spawn"} },
+    .{ .name = "Io", .facets = &.{"HostIo"}, .kinds = &.{"io"} },
+    .{ .name = "Redirection", .facets = &.{"HostIo"}, .kinds = &.{"redirection"} },
+    .{ .name = "InvalidTarget", .facets = &.{"InvalidData"}, .kinds = &.{ "nul-target", "empty-command" } },
+    .{ .name = "Unknown", .facets = &.{}, .kinds = &.{} },
 };
+
+pub fn isProcessErrorFamily(family: ErrorFamily) bool {
+    return family.module == null and std.mem.eql(u8, family.name, "ProcessError");
+}
+
+pub fn processErrorVariant(kind: []const u8) u32 {
+    for (process_error_variants, 0..) |variant, index| {
+        for (variant.kinds) |name| if (std.mem.eql(u8, kind, name)) return @intCast(index);
+    }
+    return process_error_variants.len - 1;
+}
 
 pub fn isAssertionErrorFamily(family: ErrorFamily) bool {
     if (family.module != null or !std.mem.eql(u8, family.name, "AssertionError") or family.variants.len != 1) return false;
@@ -743,11 +754,22 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn observesFailure(self: Self, t: Type) bool {
+        return self.observesAssertionFailure(t) or self.isProcessResult(t);
+    }
+
+    pub fn observesAssertionFailure(self: Self, t: Type) bool {
         const result = self.desc(t);
         if (result == .result) return true;
         if (result != .typed_result) return false;
         const failure = self.desc(result.typed_result.failure);
         return failure == .error_family and isAssertionErrorFamily(failure.error_family);
+    }
+
+    pub fn isProcessResult(self: Self, t: Type) bool {
+        const result = self.desc(t);
+        if (result != .typed_result) return false;
+        const failure = self.desc(result.typed_result.failure);
+        return failure == .error_family and isProcessErrorFamily(failure.error_family);
     }
 
     pub fn isJsonCompatible(self: Self, ty: Type) bool {

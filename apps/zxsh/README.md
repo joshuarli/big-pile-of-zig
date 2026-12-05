@@ -50,8 +50,10 @@ error-handler headers with `lint.block-header`. The full lint ruleset is
 unsupported.
 `zxsht lint --fix FILE` moves legacy guard error-handler parameters after the
 opening brace and rechecks the rewritten file before replacing it.
-`zxsht fmt FILE` currently formats single-parameter guard error-handler headers.
-Other formatting rules, directory discovery and edits to imported files remain
+`zxsht fmt FILE` normalizes single-parameter guard error-handler headers in
+simple procedures whose surrounding layout already follows the default
+formatter. It refuses files outside that subset and files governed by a project
+configuration. Directory discovery and edits to imported files remain
 unsupported. The lint commands omit Rust XSH's timing summary.
 `zxsht lint --only lint.dead-code FILE...` also reports unreachable statements.
 It exits 1 when it reports a warning and 2 when preparation rejects a file.
@@ -60,10 +62,10 @@ includes the empty trace summary. A script that prepares successfully receives
 `zxsh.unsupported` before execution, including scripts that would fail at runtime.
 
 `Regex.captures` returns the full match followed by its capture groups, with
-empty strings for unmatched groups and an empty list for no match. Capture
-patterns use `libs/regex`. Some Unicode scalar patterns, such as
-`[\x{300}-\x{36f}]` and `^.$`, are available only to `Regex.matches`.
-Inline flags remain unsupported.
+empty strings for unmatched groups and an empty list for no match. Captures
+and replacements use `libs/regex`. Dot and bracket classes match Unicode
+scalar values, including negated classes and ranges such as
+`[\x{300}-\x{36f}]`. Inline flags in zxsh regex literals remain unsupported.
 
 | Exit status | Meaning |
 | --- | --- |
@@ -566,10 +568,13 @@ and 8,192 items) and nothing is live at the end.
   exits on the first failed match. Its bindings are local to the loop body.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
   infer Result return types. Private procs with inferred parameters can infer
-  Result returns; inferred failure declarations and Result conditions remain
-  unsupported. A failed command or assertion
-  that leaves a call whose result is used is reported with XSH's
-  `runtime.error` header.
+  Result returns. A propagating `run` contributes a `ProcessError` to a
+  private proc's inferred return. A caller can inspect a failed command
+  as `Err` after the proc's scopes and deferred actions have exited.
+  `try { ... }` and `retry` capture a failed command and infer `ProcessError`
+  when commands are the sole source of failure. A command failure inside
+  `within` continues through the enclosing Result boundary.
+  An unchecked `run.status` reports a nonzero child exit as `Status`.
 - Effect clauses on `proc`, with inference over the call graph: `run`
   needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
   `io` implies the host effects, and a clause bounds the body and its
@@ -1085,6 +1090,10 @@ A proc exported from the entry module requires parameter annotations.
   of handles in order and either returns their statuses or reports the first
   error. Both forms require the `process` effect and are unavailable in pure
   code. `process.wait_timeout` waits for a child from a list of handles.
+  On block exit, zxsh stops the block's unfinished process streams, then
+  cancels and reaps its children before running deferred actions. Its file
+  locks remain held through those actions. Assigning a resource to an outer
+  binding or returning it transfers ownership to the receiving scope.
   A handle carried by an error or its cause stays live for the caller.
   A restored context rejects such a transfer, and discarding a secondary
   cleanup failure releases the child it owned.
