@@ -486,6 +486,7 @@ pub const ErrorFieldPattern = struct {
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
+    parameters: []const Span = &.{},
     comprehension: bool = false,
     excluded_effects: []const Effect = &.{},
     exclusion_head: ?Span = null,
@@ -648,7 +649,6 @@ pub const Stmt = struct {
             then: *Block,
             otherwise: ?*Block,
             continuation: bool = false,
-            failure_binding: ?ErrorBinding = null,
         },
         @"while": While,
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: ?Comprehension = null },

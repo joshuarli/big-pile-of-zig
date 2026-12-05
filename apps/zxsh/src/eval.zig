@@ -142,6 +142,7 @@ pub const Host = struct {
     stdout_file: ?std.Io.File = null,
     stdin_closed: bool = false,
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
+    preparation_observation: ?std.Io.File = null,
     compile_module: ?ModuleCompiler = null,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
@@ -152,6 +153,7 @@ pub const Host = struct {
 
 pub const preparation_observation_env = "ZXSH_TEST_PREPARATION_OBSERVATION";
 pub const preparation_observation_prefix = "zxsh-test-preparation-v1\n";
+pub const preparation_observation_env_limit = 65535;
 
 pub const InvocationEnvironment = struct { name: []const u8, value: []const u8 };
 
@@ -1092,7 +1094,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     };
 }
 
-const Recovery = struct { slot: u32, end: u32, cleanup_base: usize, retry: bool = false, preserve_origin: bool = false, outer: ?u32 = null };
+const Recovery = struct { slot: u32, end: u32, cleanup_base: usize, span: u32 = ir.none, retry: bool = false, preserve_origin: bool = false, outer: ?u32 = null };
 
 const Frame = struct {
     func: u32,
@@ -1384,7 +1386,7 @@ const Unwind = struct {
         convert: struct { failure: CleanupFailure, observed: ?RecoverableError = null },
         fatal: CleanupFailure,
         recovered: CleanupFailure,
-        retry_failed,
+        captured_result: ?u32,
         timed_out: ?Within,
         action_failure: struct { target: usize, failure: CleanupFailure },
         halt: u8,
@@ -3220,12 +3222,19 @@ const Machine = struct {
                 self.cleanupDiagnostic(null, failure.kind, failure.message, failure.span)
             else if (worker != null) self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span) else try self.renderFailure(),
             .stream_producer => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message orelse failure.kind, self.frames.items[self.frames.items.len - 1].stream.?.origin),
-            .result_failure => |failure| if (worker) |fault|
-                failure.cleanup_rendered orelse try self.cleanupDiagnostic(worker, failure.kindName(), (try failure.detail.display(self.arena)).bytes, fault.call_span)
-            else if (failure.origin) |span|
-                self.cleanupDiagnostic(null, failure.kindName(), (try failure.detail.display(self.arena)).bytes, span)
-            else
-                try self.renderFailure(),
+            .result_failure => |failure| blk: {
+                if (worker) |fault| {
+                    break :blk failure.cleanup_rendered orelse try self.cleanupDiagnostic(worker, failure.kindName(), (try failure.detail.display(self.arena)).bytes, fault.call_span);
+                }
+                const captured_at = if (self.activeAction()) |index| switch (self.unwinds.items[index].mode) {
+                    .captured_result => |span| span,
+                    else => null,
+                } else null;
+                if (captured_at orelse failure.origin) |span| {
+                    break :blk self.cleanupDiagnostic(null, failure.kindName(), (try failure.detail.display(self.arena)).bytes, span);
+                }
+                break :blk self.renderFailure();
+            },
             else => if (worker) |fault| self.renderCapturedWorkerFault(fault) else try self.renderFailure(),
         };
     }
@@ -4075,9 +4084,12 @@ const Machine = struct {
 
         const entries = args.get(1).?.map.items.items;
         const sorted = try sortedMapIndices(scratch, entries);
-        const envp = try scratch.allocSentinel(?[*:0]const u8, sorted.len, null);
+        const envp = try scratch.allocSentinel(?[*:0]const u8, sorted.len + 1, null);
+        envp[sorted.len] = null;
         var path: ?[]const u8 = null;
-        for (sorted, envp) |index, *entry| {
+        var observation_index = sorted.len;
+        var observation_value: ?[]const u8 = null;
+        for (sorted, envp[0..sorted.len], 0..) |index, *entry, env_index| {
             const key = entries[2 * index].str.bytes;
             const value = switch (entries[2 * index + 1]) {
                 .str => |str| str.bytes,
@@ -4088,6 +4100,10 @@ const Machine = struct {
                 return self.failureValue("invalid environment key or value", kind, span);
             entry.* = (try std.mem.concatWithSentinel(scratch, u8, &.{ key, "=", value }, 0)).ptr;
             if (std.mem.eql(u8, key, "PATH")) path = value;
+            if (std.mem.eql(u8, key, preparation_observation_env)) {
+                observation_index = env_index;
+                observation_value = value;
+            }
         }
         const argv0 = if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
         if (argv0) |word| if (std.mem.indexOfScalar(u8, word, 0) != null)
@@ -4135,6 +4151,20 @@ const Machine = struct {
             if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.failureValue("nul byte found in provided data", kind, span);
             arg.* = (try scratch.dupeSentinel(u8, bytes, 0)).ptr;
         }
+
+        const observation = observation: {
+            const file = self.host.preparation_observation orelse break :observation null;
+            const value = observation_value orelse "";
+            if (value.len > preparation_observation_env_limit or !try self.isSelfExecutable(scratch, executable)) break :observation null;
+            const saved = try std.mem.concat(scratch, u8, &.{
+                preparation_observation_prefix,
+                if (observation_value != null) "1" else "0",
+                value,
+            });
+            file.writePositionalAll(self.host.io, saved, 0) catch return self.propagate("test-observation", "failed to write preparation observation", span);
+            file.setLength(self.host.io, saved.len) catch return self.propagate("test-observation", "failed to size preparation observation", span);
+            break :observation file;
+        };
 
         // Rust XSH discards pending output even when its pre-exec flush fails.
         for ([_]*std.Io.Writer{ self.host.out, self.host.err }) |writer| {
@@ -4187,7 +4217,17 @@ const Machine = struct {
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
         }
         std.posix.sigprocmask(std.posix.SIG.SETMASK, &blocked, null);
-        var code = std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
+        var code = if (observation) |file| attempt: {
+            const fd = std.c.fcntl(file.handle, std.c.F.DUPFD, @as(c_int, 3));
+            if (fd < 0) break :attempt std.c.errno(fd);
+            defer _ = std.c.close(fd);
+            const original_entry = envp[observation_index];
+            defer envp[observation_index] = original_entry;
+            const format = preparation_observation_env ++ "=fd:{d}";
+            var entry: [std.fmt.count(format, .{std.math.maxInt(std.posix.fd_t)}) + 1]u8 = undefined;
+            envp[observation_index] = (std.mem.printSentinel(&entry, format, .{fd}, 0) catch unreachable).ptr;
+            break :attempt std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
+        } else std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
         if (code == .NOEXEC) {
             argv[1] = executable.ptr;
             code = std.c.errno(std.c.execve("/bin/sh", argv, envp));
@@ -4200,6 +4240,14 @@ const Machine = struct {
         const detail = try self.ownStr(try self.heap.dupe(u8, try osErrorMessage(scratch, restore)));
         defer self.release(detail);
         return .{ .result_fail = try self.annotateFailure(failure.result_fail, null, staticText("restore working directory").str, detail.str) };
+    }
+
+    fn isSelfExecutable(self: *const Machine, scratch: std.mem.Allocator, path: [:0]const u8) Error!bool {
+        if (std.mem.eql(u8, self.host.executable, path)) return true;
+        const own_path = try scratch.dupeSentinel(u8, self.host.executable, 0);
+        const own = hostStat(std.c.AT.FDCWD, own_path, true);
+        const target = hostStat(std.c.AT.FDCWD, path, true);
+        return own == .stat and target == .stat and own.stat.dev == target.stat.dev and own.stat.ino == target.stat.ino;
     }
 
     const ExecResolution = union(enum) {
@@ -5659,7 +5707,7 @@ const Machine = struct {
         return switch (job.mode) {
             .scope => false,
             .returned => |value| value == .result_fail and self.returnsResult(self.frames.items[job.owner]),
-            .convert, .fatal, .recovered, .retry_failed, .timed_out, .action_failure => true,
+            .convert, .fatal, .recovered, .captured_result, .timed_out, .action_failure => true,
             .halt, .exit => |status| status != 0,
         };
     }
@@ -6184,7 +6232,7 @@ const Machine = struct {
                             frame.recovery = scope.?.recovery;
                         }
                     },
-                    .retry_failed => {
+                    .captured_result => {
                         if (job.failure) |secondary| {
                             try self.host.err.writeAll(secondary.secondary);
                             self.releaseCapturedPayload(secondary);
@@ -7277,7 +7325,12 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .tag, .database, .fs_root, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .stream, .list, .set, .map, .record => unreachable,
+                        .tag => |tag| blk: {
+                            const view: ir.types.View = .{ .descs = self.p.types };
+                            const wire = view.desc(tag.declaration).enumeration.wire_values.?;
+                            break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
+                        },
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .fs_root, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .stream, .list, .set, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -7509,7 +7562,7 @@ const Machine = struct {
                         break :outer @intCast(self.outer_recoveries.items.len - 1);
                     } else null;
                     frame.recovery = .{
-                        .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len, .retry = inst.c == ir.retry_recovery, .preserve_origin = inst.d == 1, .outer = outer,
+                        .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len, .span = inst.span, .retry = inst.c == ir.retry_recovery, .preserve_origin = inst.d == 1, .outer = outer,
                     };
                 },
                 .recovery_end => {
@@ -7570,7 +7623,7 @@ const Machine = struct {
                                 failure.calls = &.{};
                             }
                             self.store(&s[recovery.slot], .{ .result_fail = failure });
-                            try self.beginUnwind(.retry_failed, recovery.cleanup_base);
+                            try self.beginUnwind(.{ .captured_result = null }, recovery.cleanup_base);
                             return .next;
                         }
                         if (worker_transfer) {
@@ -7905,15 +7958,16 @@ const Machine = struct {
                     defer temporary.deinit();
                     const body = std.mem.trimEnd(u8, self.assertionBody(temporary.allocator(), inst.b) catch return error.OutOfMemory, "\n");
                     self.store(&s[inst.a], try self.comparisonFailure(@enumFromInt(inst.c), body));
+                    const scope = frame.recovery.?;
                     if (inst.d == ir.retry_propagation) {
-                        const scope = frame.recovery.?;
                         const failure = s[inst.a].result_fail;
                         if (scope.preserve_origin) failure.origin = inst.span;
                         try self.contextualizeResult(failure, scope.cleanup_base);
                         try self.contextualizeRetryNominal(failure);
-                        try self.beginUnwind(.retry_failed, scope.cleanup_base);
-                        return .next;
                     }
+                    const captured_at = if (scope.retry) null else if (frame.call_span != ir.none) frame.call_span else if (scope.span != ir.none) scope.span else null;
+                    try self.beginUnwind(.{ .captured_result = captured_at }, scope.cleanup_base);
+                    return .next;
                 },
                 .list_join => {
                     const items = s[inst.b].list.items.items;
@@ -9667,7 +9721,7 @@ const Machine = struct {
         const host = self.host.scripts orelse return null;
         if (host.records == null) return null;
         const original = environment.get(preparation_observation_env);
-        if (original != null and original.?.len > 65535) return null;
+        if (original) |value| if (value.len > preparation_observation_env_limit) return null;
         var nonce: [16]u8 = undefined;
         self.host.io.random(&nonce);
         const name = try std.fmt.allocPrint(self.arena, ".zxsh-preparation-{x}", .{std.mem.readInt(u128, &nonce, .little)});
