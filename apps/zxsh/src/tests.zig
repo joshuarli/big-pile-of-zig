@@ -2425,6 +2425,18 @@ test "the verifier rejects malformed cli routing" {
     try expectRejected(arena, malformed, "bad cli group parameters");
 }
 
+test "a deferred action cannot release another instruction's temporary" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "proc work() { print \"before\"; defer { print \"done\" } }\nwork()\n");
+    var changed = try Mutable.init(arena, p);
+    const reg = changed.find(1, .defer_register);
+    const prior = changed.find(1, .const_str);
+    changed.code[reg].d = changed.code[prior].a;
+    try expectRejected(arena, changed.program(), "defer temporary used outside its action");
+}
+
 test "the verifier rejects malformed deferred control flow" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -8202,7 +8214,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\let environment: Map[Str, Bytes] = {ZXSH_TEST_PREPARATION_OBSERVATION: b"replacement"}
         \\unix.exec_env(process.command_argv(shell, [shell, p"leaf.xsh"]), environment)
         \\""")
-        \\  leaf.write("let name = system.uname()\n")
+        \\  leaf.write("let report = system.memory()\n")
         \\  let quiet = process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, launcher], dir, {}, b"", p"/dev/null", p"/dev/null")
         \\  assert process.run(quiet)?.exit_code()? == 2
         \\  leaf.write("print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n")
@@ -8245,7 +8257,8 @@ test "failed child status assertion records only an unsupported preparation" {
     for ([_]struct { child: []const u8, refused: bool }{
         .{ .child = "exit 2\n", .refused = false },
         .{ .child = "let n: Int = \"bad\"\n", .refused = false },
-        .{ .child = "let n: Int = \"bad\"\nlet name = system.uname()\n", .refused = true },
+        .{ .child = "let n: Int = \"bad\"\nlet name = system.uname()\n", .refused = false },
+        .{ .child = "let n: Int = \"bad\"\nlet report = system.memory()\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
@@ -8290,7 +8303,8 @@ test "replacement zxsh reports preparation refusal without exposing its observat
     for ([_]struct { child: []const u8, refused: bool }{
         .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
-        .{ .child = "let name = system.uname()\n", .refused = true },
+        .{ .child = "let name = system.uname()\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
+        .{ .child = "let report = system.memory()\n", .refused = true },
         .{ .child = "atomically {}\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });

@@ -202,7 +202,7 @@ fn hasSpecialGroup(pattern: []const u8) bool {
             '\\' => if (i + 1 < pattern.len) { i += 1; },
             '[' => in_class = true,
             ']' => in_class = false,
-            '(' => if (!in_class and std.mem.startsWith(u8, pattern[i..], "(?")) return true,
+            '(' => if (!in_class and std.mem.startsWith(u8, pattern[i..], "(?") and !std.mem.startsWith(u8, pattern[i..], "(?:")) return true,
             else => {},
         }
     }

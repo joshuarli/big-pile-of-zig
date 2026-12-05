@@ -30,13 +30,16 @@ pub const defer_on_error: u32 = 1;
 pub const fatal_propagation: u32 = 3;
 /// A `process_command` operand list: target, argv, cwd, env, stdin, stdout,
 /// stderr, stdout_append, stderr_append and timeout; `none` marks an omitted one.
-pub const process_command_operands = 10;
+pub const process_command_operands = 16;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 
 pub const IntBitset = enum(u32) { bit_and, bit_or, clear_bits };
 
+pub const HookSignal = enum(u32) { interrupt, terminate };
+
 pub const Op = enum(u16) {
+    register_hook,
     /// a = dst, b = int pool index
     const_int,
     enum_new,
@@ -64,6 +67,8 @@ pub const Op = enum(u16) {
     result_value,
     scope_enter,
     scope_leave,
+    /// Registers action instructions a through b. When d is present, the action owns
+    /// temporary slots from d up to the exclusive bound in defer_end.a.
     defer_register,
     defer_end,
     resource_enter,
@@ -71,6 +76,7 @@ pub const Op = enum(u16) {
     cwd_enter,
     tempdir_enter,
     scope_entered,
+    context_register,
     stream_open,
     /// a = parameter slot, b = target when supplied, c = target when omitted.
     stream_default,
@@ -96,6 +102,10 @@ pub const Op = enum(u16) {
     str_fields,
     str_wrap,
     str_transform,
+    int_float,
+    float_ceil,
+    float_pow,
+    str_parse_float,
     float_atan2,
     int_bitset,
     float_format_number,
@@ -121,6 +131,12 @@ pub const Op = enum(u16) {
     process_command,
     process_run,
     process_exit_code,
+    /// `spawn`: a = Result[ProcessHandle], b = operands (argv words, or
+    /// the plan when c is 1).
+    spawn,
+    /// A ProcessHandle or `process` module operation: a = result, b =
+    /// operands, c = ProcessCall, d = which optional operands are present.
+    process_call,
     map_new,
     map_collect,
     map_get,
@@ -472,6 +488,12 @@ pub const StatusTest = enum(u32) { condition, ok, exited, signaled, exited_with 
 /// What `run_capture` produces: a Status, stdout as Str or Bytes, or a
 /// record of the status and both streams.
 pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes };
+
+
+pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, list };
+
+pub const process_signal_given: u32 = 1;
+pub const process_grace_given: u32 = 2;
 
 pub const Inst = struct {
     op: Op,

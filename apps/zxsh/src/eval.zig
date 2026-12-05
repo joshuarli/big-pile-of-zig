@@ -19,6 +19,7 @@ const rootfs = @import("rootfs");
 const Root = rootfs.Root;
 const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
+const host_process = @import("host_process.zig");
 const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
@@ -244,7 +245,7 @@ pub const TestClock = struct {
     child_state: std.atomic.Value(NativeChildState) = .init(.idle),
     supervised: bool = false,
 
-    const WorkerGroup = struct { pid: std.posix.pid_t, next: ?*WorkerGroup };
+    const WorkerGroup = struct { pid: std.posix.pid_t, group: bool = true, next: ?*WorkerGroup };
 
     fn beginWorkerLaunch(self: *TestClock) bool {
         const io = ParallelAllocator.sync_io;
@@ -272,7 +273,7 @@ pub const TestClock = struct {
         defer self.worker_lock.unlock(ParallelAllocator.sync_io);
         while (self.worker_launches != 0) self.worker_launched.waitUncancelable(ParallelAllocator.sync_io, &self.worker_lock);
         var group = self.worker_groups;
-        while (group) |node| : (group = node.next) _ = std.c.kill(-node.pid, .KILL);
+        while (group) |node| : (group = node.next) _ = std.c.kill(if (node.group) -node.pid else node.pid, .KILL);
     }
 
     fn removeWorkerGroup(self: *TestClock, group: *WorkerGroup) void {
@@ -385,6 +386,7 @@ pub const shutdown = struct {
 /// the signal itself, then `SIGKILL` after the grace period or at once on a
 /// second signal. The wait still ends only when the child is reaped.
 const Relay = struct {
+    hook_owner: ?*Machine = null,
     io: std.Io,
     signal: u8 = 0,
     kill_at: std.Io.Clock.Timestamp = undefined,
@@ -402,11 +404,15 @@ const Relay = struct {
         const first = shutdown.primary.load(.acquire);
         if (first == 0) return;
         const escalated = shutdown.escalation.load(.acquire) != 0;
+        if (self.hook_owner) |machine| if (!escalated) {
+            if (machine.hook_frame != null) machine.forwardOverdueHook();
+            if (machine.hook_frame != null or machine.pendingHook() != null) return;
+        };
         if (self.signal == 0) {
             self.signal = first;
             self.kill_at = std.Io.Clock.Timestamp.now(self.io, .awake).addDuration(.{ .raw = grace, .clock = .awake });
             if (!escalated) {
-                _ = status.signalGroup(first);
+                _ = if (status.pgid != null) status.signalGroup(first) else status.signal(first);
                 return;
             }
         }
@@ -518,6 +524,29 @@ const FsRoot = struct {
     root: ?Root,
     temporary_path: ?[]u8,
 };
+
+/// A child started by `spawn`. `child` is null once a wait or cancel has
+/// reaped it; the last reference stops a child still running.
+const ProcessHandle = struct {
+    refs: usize = 1,
+    pid: std.posix.pid_t,
+    child: ?process.Child,
+    clock: ?*TestClock,
+    group: TestClock.WorkerGroup,
+    relay: Relay,
+    deadline: ?std.Io.Clock.Timestamp,
+    owner: ?*Machine = null,
+    hook_owned: bool = false,
+    node: std.DoublyLinkedList.Node = .{},
+
+    fn unlink(self: *ProcessHandle) void {
+        if (self.owner) |owner| owner.live_handles.remove(&self.node);
+        self.owner = null;
+    }
+};
+
+const handle_release_grace_ms = 250;
+const cancel_grace_ms = 2000;
 
 const FsLock = struct {
     owner: u64,
@@ -1031,6 +1060,7 @@ const Slot = union(enum) {
     regex: Str,
     database: *Database,
     fs_root: *FsRoot,
+    process_handle: *ProcessHandle,
     fs_lock: FsLock,
     module_handle: *ChildModule,
     module_callable: struct { child: *ChildModule, ty: ir.Type, export_index: u32 },
@@ -1042,6 +1072,32 @@ const Slot = union(enum) {
     map: *ListObj,
     record: *RecordObj,
 };
+
+fn cleanupCarriesResource(failure: CleanupFailure) bool {
+    if (failure.result) |result| if (carriesResource(.{ .result_fail = result })) return true;
+    if (failure.recoverable) |captured| return errorCarriesResource(captured.typed, captured.annotations);
+    return false;
+}
+
+fn errorCarriesResource(typed: ?*TypedError, annotations: ?*FailureAnnotations) bool {
+    if (typed) |payload| if (carriesResource(.{ .typed_error = payload })) return true;
+    if (annotations) |notes| if (notes.cause) |cause| return carriesResource(cause);
+    return false;
+}
+
+fn carriesResource(value: Slot) bool {
+    const children = switch (value) {
+        .stream, .process_handle => return true,
+        .result_ok => |ok| return if (ok) |payload| carriesResource(payload.value) else false,
+        .result_fail => |failure| return errorCarriesResource(failure.typed, failure.annotations),
+        .typed_error => |typed| typed.fields,
+        .list, .map, .set => |list| list.items.items,
+        .record => |record| record.values,
+        else => return false,
+    };
+    for (children) |child| if (carriesResource(child)) return true;
+    return false;
+}
 
 fn mapKeyLess(_: void, lhs: Slot, rhs: Slot) bool {
     if (lhs == .bytes) return std.mem.order(u8, lhs.bytes.bytes, rhs.bytes.bytes) == .lt;
@@ -1153,7 +1209,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .database => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .database => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -1217,6 +1273,7 @@ const Within = struct {
 
 const Cleanup = union(enum) {
     within,
+    context: u32,
     scope: ?Str,
     parallel_item: i64,
     resource: struct { value: Slot, span: u32 },
@@ -1486,6 +1543,7 @@ const Unwind = struct {
     },
     active: bool = false,
     saved_pc: u32 = 0,
+    action_temps: ir.Range = .{ .start = 0, .len = 0 },
     action_base: usize = 0,
     failure: ?CleanupFailure = null,
 };
@@ -1819,6 +1877,13 @@ const Machine = struct {
     inherited_deadline: ?std.Io.Clock.Timestamp = null,
     test_cancel_delivered: bool = false,
     shutdown_handled: bool = false,
+    signal_hooks: [2]?struct { target: u32, span: u32, captures: []Slot } = @splat(null),
+    hook_frame: ?usize = null,
+    running_hook: ir.HookSignal = .interrupt,
+    hook_deadline: ?std.Io.Clock.Timestamp = null,
+    hook_escalated: bool = false,
+    interrupted_command: ?ProcessHandle = null,
+    live_handles: std.DoublyLinkedList = .{},
     capture_return: bool = false,
     returned: ?Slot = null,
     /// Reuse one released success box for the next result.
@@ -1832,7 +1897,15 @@ const Machine = struct {
     fn deinit(self: *Machine) void {
         while (self.frames.items.len != 0) self.popFrame();
         for (self.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
+        if (self.interrupted_command) |*command| self.stopHandle(command, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
+        for (self.signal_hooks) |registered| if (registered) |hook| {
+            for (hook.captures) |value| self.release(value);
+        };
         for (self.globals) |g| self.release(g);
+        while (self.live_handles.first) |node| {
+            const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+            handle.unlink();
+        }
         if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
         self.heap.free(self.globals);
         self.heap.free(self.initialized);
@@ -1875,6 +1948,7 @@ const Machine = struct {
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .fs_root => |root| root.refs += 1,
+            .process_handle => |handle| handle.refs += 1,
             .fs_lock => |lock| if (lock.path.obj) |path| { path.refs += 1; },
             .module_handle => |child| child.refs += 1,
             .module_callable => |callable| callable.child.refs += 1,
@@ -1902,7 +1976,7 @@ const Machine = struct {
                 }
             },
             .resource => |resource| self.release(resource.value),
-            .action, .error_action, .within => {},
+            .action, .error_action, .within, .context => {},
         }
     }
 
@@ -1996,6 +2070,14 @@ const Machine = struct {
                         defer self.heap.free(path);
                         std.Io.Dir.cwd().deleteTree(self.host.io, path) catch return;
                     }
+                }
+            },
+            .process_handle => |handle| {
+                handle.refs -= 1;
+                if (handle.refs == 0) {
+                    const signal = shutdown.primary.load(.acquire);
+                    self.stopHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
+                    self.heap.destroy(handle);
                 }
             },
             .fs_lock => |lock| self.release(.{ .path = lock.path }),
@@ -2143,6 +2225,7 @@ const Machine = struct {
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
         failure.* = .{ .detail = .{ .text = owned_message.str }, .kind_label = kind, .payload_span = payload_span, .refs = 1 };
+        if (kind) |name| if (std.mem.eql(u8, name, "not-found")) failure.facets.insert(.not_found);
         return .{ .result_fail = failure };
     }
 
@@ -2179,7 +2262,8 @@ const Machine = struct {
         return label;
     }
 
-    fn propagatedFailure(self: *Machine, prior: *const ResultFailure, span: u32, call: ?ResultCall) Error!*ResultFailure {
+    fn propagatedFailure(self: *Machine, prior: *const ResultFailure, span: u32, caller: ?ResultCall) Error!*ResultFailure {
+        const call = if (self.hook_frame == self.frames.items.len) null else caller;
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
         const detail: FailureDetail = switch (prior.detail) {
@@ -2426,7 +2510,7 @@ const Machine = struct {
                 copy.path = (try self.transferSlot(.{ .path = lock.path }, span)).path;
                 break :blk .{ .fs_lock = copy };
             },
-            .stream, .database, .fs_root, .module_handle, .module_callable => self.fail(.{ .dynamic_unsupported = .{
+            .stream, .database, .fs_root, .module_handle, .module_callable, .process_handle => self.fail(.{ .dynamic_unsupported = .{
                 .message = "sharing a resource with a multi-worker par-map callback is not supported by zxsh yet", .span = span,
             } }),
         };
@@ -3152,6 +3236,19 @@ const Machine = struct {
     }
 
     fn popFrame(self: *Machine) void {
+        if (self.hook_frame == self.frames.items.len) {
+            self.swapHookCaptures(self.running_hook);
+            self.hook_frame = null;
+            var cursor = self.live_handles.first;
+            while (cursor) |node| : (cursor = node.next) {
+                const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+                Relay.relay(&handle.relay, handle.child.?.status);
+            }
+            while (self.live_handles.first) |node| {
+                const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+                self.stopHandle(handle, handle.relay.signal, cancel_grace_ms);
+            }
+        }
         const frame = self.frames.pop().?;
         if (frame.recovery) |active| if (active.outer) |index| {
             var bottom = index;
@@ -3371,11 +3468,7 @@ const Machine = struct {
                 if (worker) |fault| {
                     break :blk failure.cleanup_rendered orelse try self.cleanupDiagnostic(worker, failure.kindName(), (try failure.detail.display(self.arena)).bytes, fault.call_span);
                 }
-                const captured_at = if (self.activeAction()) |index| switch (self.unwinds.items[index].mode) {
-                    .captured_result => |span| span,
-                    else => null,
-                } else null;
-                if (captured_at orelse failure.origin) |span| {
+                if (self.capturedActionSpan() orelse failure.origin) |span| {
                     break :blk self.cleanupDiagnostic(null, failure.kindName(), (try failure.detail.display(self.arena)).bytes, span);
                 }
                 break :blk self.renderFailure();
@@ -3940,7 +4033,7 @@ const Machine = struct {
         return .{ .fd = @intCast(fd) };
     }
 
-    fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+    fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         var buffer = std.heap.ArenaAllocator.init(self.heap);
         defer buffer.deinit();
         const scratch = buffer.allocator();
@@ -4289,7 +4382,7 @@ const Machine = struct {
                 const stdin: std.posix.fd_t = 0;
                 var fds = [_]std.posix.pollfd{.{ .fd = stdin, .events = std.posix.POLL.IN, .revents = 0 }};
                 while (true) {
-                    try self.checkTestDeadline();
+                    try self.checkInputWait();
                     const ready = std.c.poll(&fds, fds.len, 10);
                     const polled = std.posix.errno(ready);
                     if (polled == .INTR or ready == 0) continue;
@@ -4328,6 +4421,23 @@ const Machine = struct {
                 const result = try self.execEnv(scratch, args, span);
                 result.result_fail.origin = null;
                 return result;
+            },
+            .process_which => {
+                const target = commandWord(args.get(0).?);
+                if (target.len == 0 or std.mem.indexOfScalar(u8, target, 0) != null) return self.failureValue("command name cannot be empty or contain NUL", "process-which", span);
+                const resolution = try resolveExec(scratch, self.cwd, target, self.activeEnv().get("PATH"));
+                if (resolution != .path) return self.execResolutionFailure(scratch, resolution, target, span);
+                return self.successValue(try self.ownPath(try self.heap.dupe(u8, resolution.path)));
+            },
+            .system_uname => {
+                const uts = std.posix.uname();
+                var values: [host_api.uname_fields.len]Slot = @splat(.none);
+                defer for (values) |value| self.release(value);
+                inline for (host_api.uname_fields, 0..) |field, i| {
+                    const text = try lossyUtf8(scratch, std.mem.sliceTo(&@field(uts, field.name), 0));
+                    values[i] = try self.ownStr(try self.heap.dupe(u8, text));
+                }
+                return self.rootObservationRecord(result_type, &values);
             },
             .applet_current_exe => {
                 if (builtin.os.tag.isDarwin()) {
@@ -4403,20 +4513,8 @@ const Machine = struct {
 
         const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else try scratch.dupeSentinel(u8, self.cwd, 0);
         const target = commandWord(plan[0]);
-        const executable = switch (try resolveExec(scratch, cwd, target, path)) {
-            .path => |name| name,
-            .not_found => {
-                var message: std.Io.Writer.Allocating = .init(scratch);
-                message.writer.writeAll("executable not found: ") catch return error.OutOfMemory;
-                writeDebugString(&message.writer, try lossyUtf8(scratch, target)) catch return error.OutOfMemory;
-                return self.failureValue(message.written(), "not-found", span);
-            },
-            .not_executable => |message| return self.failureValue(message, "not-executable", span),
-            .errno => |code| switch (code) {
-                .ACCES, .PERM => return self.failureValue("permission denied resolving executable", "permission-denied", span),
-                else => return self.failureValue(try osErrorMessage(scratch, code), "spawn", span),
-            },
-        };
+        const resolution = try resolveExec(scratch, cwd, target, path);
+        const executable = if (resolution == .path) resolution.path else return self.execResolutionFailure(scratch, resolution, target, span);
 
         const words = plan[1].list.items.items;
         if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
@@ -4538,6 +4636,23 @@ const Machine = struct {
         not_executable: []const u8,
         errno: std.posix.E,
     };
+
+    fn execResolutionFailure(self: *Machine, scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8, span: u32) Error!Slot {
+        switch (resolution) {
+            .path => unreachable,
+            .not_found => {
+                var message: std.Io.Writer.Allocating = .init(scratch);
+                message.writer.writeAll("executable not found: ") catch return error.OutOfMemory;
+                writeDebugString(&message.writer, try lossyUtf8(scratch, target)) catch return error.OutOfMemory;
+                return self.failureValue(message.written(), "not-found", span);
+            },
+            .not_executable => |message| return self.failureValue(message, "not-executable", span),
+            .errno => |code| switch (code) {
+                .ACCES, .PERM => return self.failureValue("permission denied resolving executable", "permission-denied", span),
+                else => return self.failureValue(try osErrorMessage(scratch, code), "spawn", span),
+            },
+        }
+    }
 
     fn resolveExec(scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
         if (std.mem.indexOfScalar(u8, target, 0) != null) return .not_found;
@@ -5744,6 +5859,18 @@ const Machine = struct {
         return .{ .worker_fault = fault };
     }
 
+    fn recoverWorkerFailure(self: *Machine, fault: *const WorkerFault, base: usize) error{OutOfMemory}!?RecoverableError {
+        return switch (fault.failure) {
+            .command => |command| blk: {
+                var summary = try self.commandSummary(command.argv, command.kind);
+                summary.payload_span = command.span;
+                break :blk summary;
+            },
+            .assertion => try self.captureOrdinary(.assertion_failed, std.mem.trimEnd(u8, fault.assertion_body, "\n"), base),
+            else => null,
+        };
+    }
+
     fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
         const primary = self.failure.?;
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
@@ -5758,6 +5885,7 @@ const Machine = struct {
             break :recovery null;
         };
         const recoverable: ?RecoverableError = if (recovery) |base| switch (primary) {
+            .worker_fault => |fault| try self.recoverWorkerFailure(fault, base),
             .propagated => |failure| switch (failure.kind) {
                 .ordinary => |kind| try self.captureOrdinary(kind, failure.message, base),
                 .runtime => |label| .{ .detail = .fromText(try self.contextMessage(failure.message, base)), .label = label },
@@ -5804,6 +5932,7 @@ const Machine = struct {
             break :observer null;
         };
         const observed_error: ?RecoverableError = if (observer) |base| switch (primary) {
+            .worker_fault => |fault| try self.recoverWorkerFailure(fault, base),
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .propagated => |failure| if (failure.kind == .ordinary)
                 try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
@@ -5888,9 +6017,24 @@ const Machine = struct {
         return result;
     }
 
+    fn capturedActionSpan(self: *Machine) ?u32 {
+        const index = self.activeAction() orelse return null;
+        const job = self.unwinds.items[index];
+        return switch (job.mode) {
+            .captured_result => |span| span,
+            .recovered => blk: {
+                const frame = self.frames.items[job.owner];
+                const scope = frame.recovery.?;
+                break :blk if (scope.retry) null else if (frame.call_span != ir.none) frame.call_span else if (scope.span != ir.none) scope.span else null;
+            },
+            else => null,
+        };
+    }
+
     fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
         const message = (try result.detail.display(self.arena)).bytes;
-        const rendered = result.cleanup_rendered orelse try self.cleanupDiagnostic(
+        const captured_at = self.capturedActionSpan();
+        const rendered = if (captured_at) |span| try self.cleanupDiagnostic(null, result.kindName(), message, span) else result.cleanup_rendered orelse try self.cleanupDiagnostic(
             null,
             result.kindName(),
             message,
@@ -5914,6 +6058,16 @@ const Machine = struct {
             .identity = identity,
             .result = share(.{ .result_fail = result }).result_fail,
         };
+    }
+
+    fn finishAction(self: *Machine, index: usize) void {
+        const job = &self.unwinds.items[index];
+        const frame = &self.frames.items[job.owner];
+        const slots = self.slotsOf(frame.*);
+        for (slots[job.action_temps.start..job.action_temps.end()]) |*slot| self.store(slot, .none);
+        job.action_temps = .{ .start = 0, .len = 0 };
+        frame.pc = job.saved_pc;
+        job.active = false;
     }
 
     fn activeAction(self: *Machine) ?usize {
@@ -6078,7 +6232,18 @@ const Machine = struct {
         return failure;
     }
 
-    fn stdinBytes(self: *Machine, span: u32) (Error || error{Failed})!Slot {
+    fn checkInputWait(self: *Machine) error{Failed, WithinExpired, ShutdownPending}!void {
+        if (self.shutdownRequested()) return error.ShutdownPending;
+        if (self.hook_frame != null) {
+            self.forwardOverdueHook();
+            if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) return error.ShutdownPending;
+        }
+        try self.checkWorkerStop();
+        try self.checkWithin();
+        try self.checkTestDeadline();
+    }
+
+    fn stdinBytes(self: *Machine, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         if (self.host.stdin_closed) return self.stdinFailure(error.NotOpenForReading, span);
         const fs = @import("zio").os.fs;
         var input: std.ArrayList(u8) = .empty;
@@ -6086,7 +6251,7 @@ const Machine = struct {
         var buffer: [8192]u8 = undefined;
         var fds = [_]std.posix.pollfd{.{ .fd = fs.stdin(), .events = std.posix.POLL.IN, .revents = 0 }};
         while (true) {
-            try self.checkTestDeadline();
+            try self.checkInputWait();
             const ready = std.posix.poll(&fds, 10) catch |err| return self.stdinFailure(err, span);
             if (ready == 0) continue;
             const count = fs.read(fds[0].fd, &buffer) catch |err| switch (err) {
@@ -6572,6 +6737,35 @@ const Machine = struct {
         state.cleanups.clearRetainingCapacity();
     }
 
+    fn checkContextExit(self: *Machine, index: usize, span: u32) Error!void {
+        const job = &self.unwinds.items[index];
+        const frame = self.frames.items[job.owner];
+        const slots = self.slotsOf(frame);
+        const escape = switch (job.mode) {
+            .fatal, .recovered => |failure| cleanupCarriesResource(failure),
+            .convert => |conversion| cleanupCarriesResource(conversion.failure),
+            .action_failure => |action| cleanupCarriesResource(action.failure),
+            .captured_result => frame.recovery != null and carriesResource(slots[frame.recovery.?.slot]),
+            .returned => |value| carriesResource(value) or (value != .result_fail and job.failure != null and cleanupCarriesResource(job.failure.?)),
+            .scope => |leave| if (job.failure) |failure| cleanupCarriesResource(failure) else leave.result != ir.none and carriesResource(slots[leave.result]),
+            .halt, .exit => job.failure != null and cleanupCarriesResource(job.failure.?),
+            .timed_out => false,
+        };
+        if (!escape) return;
+        const location = if (frame.call_span != ir.none) frame.call_span else if (frame.recovery) |scope| if (scope.span != ir.none) scope.span + 1 else span else span;
+        self.failure = .{ .runtime_error = .{ .kind = "context-scope-escape", .message = "a live producer or host handle cannot escape a restored context", .span = location } };
+        const fatal = try self.captureFailure();
+        if (job.failure) |failure| self.releaseCapturedPayload(failure);
+        switch (job.mode) {
+            .returned => |v| self.release(v),
+            .fatal, .recovered => |failure| self.releaseCapturedPayload(failure),
+            .convert => |conversion| self.releaseCapturedPayload(conversion.failure),
+            .action_failure => |action| self.releaseCapturedPayload(action.failure),
+            else => {},
+        }
+        job.* = .{ .owner = job.owner, .base = frame.cleanup_base, .mode = .{ .fatal = fatal } };
+    }
+
     fn drive(self: *Machine) (Error || error{Failed})!u8 {
         while (true) {
             if (self.unwinds.items.len != 0 and !self.unwinds.items[self.unwinds.items.len - 1].active) {
@@ -6581,7 +6775,11 @@ const Machine = struct {
                 if (!done) {
                     const item = self.cleanups.pop().?;
                     switch (item) {
-                        .within => _ = self.deadlines.pop(),
+                        .context => |span| try self.checkContextExit(index, span),
+                        .within => {
+                            const deadline = self.deadlines.pop().?;
+                            try self.checkContextExit(index, deadline.scope.?.span);
+                        },
                         .resource => |resource| {
                             defer self.release(resource.value);
                             const result = try self.closeResource(resource.value, resource.span);
@@ -6602,11 +6800,14 @@ const Machine = struct {
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
                         },
-                        .action, .error_action => |target| if (item == .action or self.exitsWithError(job)) {
+                        .action, .error_action => |pc| if (item == .action or self.exitsWithError(job)) {
+                            const code = self.p.functions[self.frames.items[job.owner].func].code.start;
+                            const registration = self.p.code[code + pc];
+                            if (registration.d != ir.none) self.unwinds.items[index].action_temps = .{ .start = registration.d, .len = self.p.code[code + registration.b].a - registration.d };
                             self.unwinds.items[index].active = true;
                             self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
                             self.unwinds.items[index].action_base = self.cleanups.items.len;
-                            self.frames.items[job.owner].pc = target;
+                            self.frames.items[job.owner].pc = registration.a;
                         },
                         .stream => |stream| {
                             var owned = true;
@@ -6796,8 +6997,7 @@ const Machine = struct {
                             const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
                             try self.beginUnwind(.{ .action_failure = context }, base);
                         } else {
-                            self.frames.items[action.owner].pc = action.saved_pc;
-                            self.unwinds.items[context.target].active = false;
+                            self.finishAction(context.target);
                             try self.addCleanupFailure(context.target, context.failure);
                         }
                     },
@@ -6815,6 +7015,7 @@ const Machine = struct {
                 continue;
             }
             const event = self.step() catch |err| switch (err) {
+                error.ShutdownPending => continue,
                 error.WithinExpired => {
                     try self.unwindWithin(self.nearestWithin().?.scope);
                     continue;
@@ -6885,9 +7086,7 @@ const Machine = struct {
                 .action_end => |span| {
                     const action = self.activeAction() orelse return self.fail(.{ .null_unwrapped = .{ .span = span } });
                     if (self.unwinds.items[action].owner + 1 != self.frames.items.len) return self.fail(.{ .null_unwrapped = .{ .span = span } });
-                    const saved = self.unwinds.items[action].saved_pc;
-                    self.frames.items[self.unwinds.items[action].owner].pc = saved;
-                    self.unwinds.items[action].active = false;
+                    self.finishAction(action);
                 },
                 .yielded => |value| {
                     errdefer self.release(value);
@@ -6991,11 +7190,75 @@ const Machine = struct {
         return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = if (call_span != ir.none) call_span else worker.stage.span } });
     }
 
-    fn step(self: *Machine) (Error || error{Failed, WithinExpired})!Step {
+    fn forwardOverdueHook(self: *Machine) void {
+        if (!deadlineReached(self.host.io, self.hook_deadline) and shutdown.escalation.load(.acquire) == 0) return;
+        var cursor = self.live_handles.first;
+        while (cursor) |node| : (cursor = node.next) {
+            const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+            if (!handle.hook_owned) Relay.relay(&handle.relay, handle.child.?.status);
+        }
+    }
+
+    fn swapHookCaptures(self: *Machine, signal: ir.HookSignal) void {
+        const hook = self.signal_hooks[@intFromEnum(signal)].?;
+        const captures = self.p.functions[hook.target].captures;
+        for (self.p.captures[captures.start..captures.end()], hook.captures) |index, *slot| std.mem.swap(Slot, &self.globals[index], slot);
+    }
+
+    fn shutdownRequested(self: *const Machine) bool {
+        return !self.shutdown_handled and self.parallel_worker == null and shutdown.requested() and !self.unwindingDeadline();
+    }
+
+    fn pendingHook(self: *const Machine) ?ir.HookSignal {
+        if (self.parallel_worker != null or self.shutdown_handled or self.unwindingDeadline()) return null;
+        const signal: ir.HookSignal = switch (shutdown.primary.load(.acquire)) {
+            @intFromEnum(std.posix.SIG.INT) => .interrupt,
+            @intFromEnum(std.posix.SIG.TERM) => .terminate,
+            else => return null,
+        };
+        return if (self.signal_hooks[@intFromEnum(signal)] != null) signal else null;
+    }
+
+    fn step(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
+        const event = try self.runInstructions();
+        if (event != .returned or self.hook_frame != self.frames.items.len) return event;
+        const value = event.returned;
+        defer self.release(value);
+        const frame = self.frames.items[self.frames.items.len - 1];
+        if (value == .result_fail) {
+            const prior = value.result_fail;
+            const inst = self.p.code[self.p.functions[frame.func].code.start + frame.pc - 1];
+            const site = if (inst.span == ir.none) frame.call_span else inst.span;
+            const failure = try self.propagatedFailure(prior, site, null);
+            failure.origin = prior.origin orelse site;
+            failure.payload_span = frame.call_span;
+            return self.fail(.{ .result_failure = failure });
+        }
+        return .{ .exit = .{ .status = 3, .span = frame.call_span } };
+    }
+
+    fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
-            if (!self.shutdown_handled and self.parallel_worker == null and shutdown.requested() and !self.unwindingDeadline()) {
+            if (self.shutdownRequested()) {
+                const pending = self.pendingHook();
                 self.shutdown_handled = true;
+                if (pending) |signal| {
+                    const hook = self.signal_hooks[@intFromEnum(signal)].?;
+                    try self.newFrame(hook.target, ir.none, hook.span);
+                    self.running_hook = signal;
+                    self.hook_deadline = timeoutDeadline(self.host.io, 150);
+                    self.swapHookCaptures(signal);
+                    self.hook_frame = self.frames.items.len;
+                    continue;
+                }
                 return .{ .exit = .{ .status = 3, .span = self.frames.items[self.frames.items.len - 1].call_span } };
+            }
+            if (self.hook_frame != null) {
+                self.forwardOverdueHook();
+                if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) {
+                    self.hook_escalated = true;
+                    return .{ .exit = .{ .status = 3, .span = self.frames.items[self.frames.items.len - 1].call_span } };
+                }
             }
             try self.checkWorkerStop();
             const frame = &self.frames.items[self.frames.items.len - 1];
@@ -7005,6 +7268,13 @@ const Machine = struct {
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
+                .register_hook => {
+                    const captures = self.p.functions[inst.b].captures;
+                    const saved = try self.arena.alloc(Slot, captures.len);
+                    for (self.p.captures[captures.start..captures.end()], saved) |index, *slot| slot.* = share(self.globals[index]);
+                    if (self.signal_hooks[inst.a]) |previous| for (previous.captures) |value| self.release(value);
+                    self.signal_hooks[inst.a] = .{ .target = inst.b, .span = inst.span, .captures = saved };
+                },
                 .cli_call => try self.cliCall(s, inst, self.p.slot_types[f.slots.start + inst.a]),
                 .cli_present => s[inst.a] = .{ .boolean = self.cli_values[inst.b] != .missing },
                 .cli_selected => s[inst.a] = .{ .boolean = self.cli_selected == inst.b },
@@ -7274,6 +7544,30 @@ const Machine = struct {
                         start = end;
                     }
                     self.store(&s[inst.a], .{ .list = list });
+                },
+                .int_float => s[inst.a] = .{ .float = @floatFromInt(s[inst.b].int) },
+                .float_pow => s[inst.a] = .{ .float = std.math.pow(f64, s[inst.b].float, s[inst.c].float) },
+                .float_ceil => {
+                    const rounded = @ceil(s[inst.b].float);
+                    const result = if (rounded >= -0x1p63 and rounded < 0x1p63) try self.successValue(.{ .int = @intFromFloat(rounded) })
+                        else try self.failureValue("Float value cannot be represented as Int", "float-conversion", inst.span);
+                    self.store(&s[inst.a], result);
+                },
+                .str_parse_float => {
+                    const text = s[inst.b].str.bytes;
+                    const trimmed = trimWhitespace(text);
+                    const cleaned = if (std.mem.indexOfScalar(u8, trimmed, '_') != null)
+                        try std.mem.replaceOwned(u8, self.heap, trimmed, "_", "") else trimmed;
+                    defer if (cleaned.ptr != trimmed.ptr) self.heap.free(cleaned);
+                    const value = parseDecimalFloat(cleaned);
+                    const result = if (value) |number| try self.successValue(.{ .float = number })
+                        else if (cleaned.len == 0) try self.failureValue("expected number", "parse-float", inst.span)
+                        else invalid: {
+                            const message = try std.fmt.allocPrint(self.heap, "invalid float `{s}`", .{text});
+                            defer self.heap.free(message);
+                            break :invalid try self.failureValue(message, "parse-float", inst.span);
+                        };
+                    self.store(&s[inst.a], result);
                 },
                 .float_atan2 => s[inst.a] = .{ .float = std.math.atan2(s[inst.b].float, s[inst.c].float) },
                 .int_bitset => {
@@ -7894,7 +8188,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -8006,7 +8300,7 @@ const Machine = struct {
                     }
                 },
                 .scope_leave => return .{ .scope = .{ .result = inst.d, .transfer = inst.c == ir.scope_transfer } },
-                .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = inst.a } else .{ .action = inst.a }),
+                .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = frame.pc - 1 } else .{ .action = frame.pc - 1 }),
                 .defer_end => return .{ .action_end = inst.span },
                 .env_enter => self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
                 .env_set => {
@@ -8021,6 +8315,7 @@ const Machine = struct {
                 },
                 .cwd_enter => self.enterCwd(s[inst.a], inst.span) catch |err| try self.captureScopeFailure(err, inst),
                 .tempdir_enter => self.enterTempdir(s, inst) catch |err| try self.captureScopeFailure(err, inst),
+                .context_register => try self.cleanups.append(self.heap, .{ .context = inst.span }),
                 .scope_entered => {
                     const failure = self.scope_failure;
                     self.scope_failure = null;
@@ -8895,10 +9190,16 @@ const Machine = struct {
                     for (args) |operand| plan.items.appendAssumeCapacity(if (operand == ir.none) @as(Slot, .none) else share(s[operand]));
                     self.store(&s[inst.a], .{ .command = plan });
                 },
-                .process_run => try self.runCommandPlan(s, inst),
+                .process_run => try self.commandPlan(s, inst, inst.b),
+                .spawn => try self.spawnChild(s, inst),
+                .process_call => try self.processCall(s, inst),
                 .process_exit_code => {
-                    if (s[inst.b] == .result_fail) return self.failedStatusMethod("exit_code", inst.span);
-                    switch (s[inst.b].process_status) {
+                    if (s[inst.b] == .result_fail) return self.failedStatusMethod(if (inst.c == 1) "shell_code" else "exit_code", inst.span);
+                    if (inst.c == 1) switch (s[inst.b].process_status) {
+                        .exited => |status| self.store(&s[inst.a], try self.successValue(.{ .int = status })),
+                        .signal => |signal| self.store(&s[inst.a], try self.successValue(.{ .int = 128 + @as(i64, signal) })),
+                        .exec => self.store(&s[inst.a], try self.failureValue("status was neither an exit nor a signal", "status-kind", inst.span)),
+                    } else switch (s[inst.b].process_status) {
                         .exited => |status| self.store(&s[inst.a], try self.successValue(.{ .int = status })),
                         .signal, .exec => self.store(&s[inst.a], try self.failureValue("status was not an exit", "status-kind", null)),
                     }
@@ -9331,6 +9632,7 @@ const Machine = struct {
             .poison => false,
             .sqlite_db => v == .database,
             .fs_root => v == .fs_root,
+            .process_handle => v == .process_handle,
             .fs_lock => v == .fs_lock,
             .command => v == .command,
             .process_status => v == .process_status,
@@ -9614,8 +9916,233 @@ const Machine = struct {
         return if (std.mem.eql(u8, self.cwd, self.process_cwd)) null else self.cwd;
     }
 
-    fn runCommandPlan(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
-        const values = s[inst.b].command.items.items;
+    fn slotType(self: *const Machine, slot: u32) ir.Type {
+        const frame = self.frames.items[self.frames.items.len - 1];
+        return self.p.slot_types[self.p.functions[frame.func].slots.start + slot];
+    }
+
+    fn spawnFailure(self: *Machine, err: process.SpawnError, target: []const u8, span: u32) Error!Slot {
+        return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.FileNotFound => self.failureValue(try std.fmt.allocPrint(self.arena, "executable not found: \"{s}\"", .{target}), "not-found", span),
+            error.AccessDenied, error.InvalidExe => self.failureValue("path is not an executable file", "not-executable", span),
+            else => self.failureValue(@errorName(err), "process-spawn", span),
+        };
+    }
+
+    fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        const items = self.operands(inst.b);
+        if (inst.c == 1) return self.commandPlan(s, inst, items[0]);
+        var argv: std.ArrayList([]const u8) = .empty;
+        defer argv.deinit(self.heap);
+        for (items) |slot| try argv.append(self.heap, s[slot].str.bytes);
+        try self.host.out.flush();
+        try self.host.err.flush();
+        return self.launchHandle(s, inst, .{
+            .argv = argv.items,
+            .argv0 = .resolved_executable,
+            .environ_map = self.activeEnv(),
+            .cwd = self.childCwd(),
+            .stdout = .inherit,
+            .stderr = .inherit,
+        }, "", null);
+    }
+
+    fn launchHandle(self: *Machine, s: []Slot, inst: ir.Inst, options: process.SpawnOptions, input: []const u8, timeout: ?u64) (Error || error{Failed})!void {
+        const io = self.host.io;
+        const clock = if (self.host.scripts) |scripts| scripts.clock else null;
+        const handle = try self.heap.create(ProcessHandle);
+        if (clock) |active| if (!active.beginWorkerLaunch()) {
+            self.heap.destroy(handle);
+            return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+        };
+        const child = process.Child.spawn(self.host.gpa, io, options) catch |err| {
+            if (clock) |active| active.finishWorkerLaunch(null);
+            self.heap.destroy(handle);
+            self.store(&s[inst.a], try self.spawnFailure(err, options.argv[0], inst.span));
+            return;
+        };
+        handle.* = .{
+            .pid = child.status.pid, .child = child, .clock = clock,
+            .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
+            .relay = .{ .io = io }, .deadline = timeoutDeadline(io, timeout),
+        };
+        handle.owner = self;
+        handle.hook_owned = self.hook_frame != null;
+        self.live_handles.append(&handle.node);
+        if (clock) |active| active.finishWorkerLaunch(&handle.group);
+        if (handle.child.?.takeStdin()) |stdin| {
+            defer stdin.close(io);
+            stdin.writeStreamingAll(io, input) catch |err| switch (err) {
+                error.BrokenPipe => {},
+                else => {
+                    self.release(.{ .process_handle = handle });
+                    return self.propagate("process-spawn", "could not write standard input", inst.span);
+                },
+            };
+        }
+        self.store(&s[inst.a], try self.successValue(.{ .process_handle = handle }));
+    }
+
+    /// Signals the handle's process group, waits `grace_ms` for the child to
+    /// exit, then kills the group and reaps the child.
+    fn stopHandle(self: *Machine, handle: *ProcessHandle, signal: u8, grace_ms: u64) void {
+        const io = self.host.io;
+        var child = handle.child orelse return;
+        handle.child = null;
+        handle.unlink();
+        defer if (handle.clock) |clock| clock.removeWorkerGroup(&handle.group);
+        if (child.tryWait() == null) {
+            if (handle.relay.signal == 0) {
+                _ = if (child.status.pgid != null) child.signalGroup(signal) else child.signal(signal);
+            }
+            const grace: std.Io.Timeout = .{ .deadline = timeoutDeadline(io, grace_ms).? };
+            const finished = child.waitChecking(io, grace, handle.relay.checkpoint()) catch null;
+            if (finished == null) _ = child.killGroup(io) catch null;
+        }
+        child.deinit(io);
+    }
+
+    fn signalArgument(self: *Machine, s: []const Slot, slot: u32, span: u32) Error!union(enum) { signal: host_process.Signal, failure: Slot } {
+        const parsed = host_process.parseSignal(s[slot].str.bytes) catch |err| return .{ .failure = try self.failureValue(host_process.signalMessage(err), "invalid-signal", span) };
+        return .{ .signal = parsed };
+    }
+
+    fn processFailure(self: *Machine, errno: std.posix.E, span: u32) Error!Slot {
+        const failure = switch (errno) {
+            .SRCH => try self.failureValue("process does not exist", "process-missing", span),
+            .PERM => try self.failureValue("permission denied", "permission-denied", span),
+            else => try self.failureValue(@tagName(errno), "process", span),
+        };
+        failure.result_fail.errno = @intFromEnum(errno);
+        return failure;
+    }
+
+    fn statusSlot(term: process.Term) Slot {
+        return .{ .process_status = switch (term) {
+            .exited => |code| .{ .exited = code },
+            .signal, .stopped => |signal| .{ .signal = signal },
+        } };
+    }
+
+    fn processCall(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        const io = self.host.io;
+        const args = self.operands(inst.b);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        switch (@as(ir.ProcessCall, @enumFromInt(inst.c))) {
+            .pid => self.store(&s[inst.a], .{ .int = s[args[0]].process_handle.pid }),
+            .cancel => {
+                const handle = s[args[0]].process_handle;
+                var next: usize = 1;
+                var signal: u8 = @intFromEnum(std.posix.SIG.TERM);
+                var grace_ms: u64 = cancel_grace_ms;
+                if (inst.d & ir.process_signal_given != 0) {
+                    switch (try self.signalArgument(s, args[next], inst.span)) {
+                        .signal => |parsed| signal = parsed.number,
+                        .failure => |failure| {
+                            self.store(&s[inst.a], failure);
+                            return;
+                        },
+                    }
+                    next += 1;
+                }
+                if (inst.d & ir.process_grace_given != 0) grace_ms = s[args[next]].duration;
+                self.stopHandle(handle, signal, grace_ms);
+                self.store(&s[inst.a], try self.successValue(.unit));
+            },
+            .kill, .kill_group => {
+                const pid = s[args[0]].int;
+                var signal: u8 = @intFromEnum(std.posix.SIG.TERM);
+                if (inst.d & ir.process_signal_given != 0) switch (try self.signalArgument(s, args[1], inst.span)) {
+                    .signal => |parsed| signal = parsed.number,
+                    .failure => |failure| {
+                        self.store(&s[inst.a], failure);
+                        return;
+                    },
+                };
+                if (pid <= 0 or pid > std.math.maxInt(std.posix.pid_t)) {
+                    self.store(&s[inst.a], try self.processFailure(.SRCH, inst.span));
+                    return;
+                }
+                const target: std.posix.pid_t = @intCast(pid);
+                const rc = std.c.kill(if (inst.c == @intFromEnum(ir.ProcessCall.kill_group)) -target else target, @enumFromInt(signal));
+                if (rc != 0) {
+                    self.store(&s[inst.a], try self.processFailure(std.c.errno(rc), inst.span));
+                    return;
+                }
+                self.store(&s[inst.a], try self.successValue(.unit));
+            },
+            .current_pid => self.store(&s[inst.a], try self.successValue(.{ .int = std.c.getpid() })),
+            .signal => switch (try self.signalArgument(s, args[0], inst.span)) {
+                .failure => |failure| self.store(&s[inst.a], failure),
+                .signal => |parsed| {
+                    const name = try self.ownStr(try self.heap.dupe(u8, parsed.name));
+                    defer self.release(name);
+                    const fields = view.desc(view.desc(self.slotType(inst.a)).result).record;
+                    self.store(&s[inst.a], try self.successValue(.{ .record = try self.newRecord(fields, &.{ name, .{ .int = parsed.number } }) }));
+                },
+            },
+            .wait_timeout => {
+                const handles = s[args[0]].list.items.items;
+                const fields = view.desc(view.desc(view.desc(self.slotType(inst.a)).result).optional).record;
+                const deadline = timeoutDeadline(io, s[args[1]].duration);
+                while (true) {
+                    for (handles, 0..) |value, index| {
+                        const handle = value.process_handle;
+                        var child = handle.child orelse {
+                            self.store(&s[inst.a], try self.failureValue("process handle is no longer live", "unknown", inst.span));
+                            return;
+                        };
+                        if (self.pendingHook() != null) return;
+                        if (!self.shutdown_handled) Relay.relay(&handle.relay, child.status);
+                        const term = child.tryWait() orelse {
+                            if (deadlineReached(io, handle.deadline)) child.status.sendGroupKill();
+                            continue;
+                        };
+                        if (handle.clock) |clock| clock.removeWorkerGroup(&handle.group);
+                        child.deinit(io);
+                        handle.child = null;
+                        handle.unlink();
+                        const record = try self.newRecord(fields, &.{ .{ .int = @intCast(index) }, .{ .int = handle.pid }, statusSlot(term) });
+                        self.store(&s[inst.a], try self.successValue(.{ .record = record }));
+                        return;
+                    }
+                    if (deadlineReached(io, deadline)) break;
+                    io.sleep(.fromMilliseconds(2), .awake) catch break;
+                }
+                self.store(&s[inst.a], try self.successValue(.none));
+            },
+            .list => {
+                var scratch = std.heap.ArenaAllocator.init(self.heap);
+                defer scratch.deinit();
+                const rows = host_process.list(scratch.allocator(), io) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.Unexpected => {
+                        self.store(&s[inst.a], try self.failureValue("the process table could not be read", "process", inst.span));
+                        return;
+                    },
+                };
+                const list_type = view.desc(self.slotType(inst.a)).result;
+                const fields = view.desc(view.desc(list_type).list).record;
+                const values = try self.newList(&.{}, rows.len);
+                errdefer self.release(.{ .list = values });
+                for (rows) |row| {
+                    const argv = try self.ownStr(try self.heap.dupe(u8, row.argv));
+                    defer self.release(argv);
+                    const argv0 = try self.ownStr(try self.heap.dupe(u8, row.argv0));
+                    defer self.release(argv0);
+                    const command = try self.ownStr(try self.heap.dupe(u8, row.command));
+                    defer self.release(command);
+                    const record = try self.newRecord(fields, &.{ argv, argv0, command, .{ .int = row.parent_pid }, .{ .int = row.pid }, .{ .int = row.uid } });
+                    values.items.appendAssumeCapacity(.{ .record = record });
+                }
+                self.store(&s[inst.a], try self.successValue(.{ .list = values }));
+            },
+        }
+    }
+
+    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32) (Error || error{Failed})!void {
+        const values = s[plan].command.items.items;
         const target = switch (values[0]) { .path => |p| p.bytes, .str => |v| v.bytes, else => unreachable };
         const words = values[1].list.items.items;
         if (words.len == 0) {
@@ -9674,6 +10201,7 @@ const Machine = struct {
         defer if (explicit_cwd) |path| path.deinit(self.heap);
         const cwd = if (explicit_cwd) |path| path.bytes else self.childCwd();
         const observation = observe: {
+            if (inst.op == .spawn) break :observe null;
             const host = self.host.scripts orelse break :observe null;
             if (host.records == null or argv.items.len < 2) break :observe null;
             var scratch = std.heap.ArenaAllocator.init(self.heap);
@@ -9683,18 +10211,24 @@ const Machine = struct {
             break :observe try self.runObservation(&environment, inst.span);
         };
         defer if (observation) |file| file.close(self.host.io);
-        const clock = if (self.host.scripts) |host| host.clock else null;
-        if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
-        var child = process.Child.spawn(self.host.gpa, self.host.io, .{
+        const options: process.SpawnOptions = .{
             .argv = argv.items,
+            .process_group = if (values[15] == .boolean and values[15].boolean) .inherited else .new,
             .cwd = cwd,
             .environ_map = &environment,
             .inherited_file = observation,
             .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else .inherit,
             .stdout = if (output) |file| .{ .file = file } else .inherit,
             .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else .inherit,
-        }) catch |err| {
-            if (clock) |active| active.cancelChildLaunch();
+        };
+        if (inst.op == .spawn) {
+            return self.launchHandle(s, inst, options, if (values[4] == .bytes) values[4].bytes.bytes else "", if (values[9] == .duration) values[9].duration else null);
+        }
+        const clock = if (self.host.scripts) |host| host.clock else null;
+        const inherited = options.process_group == .inherited;
+        if (clock) |active| if (!(if (inherited) active.beginWorkerLaunch() else active.beginChildLaunch())) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+        var child = process.Child.spawn(self.host.gpa, self.host.io, options) catch |err| {
+            if (clock) |active| if (inherited) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
             if (err == error.OutOfMemory) return error.OutOfMemory;
             switch (err) {
                 error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec })),
@@ -9702,10 +10236,11 @@ const Machine = struct {
             }
             return;
         };
-        if (clock) |active| active.publishChild(child.status.pid);
+        var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = false, .next = null };
+        if (clock) |active| if (inherited) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
         defer {
             child.deinit(self.host.io);
-            if (clock) |active| active.finishChild();
+            if (clock) |active| if (inherited) active.removeWorkerGroup(&tracked) else active.finishChild();
         }
         const limit: std.Io.Timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
         const scope = self.nearestWithin();
@@ -10105,17 +10640,19 @@ const Machine = struct {
             supervisor.finishWorkerLaunch(&worker_group);
         }
         if (launch_clock) |active| active.publishChild(child.status.pid);
+        var transferred = false;
         defer {
             restoreForeground(foreground);
             if (worker_clock) |supervisor| supervisor.removeWorkerGroup(&worker_group);
-            child.deinit(io);
+            if (!transferred) child.deinit(io);
             if (launch_clock) |active| active.finishChild();
         }
         const test_deadline: std.Io.Timeout = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
         const prior = earlierDeadline(io, own, test_deadline);
         const deadline = earlierDeadline(io, if (scope) |active| active.when else null, prior);
         const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
-        var relay: Relay = .{ .io = io };
+        const can_dispatch = !self.shutdown_handled and (self.signal_hooks[0] != null or self.signal_hooks[1] != null);
+        var relay: Relay = .{ .io = io, .hook_owner = if (capturing) null else self };
         var captured: ?process.Output = null;
         defer if (captured) |*output| output.deinit(self.heap);
         const term: process.Term = if (capturing) term: {
@@ -10138,8 +10675,22 @@ const Machine = struct {
             }
             break :term output.term;
         } else while (true) {
-            const wait_deadline = if (self.parallel_worker != null) earlierDeadline(io, timeoutDeadline(io, 10), deadline) else deadline;
+            const wait_deadline = if (self.parallel_worker != null or can_dispatch) earlierDeadline(io, timeoutDeadline(io, 10), deadline) else deadline;
             if (child.waitChecking(io, wait_deadline, relay.checkpoint()) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) |term| break term;
+            if (can_dispatch) {
+                if (self.pendingHook() != null) {
+                    if (launch_clock) |active| if (!active.beginWorkerLaunch()) return self.failTestDeadline(active);
+                    self.interrupted_command = .{ .pid = child.status.pid, .child = child, .clock = launch_clock,
+                        .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
+                        .relay = .{ .io = io }, .deadline = null, .owner = self };
+                    const saved = &self.interrupted_command.?;
+                    self.live_handles.append(&saved.node);
+                    if (launch_clock) |active| active.finishWorkerLaunch(&saved.group);
+                    transferred = true;
+                    return;
+                }
+                if (deadline == .none or !deadlineReached(io, deadline.deadline)) continue;
+            }
             if (self.parallel_worker) |worker| {
                 if (worker.stage.stop.canceled.load(.acquire)) {
                     _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
@@ -10617,7 +11168,8 @@ const Machine = struct {
         };
     }
 
-    fn commandCanceled(self: *Machine, signal: u8, span: u32) (Error || error{Failed}) {
+    fn commandCanceled(self: *Machine, signal: u8, span: u32) (Error || error{Failed})!void {
+        if (self.pendingHook() != null) return;
         self.shutdown_handled = true;
         return self.fail(.{ .process = .{ .kind = "canceled", .message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{signal}), .span = span } });
     }
@@ -10996,13 +11548,15 @@ const Machine = struct {
                 const last_frame = self.frames.items.len - 1;
                 const call_site = self.resultFailureCallSpan();
                 const plain_text = e.typed_string and e.annotations == null;
-                if (!plain_text and (call_site != null or crossed)) {
-                    const header_span = e.payload_span orelse call_site orelse e.origin.?;
+                const hook_span = if (self.hook_frame) |depth| self.frames.items[depth - 1].call_span else null;
+                const report_site = call_site orelse hook_span;
+                if (!plain_text and (report_site != null or crossed)) {
+                    const header_span = e.payload_span orelse report_site orelse e.origin.?;
                     try w.print("err[runtime.error]: {s}\n", .{message});
                     try diag.excerpt(w, source, self.p.spans[header_span], "");
                 }
                 if (plain_text) {
-                    if (call_site) |at| {
+                    if (report_site) |at| {
                         const typed_message = if (e.typed_null) "stream stage failed with Null" else stream_stage_message;
                         try w.print("err[runtime.error]: {s}\n", .{typed_message});
                         try diag.excerpt(w, source, self.p.spans[at], "");
@@ -11032,6 +11586,7 @@ const Machine = struct {
                 try w.writeByte('\n');
                 var listed: usize = 0;
                 for (self.frames.items[1..], 1..) |call, index| {
+                    if (index + 1 == self.hook_frame) continue;
                     const called = self.p.functions[call.func];
                     const stream = if (index == last_frame) call.stream else null;
                     if (called.kind != .proc and stream == null) continue;
@@ -11179,6 +11734,15 @@ fn floatText(arena: std.mem.Allocator, value: f64) std.mem.Allocator.Error![]u8 
     return std.fmt.allocPrint(arena, "{d}", .{value});
 }
 
+fn parseDecimalFloat(text: []const u8) ?f64 {
+    if (text.len == 0) return null;
+    const body = if (text[0] == '+' or text[0] == '-') text[1..] else text;
+    if (std.ascii.eqlIgnoreCase(body, "infinity") or std.ascii.eqlIgnoreCase(body, "inf")) return if (text[0] == '-') -std.math.inf(f64) else std.math.inf(f64);
+    if (std.ascii.eqlIgnoreCase(body, "nan")) return std.math.nan(f64);
+    for (body) |ch| if (!std.ascii.isDigit(ch) and std.mem.indexOfScalar(u8, ".eE+-", ch) == null) return null;
+    return std.fmt.parseFloat(f64, text) catch null;
+}
+
 fn specialFloat(value: f64) ?[]const u8 {
     if (std.math.isNan(value)) return "NaN";
     if (std.math.isInf(value)) return if (value < 0) "-Infinity" else "Infinity";
@@ -11223,7 +11787,7 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
 fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!void {
     if (depth == debug_depth_limit) return w.writeAll(slotTypeName(v));
     switch (v) {
-        .typed_error, .database, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream => try w.writeAll(slotTypeName(v)),
+        .typed_error, .database, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .set => try w.writeAll("Set"),
@@ -11452,6 +12016,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),
         .database => |db| db == b.database,
         .fs_root => |root| root == b.fs_root,
+        .process_handle => |handle| handle == b.process_handle,
         .fs_lock => |lock| lock.owner == b.fs_lock.owner and lock.id == b.fs_lock.id,
         .module_handle => |handle| handle == b.module_handle,
         .module_callable => |callable| callable.child == b.module_callable.child and callable.export_index == b.module_callable.export_index,

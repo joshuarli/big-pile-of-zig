@@ -41,6 +41,8 @@ pub const Call = enum(u32) {
     bytes_squeeze,
     io_stdin_read,
     env_entries,
+    process_which,
+    system_uname,
     applet_current_exe,
     unix_exec_env,
 
@@ -59,6 +61,7 @@ pub const Arg = enum {
     command,
     exec_environment,
     optional_str,
+    process_word,
     fs_root,
     fs_lock,
     text_or_bytes,
@@ -73,13 +76,14 @@ pub const Arg = enum {
             .command => .command,
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes => null,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word => null,
         };
     }
 
     pub fn matches(arg: Arg, view: anytype, ty: types.Type) bool {
         const desc = view.desc(ty);
         return switch (arg) {
+            .process_word => view.isArgvWord(ty),
             .str_list => view.isList(ty) and view.item(ty) == .str,
             .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
             .optional_str => ty == .null or view.present(ty) == .str,
@@ -97,7 +101,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, bool, path, bytes, str, fs_root, fs_lock, stat, metadata, fd_status, env_entries };
+pub const Output = enum { unit, int, bool, path, bytes, str, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -242,6 +246,8 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "max_bytes", .arg = .int },
     } },
     .env_entries = .{ .owner = .module, .module = "env", .name = "entries", .output = .env_entries, .effects = &.{.env}, .params = &.{} },
+    .process_which = .{ .owner = .module, .module = "process", .name = "which", .output = .path, .effects = process, .params = &.{.{ .name = "name", .arg = .process_word }} },
+    .system_uname = .{ .owner = .module, .module = "system", .name = "uname", .output = .uname, .effects = &.{.env}, .params = &.{} },
     .applet_current_exe = .{ .owner = .module, .module = "applet", .name = "current_exe", .output = .path, .effects = process, .params = &.{} },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
@@ -283,6 +289,14 @@ const Wrap = enum { plain, optional, list };
 const ShapeField = struct { name: []const u8, item: types.Type, wrap: Wrap = .plain };
 
 /// `FsStat`, with its fields in record order.
+pub const uname_fields = [_]ShapeField{
+    .{ .name = "machine", .item = .str },
+    .{ .name = "nodename", .item = .str },
+    .{ .name = "release", .item = .str },
+    .{ .name = "sysname", .item = .str },
+    .{ .name = "version", .item = .str },
+};
+
 pub const stat_fields = [_]ShapeField{
     .{ .name = "atime_ns", .item = .int },
     .{ .name = "birth_ns", .item = .int, .wrap = .optional },
@@ -344,6 +358,7 @@ fn matchesShape(fields: []const ShapeField, view: types.RuntimeView, ty: types.T
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
         inline .unit, .int, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
+        .uname => shapeType(&uname_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
@@ -354,6 +369,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
         inline .unit, .int, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        .uname => matchesShape(&uname_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),

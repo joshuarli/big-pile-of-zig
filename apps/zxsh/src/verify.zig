@@ -62,6 +62,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
             if (try checkInst(gpa, p, f, inst, typed_errors, module_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
         }
         if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
+        if (deferTemporaryUse(p, f)) |at| return fail(index, at, "defer temporary used outside its action");
         if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
     }
     for (p.functions, 0..) |f, i| {
@@ -169,14 +170,18 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 .fs_lock, .fs_unlock, .bytes_squeeze => {},
                 else => return false,
             },
+            .process_call => switch (std.enums.fromInt(ir.ProcessCall, inst.c) orelse return false) {
+                .kill, .current_pid => {},
+                else => return false,
+            },
             .resource_enter, .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
             .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback,
-            .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
+            .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_mkdir, .path_is_dir,
             .path_write_atomic, .glob_literal,
             .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .main_arity,
-            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture, .run_stream, .tempdir_enter => return false,
+            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture, .run_stream, .tempdir_enter, .spawn => return false,
             else => {},
         };
     }
@@ -259,6 +264,22 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
             if (reg.op == .defer_register and reg.b == i) break true;
         } else false;
         if (!found) return @intCast(i);
+    }
+    return null;
+}
+
+fn deferTemporaryUse(p: ir.Program, f: ir.Function) ?u32 {
+    const code = p.code[f.code.start..f.code.end()];
+    for (code) |reg| {
+        if (reg.op != .defer_register or reg.d == ir.none) continue;
+        const end = code[reg.b].a;
+        if (reg.d == end) continue;
+        for (code, 0..) |inst, pc| {
+            if (pc >= reg.a and pc <= reg.b) continue;
+            if (writes(inst)) |slot| if (slot >= reg.d and slot < end) return @intCast(pc);
+            var buffer: [ir.process_command_operands]u32 = undefined;
+            for (reads(p, inst, &buffer)) |slot| if (slot >= reg.d and slot < end) return @intCast(pc);
+        }
     }
     return null;
 }
@@ -739,6 +760,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
     }
     switch (inst.op) {
         .match_no_arm => {},
+        .register_hook => {
+            if (f.kind != .entry or inst.span == ir.none or inst.a > @intFromEnum(ir.HookSignal.terminate) or inst.b == 0 or inst.b >= p.functions.len) return "bad signal hook";
+            const hook = p.functions[inst.b];
+            if (hook.kind != .proc or hook.params != 0 or hook.worker_slots != null) return "bad signal hook body";
+        },
         .scope_enter, .scope_leave, .defer_end => {
             if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span";
             if (inst.op == .scope_enter and inst.d != ir.none and !s.is(inst.d, .str)) return "bad context label";
@@ -748,8 +774,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 if (inst.d != ir.none and (inst.c != 0 or s.table().desc(s.typeOf(inst.d) orelse return "bad scope result") != .result)) return "bad scope result";
             }
         },
-        .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end or inst.c > ir.defer_on_error) return "bad defer range",
+        .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end or inst.c > ir.defer_on_error) return "bad defer range" else {
+            const end = p.code[f.code.start + inst.b].a;
+            if (inst.d != ir.none and (inst.d < f.params or inst.d > end or end > f.slots.len)) return "bad defer temporary range";
+        },
         .recovery_begin => {
+            if (inst.span != ir.none and (p.spans.len < 2 or inst.span > p.spans.len - 2)) return "bad recovery span";
             const result = s.typeOf(inst.a) orelse return "bad recovery result";
             const desc = s.table().desc(result);
             const typed_recovery = desc == .typed_result and
@@ -787,6 +817,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             }
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad temporary directory scope span";
         },
+        .context_register => if (pure or inst.span == ir.none) return "bad context boundary",
         .scope_entered => {
             const t = s.typeOf(inst.a) orelse return "bad scope entry result";
             if (pure or s.table().desc(t) != .result) return "bad scope entry result";
@@ -871,7 +902,14 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             const args = operands(p, inst.c) orelse return "bad string replacement operands";
             if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or args.len != 2 or !s.is(args[0], .str) or !s.is(args[1], .str)) return "bad string replacement";
         },
-        .float_atan2 => if (!s.is(inst.a, .float) or !s.is(inst.b, .float) or !s.is(inst.c, .float)) return "bad atan2 operands",
+        .int_float => if (!s.is(inst.a, .float) or !s.is(inst.b, .int)) return "bad int to float",
+        .float_ceil, .str_parse_float => {
+            const target = s.table().desc(s.typeOf(inst.a) orelse return "bad numeric conversion output");
+            const from: ir.Type = if (inst.op == .float_ceil) .float else .str;
+            const to: ir.Type = if (inst.op == .float_ceil) .int else .float;
+            if (target != .result or target.result != to or !s.is(inst.b, from) or inst.span == ir.none) return "bad numeric conversion";
+        },
+        .float_atan2, .float_pow => if (!s.is(inst.a, .float) or !s.is(inst.b, .float) or !s.is(inst.c, .float)) return if (inst.op == .float_atan2) "bad atan2 operands" else "bad pow operands",
         .int_bitset => {
             if (!s.is(inst.a, .int) or !s.is(inst.b, .int) or !s.is(inst.c, .int) or std.enums.fromInt(ir.IntBitset, inst.d) == null or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad bitset operands";
         },
@@ -1894,11 +1932,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (!s.is(inst.a, .command) or args.len != ir.process_command_operands or inst.span == ir.none) return "bad process plan";
             if (!(s.is(args[0], .path) or s.is(args[0], .str))) return "bad process plan arguments";
             if (args[4] != ir.none and !s.is(args[4], .bytes) and !s.is(args[4], .path)) return "bad process plan arguments";
-            const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration } };
+            const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 15, .bool } };
             for (optional) |entry| if (args[entry[0]] != ir.none and !s.is(args[entry[0]], entry[1])) return "bad process plan arguments";
+            for (args[10..15]) |option| if (option != ir.none) return "bad process plan option";
             const argv = s.typeOf(args[1]) orelse return "bad process argv";
-            const list = s.table().desc(argv);
-            if (list != .list or !s.table().isArgvWordList(argv)) return "bad process arguments";
+            if (!s.table().isArgvWordList(argv)) return "bad process arguments";
             if (args[3] != ir.none) {
                 const env = s.typeOf(args[3]) orelse return "bad process environment";
                 const record = s.table().desc(env);
@@ -1911,11 +1949,48 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 };
             }
         },
+        .spawn => {
+            if (pure) return "a pure function spawns a child";
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad spawn result");
+            if (result != .result or result.result != .process_handle or inst.span == ir.none or inst.c > 1) return "bad spawn";
+            const args = operands(p, inst.b) orelse return "spawn operands out of bounds";
+            if (inst.c == 1) {
+                if (args.len != 1 or !s.is(args[0], .command)) return "bad spawn plan";
+            } else {
+                if (args.len == 0) return "spawn has no argv";
+                for (args) |arg| if (!s.is(arg, .str)) return "spawn argument is not Str";
+            }
+        },
+        .process_call => {
+            if (pure) return "a pure function calls a process operation";
+            const args = operands(p, inst.b) orelse return "process operands out of bounds";
+            if (inst.c > @intFromEnum(ir.ProcessCall.list)) return "bad process call";
+            const call: ir.ProcessCall = @enumFromInt(inst.c);
+            if (call == .pid) {
+                if (args.len != 1 or !s.is(args[0], .process_handle) or !s.is(inst.a, .int)) return "bad process handle pid";
+                return null;
+            }
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad process call result");
+            if (result != .result or inst.span == ir.none) return "bad process call result";
+            const signal_given = inst.d != ir.none and inst.d & ir.process_signal_given != 0;
+            const grace_given = inst.d != ir.none and inst.d & ir.process_grace_given != 0;
+            const valid = switch (call) {
+                .pid => unreachable,
+                .cancel => args.len == 1 + @as(usize, @intFromBool(signal_given)) + @intFromBool(grace_given) and s.is(args[0], .process_handle) and
+                    (!signal_given or s.is(args[1], .str)) and (!grace_given or s.is(args[args.len - 1], .duration)) and result.result == .unit,
+                .kill, .kill_group => args.len == 1 + @as(usize, @intFromBool(signal_given)) and s.is(args[0], .int) and (!signal_given or s.is(args[1], .str)) and result.result == .unit,
+                .current_pid => args.len == 0 and result.result == .int,
+                .signal => args.len == 1 and s.is(args[0], .str) and s.table().desc(result.result) == .record,
+                .wait_timeout => args.len == 2 and s.is(args[1], .duration) and s.table().desc(result.result) == .optional,
+                .list => args.len == 0 and s.table().isList(result.result),
+            };
+            if (!valid) return "bad process call operands";
+        },
         .process_run, .process_exit_code => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad process result");
             const item: ir.Type = if (inst.op == .process_run) .process_status else .int;
             const input: ir.Type = if (inst.op == .process_run) .command else .process_status;
-            if ((inst.op == .process_run and pure) or !s.is(inst.b, input) or result != .result or result.result != item or inst.span == ir.none) return "bad process operation";
+            if ((inst.op == .process_run and pure) or !s.is(inst.b, input) or result != .result or result.result != item or inst.span == ir.none or (inst.op == .process_exit_code and inst.c > 1)) return "bad process operation";
         },
         .list_new => {
             if (!s.list(inst.a)) return "list_new into a non-list slot";
@@ -2207,11 +2282,12 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 
 /// Slots an instruction reads. `buffer` holds fixed operands; variable
 /// operand lists come from the extra pool.
-fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
+fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32) []const u32 {
     return switch (inst.op) {
         .glob_literal => &.{},
         .path_resolve => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
+        .register_hook => &.{},
         .scope_enter => blk: {
             if (inst.b == 0 and inst.d == ir.none) break :blk &.{};
             buffer[0] = if (inst.b != 0) inst.a else inst.d;
@@ -2266,7 +2342,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .scope_entered => &.{},
+        .context_register, .scope_entered => &.{},
         .sqlite_open => blk: {
             if (inst.b == ir.none) break :blk &.{};
             buffer[0] = inst.b;
@@ -2289,7 +2365,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
             }
             break :blk buffer[0..count];
         },
-        .float_atan2, .int_bitset, .str_fields, .str_wrap => blk: {
+        .float_pow, .float_atan2, .int_bitset, .str_fields, .str_wrap => blk: {
             buffer[0] = inst.b;
             if (inst.c == ir.none) break :blk buffer[0..1];
             buffer[1] = inst.c;
@@ -2353,7 +2429,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .enum_field, .enum_is, .map_collect, .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_run, .process_exit_code, .time_millis, .set_from_list, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_pad, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_exists, .path_is_dir, .path_mkdir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .field_get_result, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
+        .enum_field, .enum_is, .map_collect, .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_run, .process_exit_code, .time_millis, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_pad, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_exists, .path_is_dir, .path_mkdir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .field_get_result, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -2496,6 +2572,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
         .print => operands(p, inst.b).?,
         .run => operands(p, inst.a).?,
         .run_capture, .run_stream => operands(p, inst.b).?,
+        .spawn, .process_call => operands(p, inst.b).?,
         .status_test => blk: {
             buffer[0] = inst.b;
             if (inst.d == ir.none) break :blk buffer[0..1];
@@ -2522,14 +2599,14 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .const_proc_handle, .proc_call, .glob_literal => inst.a,
-        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test => inst.a,
+        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test, .spawn, .process_call => inst.a,
         .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_lock_field, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .host_call, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .time_millis, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
         .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_strip_prefix, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant => inst.a,
         .require_uint_record, .list_set, .map_set, .map_merge, .map_push, .map_remove, .field_set, .list_get_result, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .empty_stream => inst.a,
-        .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .regex_captures, .str_replace, .str_split, .str_fields, .str_wrap, .str_transform, .float_atan2, .float_format_number, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_pad, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .field_get_result, .is_type, .contains, .test_script => inst.a,
+        .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .regex_captures, .str_replace, .str_split, .str_fields, .str_wrap, .str_transform, .float_pow, .float_atan2, .float_format_number, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_pad, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .field_get_result, .is_type, .contains, .test_script => inst.a,
         .call, .closed_call => if (inst.a == ir.none) null else inst.a,
         .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable => inst.a,
         else => null,
@@ -2570,7 +2647,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
         const inst = code[at];
         current.unsetAll();
         current.setUnion(states[at]);
-        var buffer: [10]u32 = undefined;
+        var buffer: [ir.process_command_operands]u32 = undefined;
         for (reads(p, inst, &buffer)) |slot| {
             if (inst.op == .stream_open and slot == ir.none) continue;
             if (!current.isSet(slot)) return at;

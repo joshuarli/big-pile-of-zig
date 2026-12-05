@@ -32,6 +32,7 @@ pub const Type = enum(u32) {
     pure_handle,
     proc_handle,
     env_path_list,
+    process_handle,
     _,
 
     pub const builtin_count = @typeInfo(Type).@"enum".field_names.len;
@@ -124,12 +125,14 @@ pub const TypedResult = struct { item: Type, failure: Type };
 pub const NominalRecord = struct { module: u32, name: []const u8, base: Type };
 pub const ModuleMethod = struct { contract: u32, index: u32 };
 pub const ErrorFacet = enum {
+    not_found,
     missing_export,
     mismatched_export,
     unexpected_export,
     timeout,
 
     pub fn fromName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "NotFound")) return .not_found;
         if (std.mem.eql(u8, name, "Timeout")) return .timeout;
         if (std.mem.eql(u8, name, "MissingExport")) return .missing_export;
         if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
@@ -663,7 +666,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         if (variant.name.len == 0) return "an unnamed error variant";
                         for (family.variants[0..vi]) |previous| if (std.mem.eql(u8, previous.name, variant.name)) return "a repeated error variant";
                         for (variant.fields, 0..) |entry, fi| {
-                            if (!earlier(entry.ty, i) or !entry.ty.isScalar()) return "an error field of an invalid type";
+                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty == .process_handle)) return "an error field of an invalid type";
                             for (variant.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
                         }
                     }
@@ -880,8 +883,10 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isArgvWordList(self: Self, t: Type) bool {
-        if (!self.isList(t)) return false;
-        const ty = self.item(t);
+        return self.isList(t) and self.isArgvWord(self.item(t));
+    }
+
+    pub fn isArgvWord(self: Self, ty: Type) bool {
         if (!self.isUnion(ty)) return std.mem.indexOfScalar(Type, &argv_word_types, ty) != null;
         const members = self.desc(ty).@"union";
         if (members.len != argv_word_types.len) return false;
@@ -1195,7 +1200,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const scalar: ?[]const u8 = switch (ty) {
                         .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
-                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .command => "Command", .process_status => "Status", .float => "Float",
+                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .command => "Command", .process_status => "Status", .process_handle => "ProcessHandle", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
                         .any => "Any", .erased_record => "Record", .pure_handle => "Pure", .proc_handle => "Proc", .env_path_list => "EnvPathList", _ => null,
                     };

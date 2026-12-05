@@ -190,6 +190,15 @@ test "spawn under descriptor exhaustion reports the descriptor quota and leaks n
     }
 }
 
+test "cancelling a child in an inherited process group signals only its pid" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{ .argv = &.{ "/bin/sleep", "2" }, .process_group = .inherited });
+    defer child.deinit(io);
+    const term = (try child.cancelGroup(io, .fromMilliseconds(100))).?;
+    try testing.expect(term == .signal);
+    try testing.expectEqual(@intFromEnum(std.posix.SIG.TERM), term.signal);
+}
+
 test "exit status 255 and an unexpired deadline are reported as such" {
     const io = testing.io;
     var child = try process.Child.spawn(testing.allocator, io, .{ .argv = &.{ "/bin/sh", "-c", "printf done; exit 255" } });
