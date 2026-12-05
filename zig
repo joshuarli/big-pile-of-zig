@@ -47,16 +47,10 @@ for tool in mkdir mktemp mv rm sleep tar awk find sort; do
     command -v "$tool" >/dev/null 2>&1 || die "missing required tool: $tool"
 done
 
-if command -v sha256sum >/dev/null 2>&1; then
-    sha256_tool=sha256sum
-elif command -v shasum >/dev/null 2>&1; then
-    sha256_tool=shasum
-else
-    die "need shasum -a 256 or sha256sum to verify the toolchain"
-fi
+command -v sha256sum >/dev/null 2>&1 || die "need sha256sum to verify the toolchain"
 
 sha256_file() {
-    if [ "$sha256_tool" = sha256sum ]; then sha256sum "$@"; else shasum -a 256 "$@"; fi
+    sha256sum "$@"
 }
 
 has_payload() {
@@ -69,11 +63,7 @@ verify_payload() {
         cd "$1" || exit 1
         special=$(find . ! -type f ! -type d -print) || exit 1
         [ -z "$special" ] || exit 1
-        if [ "$sha256_tool" = sha256sum ]; then
-            find . -type f ! -path './.zig-toolchain' -exec sha256sum {} + > "$payload_checks/files" || exit 1
-        else
-            find . -type f ! -path './.zig-toolchain' -exec shasum -a 256 {} + > "$payload_checks/files" || exit 1
-        fi
+        find . -type f ! -path './.zig-toolchain' -exec sha256sum {} + > "$payload_checks/files" || exit 1
     ) || return 1
     LC_ALL=C sort "$payload_checks/files" > "$payload_checks/sorted" || return 1
     sums=$(sha256_file "$payload_checks/sorted") || return 1

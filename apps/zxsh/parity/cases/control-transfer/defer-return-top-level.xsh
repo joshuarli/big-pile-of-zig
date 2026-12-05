@@ -1,0 +1,2 @@
+defer { return }
+print "after"

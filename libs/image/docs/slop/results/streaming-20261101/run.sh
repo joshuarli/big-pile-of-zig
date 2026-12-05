@@ -10,7 +10,7 @@ ms=${MS:-20}
 zig build-exe -OReleaseFast -femit-bin=zig-out/bin/streaming-ab --dep image -Mroot="$here/ab.zig" -Mimage=src/root.zig
 mapfile -t files < <(ls -v bench/corpus-gen/qoi/*.qoi)
 zig-out/bin/streaming-ab verify "${files[@]}"
-core=$(($(nproc) - 1))
+core=$(($(getconf _NPROCESSORS_ONLN) - 1))
 (cd "$here" && taskset -c "$core" ../../../../zig-out/bin/streaming-ab bench "$rounds" "$ms" "${files[@]/#/../../../../}")
 lscpu | grep -E 'Model name|^CPU\(s\)|MHz' > "$here/cpu.txt"
 (cd "$here" && benchstat pull_fixed=ab-pull_fixed.txt pull_4k=ab-pull_4k.txt push_whole=ab-push_whole.txt push_4k=ab-push_4k.txt > benchstat.txt)

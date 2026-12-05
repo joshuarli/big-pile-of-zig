@@ -16,7 +16,7 @@ for a in "$@"; do
     local opt=$1 label=$2; shift 2
     (cd "$work" && zig build -Doptimize="$opt" -p "out" "$@")
     printf '%-8s %-12s %-26s %10d %10d\n' "$name" "$opt" "$label" \
-      "$(stat -c %s "$work/out/bin/consumer")" "$(stat -c %s "$work/out/lib/libconsumer.so")"
+      "$(wc -c < "$work/out/bin/consumer" | tr -d ' ')" "$(wc -c < "$work/out/lib/libconsumer.so" | tr -d ' ')"
     rm -rf "$work/out"
   }
   for opt in ReleaseFast ReleaseSmall ReleaseSafe Debug; do run "$opt" baseline -Dcpu=baseline; done

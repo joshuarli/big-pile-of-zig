@@ -8,7 +8,26 @@ const zxsh = @import("zxsh.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
+fn recordShutdown(signal: std.posix.SIG) callconv(.c) void {
+    const errno = std.c._errno();
+    const saved_errno = errno.*;
+    defer errno.* = saved_errno;
+    zxsh.eval.shutdown.record(@intCast(@intFromEnum(signal)));
+}
+
+/// XSH SPEC 12.1: inherited ignored `SIGINT` and `SIGTERM` stay ignored.
+fn installShutdownHandlers() void {
+    zxsh.eval.shutdown.clear();
+    const action: std.posix.Sigaction = .{ .handler = .{ .handler = recordShutdown }, .mask = std.posix.sigemptyset(), .flags = std.posix.SA.RESTART };
+    for ([_]std.posix.SIG{ .INT, .TERM }) |signal| {
+        var previous: std.posix.Sigaction = undefined;
+        std.posix.sigaction(signal, &action, &previous);
+        if (previous.handler.handler == std.posix.SIG.IGN) std.posix.sigaction(signal, &previous, null);
+    }
+}
+
 pub fn main(init: std.process.Init) !u8 {
+    installShutdownHandlers();
     const stdin_closed = try descriptorClosed(0);
     if (stdin_closed and std.c.open("/dev/null", .{ .ACCMODE = .RDONLY }) != 0) return error.Unexpected;
     const stdout_absent = try descriptorClosed(1);

@@ -258,7 +258,7 @@ assert_linked_under "OpenSSL libssl benchmark ssl" "${linked_libssl_ssl}" "${TLS
     echo
     echo "[sysctl]"
     sysctl -n machdep.cpu.brand_string 2>/dev/null || true
-    sysctl -n hw.ncpu 2>/dev/null || true
+    getconf _NPROCESSORS_ONLN 2>/dev/null || true
   fi
   echo
   printf 'args='

@@ -167,11 +167,7 @@ extract_pin() {
 }
 
 sha256_file() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum "$1" | cut -d' ' -f1
-    else
-        shasum -a 256 "$1" | cut -d' ' -f1
-    fi
+    sha256sum "$1" | cut -d' ' -f1
 }
 
 # ---------------------------------------------------------------------------
@@ -301,12 +297,9 @@ parse_args() {
 
 require_tools() {
     local tool
-    for tool in git nix hostname jq; do
+    for tool in git nix hostname jq sha256sum; do
         command -v "$tool" >/dev/null 2>&1 || die "required tool missing: $tool"
     done
-    if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
-        die "required tool missing: sha256sum or shasum"
-    fi
 }
 
 # Validate the requested consumers and fill the global `selected` array.

@@ -17,7 +17,7 @@ names=() bins=()
 for a in "$@"; do names+=("${a%%=*}"); bins+=("${a#*=}"); done
 mkdir -p "$out"
 export BENCHTIME_MS="${BENCHTIME_MS:-50}"
-core=$(( $(nproc) - 1 ))
+core=$(( $(getconf _NPROCESSORS_ONLN) - 1 ))
 declare -A arg_of has iters to from
 while IFS=$'\t' read -r arg row _; do arg_of[$row]=$arg; done < <(grep -v '^#' bench/ops.tsv)
 for i in "${!names[@]}"; do

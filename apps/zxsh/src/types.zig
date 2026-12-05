@@ -86,6 +86,25 @@ pub const ErrorFamily = struct {
 
 pub const ErrorVariant = struct { name: []const u8, fields: []const Field, facets: []const []const u8 = &.{}, implicit_message: bool = false };
 
+const process_error_variants = [_]struct { name: []const u8, facets: []const []const u8 }{
+    .{ .name = "NotFound", .facets = &.{"NotFound"} },
+    .{ .name = "PermissionDenied", .facets = &.{"PermissionDenied"} },
+    .{ .name = "NonzeroExit", .facets = &.{"NonzeroExit"} },
+    .{ .name = "UnexpectedExit", .facets = &.{"ProcessFailure"} },
+    .{ .name = "Signal", .facets = &.{"Signal"} },
+    .{ .name = "Timeout", .facets = &.{"Timeout"} },
+    .{ .name = "Canceled", .facets = &.{"Canceled"} },
+    .{ .name = "CaptureLimit", .facets = &.{"CaptureLimit"} },
+    .{ .name = "InvalidUtf8", .facets = &.{"InvalidData"} },
+    .{ .name = "PipelineFailure", .facets = &.{"ProcessFailure"} },
+    .{ .name = "ExecFailure", .facets = &.{"ProcessFailure"} },
+    .{ .name = "Spawn", .facets = &.{"ProcessFailure"} },
+    .{ .name = "Io", .facets = &.{"HostIo"} },
+    .{ .name = "Redirection", .facets = &.{"HostIo"} },
+    .{ .name = "InvalidTarget", .facets = &.{"InvalidData"} },
+    .{ .name = "Unknown", .facets = &.{} },
+};
+
 pub fn isAssertionErrorFamily(family: ErrorFamily) bool {
     if (family.module != null or !std.mem.eql(u8, family.name, "AssertionError") or family.variants.len != 1) return false;
     const variant = family.variants[0];
@@ -222,7 +241,7 @@ pub const Table = struct {
     fn descriptorUsesUnitData(self: Table, d: Desc) bool {
         return switch (d) {
             .nominal_record => |nominal_type| self.containsUnitData(nominal_type.base),
-            .list, .nonempty, .optional => |child| child == .unit or self.containsUnitData(child),
+            .list, .nonempty, .optional => |child| self.containsUnitData(child),
             .result => |child| self.containsUnitData(child),
             .typed_result => |pair| self.containsUnitData(pair.item),
             .map => |pair| pair.key == .unit or pair.value == .unit or self.containsUnitData(pair.key) or self.containsUnitData(pair.value),
@@ -405,6 +424,12 @@ pub const Table = struct {
 
     pub fn assertionError(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
         return self.errorFamily(arena, .{ .module = null, .name = "AssertionError", .variants = &.{.{ .name = "Failed", .fields = &.{.{ .name = "message", .ty = .str }} }} });
+    }
+
+    pub fn processError(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
+        const variants = try arena.alloc(ErrorVariant, process_error_variants.len);
+        for (variants, process_error_variants) |*variant, entry| variant.* = .{ .name = entry.name, .fields = &.{.{ .name = "message", .ty = .str }}, .facets = entry.facets };
+        return self.errorFamily(arena, .{ .module = null, .name = "ProcessError", .variants = variants });
     }
 
     pub fn errorFamily(self: *Table, arena: std.mem.Allocator, family: ErrorFamily) error{OutOfMemory}!Type {
@@ -617,12 +642,12 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .failure => {},
-                .list, .nonempty => |t| if (!earlier(t, i) or t == .unit or (self.isOpaqueReference(t) and self.desc(t) != .callable)) return "a list of an invalid item type",
+                .list, .nonempty => |t| if (!earlier(t, i) or (self.isOpaqueReference(t) and self.desc(t) != .callable)) return "a list of an invalid item type",
                 .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
                 .optional => |t| {
-                    if (!earlier(t, i) or t == .unit or t == .null) return "an optional of an invalid type";
+                    if (!earlier(t, i) or t == .null) return "an optional of an invalid type";
                     if (self.descs[@intFromEnum(t)] == .module_handle or self.descs[@intFromEnum(t)] == .loaded_module) return "an optional module handle";
                     if (self.descs[@intFromEnum(t)] == .function_ref) return "an optional function reference";
                 },
@@ -677,6 +702,14 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn isOptional(self: Self, t: Type) bool {
         return self.desc(t) == .optional;
+    }
+
+    pub fn observesFailure(self: Self, t: Type) bool {
+        const result = self.desc(t);
+        if (result == .result) return true;
+        if (result != .typed_result) return false;
+        const failure = self.desc(result.typed_result.failure);
+        return failure == .error_family and isAssertionErrorFamily(failure.error_family);
     }
 
     pub fn isJsonCompatible(self: Self, ty: Type) bool {

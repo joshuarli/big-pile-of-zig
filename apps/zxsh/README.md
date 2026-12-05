@@ -266,7 +266,20 @@ and 8,192 items) and nothing is live at the end.
   `f"..."` and unspaced calls; `run` with the same words, which asserts success.
   `run --timeout=DURATION WORDS` fails with `timeout` at the deadline. In an
   expression, `run.bytes WORDS` (also with `--timeout=`) is the child's
-  stdout as `Bytes`; past 16 MiB it fails with `capture-limit`. A file the
+  stdout as `Bytes`, and `run.text WORDS` returns stdout as UTF-8 text.
+  Capture fails with `capture-limit` past 16 MiB. `run.status WORDS` and
+  plain `run WORDS` in value position return the child's `Status`.
+  `run.capture --text WORDS` and `run.capture --bytes WORDS` return
+  `{status, stdout, stderr}`. `--accept=[...]` validates exit statuses,
+  and `NAME=WORD` sets a value in the child's environment. File redirections
+  are `<`, `>`, `>>`, `2>` and `2>>`. On macOS, `--cpumax=` checks
+  that its value is positive. zxsh refuses the option on Linux.
+  `run.stream --text WORDS`, with an optional trailing `?`, is a
+  `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
+  line ends at `\n`, one `\r` before it is dropped, and a final unterminated
+  line is still a row. A nonzero exit or signal fails on the pull after the
+  last row, a line that is not UTF-8 fails with `invalid-utf8`, and more
+  than 16 MiB of stdout fails with `capture-limit`. A file the
   kernel refuses to execute, such as a script without `#!`, fails with
   `exec-format` and is never run through `/bin/sh`.
 - Environment scopes: `env ({NAME: value, ...}) { ... }?` sets each listed
@@ -277,7 +290,12 @@ and 8,192 items) and nothing is live at the end.
   makes the scope a value at the tail of a function body. An inferred
   parameter can supply a value after a null check.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
-  and `T?`. The checker interns closed types in the indexed program and
+  and `T?`. A `Unit` value can be bound, passed, returned, compared, held
+  in a list, `Unit?` or `Ok`, and read as `Any`; a record field, map value,
+  set item, stream item or enum payload of `Unit` is refused. As in XSH, a
+  bare name statement outside a block tail is a proc command, so a bare
+  `Unit` binding there reports `check.unresolved-proc-command`.
+  The checker interns closed types in the indexed program and
   keeps open inference types separately. Types may nest up to 256 levels;
   deeper types are refused before lowering. The verifier checks the closed table.
 - Lists: literals (an empty one takes its type from a declaration or a
@@ -414,11 +432,17 @@ and 8,192 items) and nothing is live at the end.
   `error.fail(message)` constructs a failed `Result[Unit]` that can be stored,
   returned, or propagated.
   A `try` block can capture an assertion failure, an explicitly propagated
-  Result failure, or an aggregate producer failure as a Result. It accepts
-  local bindings, assertions and expressions, with a scalar, Unit or Result
-  success value. A called procedure runs its deferred cleanup before an
-  enclosing `try` captures its propagated error. Fatal runtime
-  errors still escape the block.
+  Result failure, a failed `Result[Unit]` statement, a called procedure's
+  implicit error, or an aggregate producer failure as a Result. It accepts
+  local bindings, assignments, assertions, expressions, `if`, `while`, `for`
+  and match statements, and nested `try` blocks, with a scalar, Unit or
+  Result success value. `break` and `continue` leave the block for their
+  loop after running its cleanup. The captured error keeps the error family
+  its failures share and is `Error` when they differ. A called procedure
+  runs its deferred cleanup before an enclosing `try` captures its
+  propagated error. Fatal runtime errors still escape the block. A typed
+  failure cannot yet join a called procedure whose implicit error is
+  inferred later in the file.
   A single-expression `try { proc_call(args)? }` also handles a
   `Result[T, Str]`, with direct positional literal or binding arguments.
   The block handles the call's error effect and retains the string in its
@@ -455,11 +479,13 @@ and 8,192 items) and nothing is live at the end.
   including a Unit success. The subject runs once.
   `retry [delay, ...] { ... }` evaluates its Duration expressions once in
   source order. A nonempty list requires the `time` effect. Each attempt
-  gets its own cleanup scope. Explicit Result propagation fails the attempt,
-  and exhaustion keeps the final error payload and type.
+  gets its own cleanup scope. Explicit Result propagation and a called
+  procedure's implicit error fail the attempt, and exhaustion keeps the final
+  error payload. Failures of one error family keep that type; mixed failures
+  join as `Error`.
   Selection patterns, backoff, nested retry or try, stream attempts,
-  implicit failures, evaluated omitted argument defaults, and control transfers
-  inside attempts remain unsupported.
+  evaluated omitted argument defaults, and control transfers inside attempts
+  remain unsupported.
   Empty schedules support one attempt and preserve outer narrowings for
   read-only use. Mutating an outer narrowed place with an empty schedule is
   unsupported because the pinned verifier can reject that combination. [XSH issue 52](https://github.com/laputa-systems/xsh/issues/52)
@@ -959,7 +985,7 @@ recursive functions with deferred field or operator requirements, forward
 references to unchecked globals, indexing inferred maps, and storing
 generic callable values remain unsupported. A concrete call must bind
 every inferred type. Instantiation rejects nested optionals, `Null?`,
-and a `Unit` value used as data in a list, optional or parameter.
+and a `Unit` value used as data in a record, map, set or union.
 A proc exported from the entry module requires parameter annotations.
 
 ## Differences from XSH
@@ -967,14 +993,31 @@ A proc exported from the entry module requires parameter annotations.
 - Everything outside the subset above is unsupported.
 - `run` passes the resolved executable path as the child's first argument.
   Its error report retains the command as written.
-- `run` inherits the script's stdin, stdout and stderr and keeps the child
-  in the script's own process group, so a terminal interrupt reaches both.
-  As in XSH, a `run --timeout=` or `run.bytes` child leads its own process
-  group, which takes the terminal's foreground while it runs when the script
-  holds it; the capture limit and the deadline kill that group with
-  `SIGKILL`, and capture ends when the child exits. Other `run` forms and
-  options, redirections and pipelines are unsupported.
+- `run` inherits the script's stdin, stdout and stderr. As in XSH, every
+  `run` child leads its own process group, which takes the terminal's
+  foreground while it runs when the script holds it; the capture limit and
+  the deadline kill that group with `SIGKILL`, and capture ends when the
+  child exits. A `run.stream` child also leads its own group; a stream whose
+  consumer stops early, fails, or is dropped unfinished has that group killed
+  with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
+  `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
+  unsupported. Command pipelines and descriptor redirections are unsupported.
+- As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded
+  and an inherited ignored disposition stays ignored. While a statement or
+  capture form waits, zxsh forwards the signal to the child's process group.
+  If it is still waiting 150 ms later or receives a second signal, zxsh
+  sends `SIGKILL`. After the child is reaped, the command fails with
+  `canceled` and cleanup runs. A status form without `--accept` exits
+  silently with status 3 after reaping the child and running cleanup. When
+  no child is running, the next evaluator instruction starts the same
+  silent exit. Signal hooks (`on SIGINT`) are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
+- Rust XSH refuses a generic call argument whose traced literal shape fans
+  out past a work budget sized from its own compact IR (for example, 17
+  layers of `let vN = [vN-1, vN-1]` passed to `pure wrap(x) { [x] }`).
+  zxsh has no such IR and accepts these programs. The owner approved this
+  difference on 2026-12-05 (BPOZ-175). The separate 128-level nesting
+  refusal is matched.
 
 ## Verification
 
@@ -1022,7 +1065,9 @@ A proc exported from the entry module requires parameter annotations.
     a per-case environment. Each must produce its verdict within a bound.
   - The selection (`parity/selection.tsv`) holds unchanged XSH files at the
     target and authored witnesses under `parity/cases/`, with optional
-    arguments and environment. Every case must match.
+    arguments and environment. Every case must match. A witness that needs
+    a symbolic link lists it in `parity/links.tsv` (path, then target
+    relative to the link's directory); the runner stages it as a link.
   - The sweep runs every `.xsh` file at the target that is safe to run as a
     script: documentation snippets, runtime, syntax and sema fixtures,
     code-mode checks, and the native test files under `tests/xsh` and

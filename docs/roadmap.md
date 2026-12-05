@@ -160,8 +160,9 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
 1. Run `todo list --json`. The current milestone is the first one in
    [Sequence](#sequence) with an open ticket that is not blocked or parked.
    A milestone whose remaining tickets are all blocked or parked does not hold
-   back the next one. A milestone whose status is `proposed` is not started:
-   it waits for the owner (see [Milestone gates](#milestone-gates)).
+   back the next one. A milestone whose status is `proposed` is opened by
+   the integrator at the end of the previous gate (see
+   [Milestone gates](#milestone-gates)).
 2. Pick the first open ticket in that milestone's sequence whose `after` tickets
    are all closed and that is not blocked or parked. Independent tickets may run in parallel
    lanes, each in its own `.work/wt/<ticket>` worktree, under the `orchestrate`
@@ -187,6 +188,33 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
 
 Work outside the sequence is out of scope. Other `TODO.md` tickets are done only
 when they block a campaign ticket.
+
+### Lanes and integration
+
+The owner set these on 2026-12-05. They hold until the owner changes them.
+
+- **Routing.** Lanes run in the Codex CLI: `gpt-6.2-astra` at high effort for
+  the hardest slices only, `gpt-6.2-sol` at high effort for expert slices, and
+  `gpt-6.1-terra` at high effort for worker slices (the newest Terra the CLI
+  lists; the owner named 6.2). Native Claude lanes are
+  used sparingly and become the default again only when Codex usage runs out.
+  The integrator is the only Fable session; no lane runs on Fable.
+- **Driving Codex.** `codex exec -C <worktree> -m <model> -c
+  'model_reasoning_effort="<effort>"' --json -o <last-message file> - < <brief>`
+  runs one lane to its final report, and `codex exec resume <thread id>`
+  continues it. The brief carries the worktree, base revision, scope, proof and
+  stop conditions that `orchestrate` requires of any lane.
+- **Capacity.** The integration host has 10 cores. Size the number of lanes so
+  that builds and gates still finish: a gate that times out from load proves
+  nothing.
+- **Lane checks.** A lane runs its own paired cases, the native files it owns
+  (`--native-only`), the app tests and `./zig build check lint`. It does not
+  run the full gate and does not commit `passing.txt` or `frontier.tsv`.
+- **Integration.** The integrator merges finished lanes in batches,
+  regenerates both ratchets, and runs `./zig build zxsh-parity` on the clean
+  batch head. The batch head is what meets the `zxsh-progress` line of the
+  [definition of done](#definition-of-done). A regression found there goes
+  back to the lane that caused it.
 
 ### When to stop or skip
 
@@ -427,7 +455,7 @@ and it closes when the file's tests all match.
 
 A milestone's tickets are those whose `area` is `XSH campaign Z<n>`. When
 its gate command passes and each of them is closed or blocked, do these in
-order, then stop the loop:
+order:
 
 1. **Independent review.** Run the `review` skill in a fresh-context
    reviewer at the expert tier of `orchestrate`. Review the diff since the
@@ -444,9 +472,13 @@ order, then stop the loop:
    `apps/zxsh/compat/progress/Z<n>.closing.txt`, and set its status in
    [Sequence](#sequence) to `proposed`. State the closing set's file count,
    test id count and how many ids already match.
-4. **Stop** and report the review findings and the proposal.
+4. **Open the next milestone and continue.** On 2026-12-05 the owner directed
+   the campaign to run through Z7 without waiting at each gate. Record the
+   review findings and the proposal in [Status](#status), set the proposed
+   milestone's status to `open`, and continue the loop. Stop only when every
+   remaining ticket is blocked under [When to stop or skip](#when-to-stop-or-skip).
 
-Only the owner changes a status from `proposed` to `open`.
+The owner may reorder, re-scope or close a milestone at any time.
 
 ### Evolving the tooling
 
@@ -732,17 +764,41 @@ The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires u
 | BPOZ-172 scoped directories and environments | `test-pwd.xsh` and the moved environment and directory fixtures | BPOZ-171 |
 | BPOZ-173 applet file and descriptor ownership | `test-bb-cat.xsh`, `test-bb-head.xsh` | BPOZ-172 |
 | BPOZ-174 deadline and child cleanup | `test-timeout.xsh`, `par-map-stop.xsh`, `error-resource-ownership.xsh` | BPOZ-173 |
+| BPOZ-119 SIGTERM relay and cancellation cleanup | paired signal witnesses during `run` | BPOZ-103 |
+| BPOZ-181 `run.stream` line delivery | `process-stream-proof.xsh` | BPOZ-103 |
+| BPOZ-189 cli GNU mode | `core/cat.xsh`, `core/head.xsh` behind `test-bb-cat.xsh`, `test-bb-head.xsh` | BPOZ-173 host calls |
+| BPOZ-190 `unix.exec_env` | `core/tests/support/uu-launch.xsh` | BPOZ-173 host calls |
+| BPOZ-192 signal relay for every child-owning form | paired signal witnesses per form | BPOZ-119, BPOZ-171, BPOZ-174 |
+| BPOZ-187 `ctx` match arm against an optional-element list | `ground-producer-contracts.xsh` | BPOZ-176 |
+| BPOZ-176 try blocks and retry attempts | `assert.xsh`, `defer-blocks.xsh`, `ground-producer-contracts.xsh`, `statement-value-contracts.xsh`, `assertions.xsh` | BPOZ-136 |
+| BPOZ-177 defer, loop-exit and guarded control flow | `defer-blocks.xsh`, `guarded-control.xsh`, `sugar-conditionals.xsh`, `statement-value-contracts.xsh` | BPOZ-176 |
+| BPOZ-178 test declarations and assertion helpers | `test-declarations.xsh`, `assertions.xsh` | BPOZ-177 |
+| BPOZ-179 remaining language refusals | `enum-declarations.xsh`, `operand-order-collections.xsh`, `statement-route-oracles.xsh`, `statement-value-contracts.xsh`, `ground-producer-contracts.xsh`, `command-operation-boundaries.xsh` | BPOZ-178 |
 
 The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `net.start` and belongs to Z4. `try-capture.xsh` and `typed-causes.xsh` need `test.run_xsht_trace` with raw JSONL output and belong to Z5. These files remain in the native inventory. BPOZ-136 moves to Z3 because `sugar-conditionals.xsh`, in the closing set, exposes the Unit-as-data refusal.
 
-**Z4–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory. Only the owner opens a proposal. Other integration gaps are already filed:
+**Z4–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory and opened there. Their order is Z4 portable adapters, Z5 portable corpus and tooling, Z6 Linux application behavior, Z7 product qualification (see [zxsh campaign](#zxsh-campaign)). Tickets already filed for them are sequenced at their milestone's proposal:
 
 | Ticket | Milestone | After |
 | --- | --- | --- |
 | BPOZ-103 prompt process capture overflow, timeout policy, `ENOEXEC` | Z3 | BPOZ-102 |
 | BPOZ-104 XSH `sqlite` module adapter | Z4 | BPOZ-102 |
 | BPOZ-105 extraction formats, codecs, ownership, special files | Z4 | BPOZ-102 |
+| BPOZ-184 typed error constructor as an `[error]` proc failure | Z5 | BPOZ-179 |
+| BPOZ-193 `if let` value with a `null` arm against an optional annotation | Z5 | BPOZ-179 |
+| BPOZ-185 typed-error propagation and enum pattern diagnostics | Z5 | BPOZ-179 |
+| BPOZ-186 remaining `run.stream` forms | Z5 | BPOZ-171, BPOZ-181 |
+| BPOZ-191 assertion-surface mismatches | Z5 | BPOZ-178 |
+| BPOZ-188 try-block shape Rust refuses with `compact.indexed-build` | Z5 | BPOZ-176 |
+| BPOZ-180 bare name, parenthesized and word statement diagnostics | Z5 | BPOZ-136 |
 | BPOZ-106 `libs/sys` partition writers, block devices, supervisor | Z6 | BPOZ-102 |
+
+**Campaign tooling.** Status: open. This track runs beside the current `zxsh` milestone and never holds its gate. It is not a milestone for step 1 of the [loop](#working-the-campaign): pick its tickets whenever a lane is free.
+
+| Ticket | Consumer or gate | After |
+| --- | --- | --- |
+| BPOZ-182 lane build and test loop across worktrees | measured first build, rebuild after one edit, and gate times | — |
+| BPOZ-183 load timeouts on slow test files | `test-uniq.xsh` and `diagnostic-rendering.xsh` within the runner limits under load | BPOZ-182 |
 
 ## Milestones
 

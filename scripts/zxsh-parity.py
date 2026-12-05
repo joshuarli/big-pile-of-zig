@@ -385,21 +385,27 @@ class TargetTree:
 
 
 class LocalTree(TargetTree):
-    """The authored cases under apps/zxsh/parity/, read from disk."""
+    """The authored cases under apps/zxsh/parity/, read from disk. Symbolic
+    links are listed in links.tsv (path, target relative to its directory)
+    because git checkouts cannot hold them on every filesystem."""
 
     def __init__(self):
         root = APP / 'parity'
         self.target = 'local'
-        self.paths = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+        self.links = dict(line.split('\t') for line in (root / 'links.tsv').read_text(encoding='utf-8').splitlines())
+        self.paths = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()} | self.links.keys()
         self.blobs = {}
         self.root = root
 
     def read(self, rel: str) -> bytes | None:
+        if rel in self.links:
+            rel = posixpath.normpath(posixpath.join(posixpath.dirname(rel), self.links[rel]))
         return (self.root / rel).read_bytes() if rel in self.paths else None
 
     def staged(self, rel: str) -> Staged:
-        path = self.root / rel
-        return Link(os.readlink(path)) if path.is_symlink() else path.read_bytes()
+        if rel in self.links:
+            return Link(self.links[rel])
+        return (self.root / rel).read_bytes()
 
 
 def module_path(config: str) -> list[str]:
@@ -993,6 +999,19 @@ def captured_preparation_refusals(roots: Path, finished: list[dict]) -> set[str]
     return refused
 
 
+def native_case_verdict(expected: str, event: dict | None, preparation_refusals: set[str]) -> str:
+    if event is None:
+        return 'missing'
+    if event['case_id'] in preparation_refusals:
+        return 'unsupported'
+    outcome = event['outcome']
+    if outcome == expected:
+        return expected
+    if outcome == 'failed' and 'err[zxsh.unsupported]' in event.get('detail', ''):
+        return 'unsupported'
+    return 'differ'
+
+
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
            milestone: str | None, drop: frozenset[str] = frozenset()) -> int:
     """Runs every native test file of the inventory through `zxsht test`
@@ -1026,9 +1045,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         case = Case(f'native/{path}', f'xsh:{path}', [])
         observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
                                    tools={'xsht': runner, 'xsh': runner.parent / 'zxsh'})
-        got: dict[str, str] = {}
         finished: list[dict] = []
-        refused_inside: set[str] = set()
         rejection = None
         if events.exists():
             for line in events.read_text(encoding='utf-8').splitlines():
@@ -1037,34 +1054,20 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                     rejection = 'rejected'
                 elif item['event'] == 'case_finished':
                     finished.append(item)
-                    got[item['case_id']] = item['outcome']
-                    # A test that failed because zxsh refused a script it ran
-                    # measures an unsupported construct, not a disagreement.
-                    if item['outcome'] == 'failed' and 'err[zxsh.unsupported]' in item.get('detail', ''):
-                        refused_inside.add(item['case_id'])
                 elif item['event'] == 'file_rejected':
                     rejection = item['reason']
+        preparation_refusals = captured_preparation_refusals(base / 'work' / 'tmp', finished)
         verdicts: dict[str, str] = {}
         if rejection == 'unsupported':
             verdicts = {case_id: 'unsupported' for case_id in expected}
         elif rejection is not None or observation.problems:
             verdicts = {case_id: 'rejected' for case_id in expected}
         else:
+            got = {item['case_id']: item for item in finished}
             for case_id, want in expected.items():
-                have = got.get(case_id)
-                if have is None:
-                    verdicts[case_id] = 'missing'
-                elif have == want:
-                    verdicts[case_id] = want
-                elif case_id in refused_inside:
-                    verdicts[case_id] = 'unsupported'
-                else:
-                    verdicts[case_id] = 'differ'
+                verdicts[case_id] = native_case_verdict(want, got.get(case_id), preparation_refusals)
             for case_id in got.keys() - expected.keys():
                 verdicts[case_id] = 'extra'
-        for case_id in captured_preparation_refusals(base / 'work' / 'tmp', finished):
-            if case_id in verdicts:
-                verdicts[case_id] = 'unsupported'
         try:
             spurious, spent = captured_differences(reference, base / 'work' / 'tmp', finished)
         except (OSError, ValueError) as error:
@@ -1092,7 +1095,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         receipt.record(case.case_id, outcome)
     print(f'zxsh-parity: native tests at {target}, against recorded macOS outcomes: {counts["tests"]} tests in '
           f'{counts["files"]} files: {counts["passed"]} passed as recorded, {counts["skipped"]} skipped as recorded, '
-          f'{counts["unsupported"]} in files refused as unsupported, {counts["differ"]} differ, {counts["rejected"]} '
+          f'{counts["unsupported"]} unsupported, {counts["differ"]} differ, {counts["rejected"]} '
           f'in rejected files, {counts["missing"]} missing, {counts["extra"]} extra, {counts["spurious"]} spurious')
     print(f'zxsh-parity: nested reference runs: {reference_time:.2f}s wall time')
     disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] or counts['spurious'])
@@ -1467,15 +1470,23 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         ok = False
     print(f'{"ok  " if ok else "FAIL"} control capture-modified-path: {"incomplete" if ok else "accepted"}')
     failures += not ok
-    for passed in (True, False):
-        root = directory / ('preparation-passed' if passed else 'preparation-failed') / 'xsh-test-123-456-0-test'
+    preparation_cases = [
+        ('passed', 'passed', [{'preparation_refused': True}], 'unsupported'),
+        ('failed', 'failed', [{'preparation_refused': True}], 'unsupported'),
+        ('wrong-status', 'failed', [], 'differ'),
+    ]
+    for name, outcome, records, expected in preparation_cases:
+        root = directory / f'preparation-{name}' / 'xsh-test-123-456-0-test'
         root.mkdir(parents=True)
-        (root / 'zxsh-invocations.json').write_text(json.dumps([{'preparation_refused': True}]), encoding='utf-8')
-        found = captured_preparation_refusals(root.parent, [{'case_id': 'control::test', 'outcome': 'passed' if passed else 'failed'}])
-        ok = found == {'control::test'}
-        print(f'{"ok  " if ok else "FAIL"} control preparation-{ "passed" if passed else "failed"}: {found}')
+        (root / 'zxsh-invocations.json').write_text(json.dumps(records), encoding='utf-8')
+        event = {'case_id': 'control::test', 'outcome': outcome}
+        if outcome == 'failed':
+            event['detail'] = 'assertion failed: result.status == 0\nleft: 2\nright: 0'
+        found = native_case_verdict('passed', event, captured_preparation_refusals(root.parent, [event]))
+        ok = found == expected
+        print(f'{"ok  " if ok else "FAIL"} control preparation-{name}: {found}')
         failures += not ok
-    return len(cases) + 3, failures
+    return len(cases) + 1 + len(preparation_cases), failures
 
 
 def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> int:

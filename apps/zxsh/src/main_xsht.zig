@@ -403,10 +403,7 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
     };
     switch (prepared) {
         .rejected => |r| {
-            const unsupported = for (r.diagnostics) |d| {
-                if (std.mem.eql(u8, d.code, "zxsh.unsupported")) break true;
-            } else false;
-            if (unsupported) {
+            if (r.hasUnsupported()) {
                 try zxsh.diag.renderAll(run.err, r.source, r.diagnostics);
                 totals.rejected_files += 1;
                 try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "unsupported" });
