@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 
-int snprintf(char *buffer, size_t size, const char *format, ...);
+#define snprintf xsh_musl_snprintf
+
+int snprintf(char *buffer, size_t size, const char *format, const char *value);
 
 #endif
