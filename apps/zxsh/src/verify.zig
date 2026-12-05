@@ -1797,8 +1797,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration } };
             for (optional) |entry| if (args[entry[0]] != ir.none and !s.is(args[entry[0]], entry[1])) return "bad process plan arguments";
             const argv = s.typeOf(args[1]) orelse return "bad process argv";
-            const list = s.table().desc(argv);
-            if (list != .list or (list.list != .str and list.list != .path)) return "bad process arguments";
+            if (!s.table().isArgvWordList(argv)) return "bad process arguments";
             if (args[3] != ir.none) {
                 const env = s.typeOf(args[3]) orelse return "bad process environment";
                 const record = s.table().desc(env);

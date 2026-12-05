@@ -1389,6 +1389,7 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
+    command_words_literal: ?u32 = null,
     schema_contexts: std.AutoHashMapUnmanaged(u32, *const SchemaContext) = .empty,
     uncontextual_constructors: std.AutoHashMapUnmanaged(u32, void) = .empty,
     enclosing_constructors: std.ArrayList([]const Type) = .empty,
@@ -12736,6 +12737,29 @@ const Checker = struct {
     }
 
     fn listType(self: *Checker, e: *const ast.Expr, items: []const *ast.Expr) error{OutOfMemory}!Type {
+        if (self.command_words_literal == e.id) {
+            const word = try self.facts.table.@"union"(self.arena, &types.argv_word_types);
+            if (items.len == 0) try self.diags.add(.{
+                .code = "check.process-argv-empty",
+                .message = "process.command_argv argv must include argv[0], the child program name",
+                .span = e.span,
+                .label = "argv is empty",
+                .note = "include the child program name as the first argv item",
+            });
+            var first: ?Type = null;
+            for (items) |item| {
+                const actual = try self.listItemType(item, null, null);
+                const span = if (item.kind == .spread) item.kind.spread.span else item.span;
+                if (actual == .any) {
+                    try self.dynamicArgv(span, "word");
+                } else if (actual != .poison and !self.facts.table.view().within(actual, word)) {
+                    const message = "process.command_argv argv items must be Str or Path";
+                    try self.err("check.type-mismatch", message, span, message);
+                }
+                first = if (first == null or first == actual) actual else word;
+            }
+            return self.facts.table.list(self.arena, first orelse word);
+        }
         const expected = self.list_expected orelse try self.inferClosedPureList(items);
         self.list_expected = null;
         const surrounding = self.literalContext(e);
@@ -15193,6 +15217,11 @@ const Checker = struct {
         }
     }
 
+    fn dynamicArgv(self: *Checker, span: Span, comptime what: []const u8) error{OutOfMemory}!void {
+        const message = "unchecked Any used as an argv " ++ what ++ " must be validated; validate with `.require(Type)` or use a checked type pattern";
+        try self.err("check.dynamic-boundary", message, span, message);
+    }
+
     /// Binds `process.command_argv` arguments to Rust XSH's slots: positional
     /// arguments fill slots in order and named ones fill their own.
     fn checkCommandArgv(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
@@ -15229,8 +15258,20 @@ const Checker = struct {
             if (ty != .path and ty != .str and ty != .poison) try self.err("check.type-mismatch", "expected Str or Path", target.span, "expected Str or Path");
         }
         if (slots[1]) |argv| {
+            const previous = self.command_words_literal;
+            self.command_words_literal = argv.value.id;
+            defer self.command_words_literal = previous;
             const ty = try self.checkExpr(argv.value);
-            if (ty != .poison and (!self.isList(ty) or (self.itemOf(ty) != .str and self.itemOf(ty) != .path))) return self.unsupportedTypeExpr(e, "these command argv items");
+            if (argv.value.kind != .list and ty != .poison and !self.facts.table.view().isArgvWordList(ty)) {
+                if (ty == .any) {
+                    try self.dynamicArgv(argv.span, "list");
+                } else if (self.isList(ty) and self.itemOf(ty) == .any) {
+                    try self.dynamicArgv(argv.span, "word");
+                } else {
+                    const message = if (self.isList(ty)) "process.command_argv argv must contain Str or Path items" else "process.command_argv argv must be a List";
+                    try self.err("check.type-mismatch", message, argv.span, message);
+                }
+            }
         }
         if (slots[2]) |cwd| try self.checkArgAsAt(cwd.value, .path, cwd.span);
         if (slots[3]) |environment| {
