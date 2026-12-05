@@ -78,6 +78,7 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Literal
 
@@ -261,6 +262,7 @@ USE = re.compile(rb'(?:^[ \t]*|\br"""[ \t]*)(?:export[ \t]+)?use[ \t]+([A-Za-z_]
 # A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
 PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
+CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir\}/')
 
 
 class TargetTree:
@@ -338,13 +340,23 @@ class TargetTree:
             staged[config] = self.read(config)
         return staged
 
-    def fixtures(self, entry: str) -> dict[str, bytes]:
-        """Files a native test reads through repository-relative path
-        literals, which XSH's runner finds because it runs from the
-        repository root: each named file, every file under a directory a
-        literal names or interpolates into, and the modules each imports."""
-        staged: dict[str, bytes] = {}
-        source = self.read(entry) or b''
+    def native_files(self, entry: str) -> dict[str, Staged]:
+        """The native test, its imports, and the fixtures their path literals
+        name. TestContext paths resolve relative to the original test file."""
+        if entry not in self.paths:
+            die(f'native test file {entry} is not at {self.target}')
+        staged = self.closure(entry)
+        staged[entry] = self.staged(entry)
+        test_dir = posixpath.dirname(entry)
+        for path in tuple(staged):
+            if path.endswith('.xsh'):
+                staged.update(self.source_fixtures(path, test_dir))
+        return staged
+
+    @cache
+    def source_fixtures(self, source_path: str, test_dir: str) -> dict[str, Staged]:
+        staged: dict[str, Staged] = {}
+        source = self.read(source_path) or b''
         cwd_prefixes = ('{fs.cwd()?}/', *(f'{{{name.decode()}}}/' for name in CWD_BINDING.findall(source)))
         for match in PATH_LITERAL.finditer(source):
             literal = match.group(1).decode('utf-8', 'replace')
@@ -354,45 +366,50 @@ class TargetTree:
                     break
             parent = '{ctx.file.parent()}/'
             if literal.startswith(parent):
-                literal = posixpath.normpath(posixpath.join(posixpath.dirname(entry), literal[len(parent):]))
-            core = '{ctx.core_dir}/'
-            from_core = literal.startswith(core)
+                literal = posixpath.normpath(posixpath.join(test_dir, literal[len(parent):]))
+            from_core = CORE_DIR.match(literal)
             if from_core:
-                root = posixpath.dirname(posixpath.dirname(entry))
-                literal = posixpath.normpath(posixpath.join(root, literal[len(core):]))
+                literal = posixpath.normpath(posixpath.join(posixpath.dirname(test_dir), literal[from_core.end():]))
             prefix = literal.split('{', 1)[0]
             if from_core and literal != prefix:
                 pattern = '[^/]*'.join(re.escape(part) for part in re.split(r'\{[^{}]*\}', literal))
-                named = [path for path in self.paths if re.fullmatch(pattern, path)]
+                fixture = re.compile(pattern + r'(?:/.*)?')
+                named = [path for path in self.paths if fixture.fullmatch(path)]
             elif literal != prefix or prefix.endswith('/'):
                 directory = prefix.rsplit('/', 1)[0] + '/'
                 named = [path for path in self.paths if path.startswith(directory)]
             else:
                 named = [prefix] if prefix in self.paths else [path for path in self.paths if path.startswith(prefix + '/')]
             for path in named:
-                if path != entry and path not in staged:
-                    staged[path] = self.read(path)
+                if path not in staged:
+                    staged[path] = self.staged(path)
                     if path.endswith('.xsh'):
                         staged.update(self.closure(path))
         return staged
 
 
 class LocalTree(TargetTree):
-    """The authored cases under apps/zxsh/parity/, read from disk."""
+    """The authored cases under apps/zxsh/parity/, read from disk. Symbolic
+    links are listed in links.tsv (path, target relative to its directory)
+    because git checkouts cannot hold them on every filesystem."""
 
     def __init__(self):
         root = APP / 'parity'
         self.target = 'local'
-        self.paths = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+        self.links = dict(line.split('\t') for line in (root / 'links.tsv').read_text(encoding='utf-8').splitlines())
+        self.paths = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()} | self.links.keys()
         self.blobs = {}
         self.root = root
 
     def read(self, rel: str) -> bytes | None:
+        if rel in self.links:
+            rel = posixpath.normpath(posixpath.join(posixpath.dirname(rel), self.links[rel]))
         return (self.root / rel).read_bytes() if rel in self.paths else None
 
     def staged(self, rel: str) -> Staged:
-        path = self.root / rel
-        return Link(os.readlink(path)) if path.is_symlink() else path.read_bytes()
+        if rel in self.links:
+            return Link(self.links[rel])
+        return (self.root / rel).read_bytes()
 
 
 def module_path(config: str) -> list[str]:
@@ -922,16 +939,27 @@ def primary_diagnostics(stderr: bytes, root: Path) -> set[tuple[str, str, int, i
     return found
 
 
-def captured_differences(reference: Path, roots: Path, finished: list[dict]) -> tuple[dict[str, list[str]], float]:
-    differences_by_id: dict[str, list[str]] = {}
-    elapsed = 0.0
+def completed_captures(roots: Path, finished: list[dict]) -> list[tuple[Path, dict]] | None:
+    captures = []
     for root in sorted(roots.iterdir()):
         match = re.fullmatch(r'xsh-test-\d+-\d+-(\d+)-(.+)', root.name)
-        if not match or int(match.group(1)) >= len(finished):
+        if not match:
             raise ValueError(f'cannot map captured test root {root}')
-        case = finished[int(match.group(1))]
+        index = int(match.group(1))
+        if index >= len(finished):
+            return None
+        if finished[index]['outcome'] != 'timed_out':
+            captures.append((root, finished[index]))
+    return captures
+
+
+def captured_differences(reference: Path, captures: list[tuple[Path, dict]]) -> tuple[dict[str, list[str]], float]:
+    differences_by_id: dict[str, list[str]] = {}
+    elapsed = 0.0
+    for root, case in captures:
         if case['outcome'] != 'passed':
             continue
+        roots = root.parent
         workdir = roots.parent
         env = {'PATH': f'{workdir.parent / (workdir.name + "-path")}:{SYSTEM_PATH}', 'HOME': str(workdir),
                'TMPDIR': str(roots), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
@@ -974,16 +1002,67 @@ def captured_differences(reference: Path, roots: Path, finished: list[dict]) -> 
     return differences_by_id, elapsed
 
 
-def captured_preparation_refusals(roots: Path, finished: list[dict]) -> set[str]:
+def captured_preparation_refusals(captures: list[tuple[Path, dict]]) -> set[str]:
     refused: set[str] = set()
-    for root in sorted(roots.iterdir()):
-        match = re.fullmatch(r'xsh-test-\d+-\d+-(\d+)-(.+)', root.name)
-        if not match or int(match.group(1)) >= len(finished):
-            raise ValueError(f'cannot map captured test root {root}')
+    for root, case in captures:
         records = json.loads((root / 'zxsh-invocations.json').read_text(encoding='utf-8'))
         if any(record.get('preparation_refused', False) for record in records):
-            refused.add(finished[int(match.group(1))]['case_id'])
+            refused.add(case['case_id'])
     return refused
+
+
+def native_case_verdict(expected: str, event: dict | None, preparation_refusals: set[str]) -> str:
+    if event is None:
+        return 'missing'
+    if event['case_id'] in preparation_refusals:
+        return 'unsupported'
+    outcome = event['outcome']
+    if outcome == expected:
+        return expected
+    if outcome == 'failed' and 'err[zxsh.unsupported]' in event.get('detail', ''):
+        return 'unsupported'
+    return 'differ'
+
+
+def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], base: Path,
+                         observation: Observation) -> tuple[dict[str, str], dict[str, list[str]], float]:
+    if observation.problems:
+        return dict.fromkeys(expected, 'rejected'), {}, 0.0
+    events = base / 'events.jsonl'
+    finished: list[dict] = []
+    rejection = None
+    if events.exists():
+        for line in events.read_text(encoding='utf-8').splitlines():
+            item = json.loads(line)
+            if item['event'] == 'case_finished' and item['case_id'] == path:
+                rejection = 'rejected'
+            elif item['event'] == 'case_finished':
+                finished.append(item)
+            elif item['event'] == 'file_rejected':
+                rejection = item['reason']
+    if rejection is not None or not (observation.exited(0) or observation.exited(1)):
+        return dict.fromkeys(expected, 'unsupported' if rejection == 'unsupported' else 'rejected'), {}, 0.0
+    captures = completed_captures(base / 'work' / 'tmp', finished)
+    if captures is None:
+        observation.problems.append('zxsht left a test root without a case_finished event')
+        return dict.fromkeys(expected, 'rejected'), {}, 0.0
+    preparation_refusals = captured_preparation_refusals(captures)
+    got = {item['case_id']: item for item in finished}
+    verdicts = {case_id: native_case_verdict(want, got.get(case_id), preparation_refusals)
+                for case_id, want in expected.items()}
+    for case_id in got.keys() - expected.keys():
+        verdicts[case_id] = 'extra'
+    try:
+        spurious, spent = captured_differences(reference, captures)
+    except (OSError, ValueError) as error:
+        raise ValueError(f'{path}: cannot compare nested diagnostics: {error}') from error
+    for case_id, details in sorted(spurious.items()):
+        if verdicts.get(case_id) != 'passed':
+            continue
+        verdicts[case_id] = 'spurious'
+        for detail in details:
+            print(f'zxsh-parity: spurious: {case_id}: {detail}')
+    return verdicts, spurious, spent
 
 
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
@@ -1010,64 +1089,13 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     for path in paths:
         expected = recorded[path]
         counts['tests'] += len(expected)
-        script = tree.read(path)
-        if script is None:
-            die(f'native test file {path} is not at {target}')
         base = run_dir / path.replace('/', '__')
-        files = {**tree.fixtures(path), **tree.closure(path), path: script}
+        files = tree.native_files(path)
         events = base / 'events.jsonl'
         case = Case(f'native/{path}', f'xsh:{path}', [])
         observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT)
-        got: dict[str, str] = {}
-        finished: list[dict] = []
-        refused_inside: set[str] = set()
-        rejection = None
-        if events.exists():
-            for line in events.read_text(encoding='utf-8').splitlines():
-                item = json.loads(line)
-                if item['event'] == 'case_finished' and item['case_id'] == path:
-                    rejection = 'rejected'
-                elif item['event'] == 'case_finished':
-                    finished.append(item)
-                    got[item['case_id']] = item['outcome']
-                    # A test that failed because zxsh refused a script it ran
-                    # measures an unsupported construct, not a disagreement.
-                    if item['outcome'] == 'failed' and 'err[zxsh.unsupported]' in item.get('detail', ''):
-                        refused_inside.add(item['case_id'])
-                elif item['event'] == 'file_rejected':
-                    rejection = item['reason']
-        verdicts: dict[str, str] = {}
-        if rejection == 'unsupported':
-            verdicts = {case_id: 'unsupported' for case_id in expected}
-        elif rejection is not None or observation.problems:
-            verdicts = {case_id: 'rejected' for case_id in expected}
-        else:
-            for case_id, want in expected.items():
-                have = got.get(case_id)
-                if have is None:
-                    verdicts[case_id] = 'missing'
-                elif have == want:
-                    verdicts[case_id] = want
-                elif case_id in refused_inside:
-                    verdicts[case_id] = 'unsupported'
-                else:
-                    verdicts[case_id] = 'differ'
-            for case_id in got.keys() - expected.keys():
-                verdicts[case_id] = 'extra'
-        for case_id in captured_preparation_refusals(base / 'work' / 'tmp', finished):
-            if case_id in verdicts:
-                verdicts[case_id] = 'unsupported'
-        try:
-            spurious, spent = captured_differences(reference, base / 'work' / 'tmp', finished)
-        except (OSError, ValueError) as error:
-            raise ValueError(f'{path}: cannot compare nested diagnostics: {error}') from error
+        verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         reference_time += spent
-        for case_id, details in sorted(spurious.items()):
-            if verdicts.get(case_id) != 'passed':
-                continue
-            verdicts[case_id] = 'spurious'
-            for detail in details:
-                print(f'zxsh-parity: spurious: {case_id}: {detail}')
         for verdict in verdicts.values():
             counts[verdict] += 1
         as_recorded.update(case_id for case_id, verdict in verdicts.items() if verdict in ('passed', 'skipped'))
@@ -1082,9 +1110,10 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         if bad:
             print_outcome(path, outcome)
         receipt.record(case.case_id, outcome)
+        shutil.rmtree(base, ignore_errors=True)
     print(f'zxsh-parity: native tests at {target}, against recorded macOS outcomes: {counts["tests"]} tests in '
           f'{counts["files"]} files: {counts["passed"]} passed as recorded, {counts["skipped"]} skipped as recorded, '
-          f'{counts["unsupported"]} in files refused as unsupported, {counts["differ"]} differ, {counts["rejected"]} '
+          f'{counts["unsupported"]} unsupported, {counts["differ"]} differ, {counts["rejected"]} '
           f'in rejected files, {counts["missing"]} missing, {counts["extra"]} extra, {counts["spurious"]} spurious')
     print(f'zxsh-parity: nested reference runs: {reference_time:.2f}s wall time')
     disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] or counts['spurious'])
@@ -1158,7 +1187,7 @@ def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], m
 def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list[str], list[str], bool]:
     """Collect check labels and, for a check-clean file, failed test labels."""
     shutil.rmtree(workdir, ignore_errors=True)
-    stage(workdir, {**tree.fixtures(path), **tree.closure(path), path: tree.read(path)})
+    stage(workdir, tree.native_files(path))
     env = {'PATH': SYSTEM_PATH, 'HOME': str(workdir), 'TMPDIR': str(workdir), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
     try:
         result = subprocess.run([str(tool), 'check', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
@@ -1437,8 +1466,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         (base / 'work' / 'fixture.txt').write_text('relative fixture\n')
         module_check = '[ -f "$XSH_MODULE_PATH/kinds.xsh" ] || { printf "err[check.type-mismatch]: missing module\\n  %s:30:3\\n" "$1" >&2; exit 2; }\n' if name in ('module-env', 'missing-module-env') else ''
         reference = fake(base, 'xsh', module_check + f'[ -f fixture.txt ] && [ "$2" = "required argument" ] || exit 99\nprintf "err[check.type-mismatch]: mismatch\n  %s:6:3\nerr[check.type-mismatch]: mismatch\n  %s:9:3\n" "$1" "$1" >&2\nexit {status}\n')
-        differences, _ = captured_differences(reference, root.parent,
-                                               [{'case_id': 'control::test', 'outcome': 'passed'}])
+        differences, _ = captured_differences(reference, [(root, {'case_id': 'control::test', 'outcome': 'passed'})])
         detected = bool(differences)
         ok = detected == expected
         print(f'{"ok  " if ok else "FAIL"} control capture-{name}: {"spurious" if detected else "match"}')
@@ -1446,22 +1474,49 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     record['inherited_environment_changed'] = True
     (root / 'zxsh-invocations.json').write_text(json.dumps([record]), encoding='utf-8')
     try:
-        captured_differences(reference, root.parent, [{'case_id': 'control::test', 'outcome': 'passed'}])
+        captured_differences(reference, [(root, {'case_id': 'control::test', 'outcome': 'passed'})])
     except ValueError as error:
         ok = 'cannot replay modified inherited PATH' in str(error)
     else:
         ok = False
     print(f'{"ok  " if ok else "FAIL"} control capture-modified-path: {"incomplete" if ok else "accepted"}')
     failures += not ok
-    for passed in (True, False):
-        root = directory / ('preparation-passed' if passed else 'preparation-failed') / 'xsh-test-123-456-0-test'
+    preparation_cases = [
+        ('passed', 'passed', [{'preparation_refused': True}], 'unsupported'),
+        ('failed', 'failed', [{'preparation_refused': True}], 'unsupported'),
+        ('wrong-status', 'failed', [], 'differ'),
+    ]
+    for name, outcome, records, expected in preparation_cases:
+        root = directory / f'preparation-{name}' / 'xsh-test-123-456-0-test'
         root.mkdir(parents=True)
-        (root / 'zxsh-invocations.json').write_text(json.dumps([{'preparation_refused': True}]), encoding='utf-8')
-        found = captured_preparation_refusals(root.parent, [{'case_id': 'control::test', 'outcome': 'passed' if passed else 'failed'}])
-        ok = found == {'control::test'}
-        print(f'{"ok  " if ok else "FAIL"} control preparation-{ "passed" if passed else "failed"}: {found}')
+        (root / 'zxsh-invocations.json').write_text(json.dumps(records), encoding='utf-8')
+        event = {'case_id': 'control::test', 'outcome': outcome}
+        if outcome == 'failed':
+            event['detail'] = 'assertion failed: result.status == 0\nleft: 2\nright: 0'
+        found = native_case_verdict('passed', event, captured_preparation_refusals([(root, event)]))
+        ok = found == expected
+        print(f'{"ok  " if ok else "FAIL"} control preparation-{name}: {found}')
         failures += not ok
-    return len(cases) + 3, failures
+    interrupted = directory / 'interrupted'
+    (interrupted / 'work/tmp/xsh-test-123-456-0-test').mkdir(parents=True)
+    path = 'control.xsh'
+    expected = {f'{path}::test': 'passed'}
+    for label, termination, problems in [('signal', Termination('signal', 9), ['killed by signal 9']),
+                                         ('timeout', None, ['timed out after 120s']),
+                                         ('early-exit', Termination('exit', 1), [])]:
+        observation = Observation(termination, b'', b'', {}, problems)
+        verdicts, _, _ = native_file_verdicts(reference, path, expected, interrupted, observation)
+        ok = verdicts == {f'{path}::test': 'rejected'}
+        print(f'{"ok  " if ok else "FAIL"} control native-interrupted-{label}: {verdicts}')
+        failures += not ok
+    (interrupted / 'events.jsonl').write_text(json.dumps({'event': 'case_finished', 'case_id': f'{path}::test',
+                                                         'outcome': 'timed_out'}), encoding='utf-8')
+    verdicts, _, _ = native_file_verdicts(reference, path, expected, interrupted,
+                                          Observation(Termination('exit', 1), b'', b'', {}, []))
+    ok = verdicts == {f'{path}::test': 'differ'}
+    print(f'{"ok  " if ok else "FAIL"} control native-case-timeout: {verdicts}')
+    failures += not ok
+    return len(cases) + 5 + len(preparation_cases), failures
 
 
 def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> int:
@@ -1616,13 +1671,18 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
                                                                   baseline(tool, rows)))
     # label: (outcome, expected)
     tree = TargetTree.at(target)
-    fixture = tree.fixtures('tests/xsh/full-inference-callables.xsh')
+    fixture = tree.native_files('tests/xsh/full-inference-callables.xsh')
+    basename = tree.native_files('core/tests/test-bb-basename.xsh')
     nested_imports = tree.closure('tests/xsh/typing-imported-pure.xsh')
     table = {
+        'fixture-imported-launcher': ({'core/basename.xsh', 'core/aliases.json', 'core/tests/support/uu-launch.xsh'} <= basename.keys(), True),
+        'fixture-imported-directory': ('core/tests/data/uutils/cp/hello_dir/hello.txt' in tree.native_files('core/tests/test-uu-cp-4.xsh'), True),
+        'fixture-scene-core-dir': ('core/tests/data/busybox/bunzip2/foo.bz2' in tree.native_files('core/tests/test-bb-bunzip2.xsh'), True),
+        'fixture-transitive-checksum-data': ('core/tests/data/checksum/sha1sum.txt' in tree.native_files('core/tests/test-bb-sha1sum.xsh'), True),
         'fixture-file-parent': ('staged' if 'tests/fixtures/modules/full-inference/identity.xsh' in fixture else 'missing', 'staged'),
         'fixture-raw-script-first-import': ('staged' if 'core/lib/sys_source.xsh' in nested_imports else 'missing', 'staged'),
-        'fixture-cwd-expression': ('staged' if 'tools/llvm-lines-repeat-offenders.xsh' in tree.fixtures('tests/xsh/llvm-lines-repeat-offenders.xsh') else 'missing', 'staged'),
-        'fixture-cwd-binding': ('staged' if 'core/tests/data/btop/defaults.json' in tree.fixtures('core/tests/test-btop-defaults.xsh') else 'missing', 'staged'),
+        'fixture-cwd-expression': ('staged' if 'tools/llvm-lines-repeat-offenders.xsh' in tree.native_files('tests/xsh/llvm-lines-repeat-offenders.xsh') else 'missing', 'staged'),
+        'fixture-cwd-binding': ('staged' if 'core/tests/data/btop/defaults.json' in tree.native_files('core/tests/test-btop-defaults.xsh') else 'missing', 'staged'),
         'frontier-holds': (run('one', {first: a, second: a}), 0),
         'frontier-progress-unrecorded': (run('clean-first', {first: a, second: a}), 1),
         'frontier-progress-recorded': (run('clean-first', {first: a, second: a}, update=True), 0),

@@ -7,5 +7,5 @@ g=$1; b=$(basename $g .gif); n=${b%%__*}; c=${b#*__}; p=src/$n.png
 psnr=$(magick $p "$g[0]" -metric PSNR -compare -format '%[distortion]' info: 2>/dev/null)
 bpsnr=$(magick $p "$g[0]" -blur 0x1 -metric PSNR -compare -format '%[distortion]' info: 2>/dev/null)
 ssim=$(magick $p "$g[0]" -metric SSIM -compare -format '%[distortion]' info: 2>/dev/null)
-sz=$(stat -c %s $g)
+sz=$(wc -c < $g | tr -d ' ')
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$c" "$psnr" "$bpsnr" "$ssim" "$sz"

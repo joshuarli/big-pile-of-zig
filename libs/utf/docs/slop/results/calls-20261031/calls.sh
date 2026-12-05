@@ -7,7 +7,7 @@ out=$1 rounds=$2; shift 2
 mkdir -p "$out"
 names=() bins=()
 for a in "$@"; do names+=("${a%%=*}"); bins+=("${a#*=}"); done
-core=$(( $(nproc) - 1 ))
+core=$(( $(getconf _NPROCESSORS_ONLN) - 1 ))
 for r in $(seq 1 "$rounds"); do
   for i in "${!names[@]}"; do
     k=$(( (r + i) % ${#names[@]} ))

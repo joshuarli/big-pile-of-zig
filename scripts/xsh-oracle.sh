@@ -170,6 +170,11 @@ for argument in "$@"; do
   mkdir -p "$run_dir/inputs" "$run_dir/effects"
   cp "$case_dir/probe.xsh" "$run_dir/probe.xsh"
   cp -R "$case_dir/inputs/." "$run_dir/inputs/"
+  if [ -f "$case_dir/links.tsv" ]; then
+    while IFS=$(printf '\t') read -r link_path link_target; do
+      ln -s "$link_target" "$run_dir/inputs/$link_path"
+    done <"$case_dir/links.tsv"
+  fi
 
   for effect in $effects; do
     [ -n "$effect" ] || die "empty effect path in $case_spec"

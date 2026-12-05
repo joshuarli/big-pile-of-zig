@@ -11,7 +11,7 @@ ops=(utf8-to-utf32 valid-utf8-to-utf32 utf8-to-utf16le)
 inputs=(mix-16 mix-64 mix-254 mix-4095 mix-65536 emoji chinese hindi latin ascii-64 ascii-4096)
 export BENCHTIME_MS=${BENCHTIME_MS:-50}
 export SIMDUTF_FORCE_IMPLEMENTATION=haswell
-core=$(($(nproc) - 1))
+core=$(($(getconf _NPROCESSORS_ONLN) - 1))
 declare -A to from iters
 fifos=$(mktemp -d)
 start() {

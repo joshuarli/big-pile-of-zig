@@ -70,6 +70,29 @@ pub const Scalar = enum {
 
 pub const Policy = enum { strict, applet };
 
+pub const Schema = struct {
+    specs: []const Spec,
+    gnu: ?GnuConfig = null,
+
+    pub fn mayOmit(self: Schema, name: []const u8) bool {
+        if (self.gnu == null) return false;
+        const at = byName(self.specs, name) orelse return false;
+        const spec = self.specs[at];
+        if (!spec.required or spec.flag or spec.repeated or spec.default != null) return false;
+        for (self.specs) |option| if (option.stop) return true;
+        return false;
+    }
+
+    pub fn mayResetWithoutDefault(self: Schema, arena: std.mem.Allocator, spec: Spec) error{OutOfMemory}!bool {
+        if (self.gnu == null or spec.default != null or (!spec.repeated and !self.mayOmit(spec.name))) return false;
+        for (self.specs) |option| for (option.conflicts) |conflict| {
+            const name = try replaced(arena, std.mem.trimStart(u8, conflict, "-"), '-', '_');
+            if (std.mem.eql(u8, name, spec.name)) return true;
+        };
+        return false;
+    }
+};
+
 pub const Parameter = struct {
     name: []const u8,
     kind: enum { argv, record, text },
@@ -119,6 +142,8 @@ pub const Spec = struct {
     short: []const []const u8 = &.{},
     form: ?[]const u8 = null,
     help: ?[]const u8 = null,
+    numeric: bool = false,
+    stop: bool = false,
     hidden: bool = false,
     deprecated: ?[]const u8 = null,
     optional_value: bool = false,
@@ -196,7 +221,7 @@ pub const Problem = struct {
     message: []const u8 = "",
     field: ?[]const u8 = null,
     fallback: bool = false,
-    usage: bool = false,
+    usage_status: ?u8 = null,
 };
 
 pub const Error = error{ OutOfMemory, Rejected, Unsupported };
@@ -219,11 +244,14 @@ pub const Reader = struct {
         return error.Unsupported;
     }
 
-    pub fn schema(self: *Reader, record: []const Pair, policy: Policy) Error![]const Spec {
-        for (record) |pair| if (std.mem.eql(u8, pair.name, "gnu")) {
+    pub fn schema(self: *Reader, record: []const Pair, policy: Policy) Error!Schema {
+        if (Pair.find(record, "gnu")) |value| {
             self.problem.field = "gnu";
-            return self.unsupported("cli GNU mode");
-        };
+            const config = try GnuConfig.read(self, value);
+            var options: std.ArrayList(Pair) = .empty;
+            for (record) |pair| if (!std.mem.eql(u8, pair.name, "gnu")) try options.append(self.arena, pair);
+            return .{ .specs = try self.specList(options.items), .gnu = config };
+        }
         const specs = try self.specList(record);
         for (specs) |spec| {
             const long_help = for (spec.long) |long| {
@@ -234,7 +262,7 @@ pub const Reader = struct {
             if (policy == .strict) for (spec.short) |short| if (std.mem.eql(u8, short, "h")) return self.reject(.parse, "`-h` is reserved by cli.parse", .{});
         }
         self.problem.field = null;
-        return specs;
+        return .{ .specs = specs };
     }
 
     fn specList(self: *Reader, record: []const Pair) Error![]const Spec {
@@ -462,6 +490,8 @@ pub const Reader = struct {
             .short = try self.argNames(name, fields, "short", &shape.short),
             .form = shape.raw,
             .help = try self.textField(name, fields, "help"),
+            .numeric = try self.flagField(name, fields, "numeric", false),
+            .stop = try self.flagField(name, fields, "stop", false),
             .hidden = try self.flagField(name, fields, "hidden", false),
             .deprecated = deprecated,
             .optional_value = try self.flagField(name, fields, "optional_value", shape.optional_value),
@@ -480,8 +510,6 @@ pub const Reader = struct {
         const exists = try self.flagField(name, fields, "exists", false);
         const file = try self.flagField(name, fields, "file", false);
         const dir = try self.flagField(name, fields, "dir", false);
-        _ = try self.flagField(name, fields, "numeric", false);
-        _ = try self.flagField(name, fields, "stop", false);
         if (exists or file or dir) return self.unsupported("cli path existence constraints");
         return spec;
     }
@@ -597,15 +625,20 @@ pub const Reader = struct {
         warnings: []const []const u8,
     };
 
-    pub fn parse(self: *Reader, argv: []const []const u8, specs: []const Spec, env: []const Pair, policy: Policy, name: []const u8) Error!Parsed {
+    pub fn parse(self: *Reader, argv: []const []const u8, layout: Schema, env: []const Pair, policy: Policy, name: []const u8, process_env: *const std.process.Environ.Map) Error!Parsed {
+        const specs = layout.specs;
+        if (layout.gnu) |config| {
+            const scan = try GnuScan.init(self, specs, config, name, process_env);
+            return self.values(argv, specs, env, .applet, scan);
+        }
         if (requestsHelp(argv, specs, policy)) {
             self.problem = .{ .kind = .help, .message = try usage(self.arena, specs, name, policy) };
             return error.Rejected;
         }
-        return self.values(argv, specs, env, policy) catch |err| {
+        return self.values(argv, specs, env, policy, null) catch |err| {
             if (err == error.Rejected and self.problem.kind == .parse) {
                 self.problem.message = try std.fmt.allocPrint(self.arena, "{s}\n\n{s}", .{ self.problem.message, try usage(self.arena, specs, name, policy) });
-                self.problem.usage = true;
+                self.problem.usage_status = 2;
             }
             return err;
         };
@@ -620,12 +653,15 @@ pub const Reader = struct {
         present: []bool,
         lists: []std.ArrayList(Datum),
         warnings: std.ArrayList([]const u8) = .empty,
+        gnu: bool,
 
         fn store(matches: *Matches, at: usize, value: Datum) Error!void {
             const spec = matches.specs[at];
             if (spec.repeated) {
                 const list = &matches.lists[at];
-                if (list.items.len == 0) if (matches.output[at]) |current| try list.appendSlice(matches.reader.arena, current.list);
+                if (list.items.len == 0) if (matches.output[at]) |current| {
+                    if (current == .list) try list.appendSlice(matches.reader.arena, current.list);
+                };
                 try list.append(matches.reader.arena, value);
                 matches.output[at] = .{ .list = list.items };
             } else matches.output[at] = value;
@@ -639,7 +675,7 @@ pub const Reader = struct {
                 const other = byName(matches.specs, try matches.reader.argName(conflict)) orelse continue;
                 if (!matches.present[other]) continue;
                 const reset = matches.specs[other];
-                if (reset.repeated and reset.default == null) return matches.reader.unsupported("a cli conflict that resets a repeated option");
+                if (!matches.gnu and reset.repeated and reset.default == null) return matches.reader.unsupported("a cli conflict that resets a repeated option");
                 matches.output[other] = reset.default orelse if (reset.flag) Datum{ .boolean = false } else .null;
                 matches.lists[other] = .empty;
                 matches.present[other] = false;
@@ -647,14 +683,14 @@ pub const Reader = struct {
             if (matches.policy != .applet and !spec.repeated and matches.present[at]) return matches.reader.reject(.parse, "duplicate argument at argv[{d}]: --{s}", .{ index, spec.name });
             try matches.reader.validate(spec, value, index);
             try matches.store(at, value);
-            if (spec.deprecated) |message| try matches.warnings.append(matches.reader.arena, message);
+            if (!matches.gnu) if (spec.deprecated) |message| try matches.warnings.append(matches.reader.arena, message);
         }
 
         fn operand(matches: *Matches, positionals: []const usize, next: *usize, raw: []const u8, index: usize) Error!void {
             if (next.* >= positionals.len) return matches.reader.reject(.parse, "unexpected positional argument at argv[{d}]: {s}", .{ index, raw });
             const at = positionals[next.*];
             const spec = matches.specs[at];
-            if (!spec.repeated and matches.present[at]) return matches.reader.reject(.parse, "duplicate positional argument at argv[{d}]: {s}", .{ index, raw });
+            if (!matches.gnu and !spec.repeated and matches.present[at]) return matches.reader.reject(.parse, "duplicate positional argument at argv[{d}]: {s}", .{ index, raw });
             const value = try matches.reader.convert(spec.name, raw, spec.scalar, index);
             try matches.reader.validate(spec, value, index);
             try matches.store(at, value);
@@ -662,14 +698,18 @@ pub const Reader = struct {
         }
     };
 
-    fn values(self: *Reader, argv: []const []const u8, specs: []const Spec, env: []const Pair, policy: Policy) Error!Parsed {
+    fn values(self: *Reader, argv: []const []const u8, specs: []const Spec, env: []const Pair, policy: Policy, gnu: ?GnuScan) Error!Parsed {
         var positionals: std.ArrayList(usize) = .empty;
         for (specs, 0..) |spec, at| if (spec.positional) try positionals.append(self.arena, at);
-        try self.distinctAliases(specs);
+        if (gnu != null) {
+            try self.distinctShorts(specs);
+            try self.distinctLongs(specs);
+        } else try self.distinctAliases(specs);
         var matches: Matches = .{
             .reader = self,
             .specs = specs,
             .policy = policy,
+            .gnu = gnu != null,
             .output = try self.arena.alloc(?Datum, specs.len),
             .sources = try self.arena.alloc(?[]const u8, specs.len),
             .present = try self.arena.alloc(bool, specs.len),
@@ -680,12 +720,27 @@ pub const Reader = struct {
         @memset(matches.present, false);
         @memset(matches.lists, .empty);
         for (specs, 0..) |spec, at| try self.initial(spec, env, &matches.output[at], &matches.sources[at]);
+        if (gnu) |scan| {
+            try scan.run(&matches, argv, positionals.items);
+        } else try self.scanValues(&matches, argv, positionals.items);
+        var parsed: std.ArrayList(Pair) = .empty;
+        var sources: std.ArrayList(Pair) = .empty;
+        for (specs, matches.output, matches.sources) |spec, value, source| {
+            if (value) |known| try parsed.append(self.arena, .{ .name = spec.name, .value = known });
+            if (source) |known| try sources.append(self.arena, .{ .name = spec.name, .value = .{ .str = known } });
+        }
+        return .{ .values = parsed.items, .sources = sources.items, .warnings = matches.warnings.items };
+    }
+
+    fn scanValues(self: *Reader, matches: *Matches, argv: []const []const u8, positionals: []const usize) Error!void {
+        const specs = matches.specs;
+        const policy = matches.policy;
         var next: usize = 0;
         var index: usize = 0;
         while (index < argv.len) {
             const token = argv[index];
             if (std.mem.eql(u8, token, "--")) {
-                for (argv[index + 1 ..], index + 1..) |raw, where| try matches.operand(positionals.items, &next, raw, where);
+                for (argv[index + 1 ..], index + 1..) |raw, where| try matches.operand(positionals, &next, raw, where);
                 break;
             }
             if (std.mem.startsWith(u8, token, "--")) {
@@ -738,18 +793,11 @@ pub const Reader = struct {
                 index += consumed + 1;
                 continue;
             }
-            try matches.operand(positionals.items, &next, token, index);
+            try matches.operand(positionals, &next, token, index);
             index += 1;
         }
         for (specs, matches.present) |spec, present| if (spec.required and !present) return self.reject(.parse, "missing required argument {s}", .{try self.optionLabel(spec)});
         try self.relationships(specs, matches.present);
-        var parsed: std.ArrayList(Pair) = .empty;
-        var sources: std.ArrayList(Pair) = .empty;
-        for (specs, matches.output, matches.sources) |spec, value, source| {
-            if (value) |known| try parsed.append(self.arena, .{ .name = spec.name, .value = known });
-            if (source) |known| try sources.append(self.arena, .{ .name = spec.name, .value = .{ .str = known } });
-        }
-        return .{ .values = parsed.items, .sources = sources.items, .warnings = matches.warnings.items };
     }
 
     fn initial(self: *Reader, spec: Spec, env: []const Pair, value: *?Datum, source: *?[]const u8) Error!void {
@@ -845,10 +893,18 @@ pub const Reader = struct {
     }
 
     fn distinctAliases(self: *Reader, specs: []const Spec) Error!void {
+        try self.distinctLongs(specs);
+        try self.distinctShorts(specs);
+    }
+
+    fn distinctLongs(self: *Reader, specs: []const Spec) Error!void {
         for (specs, 0..) |spec, at| for (spec.long, 0..) |long, position| {
             if (long.len == 0) return self.reject(.parse, "option `{s}` has an empty long name", .{spec.name});
             if (byLong(specs[0..at], long) != null or contains(spec.long[0..position], long)) return self.reject(.parse, "duplicate long option `--{s}`", .{long});
         };
+    }
+
+    fn distinctShorts(self: *Reader, specs: []const Spec) Error!void {
         for (specs, 0..) |spec, at| for (spec.short, 0..) |short, position| {
             if (short.len == 0) return self.reject(.parse, "option `{s}` has an empty short name", .{spec.name});
             if (byShort(specs[0..at], short) != null or contains(spec.short[0..position], short)) return self.reject(.parse, "duplicate short option `-{s}`", .{short});
@@ -908,7 +964,7 @@ pub const Reader = struct {
         var operands: std.ArrayList([]const u8) = .empty;
         try self.splitOptions(argv, spec.options, &option_words, &operands);
         if (spec.options.len != 0) {
-            const parsed = try self.values(option_words.items, spec.options, &.{}, .strict);
+            const parsed = try self.values(option_words.items, spec.options, &.{}, .strict, null);
             for (parsed.values) |pair| try putPair(self.arena, &output, pair.name, pair.value);
         }
         var index: usize = 0;
@@ -1093,4 +1149,288 @@ fn writeUsage(arena: std.mem.Allocator, w: *std.Io.Writer, specs: []const Spec, 
     }
     try w.writeByte('\n');
     try w.writeAll(if (policy == .applet and byShort(specs, "h") != null) "  --help  show this help" else "  -h, --help  show this help");
+}
+
+const GnuConfig = struct {
+    prog: ?[]const u8 = null,
+    status: u8 = 1,
+    permute: bool = true,
+    unsupported: []const Pair = &.{},
+
+    fn read(reader: *Reader, value: Datum) Error!GnuConfig {
+        if (value != .record) return reader.reject(.parse, "`gnu` must be Record, found {s}", .{value.typeName()});
+        var config: GnuConfig = .{};
+        for (value.record) |pair| {
+            const field = pair.value;
+            if (std.mem.eql(u8, pair.name, "prog")) {
+                if (field == .str) {
+                    config.prog = field.str;
+                    continue;
+                }
+            } else if (std.mem.eql(u8, pair.name, "status")) {
+                if (field == .int and field.int >= 0 and field.int <= 255) {
+                    config.status = @intCast(field.int);
+                    continue;
+                }
+            } else if (std.mem.eql(u8, pair.name, "permute")) {
+                if (field == .boolean) {
+                    config.permute = field.boolean;
+                    continue;
+                }
+            } else if (std.mem.eql(u8, pair.name, "unsupported")) {
+                if (field == .record) {
+                    for (field.record) |option| {
+                        if (option.value != .str) return reader.reject(.parse, "`gnu` unsupported reason for `{s}` must be Str", .{option.name});
+                        const key = option.name;
+                        const valid = if (std.mem.startsWith(u8, key, "--"))
+                            key.len > 2
+                        else
+                            std.mem.startsWith(u8, key, "-") and (std.unicode.utf8CountCodepoints(key[1..]) catch 0) == 1;
+                        if (!valid) return reader.reject(.parse, "`gnu` unsupported key `{s}` must be `--long` or `-s`", .{key});
+                    }
+                    config.unsupported = field.record;
+                    continue;
+                }
+            } else return reader.reject(.parse, "unknown `gnu` field `{s}`; expected prog, status, permute, or unsupported", .{pair.name});
+            return reader.reject(.parse, "`gnu` field `{s}` has an invalid {s} value", .{ pair.name, field.typeName() });
+        }
+        return config;
+    }
+};
+
+const GnuScan = struct {
+    reader: *Reader,
+    prog: []const u8,
+    phrase: []const u8,
+    status: u8,
+    permute: bool,
+    longs: []const Long,
+    unsupported: []const Pair,
+    numeric: ?usize,
+
+    const Long = struct {
+        name: []const u8,
+        target: union(enum) { option: usize, unsupported: []const u8 },
+
+        fn less(_: void, a: Long, b: Long) bool {
+            return std.mem.lessThan(u8, a.name, b.name);
+        }
+    };
+
+    fn init(reader: *Reader, specs: []const Spec, config: GnuConfig, command: []const u8, env: *const std.process.Environ.Map) Error!GnuScan {
+        var longs: std.ArrayList(Long) = .empty;
+        var numeric: ?usize = null;
+        for (specs, 0..) |spec, i| {
+            for (spec.long) |name| try longs.append(reader.arena, .{ .name = try replaced(reader.arena, name, '_', '-'), .target = .{ .option = i } });
+            if (spec.numeric and !spec.positional and numeric == null) numeric = i;
+        }
+        for (config.unsupported) |entry| {
+            if (std.mem.startsWith(u8, entry.name, "--")) try longs.append(reader.arena, .{ .name = entry.name[2..], .target = .{ .unsupported = entry.value.str } });
+        }
+        std.mem.sort(Long, longs.items, {}, Long.less);
+        var components = std.fs.path.componentIterator(command);
+        var last = components.last();
+        while (last) |component| {
+            if (!std.mem.eql(u8, component.name, ".")) break;
+            last = components.previous();
+        }
+        const prog = config.prog orelse if (last != null and !std.mem.eql(u8, last.?.name, "..")) last.?.name else command;
+        const phrase = env.get("XSH_EXECUTION_PHRASE") orelse "";
+        return .{
+            .reader = reader,
+            .prog = prog,
+            .phrase = if (phrase.len > 0 and std.unicode.utf8ValidateSlice(phrase)) phrase else prog,
+            .status = config.status,
+            .permute = config.permute and env.get("POSIXLY_CORRECT") == null,
+            .longs = longs.items,
+            .unsupported = config.unsupported,
+            .numeric = numeric,
+        };
+    }
+
+    fn fail(scan: GnuScan, comptime detail: []const u8, args: anytype) Error {
+        scan.reader.problem.usage_status = scan.status;
+        return scan.reader.reject(.parse, "{s}: " ++ detail ++ "\nTry '{s} --help' for more information.", .{scan.prog} ++ args ++ .{scan.phrase});
+    }
+
+    fn resolve(scan: GnuScan, typed: []const u8, body: []const u8) Error!Long {
+        var first: ?Long = null;
+        var names: std.ArrayList([]const u8) = .empty;
+        for (scan.longs) |entry| {
+            if (typed.len == 0 or !std.mem.startsWith(u8, entry.name, typed)) continue;
+            if (entry.name.len == typed.len) return entry;
+            if (first) |seen| {
+                if (seen.target == .option and entry.target == .option and seen.target.option == entry.target.option) continue;
+            } else first = entry;
+            try names.append(scan.reader.arena, entry.name);
+        }
+        if (names.items.len > 1) return scan.fail("option '--{s}' is ambiguous; possibilities: '--{s}'", .{ body, try std.mem.join(scan.reader.arena, "' '--", names.items) });
+        return first orelse scan.fail("unrecognized option '--{s}'", .{body});
+    }
+
+    const Arity = enum { flag, flag_value, optional, required };
+
+    fn arity(spec: Spec) Arity {
+        if (spec.flag) return if (spec.scalar == .boolean and !spec.optional_value) .flag else .flag_value;
+        return if (spec.optional_value) .optional else .required;
+    }
+
+    fn assign(scan: GnuScan, matches: *Reader.Matches, at: usize, raw: ?[]const u8, index: usize) Error!void {
+        const r = scan.reader;
+        const spec = matches.specs[at];
+        const value: Datum = if (raw) |text|
+            r.convert(spec.name, text, spec.scalar, index) catch |err| switch (err) {
+                error.Rejected => return scan.fail("invalid argument '{s}' for '{s}'", .{ text, try r.optionLabel(spec) }),
+                else => return err,
+            }
+        else if (arity(spec) == .optional)
+            r.omittedValue(spec) catch |err| switch (err) {
+                error.Rejected => return scan.fail("option '{s}' requires an argument", .{try r.optionLabel(spec)}),
+                else => return err,
+            }
+        else
+            .{ .boolean = true };
+        matches.option(at, value, index) catch |err| switch (err) {
+            error.Rejected => return scan.fail("invalid argument '{s}' for '{s}'", .{ raw orelse "", try r.optionLabel(spec) }),
+            else => return err,
+        };
+    }
+
+    fn long(scan: GnuScan, matches: *Reader.Matches, argv: []const []const u8, index: *usize, body: []const u8) Error!bool {
+        const at = index.*;
+        const eq = std.mem.indexOfScalar(u8, body, '=') orelse body.len;
+        const entry = try scan.resolve(body[0..eq], body);
+        const owner = switch (entry.target) {
+            .option => |owner| owner,
+            .unsupported => |why| return scan.fail("option '--{s}' is not supported: {s}", .{ entry.name, why }),
+        };
+        const spec = matches.specs[owner];
+        var raw: ?[]const u8 = null;
+        if (eq < body.len) {
+            if (arity(spec) == .flag) return scan.fail("option '--{s}' doesn't allow an argument", .{entry.name});
+            raw = body[eq + 1 ..];
+        } else if (arity(spec) == .required) {
+            index.* += 1;
+            if (index.* == argv.len) return scan.fail("option '--{s}' requires an argument", .{entry.name});
+            raw = argv[index.*];
+        }
+        try scan.assign(matches, owner, raw, at);
+        return spec.stop;
+    }
+
+    fn short(scan: GnuScan, matches: *Reader.Matches, argv: []const []const u8, index: *usize, cluster: []const u8) Error!bool {
+        const at = index.*;
+        var stop = false;
+        var chars: std.unicode.Utf8Iterator = .{ .bytes = cluster, .i = 0 };
+        while (chars.nextCodepointSlice()) |ch| {
+            const rest = cluster[chars.i..];
+            if (ch[0] == 0) if (rawArgument(cluster[chars.i - 1 ..])) |marker| {
+                if (marker.hex.len >= 2 and allHex(marker.hex[0..2])) return scan.fail("invalid option -- '" ++ raw_prefix ++ "{s}-{s}\x00'", .{ marker.index, marker.hex[0..2] });
+            };
+            if (byShort(matches.specs, ch)) |owner| {
+                const spec = matches.specs[owner];
+                const kind = arity(spec);
+                var raw: ?[]const u8 = null;
+                if (kind != .flag) {
+                    if (rest.len > 0) {
+                        raw = rest;
+                    } else if (kind == .required) {
+                        index.* += 1;
+                        if (index.* == argv.len) return scan.fail("option requires an argument -- '{s}'", .{ch});
+                        raw = argv[index.*];
+                    }
+                }
+                try scan.assign(matches, owner, raw, at);
+                if (spec.stop or kind != .flag) return spec.stop;
+                continue;
+            }
+            for (scan.unsupported) |entry| {
+                if (std.mem.eql(u8, entry.name[1..], ch)) return scan.fail("option '-{s}' is not supported: {s}", .{ ch, entry.value.str });
+            }
+            if (std.ascii.isDigit(ch[0])) if (scan.numeric) |owner| {
+                const start = chars.i - 1;
+                while (chars.i < cluster.len and std.ascii.isDigit(cluster[chars.i])) chars.i += 1;
+                try scan.assign(matches, owner, cluster[start..chars.i], at);
+                stop = stop or matches.specs[owner].stop;
+                continue;
+            };
+            return scan.fail("invalid option -- '{s}'", .{ch});
+        }
+        return stop;
+    }
+
+    fn run(scan: GnuScan, matches: *Reader.Matches, argv: []const []const u8, positionals: []const usize) Error!void {
+        var operands: std.ArrayList(usize) = .empty;
+        var stopped = false;
+        var index: usize = 0;
+        while (index < argv.len) : (index += 1) {
+            const token = argv[index];
+            if (!stopped and std.mem.eql(u8, token, "--")) {
+                stopped = true;
+            } else if (!stopped and std.mem.startsWith(u8, token, "--")) {
+                if (try scan.long(matches, argv, &index, token[2..])) return;
+            } else if (!stopped and token.len > 1 and token[0] == '-') {
+                if (try scan.short(matches, argv, &index, token[1..])) return;
+            } else {
+                try operands.append(scan.reader.arena, index);
+                stopped = stopped or !scan.permute;
+            }
+        }
+        var next: usize = 0;
+        for (operands.items) |at| {
+            const raw = argv[at];
+            if (next == positionals.len) return scan.fail("extra operand '{s}'", .{raw});
+            matches.operand(positionals, &next, raw, at) catch |err| switch (err) {
+                error.Rejected => return scan.fail("invalid argument '{s}'", .{raw}),
+                else => return err,
+            };
+        }
+        for (matches.specs, matches.present) |spec, present| {
+            if (!spec.required or present) continue;
+            if (spec.positional) return scan.fail("missing operand", .{});
+            return scan.fail("missing required argument {s}", .{try scan.reader.optionLabel(spec)});
+        }
+        scan.reader.relationships(matches.specs, matches.present) catch |err| switch (err) {
+            error.Rejected => return scan.fail("{s}", .{scan.reader.problem.message}),
+            else => return err,
+        };
+    }
+};
+
+const raw_prefix = "\x00gnu-raw-argument-";
+
+fn rawArgument(marker: []const u8) ?struct { index: []const u8, hex: []const u8 } {
+    if (!std.mem.startsWith(u8, marker, raw_prefix)) return null;
+    const rest = marker[raw_prefix.len..];
+    const end = std.mem.indexOfScalar(u8, rest, 0) orelse return null;
+    const split = std.mem.indexOfScalar(u8, rest[0..end], '-') orelse return null;
+    if (split == 0) return null;
+    for (rest[0..split]) |byte| if (!std.ascii.isDigit(byte)) return null;
+    return .{ .index = rest[0..split], .hex = rest[split + 1 .. end] };
+}
+
+fn allHex(text: []const u8) bool {
+    for (text) |byte| if (!std.ascii.isHex(byte)) return false;
+    return true;
+}
+
+pub fn writeUsageDiagnostic(writer: *std.Io.Writer, message: []const u8) std.Io.Writer.Error!void {
+    var rest = message;
+    while (std.mem.indexOf(u8, rest, raw_prefix)) |start| {
+        try writer.writeAll(rest[0..start]);
+        rest = rest[start..];
+        const end = std.mem.indexOfScalarPos(u8, rest, raw_prefix.len, 0) orelse break;
+        const marker = rest[0 .. end + 1];
+        if (rawArgument(marker)) |arg| {
+            if (arg.hex.len > 0 and arg.hex.len % 2 == 0 and allHex(arg.hex)) {
+                var i: usize = 0;
+                while (i < arg.hex.len) : (i += 2) try writer.writeByte(std.fmt.parseInt(u8, arg.hex[i..][0..2], 16) catch unreachable);
+                rest = rest[marker.len..];
+                continue;
+            }
+        }
+        try writer.writeAll(marker);
+        rest = rest[marker.len..];
+    }
+    try writer.writeAll(rest);
 }

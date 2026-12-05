@@ -91,6 +91,8 @@ pub const Enforcement = enum {
     /// child is reaped, so an unbounded writer cannot hold the caller. This
     /// is XSH's capture-limit and timeout policy.
     kill_group,
+    /// Kill the group on overflow. On timeout return control of the child to the caller.
+    kill_on_overflow,
 };
 
 /// When a capture that neither overflowed nor timed out is complete.
@@ -110,6 +112,15 @@ pub const CollectOptions = struct {
     timeout: Io.Timeout = .none,
     enforcement: Enforcement = .report,
     end: CaptureEnd = .end_of_file,
+    checkpoint: ?Checkpoint = null,
+};
+
+/// Runs while a child is awaited, at least every 10 ms until it is reaped,
+/// so the caller can signal the child it owns: XSH relays a cancellation
+/// signal to the child's process group from here.
+pub const Checkpoint = struct {
+    context: *anyopaque,
+    run: *const fn (context: *anyopaque, status: *Status) void,
 };
 
 pub const Output = struct {
@@ -346,6 +357,17 @@ pub const Child = struct {
         return self.status.wait(io, timeout);
     }
 
+    /// Like `wait`, running `checkpoint` before each poll of the child.
+    pub fn waitChecking(self: *Child, io: Io, timeout: Io.Timeout, checkpoint: ?Checkpoint) !?Term {
+        const active = checkpoint orelse return self.wait(io, timeout);
+        const deadline = timeout.toDeadline(io);
+        while (true) {
+            active.run(active.context, self.status);
+            if (try self.wait(io, nextWait(io, deadline, exit_poll))) |term| return term;
+            if (expired(io, deadline)) return null;
+        }
+    }
+
     pub fn tryWait(self: *Child) ?Term {
         return self.status.tryWait();
     }
@@ -533,6 +555,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     var write_failure: ?anyerror = null;
     const horizon = if (options.end == .child_exit) exit_poll else wait_horizon;
     collecting: while (active > 0) {
+        if (options.checkpoint) |checkpoint| checkpoint.run(checkpoint.context, child.status);
         if (options.end == .child_exit and child.status.tryWait() != null) {
             exited = true;
             break;
@@ -568,7 +591,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
             const capture = &captures[completion.index].?;
             if (completion.result.file_read_streaming) |count| {
                 capture.record(count);
-                if (capture.truncated and options.enforcement == .kill_group) break :collecting;
+                if (capture.truncated and options.enforcement != .report) break :collecting;
             } else |err| switch (err) {
                 error.EndOfStream => {
                     active -= 1;
@@ -599,7 +622,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     const overflowed = for (captures) |slot| {
         if (slot) |capture| if (capture.truncated) break true;
     } else false;
-    const enforce = options.enforcement == .kill_group and (timed_out or overflowed);
+    const enforce = (options.enforcement == .kill_group and timed_out) or (options.enforcement != .report and overflowed);
     if (enforce) child.status.sendGroupKill();
     // Pending reads target capture buffers that `take` shrinks; they must
     // finish or be cancelled first.
@@ -612,7 +635,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     } else if (timed_out) {
         term = child.status.tryWait() orelse child.status.reapedTerm() orelse Term{ .stopped = 0 };
     } else {
-        if (try child.wait(io, deadline)) |observed| {
+        if (try child.waitChecking(io, deadline, options.checkpoint)) |observed| {
             term = observed;
         } else {
             timed_out = true;

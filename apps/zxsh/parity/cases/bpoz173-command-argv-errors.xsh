@@ -1,0 +1,6 @@
+let a = process.command_argv(p"/bin/true", ["true"], bogus: 1)
+let b = process.command_argv(p"/bin/true", ["true"], p".", cwd: p".")
+let c = process.command_argv(p"/bin/true")
+let d = process.command_argv(p"/bin/true", ["true"], p".", {}, 5)
+let e = process.command_argv(p"/bin/true", ["true"], timeout: 5)
+let f = process.command_argv(p"/bin/true", ["true"], stdout_append: 1)

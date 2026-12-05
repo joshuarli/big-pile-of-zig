@@ -6,7 +6,7 @@ cd /home/user/workspace/repo
 out=$1 rounds=$2 op=$3; shift 3
 vars=("$@")
 mkdir -p "$out"
-core=$(( $(nproc) - 1 ))
+core=$(( $(getconf _NPROCESSORS_ONLN) - 1 ))
 for r in $(seq 1 "$rounds"); do
   for i in "${!vars[@]}"; do
     v=${vars[$(( (r + i) % ${#vars[@]} ))]}
