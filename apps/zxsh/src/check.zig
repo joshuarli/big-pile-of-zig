@@ -1400,6 +1400,8 @@ const Checker = struct {
     generic_argument_too_deep: ?Span = null,
     excluded_calls: std.ArrayList(ExcludedCall) = .empty,
     unsolved_retry_calls: std.ArrayList(@FieldType(EffectSite, "call")) = .empty,
+    recovery_calls: std.ArrayList(@FieldType(EffectSite, "call")) = .empty,
+    unsolved_recovery_calls: std.ArrayList(@FieldType(EffectSite, "call")) = .empty,
     producer_contracts_required: bool = false,
     callback_effects: std.AutoArrayHashMapUnmanaged(u32, CallbackEffectApplication) = .empty,
     variant_expected: ?Type = null,
@@ -2613,6 +2615,11 @@ const Checker = struct {
         }
         for (self.unsolved_retry_calls.items) |call| {
             if (self.callEffects(call).contains(.@"error")) try self.unsupported(call.span, implicit_retry_error);
+        }
+        for (self.unsolved_recovery_calls.items) |call| {
+            var outward = call;
+            outward.handles_error = false;
+            if (self.callEffects(outward).contains(.@"error")) try self.unsupported(call.span, "a call with an implicit error in a try block with a typed failure");
         }
         for (self.callback_effects.values()) |application| {
             for (application.targets) |target| {
@@ -6366,7 +6373,19 @@ const Checker = struct {
             return;
         }
         if (self.ctx.retry_attempt != null and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) return self.unsupported(e.span, "implicit Result propagation in a retry attempt");
-        if (self.ctx.in_recovery and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) return self.unsupported(e.span, "Result propagation in a try block");
+        if (self.ctx.in_recovery) switch (self.facts.table.desc(ty)) {
+            .result => |item| if (item == .unit) {
+                self.ctx.recovery_broad = true;
+                try self.facts.eager_result_uses.put(self.arena, unparen(e).id, {});
+                return;
+            },
+            .typed_result => |result| if (result.item == .unit and self.facts.table.desc(result.failure) == .error_family) {
+                self.noteRecoveryFailure(result.failure);
+                try self.facts.eager_result_uses.put(self.arena, unparen(e).id, {});
+                return;
+            } else return self.unsupported(e.span, "Result propagation in a try block"),
+            else => {},
+        };
         const descriptor = self.facts.table.desc(ty);
         if (descriptor == .typed_result and descriptor.typed_result.item == .unit and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) {
             const target = self.facts.table.desc(self.ctx.ret);
@@ -6456,6 +6475,7 @@ const Checker = struct {
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
             .let, .assign, .assert, .expr, .env_scope => {},
+            .@"if", .@"while", .result_match, .@"break", .break_value, .@"continue" => {},
             .deferred => {},
             .command => |command| if (!self.ctx.in_defer and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
             .@"for" => {},
@@ -7264,9 +7284,8 @@ const Checker = struct {
                     return self.err("check.try-context", "`?` requires a Result-returning context", stmt.span, "`?` requires a Result-returning context");
                 }
                 if (self.ctx.retry_attempt) |attempt| {
-                    if (attempt.failure != null and attempt.failure.? != assertion_family) return self.unsupported(stmt.span, "mixed retry failure types");
+                    if (!try self.joinRetryFailure(attempt, assertion_family, stmt.span)) return;
                     if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "an assertion in a pure retry attempt");
-                    attempt.failure = assertion_family;
                     attempt.assertion_span = stmt.span;
                 } else if (!self.ctx.in_recovery) try self.requireAssertionEffect(stmt.span);
                 if (a.cond.kind == .binary and a.cond.kind.binary.op.isLogical()) {
@@ -9694,13 +9713,10 @@ const Checker = struct {
 
     fn eagerRecoveryExpr(self: *Checker, e: *const ast.Expr) bool {
         return switch (e.kind) {
-            .call, .@"try", .index, .field, .paren => true,
             .collect => |body| !self.recoveryBlockCallsProcDepth(body, 0, true),
-            .binary => |b| e.isEmptyListMembership() or (b.op.isSetSymbol() and
-                (self.eagerRecoveryExpr(b.lhs) or !self.callsProc(b.lhs)) and
-                (self.eagerRecoveryExpr(b.rhs) or !self.callsProc(b.rhs))),
-            .method => |method| method.receiver.kind == .name and self.lookup(method.receiver.kind.name) == null and isStandardModule(method.receiver.kind.name),
-            else => false,
+            .method => |method| if (method.receiver.kind != .name) true else if (self.lookup(method.receiver.kind.name)) |binding| binding.ref != .module else isStandardModule(method.receiver.kind.name),
+            .pipeline, .parallel_pipeline, .fold_pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .map_collect, .if_let_expr, .retry_delays => false,
+            else => true,
         };
     }
 
@@ -10308,10 +10324,6 @@ const Checker = struct {
             },
             .recovery => |body| {
                 if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "try blocks inside retry attempts");
-                if (self.ctx.in_recovery) {
-                    try self.unsupported(e.span, "nested try blocks");
-                    return .poison;
-                }
                 const expected = self.list_expected;
                 self.list_expected = null;
                 if (try self.inferGuardedRecovery(e, body)) |result| return result;
@@ -10324,6 +10336,9 @@ const Checker = struct {
                     try self.err("check.try-success-type", message, e.span, message);
                     return .poison;
                 }
+                const prior_in_recovery = self.ctx.in_recovery;
+                const prior_direct_recovery = self.ctx.direct_recovery;
+                const recovery_calls_start = self.recovery_calls.items.len;
                 self.ctx.in_recovery = true;
                 self.ctx.direct_recovery = directRecoveryPropagation(body);
                 const prior_recovery_failure = self.ctx.recovery_failure;
@@ -10341,8 +10356,9 @@ const Checker = struct {
                 self.ctx.recovery_expects_any_failure = if (expected) |ty| self.facts.table.desc(ty) == .result else false;
                 defer {
                     self.ctx.recovery_expects_any_failure = prior_expects_any;
-                    self.ctx.in_recovery = false;
-                    self.ctx.direct_recovery = null;
+                    self.ctx.in_recovery = prior_in_recovery;
+                    self.ctx.direct_recovery = prior_direct_recovery;
+                    self.recovery_calls.shrinkRetainingCapacity(recovery_calls_start);
                     self.ctx.recovery_failure = prior_recovery_failure;
                     self.ctx.recovery_broad = prior_recovery_broad;
                     self.ctx.recovery_expected_failure = prior_expected_failure;
@@ -10367,7 +10383,10 @@ const Checker = struct {
                     if (destination == .result and destination.result == .unit and source == .result and source.result == .unit) return context;
                 }
                 const expected_result = if (expected) |context| self.facts.table.desc(context) == .result else false;
-                if (!expected_result and !self.ctx.recovery_broad) if (self.ctx.recovery_failure) |failure| return try self.facts.table.typedResult(self.arena, value, failure);
+                if (!expected_result and !self.ctx.recovery_broad) if (self.ctx.recovery_failure) |failure| {
+                    try self.unsolved_recovery_calls.appendSlice(self.arena, self.recovery_calls.items[recovery_calls_start..]);
+                    return try self.facts.table.typedResult(self.arena, value, failure);
+                };
                 if (value == .bool and expected != null and self.facts.table.desc(expected.?) == .result and self.facts.table.desc(expected.?).result == .unit) {
                     const tail = body.stmts[body.stmts.len - 1];
                     if (tail.kind == .expr) {
@@ -15494,11 +15513,7 @@ const Checker = struct {
                 },
             };
             const failure: Type = if (descriptor == .result) .any else descriptor.typed_result.failure;
-            if (attempt.failure != null and attempt.failure.? != failure) {
-                try self.unsupported(at, "mixed retry failure types");
-                return .poison;
-            }
-            attempt.failure = failure;
+            if (!try self.joinRetryFailure(attempt, failure, at)) return .poison;
             return item;
         }
         const in_stream = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
@@ -15551,6 +15566,49 @@ const Checker = struct {
         }
     }
 
+    fn joinRetryFailure(self: *Checker, attempt: *RetryAttempt, failure: Type, at: Span) error{OutOfMemory}!bool {
+        const prior = attempt.failure orelse {
+            attempt.failure = failure;
+            return true;
+        };
+        if (prior == failure) return true;
+        if (!self.convertsToError(prior) or !self.convertsToError(failure)) {
+            try self.unsupported(at, "mixed retry failure types");
+            return false;
+        }
+        attempt.failure = .any;
+        return true;
+    }
+
+    fn convertsToError(self: *Checker, failure: Type) bool {
+        return failure == .any or self.facts.table.desc(failure) == .error_family;
+    }
+
+    fn recoveryMethodOperand(self: *Checker, inner: *const ast.Expr, at: Span) error{OutOfMemory}!Type {
+        const ty = try self.methodType(inner, inner.kind.method, true, null);
+        self.facts.types[inner.id] = ty;
+        if (ty == .any and self.facts.builtins[inner.id] == .json_get) {
+            const label = "unchecked Any used as a propagated value must be validated";
+            try self.err("check.dynamic-boundary", label ++ "; validate with `.require(Type)` or use a checked type pattern", at, label);
+            return .poison;
+        }
+        if (ty != .poison and isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) {
+            const message = "`?` can be applied only to Result values";
+            try self.err("check.try-result", message, at, message);
+            return .poison;
+        }
+        if (ty == .unit) if (try self.liftImplicitUnitResult(inner)) |result| return result;
+        return ty;
+    }
+
+    fn groupedPropagationOperand(self: *Checker, inner: *const ast.Expr) error{OutOfMemory}!Type {
+        if (inner.kind != .paren) return self.checkExpr(inner);
+        try self.redundantParens(inner, .postfix);
+        const result = try self.checkOperand(unparen(inner));
+        self.facts.types[inner.id] = result;
+        return result;
+    }
+
     fn noteRecoveryFailure(self: *Checker, failure: Type) void {
         if (self.ctx.recovery_failure) |prior| {
             if (prior != failure) self.ctx.recovery_broad = true;
@@ -15597,8 +15655,12 @@ const Checker = struct {
             }
         }
         if (self.ctx.in_recovery) {
-            if (inner.kind == .call or inner.kind == .name) {
-                const ty = try self.checkExpr(inner);
+            if (inner.kind == .call or inner.kind == .name or inner.kind == .method or operand.kind == .@"try" or operand.kind == .recovery) {
+                const ty = switch (inner.kind) {
+                    .call, .name => try self.checkExpr(inner),
+                    .method => try self.recoveryMethodOperand(inner, e.span),
+                    else => try self.groupedPropagationOperand(inner),
+                };
                 const descriptor = self.facts.table.desc(ty);
                 if (self.ctx.in_pipeline and descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) {
                     const failure = descriptor.typed_result.failure;
@@ -15623,11 +15685,20 @@ const Checker = struct {
                     self.ctx.recovery_broad = true;
                     return descriptor.result;
                 }
+                if (descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) {
+                    self.noteRecoveryFailure(descriptor.typed_result.failure);
+                    return descriptor.typed_result.item;
+                }
                 if (ty == .poison) return .poison;
+                if (inner.kind == .method and descriptor != .typed_result and descriptor != .stream) {
+                    self.ctx.recovery_broad = true;
+                    return ty;
+                }
             }
             try self.unsupported(e.span, "Result propagation in a try block");
             return .poison;
         }
+        if (operand.kind == .@"try" or operand.kind == .recovery) return self.checkPropagationType(try self.groupedPropagationOperand(inner), e.span);
         if (inner.kind == .paren and operand.kind == .binary and operand.kind.binary.op == .fallback) {
             try self.redundantParens(inner, .unary);
             const result = try self.checkOperand(operand);
@@ -17942,8 +18013,11 @@ const Checker = struct {
 
     fn liftImplicitUnitResult(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!?Type {
         const call = unparen(e);
-        if (call.kind != .call) return null;
-        const index = self.callableTarget(call.kind.call.callee) orelse return null;
+        const index = switch (call.kind) {
+            .call => |direct| self.callableTarget(direct.callee) orelse return null,
+            .method => |method| if (self.facts.builtins[call.id] == .module_call) self.moduleAliasTarget(method.receiver, method.name) orelse return null else return null,
+            else => return null,
+        };
         const decl = self.facts.funcs[index].decl;
         if (decl.kind != .proc or decl.ret != null) return null;
         const result = try self.facts.table.result(self.arena, .unit);
@@ -19771,16 +19845,24 @@ const Checker = struct {
         if (ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id and !unit_retry_defer) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
         var handles_error = if (self.ctx.direct_recovery) |propagation| propagation.kind.@"try" == e else false;
         var unsolved_retry_call = false;
-        if (self.ctx.retry_attempt != null) {
+        if (self.ctx.retry_attempt) |attempt| {
             const desc = self.facts.table.desc(ret);
             if (desc == .result or desc == .typed_result) {
                 handles_error = true;
             } else if (self.facts.funcs[index].declared) |declared| {
-                if (allows(declared, .@"error")) return self.unsupported(e.span, implicit_retry_error);
+                if (allows(declared, .@"error")) {
+                    handles_error = true;
+                    if (!try self.joinRetryFailure(attempt, .any, e.span)) return;
+                }
             } else unsolved_retry_call = true;
-        }
+        } else if (self.ctx.in_recovery) handles_error = true;
         const call: @FieldType(EffectSite, "call") = .{ .callee = index, .span = e.span, .expression = e.id, .source = e, .handles_error = handles_error };
         if (unsolved_retry_call) try self.unsolved_retry_calls.append(self.arena, call);
+        if (self.ctx.in_recovery and !self.isResultType(ret)) {
+            if (self.facts.funcs[index].declared) |declared| {
+                if (allows(declared, .@"error")) self.ctx.recovery_broad = true;
+            } else try self.recovery_calls.append(self.arena, call);
+        }
         if (self.ctx.excluded.len != 0) try self.excluded_calls.append(self.arena, .{ .call = call, .span = e.span, .bounds = self.ctx.excluded });
         if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = call });
     }

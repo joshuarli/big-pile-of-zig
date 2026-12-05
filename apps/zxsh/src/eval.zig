@@ -973,7 +973,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     };
 }
 
-const Recovery = struct { slot: u32, end: u32, cleanup_base: usize, retry: bool = false, preserve_origin: bool = false };
+const Recovery = struct { slot: u32, end: u32, cleanup_base: usize, retry: bool = false, preserve_origin: bool = false, outer: ?u32 = null };
 
 const Frame = struct {
     func: u32,
@@ -1533,6 +1533,7 @@ const Machine = struct {
     resources: std.ArrayList(*Database) = .empty,
     cleanups: std.ArrayList(Cleanup) = .empty,
     unwinds: std.ArrayList(Unwind) = .empty,
+    outer_recoveries: std.ArrayList(Recovery) = .empty,
     failure: ?Failure = null,
     failure_rendered: ?[]const u8 = null,
     failure_secondary: ?[]const u8 = null,
@@ -1564,6 +1565,7 @@ const Machine = struct {
         self.stack.deinit(self.heap);
         self.resources.deinit(self.heap);
         self.cleanups.deinit(self.heap);
+        self.outer_recoveries.deinit(self.heap);
         for (self.unwinds.items) |job| {
             if (job.mode == .returned) self.release(job.mode.returned);
             if (job.failure) |failure| self.releaseCapturedPayload(failure);
@@ -2834,6 +2836,11 @@ const Machine = struct {
 
     fn popFrame(self: *Machine) void {
         const frame = self.frames.pop().?;
+        if (frame.recovery) |active| if (active.outer) |index| {
+            var bottom = index;
+            while (self.outer_recoveries.items[bottom].outer) |below| bottom = below;
+            self.outer_recoveries.shrinkRetainingCapacity(bottom);
+        };
         if (frame.stream) |stream| stream.finished = true;
         while (self.resources.items.len > frame.resource_base) self.closeResource();
         for (self.slotsOf(frame)) |slot| self.release(slot);
@@ -4276,10 +4283,10 @@ const Machine = struct {
             break :recovery null;
         };
         const recoverable: ?RecoverableError = if (recovery) |base| switch (primary) {
-            .propagated => |failure| if (failure.kind == .ordinary)
-                try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
-            else
-                null,
+            .propagated => |failure| switch (failure.kind) {
+                .ordinary => |kind| try self.captureOrdinary(kind, failure.message, base),
+                .runtime => |label| .{ .detail = .fromText(try self.contextMessage(failure.message, base)), .label = label },
+            },
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .stream_producer => |failure| .{
                 .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, base)), .label = failure.kind, .origin = failure.span + 1,
@@ -4901,7 +4908,8 @@ const Machine = struct {
                             const frame = self.frames.items[owner];
                             const function = self.p.functions[frame.func];
                             const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
-                            if (!expired and !inside_action and function.worker_slots == null and function.kind == .proc and (frame.completes_as_result or self.p.types[@intFromEnum(function.ret)] == .result)) {
+                            const recovered = if (frame.recovery) |recovery| failure.recoverable != null and self.catchesImplicitFailure(frame, recovery) else false;
+                            if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and (frame.completes_as_result or self.p.types[@intFromEnum(function.ret)] == .result)) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         }
@@ -6223,10 +6231,22 @@ const Machine = struct {
                     if (error_value.variant != inst.d) return self.fail(.{ .rendered = "zxsh internal error: typed error field projection used the wrong variant\n" });
                     self.store(&s[inst.a], share(error_value.fields[inst.c]));
                 },
-                .recovery_begin => self.frames.items[self.frames.items.len - 1].recovery = .{
-                    .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len, .retry = inst.c == ir.retry_recovery, .preserve_origin = inst.d == 1,
+                .recovery_begin => {
+                    const outer: ?u32 = if (frame.recovery) |active| outer: {
+                        try self.outer_recoveries.append(self.heap, active);
+                        break :outer @intCast(self.outer_recoveries.items.len - 1);
+                    } else null;
+                    frame.recovery = .{
+                        .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len, .retry = inst.c == ir.retry_recovery, .preserve_origin = inst.d == 1, .outer = outer,
+                    };
                 },
-                .recovery_end => self.frames.items[self.frames.items.len - 1].recovery = null,
+                .recovery_end => {
+                    frame.recovery = if (frame.recovery.?.outer) |index| outer: {
+                        const restored = self.outer_recoveries.items[index];
+                        self.outer_recoveries.shrinkRetainingCapacity(index);
+                        break :outer restored;
+                    } else null;
+                },
                 .is_result_error_variant => {
                     const value = s[inst.b];
                     const variant = if (value == .result_fail) value.result_fail.errorVariant() else null;

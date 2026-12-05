@@ -234,6 +234,7 @@ const Loop = struct {
     breaks: std.ArrayList(u32) = .empty,
     continue_target: u32,
     cleanup_depth: u32,
+    recovery: ?*Lowerer.Recovery,
     value_slot: u32 = ir.none,
     /// `continue` in a `for` loop jumps to the counter increment, which is
     /// emitted after the body; its jumps are patched then.
@@ -304,6 +305,7 @@ const Lowerer = struct {
 
     const Recovery = struct {
         result: u32,
+        outer: ?*Recovery,
         retry: bool = false,
         exits: std.ArrayList(u32) = .empty,
         returns: std.ArrayList(u32) = .empty,
@@ -1027,7 +1029,7 @@ const Lowerer = struct {
                 .name => try self.copyInto(self.facts.bindings.get(statement).?.local, value),
                 .record => |fields| try self.bindRecord(fields, value),
             }
-            try self.loops.append(self.arena, .{ .continue_target = ir.none, .cleanup_depth = self.cleanup_depth });
+            try self.loops.append(self.arena, .{ .continue_target = ir.none, .cleanup_depth = self.cleanup_depth, .recovery = self.recovery });
             try self.block(loop.body);
             consumer_loop = self.loops.pop();
             for (consumer_loop.?.continues.items) |at| self.patchTarget(at, self.here());
@@ -2706,7 +2708,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .branch, .a = cond });
                     break :at branch;
                 };
-                try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth });
+                try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth, .recovery = self.recovery });
                 if (branch) |at| self.body.items[at].b = self.here();
                 try self.block(w.body);
                 try self.emit(.{ .op = .jump, .a = top });
@@ -2781,7 +2783,7 @@ const Lowerer = struct {
                     };
                     try self.emit(.{ .op = .unwrap, .a = item, .b = next, .span = iterable_span });
                     if (f.binding == .record) try self.bindRecord(f.binding.record, item);
-                    try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth });
+                    try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth, .recovery = self.recovery });
                     try self.block(f.body);
                     try self.emit(.{ .op = .jump, .a = top });
                     const exit = self.here();
@@ -2858,7 +2860,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .str_byte_len, .a = result, .b = item });
                     break :width result;
                 } else ir.none;
-                try self.loops.append(self.arena, .{ .continue_target = ir.none, .cleanup_depth = self.cleanup_depth });
+                try self.loops.append(self.arena, .{ .continue_target = ir.none, .cleanup_depth = self.cleanup_depth, .recovery = self.recovery });
                 try self.block(f.body);
                 const step = self.here();
                 switch (source) {
@@ -3007,7 +3009,7 @@ const Lowerer = struct {
             .func, .use, .type_decl => {},
             .@"break" => {
                 const loop = &self.loops.items[self.loops.items.len - 1];
-                for (loop.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+                try self.leaveForLoopTransfer(loop, s.span);
                 try loop.breaks.append(self.arena, self.here());
                 try self.emit(.{ .op = .jump });
             },
@@ -3015,17 +3017,29 @@ const Lowerer = struct {
                 const slot = try self.expr(value);
                 const loop = &self.loops.items[self.loops.items.len - 1];
                 if (loop.value_slot != ir.none) try self.copyInto(loop.value_slot, slot);
-                for (loop.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+                try self.leaveForLoopTransfer(loop, s.span);
                 try loop.breaks.append(self.arena, self.here());
                 try self.emit(.{ .op = .jump });
             },
             .@"continue" => {
                 const loop = &self.loops.items[self.loops.items.len - 1];
-                for (loop.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+                try self.leaveForLoopTransfer(loop, s.span);
                 try loop.continues.append(self.arena, self.here());
                 try self.emit(.{ .op = .jump });
             },
         }
+    }
+
+    fn leaveForLoopTransfer(self: *Lowerer, loop: *const Loop, at: Span) Error!void {
+        var depth = self.cleanup_depth;
+        var scope = self.recovery;
+        while (scope != loop.recovery) {
+            const recovery = scope.?;
+            while (depth > recovery.cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
+            try self.emit(.{ .op = .recovery_end, .d = ir.recovery_exit });
+            scope = recovery.outer;
+        }
+        while (depth > loop.cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
     }
 
     fn foldedNullGuard(self: *Lowerer, condition: *const ast.Expr) ?bool {
@@ -4687,12 +4701,13 @@ const Lowerer = struct {
                     const receiver = try self.expr(inner.kind.method.receiver);
                     const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), try self.spanPair(inner.span, e.span), false);
                     const item = self.typeOf(e);
+                    const boundary: u32 = if (self.recovery != null) 1 else ir.none;
                     if (item == .unit) {
-                        try self.emit(.{ .op = .result_propagate, .a = result, .span = try self.spanPair(inner.span, e.span) });
+                        try self.emit(.{ .op = .result_propagate, .a = result, .d = boundary, .span = try self.spanPair(inner.span, e.span) });
                         return ir.none;
                     }
                     const dst = try self.temp(item);
-                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .span = try self.spanPair(inner.span, e.span) });
+                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .d = boundary, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
                 if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_error_kind, .test_eq, .test_ne, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
@@ -4716,7 +4731,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
+                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const saved_retry = self.immediate_retry;
@@ -4814,7 +4829,7 @@ const Lowerer = struct {
                 const ty = self.typeOf(e);
                 const result = if (ty == .unit) ir.none else try self.temp(ty);
                 const top = self.here();
-                try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth, .value_slot = result });
+                try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth, .recovery = self.recovery, .value_slot = result });
                 try self.block(body);
                 try self.emit(.{ .op = .jump, .a = top });
                 const loop = self.loops.pop().?;
@@ -4840,7 +4855,7 @@ const Lowerer = struct {
                     return result;
                 }
                 const result = try self.temp(self.typeOf(e));
-                var recovery: Recovery = .{ .result = result, .cleanup_depth = self.cleanup_depth };
+                var recovery: Recovery = .{ .result = result, .outer = self.recovery, .cleanup_depth = self.cleanup_depth };
                 const outer = self.recovery;
                 self.recovery = &recovery;
                 defer self.recovery = outer;
@@ -5392,7 +5407,7 @@ const Lowerer = struct {
         const attempt = self.here();
         try self.emit(.{ .op = .recovery_begin, .a = result, .c = ir.retry_recovery, .d = if (self.immediate_retry == e.id) 1 else ir.none });
         {
-            var recovery: Recovery = .{ .result = result, .retry = true, .return_flag = return_flag, .return_value = return_value, .return_record = if (returning) |transfer| transfer.record else null, .cleanup_depth = self.cleanup_depth };
+            var recovery: Recovery = .{ .result = result, .outer = self.recovery, .retry = true, .return_flag = return_flag, .return_value = return_value, .return_record = if (returning) |transfer| transfer.record else null, .cleanup_depth = self.cleanup_depth };
             const outer = self.recovery;
             self.recovery = &recovery;
             defer self.recovery = outer;
@@ -5972,7 +5987,9 @@ const Lowerer = struct {
             _ = if (self.deferred_try == e.id) try self.span(e.span) else try self.spanThroughLine(e.span);
             const source = self.facts.table.desc(self.typeOf(e));
             const target = self.facts.table.desc(self.current_return);
-            if (source == .typed_result and target == .result) {
+            if (self.recovery != null and !self.recovery.?.retry) {
+                try self.emit(.{ .op = .result_propagate, .a = value, .d = 1, .span = origin });
+            } else if (source == .typed_result and target == .result) {
                 const failed = try self.temp(.bool);
                 try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
                 const branch = self.here();
