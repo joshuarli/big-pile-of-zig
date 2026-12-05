@@ -1892,11 +1892,15 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         },
         .is_type => {
             const from = s.typeOf(inst.b) orelse return "bad is_type";
-            if (!s.is(inst.a, .bool) or (!s.table().isUnion(from) and from != .any)) return "bad is_type";
+            if (!s.is(inst.a, .bool)) return "bad is_type";
             const member: ir.Type = @enumFromInt(inst.c);
             if (!s.table().valid(member) or s.table().desc(member) == .nonempty) return "bad is_type member";
             if (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)] or nominal_references[@intFromEnum(member)]) return "bad is_type member";
-            if (from != .any and std.mem.indexOfScalar(ir.Type, s.table().desc(from).@"union", member) == null) return "is_type tests for a type that is not a member";
+            switch (s.table().desc(from)) {
+                .@"union" => |members| if (std.mem.indexOfScalar(ir.Type, members, member) == null) return "is_type tests for a type that is not a member",
+                .failure => if (s.table().desc(member) != .error_family) return "bad is_type member",
+                else => if (from != .any) return "bad is_type",
+            }
         },
         .list_get, .list_get_try, .list_index => {
             if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_get";

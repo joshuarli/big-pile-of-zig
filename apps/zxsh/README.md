@@ -42,11 +42,13 @@ also observes a launcher that replaces itself with the same zxsh through
 `unix.exec_env`. A program's own exit status 2 and stderr retain their usual
 meaning.
 
-`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht check FILE...` checks files without running them. Discovery
-without explicit files walks `tests/` when the starting directory has no
-project config. Configured discovery and ignore rules remain unsupported.
-`zxsht lint FILE...` reports source and checker errors. Lint rules remain
-unsupported.
+`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht test` without explicit files walks `tests/` when the starting directory has no project config. Configured discovery and ignore rules remain unsupported.
+
+`zxsht check FILE...` checks files without running them.
+`zxsht lint FILE...` reports source and checker errors. For clean files it
+reports that the full lint ruleset is unsupported.
+`zxsht lint --only lint.dead-code FILE...` also reports unreachable statements.
+It exits 1 when it reports a warning and 2 when preparation rejects a file.
 
 `Regex.captures` returns the full match followed by its capture groups, with
 empty strings for unmatched groups and an empty list for no match. Capture

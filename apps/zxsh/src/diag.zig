@@ -17,7 +17,7 @@ const scalarCount = @import("source.zig").scalarCount;
 pub const Secondary = struct { span: Span, label: []const u8 };
 
 pub const Diagnostic = struct {
-    severity: enum { err, note } = .err,
+    severity: enum { err, note, warn } = .err,
     code: []const u8,
     message: []const u8,
     span: Span,
@@ -64,7 +64,7 @@ pub const List = struct {
 pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
     try w.print("{s}[{s}]: {s}\n", .{ @tagName(d.severity), d.code, d.message });
     if (d.secondary.len == 0) {
-        try excerpt(w, source, d.span, d.label);
+        try excerptWithMarker(w, source, d.span, d.label, if (d.severity == .warn) '-' else '^');
     } else {
         const pos = source.position(d.span.start);
         try w.print("  {s}:{d}:{d}\n", .{ source.pathAt(d.span.start), pos.line, pos.column });
@@ -87,9 +87,13 @@ fn beforePrimaryLabel(secondary: Span, primary: Span) bool {
 
 /// The location, source line and marker that follow a diagnostic's header.
 pub fn excerpt(w: *std.Io.Writer, source: Source, span: Span, label: []const u8) std.Io.Writer.Error!void {
+    try excerptWithMarker(w, source, span, label, '^');
+}
+
+fn excerptWithMarker(w: *std.Io.Writer, source: Source, span: Span, label: []const u8, symbol: u8) std.Io.Writer.Error!void {
     const pos = source.position(span.start);
     try w.print("  {s}:{d}:{d}\n", .{ source.pathAt(span.start), pos.line, pos.column });
-    try marker(w, source, span, label, '^');
+    try marker(w, source, span, label, symbol);
 }
 
 fn marker(w: *std.Io.Writer, source: Source, span: Span, label: []const u8, symbol: u8) std.Io.Writer.Error!void {

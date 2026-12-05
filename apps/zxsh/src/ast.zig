@@ -654,7 +654,10 @@ pub const ResourceBinding = struct {
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
+    spelling: Spelling = .plain,
     command_head: ?Span = null,
+
+    pub const Spelling = enum { plain, postfix_guard };
 
     pub const Kind = union(enum) {
         let: struct {
@@ -684,6 +687,7 @@ pub const Stmt = struct {
             then: *Block,
             otherwise: ?*Block,
             continuation: bool = false,
+            list_match: bool = false,
         },
         @"while": While,
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: ?Comprehension = null },

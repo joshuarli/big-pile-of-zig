@@ -4117,6 +4117,11 @@ const Lowerer = struct {
                 return dst;
             },
             .field => |f| {
+                if (self.facts.builtins[e.id] == .path_name) {
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .path_name, .a = dst, .b = try self.expr(f.target) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .process_handle_pid) {
                     const handle = try self.expr(f.target);
                     const dst = try self.temp(.int);
@@ -5391,7 +5396,13 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .scope_leave, .span = where });
                 return rows;
             },
-            .if_let_expr => |branch| return self.ifValue(branch),
+            .if_let_expr => |branch| {
+                if (branch.kind.if_let.list_match) {
+                    _ = try self.expr(branch.kind.if_let.value);
+                    return if (self.typeOf(e) == .unit) ir.none else self.temp(irType(self.typeOf(e)));
+                }
+                return self.ifValue(branch);
+            },
             .scope => |scope| return switch (scope.kind) {
                 .@"with" => self.withScope(scope),
                 .env_scope => if (self.facts.result_env_scopes.contains(scope)) self.envScopeResult(scope) else self.envScopeValue(scope),
