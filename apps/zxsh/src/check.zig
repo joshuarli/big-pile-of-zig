@@ -1296,6 +1296,7 @@ const Context = struct {
     direct_recovery: ?*const ast.Expr = null,
     recovery_failure: ?Type = null,
     recovery_broad: bool = false,
+    unit_tail: ?*const ast.Stmt = null,
     recovery_expects_any_failure: bool = false,
     recovery_expected_failure: ?Type = null,
     recovery_invalid_failure: bool = false,
@@ -6286,7 +6287,8 @@ const Checker = struct {
                 try self.checkTailGuard(stmt, ret);
                 continue;
             }
-            try self.checkListedStmt(stmt, if (last) .tail else .command);
+            const declared_unit = ret == .unit and self.facts.funcs[self.ctx.func.?].decl.ret != null;
+            try self.checkListedStmt(stmt, if (!last) .command else if (declared_unit) .unit_tail else .tail);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
             if (last and stmt.kind == .@"with" and self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result != .unit) {
                 const scope = stmt.kind.@"with".body;
@@ -6334,12 +6336,19 @@ const Checker = struct {
         const reachable = self.ctx.return_reachable;
         defer self.ctx.return_reachable = reachable;
         for (block.stmts, 0..) |stmt, i| {
-            try self.checkListedStmt(stmt, if (i + 1 == block.stmts.len) .tail else .command);
+            try self.checkListedStmt(stmt, if (i + 1 == block.stmts.len)
+                (if (tail == .unit_tail) .unit_tail else .tail)
+            else
+                .command);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
         }
     }
 
     fn isResultType(self: *Checker, ty: Type) bool {
+        return self.checkBlockWithTail(block, .tail);
+    }
+
+    fn checkBlockWithTail(self: *Checker, block: *const ast.Block, tail: enum { tail, unit_tail }) error{OutOfMemory}!void {
         return switch (self.facts.table.desc(ty)) {
             .result, .typed_result => true,
             else => false,
@@ -6421,7 +6430,7 @@ const Checker = struct {
         }
     }
 
-    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail }) error{OutOfMemory}!void {
+    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail, unit_tail }) error{OutOfMemory}!void {
         const saved = self.ctx.command_statement;
         defer self.ctx.command_statement = saved;
         self.ctx.command_statement = if (position == .command and stmt.kind == .expr) stmt.kind.expr.id else null;
@@ -6439,6 +6448,9 @@ const Checker = struct {
             .note = try self.diags.fmt("XSH never looks up commands on PATH implicitly; run an external program with `run {s} ...`", .{e.kind.name}),
         });
         return true;
+        const saved_unit_tail = self.ctx.unit_tail;
+        defer self.ctx.unit_tail = saved_unit_tail;
+        self.ctx.unit_tail = if (position == .unit_tail) stmt else null;
     }
 
     fn ignoredValue(self: *Checker, at: Span, value: Type, help: ?[]const u8) error{OutOfMemory}!void {
@@ -6515,7 +6527,7 @@ const Checker = struct {
                     return;
                 }
                 if (e.kind == .block) {
-                    try self.checkBlock(e.kind.block);
+                    try self.checkBlockWithTail(e.kind.block, if (self.ctx.unit_tail == stmt) .unit_tail else .tail);
                     self.facts.types[e.id] = .unit;
                     return;
                 }
@@ -6532,7 +6544,9 @@ const Checker = struct {
                 // `test.expect(...)?`'s record is discardable.
                 if (e.kind == .@"try" and self.facts.builtins[e.kind.@"try".id] == .test_script) return;
                 if (self.ctx.command_statement == e.id and try self.unitBindingCommand(e, ty)) return;
-                try self.statementValue(e, ty);
+                if (self.ctx.unit_tail == stmt and ty != .bool and e.kind != .run_capture and !self.isResultType(ty)) {
+                    try self.mismatch(valueBlockMismatchSpan(e), .unit, ty);
+                } else try self.statementValue(e, ty);
             },
             .let => |l| {
                 if (l.pipeline_input) {
@@ -7227,6 +7241,8 @@ const Checker = struct {
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
+                    if (value) |v| _ = try self.checkExpr(v);
+                    return;
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
                     } else if (self.recordAsReturnedMap(v, self.ctx.ret)) |map| blk: {
@@ -7241,8 +7257,6 @@ const Checker = struct {
                             } else false;
                             const context = if (explicit_result) self.ctx.ret else switch (self.facts.table.desc(self.ctx.ret)) {
                                 .result => |item| item,
-                    if (value) |v| _ = try self.checkExpr(v);
-                    return;
                                 .typed_result => |result| result.item,
                                 else => self.ctx.ret,
                             };
@@ -17540,20 +17554,6 @@ const Checker = struct {
                 const want: Type = if (b.op != .rem and lhs == .float) .float else if (lhs == .uint) .uint else .int;
                 try self.mismatch(b.lhs.span, want, lhs);
                 if (lhs == want or lhs == .poison or (b.op == .rem and lhs == .float)) try self.mismatch(b.rhs.span, want, rhs);
-                return want;
-            },
-        }
-    }
-
-    fn refuseEarlyFixConflict(self: *Checker, span: Span) error{OutOfMemory}!void {
-        return self.unsupported(span, "a type disagreeing with an early requirement on an inferred local");
-    }
-
-    fn solveNullableFallback(self: *Checker, value: *const ast.Expr, default: Type, span: Span) error{OutOfMemory}!bool {
-        const source = unparen(value);
-        if (source.kind != .name) return false;
-        const binding = self.lookup(source.kind.name) orelse return false;
-        const payload = binding.inferred_nullable_payload orelse return false;
         if (b.op == .add or b.op == .sub or b.op == .mul or b.op == .div or b.op == .rem) {
             const descriptor = view.desc(lhs);
             const invalid = lhs == .path or lhs == .rel_path or lhs == .bool or lhs == .bytes or
@@ -17577,6 +17577,20 @@ const Checker = struct {
                 return .poison;
             }
         }
+                return want;
+            },
+        }
+    }
+
+    fn refuseEarlyFixConflict(self: *Checker, span: Span) error{OutOfMemory}!void {
+        return self.unsupported(span, "a type disagreeing with an early requirement on an inferred local");
+    }
+
+    fn solveNullableFallback(self: *Checker, value: *const ast.Expr, default: Type, span: Span) error{OutOfMemory}!bool {
+        const source = unparen(value);
+        if (source.kind != .name) return false;
+        const binding = self.lookup(source.kind.name) orelse return false;
+        const payload = binding.inferred_nullable_payload orelse return false;
         if (self.facts.table.desc(self.solver.resolve(payload)) != .variable) return false;
         switch (default) {
             .int, .str, .bool, .float, .duration, .bytes => {},
@@ -23516,7 +23530,13 @@ fn streamResultTail(block: *const ast.Block, id: u32, tail: bool, depth: usize) 
             },
             .expr => |expression| if (last) {
                 const value = unparen(expression);
+const ControlTargets = struct { callable: bool = true, loop: bool = true };
+
                 if (value.id == id) return true;
+    return alwaysReturnsWithTargets(stmt, .{});
+}
+
+fn alwaysReturnsWithTargets(stmt: *const ast.Stmt, targets: ControlTargets) bool {
                 if (value.kind == .if_expr and (streamResultTail(value.kind.if_expr.then, id, true, depth + 1) or streamResultTail(value.kind.if_expr.otherwise, id, true, depth + 1))) return true;
             },
             .@"if" => |branch| {
@@ -23530,13 +23550,7 @@ fn streamResultTail(block: *const ast.Block, id: u32, tail: bool, depth: usize) 
         }
     }
     return false;
-const ControlTargets = struct { callable: bool = true, loop: bool = true };
-
 }
-    return alwaysReturnsWithTargets(stmt, .{});
-}
-
-fn alwaysReturnsWithTargets(stmt: *const ast.Stmt, targets: ControlTargets) bool {
 
 fn resultTail(block: *const ast.Block, callee: []const u8) ?*const ast.Expr {
     if (block.stmts.len == 0) return null;
@@ -23557,6 +23571,10 @@ fn namedErrorConstructor(e: *const ast.Expr) bool {
 
 fn contextualResultConstructor(e: *const ast.Expr) bool {
     var value = unparen(e);
+    return divergesWithTargets(block, .{});
+}
+
+fn divergesWithTargets(block: *const ast.Block, targets: ControlTargets) bool {
     while (value.kind == .method and std.mem.eql(u8, value.kind.method.name, "context")) {
         value = unparen(value.kind.method.receiver);
     }
@@ -23571,10 +23589,6 @@ fn streamResultAnnotation(t: *const ast.TypeExpr) bool {
     return streamResultAnnotation(item);
 }
 
-    return divergesWithTargets(block, .{});
-}
-
-fn divergesWithTargets(block: *const ast.Block, targets: ControlTargets) bool {
 fn resultConstructor(e: *const ast.Expr) bool {
     const value = unparen(e);
     if (value.kind != .call) return false;
