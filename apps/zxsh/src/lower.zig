@@ -821,7 +821,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
                     slot = result;
                 }
-                try self.emit(.{ .op = .ret, .a = slot });
+                try self.emit(.{ .op = .ret, .a = try self.unitData(slot) });
                 break;
             };
             if (last and self.current_return != .unit and s.kind == .expr) {
@@ -832,7 +832,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .ret, .a = result });
                     break;
                 }
-                slot = try self.returnUint(slot, s.kind.expr.span);
+                slot = try self.returnUint(try self.unitData(slot), s.kind.expr.span);
                 try self.emit(.{ .op = .ret, .a = slot, .span = completion_span });
                 break;
             }
@@ -2412,7 +2412,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .copy, .a = step.selector, .b = selector });
             }
         }
-        var value = try self.expr(rhs);
+        var value = try self.dataExpr(rhs);
         var current = try self.read(ref, cursor.span);
         remaining = steps.items.len;
         while (remaining > 0) {
@@ -2576,15 +2576,7 @@ const Lowerer = struct {
                 if (self.facts.bindings.get(s)) |ref| if (ref == .module or ref == .callable) return;
                 var value = try self.expr(l.value);
                 if (l.name == null and l.fields == null) return;
-                if (value == ir.none and self.facts.types[l.value.id] == .unit) {
-                    const unit_target = if (self.facts.bindings.get(s)) |ref| switch (ref) {
-                        .local => |slot| self.slots.items[slot] == .unit,
-                        .global => |index| irType(self.facts.globals.items[index]) == .unit,
-                        else => false,
-                    } else false;
-                    value = try self.temp(if (unit_target) .unit else .any);
-                    try self.emit(.{ .op = .const_unit, .a = value });
-                }
+                value = try self.unitData(value);
                 if (l.fields) |fields| {
                     const wanted = self.facts.binding_record_types.get(s).?;
                     if (self.slots.items[value] != wanted) {
@@ -2646,7 +2638,7 @@ const Lowerer = struct {
                     return;
                 }
                 if (a.target) |target| return self.assignPlace(s, target, a.op, a.value, ref);
-                const value = try self.expr(a.value);
+                const value = try self.dataExpr(a.value);
                 const target_type = switch (ref) {
                     .local => |slot| self.slots.items[slot],
                     .global => |g| irType(self.facts.globals.items[g]),
@@ -2925,6 +2917,7 @@ const Lowerer = struct {
                     slot = result;
                 }
                 if (value) |v| slot = try self.returnUint(slot, v.span);
+                if (self.current_return != .unit) slot = try self.unitData(slot);
                 if (self.recovery) |recovery| if (recovery.retry) {
                     if (recovery.return_record) |record| {
                         const boxed = try self.temp(record);
@@ -3113,7 +3106,7 @@ const Lowerer = struct {
             if (comparison.op.isEquality() or comparison.op.isOrdering() or comparison.op.isMembership()) {
                 var left = try self.lowerGivenArgument(comparison.lhs, .normal);
                 if (comparison.op.isMembership()) left = try self.membershipNeedle(left, comparison.rhs, comparison.lhs.span);
-                const right = try self.expr(comparison.rhs);
+                const right = try self.dataExpr(comparison.rhs);
                 return .{
                     .slot = if (operand.isEmptyListMembership()) try self.emptyMembership(comparison.op) else try self.compare(comparison.op, left, right),
                     .comparison = .{
@@ -3301,6 +3294,10 @@ const Lowerer = struct {
         return self.propagateResult(value, .bool, try self.spanPair(e.span, e.span), e.span);
     }
 
+    fn dataExpr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        return self.unitData(try self.expr(e));
+    }
+
     fn preserveRead(self: *Lowerer, value: u32, existing_slots: usize, overwritten: bool) Error!u32 {
         if (!overwritten or value == ir.none or value >= existing_slots) return value;
         const ty = self.slots.items[value];
@@ -3308,6 +3305,13 @@ const Lowerer = struct {
         const snapshot = try self.temp(ty);
         try self.copyInto(snapshot, value);
         return snapshot;
+    }
+
+    fn unitData(self: *Lowerer, value: u32) Error!u32 {
+        if (value != ir.none) return value;
+        const unit = try self.temp(.unit);
+        try self.emit(.{ .op = .const_unit, .a = unit });
+        return unit;
     }
 
     // A call returned directly forwards a failure instead of observing it as data.
@@ -3697,12 +3701,12 @@ const Lowerer = struct {
                 if (result_constructor == .result_ok) {
                     const result_type = self.typeOf(e);
                     const dst = try self.temp(result_type);
-                    var item = if (call.args.len == 0) ir.none else try self.expr(call.args[0]);
                     const descriptor = self.facts.table.view().desc(result_type);
+                    const payload = switch (descriptor) { .typed_result => |result| result.item, .result => |result| result, else => .unit };
+                    var item = if (call.args.len == 0) ir.none else if (payload == .unit) try self.expr(call.args[0]) else try self.dataExpr(call.args[0]);
                     if (item != ir.none and descriptor == .typed_result and descriptor.typed_result.failure == .str) {
                         item = try self.convertRecordUint(item, descriptor.typed_result.item, call.args[0].span);
                     }
-                    const payload = switch (descriptor) { .typed_result => |result| result.item, .result => |result| result, else => .unit };
                     const where = if (self.facts.table.desc(payload) == .stream) try self.span(e.span) else ir.none;
                     try self.emit(.{ .op = .result_ok, .a = dst, .b = item, .span = where });
                     return dst;
@@ -4006,7 +4010,7 @@ const Lowerer = struct {
                     const proof = if (nonempty) self.facts.nonempty_list_proofs.get(e.id).? else null;
                     for (items, 0..) |item, index| {
                         const piece = if (item.kind == .spread) try self.expr(item.kind.spread) else blk: {
-                            const value = try self.convertRecordUint(try self.expr(item), self.facts.table.item(source_type), e.span);
+                            const value = try self.convertRecordUint(try self.dataExpr(item), self.facts.table.item(source_type), e.span);
                             const single = try self.temp(if (proof != null and proof.? == index) source_type else build_type);
                             try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{value}) });
                             break :blk single;
@@ -4025,7 +4029,7 @@ const Lowerer = struct {
                     return checked;
                 }
                 var operands: std.ArrayList(u32) = .empty;
-                for (items) |item| try operands.append(self.arena, try self.expr(item));
+                for (items) |item| try operands.append(self.arena, try self.dataExpr(item));
                 for (operands.items) |*value| value.* = try self.convertRecordUint(value.*, self.facts.table.item(source_type), e.span);
                 const dst = try self.temp(source_type);
                 try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands.items) });
@@ -4522,7 +4526,7 @@ const Lowerer = struct {
                 if (method_builtin == .list_push) {
                     const ty = self.typeOf(e);
                     const argument = if (m.args.len == 1) m.args[0] else m.named[0].value;
-                    var item = try self.expr(argument);
+                    var item = try self.dataExpr(argument);
                     const view = self.facts.table.view();
                     if (view.present(view.item(ty)) == .uint and self.slots.items[item] == .int) {
                         const converted = try self.temp(.uint);
@@ -5088,7 +5092,7 @@ const Lowerer = struct {
     }
 
     fn copyInto(self: *Lowerer, dst: u32, src: u32) Error!void {
-        try self.emit(.{ .op = .copy, .a = dst, .b = src });
+        try self.emit(.{ .op = .copy, .a = dst, .b = try self.unitData(src) });
     }
 
     const GuardedSelection = struct {
@@ -6203,7 +6207,7 @@ const Lowerer = struct {
         }
         if (b.op == .fallback) return self.lowerFallback(e, b.lhs, b.rhs);
         const existing_slots = self.slots.items.len;
-        const left = try self.expr(b.lhs);
+        const left = try self.dataExpr(b.lhs);
         if (e.isEmptyListMembership()) return self.emptyMembership(b.op);
         const t = self.typeOf(e);
         const set_result = self.facts.table.view().desc(t) == .set;
@@ -6213,7 +6217,7 @@ const Lowerer = struct {
             break :blk snapshot;
         } else try self.preserveRead(left, existing_slots, !assignmentFree(b.rhs));
         if (b.op.isMembership()) lhs = try self.membershipNeedle(lhs, b.rhs, b.lhs.span);
-        const rhs = try self.expr(b.rhs);
+        const rhs = try self.dataExpr(b.rhs);
         if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) return self.compare(b.op, lhs, rhs);
         const slot = try self.temp(t);
         if (set_result) {
