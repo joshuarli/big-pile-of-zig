@@ -1262,7 +1262,7 @@ const Context = struct {
     inferred_nominal_failure: ?Type = null,
     inferred_returns: std.ArrayList(InferredReturnCandidate) = .empty,
     inferred_pure_error_items: std.ArrayList(Type) = .empty,
-    inferred_pure_propagations: std.ArrayList(Span) = .empty,
+    inferred_pure_propagations: std.ArrayList(struct { failure: Type, span: Span }) = .empty,
     callback_failure: ?Type = null,
     inferred_guarded_result: bool = false,
     inferred_poison: bool = false,
@@ -2911,7 +2911,7 @@ const Checker = struct {
         const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;
         if (self.ctx.kind == .pure and needs_result) {
             if (self.ctx.inferred_pure and !self.ctx.in_default) {
-                try self.ctx.inferred_pure_propagations.append(self.arena, span);
+                try self.ctx.inferred_pure_propagations.append(self.arena, .{ .failure = try self.facts.table.errorValue(self.arena), .span = span });
             } else try self.err("check.try-context", "`?` requires a Result-returning context", span, "`?` requires a Result-returning context");
         }
         try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
@@ -5258,10 +5258,21 @@ const Checker = struct {
         if (self.ctx.inferred_pure) {
             try self.validateInferredPureReturns(func);
             const inferred = self.solver.resolve(self.ctx.inferred_type orelse .unit);
-            if (inferred != .poison and self.facts.table.desc(inferred) != .result) {
-                const message = "propagation requires a Result return determined by the body; declare a return annotation";
-                for (self.ctx.inferred_pure_propagations.items) |span| try self.err("check.try-context", message, span, message);
-            }
+            if (inferred != .poison) for (self.ctx.inferred_pure_propagations.items) |propagation| {
+                const expected = switch (self.facts.table.desc(inferred)) {
+                    .result => try self.facts.table.errorValue(self.arena),
+                    .typed_result => |result| self.solver.resolve(result.failure),
+                    else => {
+                        const message = "propagation requires a Result return determined by the body; declare a return annotation";
+                        try self.err("check.try-context", message, propagation.span, message);
+                        continue;
+                    },
+                };
+                if (!self.facts.table.assignable(self.solver.resolve(propagation.failure), expected)) {
+                    const message = "propagated error does not match the inferred Result; declare its return type";
+                    try self.err("check.try-error", message, propagation.span, message);
+                }
+            };
         }
         if (self.ctx.authored_error) |authored| {
             const success = self.solver.resolve(authored.success);
@@ -6386,9 +6397,7 @@ const Checker = struct {
                 return;
             }
             if (self.ctx.kind == .pure and target != .result and target != .typed_result) {
-                const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
-                try self.err("check.try-context", message, e.span, message);
-                return;
+                if (!try self.inferPureStatementPropagation(descriptor.typed_result.failure, e.span)) return;
             }
             try self.facts.eager_result_uses.put(self.arena, unparen(e).id, {});
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
@@ -6398,8 +6407,8 @@ const Checker = struct {
             (self.facts.callback_calls.contains(unparen(e).id) and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit)) {
             if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
             if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
-                const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
-                try self.err("check.try-context", message, e.span, message);
+                const failure = if (descriptor == .result) try self.facts.table.errorValue(self.arena) else descriptor.typed_result.failure;
+                _ = try self.inferPureStatementPropagation(failure, e.span);
             }
             try self.facts.eager_result_uses.put(self.arena, unparen(e).id, {});
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
@@ -6416,6 +6425,24 @@ const Checker = struct {
             .bool => try self.boolStatement(e.span, .expression),
             else => try self.ignoredValue(e.span, ty, "discard with `let _ =` -> let _ = "),
         }
+    }
+
+    fn inferPureStatementPropagation(self: *Checker, failure: Type, expression_span: Span) error{OutOfMemory}!bool {
+        var span = expression_span;
+        const rest = self.source.text[span.end..];
+        const delimiter = std.mem.trimStart(u8, rest, " \t\r");
+        if (delimiter.len != 0) switch (delimiter[0]) {
+            ';', '\n', ',' => span.end += @intCast(rest.len - delimiter.len + 1),
+            '#' => span.end += @intCast(rest.len - delimiter.len),
+            else => {},
+        };
+        if (self.ctx.inferred_pure and !self.ctx.in_default) {
+            try self.ctx.inferred_pure_propagations.append(self.arena, .{ .failure = failure, .span = span });
+            return true;
+        }
+        const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
+        try self.err("check.try-context", message, span, message);
+        return false;
     }
 
     fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail }) error{OutOfMemory}!void {
