@@ -2622,6 +2622,24 @@ const Parser = struct {
         };
     }
 
+    fn unsupportedIntegerDivision(self: *Parser) Error!?Span {
+        const span = if (self.isIdent("div")) self.tok.span else blk: {
+            if (self.tok.tag != .slash) return null;
+            var probe = self.lex;
+            const second = probe.next();
+            if (second.tag != .slash or second.span.start != self.tok.span.end) return null;
+            break :blk self.tok.span.join(second.span);
+        };
+        try self.diags.add(.{
+            .code = "parse.unsupported-integer-division",
+            .message = try self.diags.fmt("unsupported integer-division operator '{s}': use `/` on Int operands", .{self.text(span)}),
+            .span = span,
+            .label = "use `/` on Int operands; it truncates the result",
+            .help = "replace with integer `/` -> /",
+        });
+        return span;
+    }
+
     /// A line that begins with a binary operator other than `-` or `/`
     /// continues the expression on the line before it.
     fn continueLine(self: *Parser) void {
@@ -3541,11 +3559,14 @@ const Parser = struct {
                 const what = try self.diags.fmt("the `{s}` operator", .{self.text(self.tok.span)});
                 return self.unsupported(self.tok.span, what);
             }
-            const op = membership orelse self.binaryOp() orelse return lhs;
+            const integer_division = try self.unsupportedIntegerDivision();
+            const op = if (integer_division != null) .div else membership orelse self.binaryOp() orelse return lhs;
             const level = op.level();
             if (level < min_level) return lhs;
-            var op_span = self.tok.span;
+            var op_span = integer_division orelse self.tok.span;
+            const second_slash = integer_division != null and self.tok.tag == .slash;
             self.advance();
+            if (second_slash) self.advance();
             if (op == .not_in) {
                 op_span = op_span.join(self.tok.span);
                 self.advance();
