@@ -619,6 +619,7 @@ pub const While = struct {
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
+    command_head: ?Span = null,
 
     pub const Kind = union(enum) {
         let: struct {

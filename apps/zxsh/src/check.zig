@@ -2057,7 +2057,7 @@ const Checker = struct {
                 try self.err("check.module-top-level", message, stmt.span, message);
                 continue;
             }
-            if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and stmt.kind.expr.kind != .scalar_match and implicit_main == null) {
+            if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and stmt.kind.expr.kind != .scalar_match and stmt.kind.expr.kind != .name and implicit_main == null) {
                 if (try self.discardEmptyMap(stmt.kind.expr)) continue;
                 const ty = try self.checkExpr(stmt.kind.expr);
                 if (ty == .int or ty == .uint) {
@@ -6334,7 +6334,7 @@ const Checker = struct {
         const reachable = self.ctx.return_reachable;
         defer self.ctx.return_reachable = reachable;
         for (block.stmts, 0..) |stmt, i| {
-            try self.checkListedStmt(stmt, if (i + 1 == block.stmts.len) .tail else .command);
+            try self.checkListedStmt(stmt, if (i + 1 == block.stmts.len) .statement_tail else .command);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
         }
     }
@@ -6421,7 +6421,32 @@ const Checker = struct {
         }
     }
 
-    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail }) error{OutOfMemory}!void {
+    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail, statement_tail }) error{OutOfMemory}!void {
+        if (stmt.kind == .expr and stmt.kind.expr.kind == .name and (stmt.command_head != null or position == .command or (position == .statement_tail and self.lookup(stmt.kind.expr.kind.name) == null))) {
+            const name = stmt.kind.expr.kind.name;
+            var span = stmt.span;
+            const file = self.source.fileAt(span.start);
+            var end = span.end;
+            while (end < file.end and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
+            if (end < file.end and self.source.text[end] == ';') span.end = end + 1;
+            if (self.ctx.kind == .pure) try self.err("check.pure-command", "commands are not allowed in pure functions", span, "commands are not allowed in pure functions");
+            if (self.module_funcs[self.module].get(name)) |index| {
+                const kind = self.facts.funcs[index].decl.kind;
+                const message = if (kind == .pure) "pure functions cannot be called with command syntax" else "procs must be called with expression-call syntax";
+                return self.err(if (kind == .pure) "check.command-pure" else "check.proc-command-syntax", message, span, message);
+            }
+            const print_command = std.mem.eql(u8, name, "echo") or std.mem.eql(u8, name, "printf");
+            const note = if (std.mem.eql(u8, name, "source"))
+                "XSH does not source shell scripts; import an XSH module with `use`, or run a shell script with `run sh FILE`"
+            else if (std.mem.eql(u8, name, "set") or std.mem.eql(u8, name, "unset") or std.mem.eql(u8, name, "declare") or std.mem.eql(u8, name, "typeset") or std.mem.eql(u8, name, "readonly") or std.mem.eql(u8, name, "local"))
+                "declare variables with `let` or `var`; set a child's environment with `env ({NAME: value}) { ... }`"
+            else if (print_command)
+                try self.diags.fmt("print text with `print`, or run the external program with `run {s} ...`", .{name})
+            else
+                try self.diags.fmt("XSH never looks up commands on PATH implicitly; run an external program with `run {s} ...`", .{name});
+            try self.diags.add(.{ .code = "check.unresolved-proc-command", .message = try self.diags.fmt("unresolved proc command `{s}`", .{name}), .span = span, .label = "unresolved proc command", .note = note, .help = if (print_command) "use `print` -> print" else null });
+            return;
+        }
         const saved = self.ctx.command_statement;
         defer self.ctx.command_statement = saved;
         self.ctx.command_statement = if (position == .command and stmt.kind == .expr) stmt.kind.expr.id else null;

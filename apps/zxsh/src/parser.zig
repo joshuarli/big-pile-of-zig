@@ -388,6 +388,26 @@ const Parser = struct {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
             }
+            var probe = self.lex;
+            const next = probe.next();
+            const separated = next.span.start > start.end;
+            const command_word = switch (next.tag) {
+                .ident => !eqlAny(self.text(next.span), &.{ "and", "or", "is", "in", "when", "unless" }),
+                .string, .string_other, .fstring, .int, .number_other, .dollar, .at => true,
+                .lparen => separated,
+                .minus => blk: {
+                    const operand = probe.next();
+                    break :blk separated and operand.span.start == next.span.end;
+                },
+                else => false,
+            };
+            if (command_word and separated and !isKeyword(word) and !(std.mem.eql(u8, word, "ctx") and self.startsErrorContext())) {
+                const scanned = try self.scanCommand(.print, start, start.end);
+                const name = try self.newExpr(start, .{ .name = word });
+                const statement = try self.newStmt(start.join(scanned.end), .{ .expr = name });
+                statement.command_head = start;
+                return self.parseStatementModifier(statement);
+            }
         }
         const value = try self.parseExpr();
         if (value.kind == .pipeline and value.kind.pipeline.stage == .each and !value.eachUsesCallback()) {
