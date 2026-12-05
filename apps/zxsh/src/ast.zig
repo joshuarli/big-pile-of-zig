@@ -314,6 +314,7 @@ pub const Expr = struct {
         string: []const u8,
         env_string: []const u8,
         path: []const u8,
+        glob_literal: []const u8,
         bytes: []const u8,
         null,
         boolean: bool,
@@ -465,6 +466,7 @@ pub const ScalarMatchArm = struct {
     binding: ?ErrorBinding = null,
     alias: ?ErrorBinding = null,
     facet: ?Span = null,
+    type_pattern: ?*TypeExpr = null,
     error_fields: ?[]const BindingField = null,
     error_literals: []const ErrorFieldLiteral = &.{},
     guard: ?*Expr = null,
@@ -500,6 +502,7 @@ pub const ErrorFieldPattern = struct {
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
+    excess_parameter: ?Span = null,
     parameters: []const Span = &.{},
     comprehension: bool = false,
     excluded_effects: []const Effect = &.{},
@@ -643,6 +646,7 @@ pub const ResourceBinding = struct {
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
+    command_head: ?Span = null,
 
     pub const Kind = union(enum) {
         let: struct {
@@ -658,6 +662,7 @@ pub const Stmt = struct {
             value: *Expr,
         },
         assign: struct { name: []const u8, name_span: Span, target: ?*Expr = null, op: AssignOp, value: *Expr },
+        env_assign: struct { name: []const u8, op: AssignOp, value: *Expr },
         expr: *Expr,
         command: Command,
         deferred: struct { body: *Block, on_error: bool },

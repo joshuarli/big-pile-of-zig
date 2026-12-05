@@ -35,7 +35,9 @@ cancelled with their process groups. Expiry reports `timed_out`.
 A test blocked in an OS operation has six seconds to finish cancellation. If it still holds the evaluator, the runner writes the timeout event and exits before starting the next test.
 
 The parity runner uses `--stop-on-unsupported` to finish a native case on its
-first observed child preparation refusal and continue with the next case. This
+first observed child preparation refusal and continue with the next case.
+For a refused child script, the case result reports the first unsupported
+diagnostic and suppresses the child's diagnostic list. This option
 also observes a launcher that replaces itself with the same zxsh through
 `unix.exec_env`. A program's own exit status 2 and stderr retain their usual
 meaning.

@@ -1261,7 +1261,11 @@ test "an invalid env PATH value fails before the scope body" {
     }) |source| try expectFirstCode(state.allocator(), source, "check.env-value");
     try expectFirstCode(state.allocator(), "proc f() [error] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.effect-violation");
     try expectFirstCode(state.allocator(), "pure f() -> Result[Unit] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.pure-effect");
-    try expectFirstCode(state.allocator(), "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.type-mismatch");
+    const mismatched_tail = try zxsh.prepare(state.allocator(), "scope-tail.xsh", "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", .run);
+    try testing.expect(mismatched_tail == .rejected);
+    try testing.expectEqual(@as(usize, 1), mismatched_tail.rejected.diagnostics.len);
+    try testing.expectEqualStrings("check.type-mismatch", mismatched_tail.rejected.diagnostics[0].code);
+    try testing.expectEqualStrings("expected Int, found Result[Unit, Error]", mismatched_tail.rejected.diagnostics[0].label);
     const captured = try runCounted(state.allocator(),
         \\let r: Result[Unit] = env ({PATH: [p"/b:c"]}) {
         \\}
@@ -2813,7 +2817,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let x = 1\nlet s = {x, true}\n",
         "let xs = [b\"\"\"abc\"\"\"]\n",
         "match 1 {\n}\n",
-        "let g = g\"*.txt\"\n",
+        "run printf @g\"*.txt\"\n",
         "type Plugin = module {\n  proc run()\n}\n",
         "run.stream --text ls\n",
         "print @args\n",
@@ -3500,8 +3504,8 @@ test "a rejected literal, sigil or operator is named by its form" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
-        .{ .source = "let g = g\"*.txt\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
-        .{ .source = "let pattern = g\"*.zig\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
+        .{ .source = "run printf g\"*.txt\"\n", .code = "check.argv-conversion", .message = "value of type `List[Path]` cannot be a command argument" },
+        .{ .source = "pure expand() -> List[Path] { g\"*.zig\" }\n", .code = "check.pure-effect", .message = "glob expansion is not allowed in pure functions" },
         .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let r = rx\"(?i)a\"\n", .message = "this regex pattern is not supported by zxsh yet" },
         .{ .source = "let r = rx\"a\".find(\"a\")\n", .message = "`Regex.find` is not supported by zxsh yet" },
@@ -10605,6 +10609,14 @@ test "allocation failures release map literal spreads" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "allocation failures release glob literal expansion" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "glob.xsh", "assert g\".\" == [p\".\"]\n", .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "inferred pure generic result keeps explicit success completions" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -10711,10 +10723,27 @@ test "iterating a typed Result map source checks its failure against the context
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    for ([_][]const u8{
-        "pure good() -> Result[Map[Int], Str] { {first: 4} }\nfor {key, value} in good() { print $key $value }\n",
-        "pure good() -> Result[Map[Int], Str] { {first: 4} }\nproc f() -> Result[Int] {\n  var n = 0\n  for {key, value} in good() { n += value }\n  return Ok(n)\n}\nprint \"${f()?}\"\n",
-    }) |source| try expectRefusedSource(arena, source);
+    const script = try runCounted(arena,
+        \\pure good() -> Result[Map[Int], Str] { {first: 4} }
+        \\for {key, value} in good() { print $key $value }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), script.status);
+    try testing.expectEqualStrings("first 4\n", script.stdout);
+    const incompatible = try zxsh.prepare(arena, "test.xsh",
+        \\pure good() -> Result[Map[Int], Str] { {first: 4} }
+        \\proc f() -> Result[Int] {
+        \\  var n = 0
+        \\  for {key, value} in good() { n += value }
+        \\  return Ok(n)
+        \\}
+        \\print "${f()?}"
+        \\
+    , .run);
+    switch (incompatible) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |details| try testing.expectEqualStrings("check.try-error", details.diagnostics[0].code),
+    }
     const ran = try runCounted(arena,
         \\error E = Bad
         \\pure good() -> Result[Map[Int], E] { {first: 4} }
