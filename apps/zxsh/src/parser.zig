@@ -84,6 +84,7 @@ const Parser = struct {
     bracket_depth: u32 = 0,
     field_before_block: bool = false,
     depth: u32 = 0,
+    block_depth: u32 = 0,
     collect_depth: u32 = 0,
     /// Where the next block stores a leading `|name|` parameter, when it
     /// may have one.
@@ -838,6 +839,10 @@ const Parser = struct {
         self.advance();
         const word = self.text(self.tok.span);
         if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error", "enum" })) {
+            if (!eqlAny(word, &.{ "on", "nominal" })) {
+                const message = "`export` applies only to const, let, proc, pure, stream, type, enum, or error definitions";
+                return self.fail("parse.export-target", message, self.tok.span, message);
+            }
             const what = try self.diags.fmt("`export {s}`", .{word});
             return self.unsupported(start.join(self.tok.span), what);
         }
@@ -1501,6 +1506,7 @@ const Parser = struct {
         self.advance();
         const name_span = self.tok.span;
         self.advance();
+        if (self.block_depth != 0) try self.diags.add(.{ .code = "parse.test-nested", .message = "test declarations must be top-level", .span = self.tok.span, .label = "test declarations must be top-level" });
         var effects: ?[]const ast.Effect = null;
         if (self.tok.tag == .lbracket) effects = try self.parseEffects();
         var param: ?Span = null;
@@ -1652,6 +1658,8 @@ const Parser = struct {
             }
         }
         var stmts: std.ArrayList(*ast.Stmt) = .empty;
+        self.block_depth += 1;
+        defer self.block_depth -= 1;
         while (true) {
             self.skipTerminators();
             if (self.tok.tag == .rbrace) break;

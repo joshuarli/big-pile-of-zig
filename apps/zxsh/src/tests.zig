@@ -101,7 +101,7 @@ test "negated Result conditions, built-in type methods and records with differin
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     for ([_][]const u8{
-        "proc ready() [error] -> Result[Bool] { Ok(true) }\nproc check() [error] -> Result[Unit] {\n  if ! ready() { print \"no\" }\n  Ok()\n}\n",
+        "pure ready() -> Result[Bool] { Ok(true) }\npure check() -> Result[Unit] {\n  if ! ready() { return Ok() }\n  Ok()\n}\n",
         "let p = Path.parse_bytes(b\"/tmp\")\n",
         "for row in [{vars: {}}, {vars: {P: \"1\"}}] { print \"row\" }\n",
     }) |source| {
@@ -113,6 +113,14 @@ test "negated Result conditions, built-in type methods and records with differin
             },
         }
     }
+}
+
+test "negated Result conditions in a proc propagate and branch on the value" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(), "proc ready(value: Bool) [error] -> Result[Bool] { Ok(value) }\nproc check(value: Bool) [error] -> Result[Unit] {\n  if ! ready(value) { print \"no\" }\n  Ok()\n}\ncheck(true)?\ncheck(false)?\nprint \"done\"\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("no\ndone\n", ran.stdout);
 }
 
 test "a method call on a parenthesized command argument is rejected like XSH" {
@@ -6793,7 +6801,7 @@ test "unsupported match forms remain refusals" {
 
 test "typed Result callables refuse unrelated failure sources" {
     for ([_][]const u8{
-        "error Trouble = Bad(code: Int)\nproc value() [error] -> Result[Int, Trouble] { assert false; return 1 }\n",
+        "error Trouble = Bad(code: Int)\nproc parsed() -> Result[Int] { 1 }\nproc value() [error] -> Result[Int, Trouble] { let v = parsed()?; return v }\n",
         "error Trouble = Bad(code: Int)\nproc value() [error] -> Result[Int, Trouble] { fail \"bad\" }\n",
         "error Trouble = Bad(code: Int)\nproc value() [process, error] -> Result[Int, Trouble] { run \"false\"; return 1 }\n",
     }) |source| {
@@ -6807,6 +6815,20 @@ test "typed Result callables refuse unrelated failure sources" {
             },
         }
     }
+}
+
+test "typed Result assertions propagate only into AssertionError" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "error Trouble = Bad(code: Int)\nproc value() [error] -> Result[Int, Trouble] { assert false; return 1 }\n",
+        "proc value() -> Result[Int, Str] { assert false; return 1 }\n",
+        "proc fail() -> Result[Unit, ProcessError] { assert false }\n",
+    }) |source| try expectFirstCode(arena, source, "check.try-error");
+    const ran = try runCounted(arena, "pure checked(value: Int) -> Result[Int, AssertionError] { assert value > 3; value }\nmatch checked(1) {\n  Ok(_) => print \"ok\"\n  Err(e) => print $e.message\n}\nassert checked(4)? == 4\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("assertion failed: value > 3\nleft: 1\nright: 3\n", ran.stdout);
 }
 
 test "the verifier refuses malformed null instructions" {
@@ -9770,7 +9792,7 @@ test "unsupported return types do not produce cascading missing return diagnosti
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    switch (try zxsh.prepare(arena, "invalid.xsh", "proc fail() -> Result[Unit, ProcessError] { assert false }\n", .run)) {
+    switch (try zxsh.prepare(arena, "invalid.xsh", "proc fail() -> Result[Unit, ProcessHandle] { assert false }\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| {
             try testing.expectEqual(@as(usize, 1), result.diagnostics.len);

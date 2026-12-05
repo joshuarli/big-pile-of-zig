@@ -1112,7 +1112,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             const desc = s.table().desc(receiver);
             if (desc != .callable or (pure and !desc.callable.pure)) return "bad callable receiver";
             const signature = desc.callable;
-            if (inst.d != ir.none and (inst.d != ir.call_observe_result or s.table().desc(signature.ret) != .result)) return "bad callable result observation";
+            if (inst.d != ir.none and (inst.d != ir.call_observe_result or !s.table().observesFailure(signature.ret))) return "bad callable result observation";
             if (args.len - 1 != signature.params.len) return "bad callable arity";
             for (args[1..], signature.params) |arg, param| if (!s.argument(arg, param.ty)) return "bad callable argument";
             if (signature.ret == .unit) {
@@ -1134,6 +1134,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         .const_function_ref => {
             const result = s.typeOf(inst.a) orelse return "bad function reference";
             if (s.table().desc(result) != .function_ref) return "bad function reference";
+            if (inst.b != 0 and (inst.b >= p.functions.len or p.functions[inst.b].pure_entrypoints == null)) return "bad function reference";
         },
         .set_empty => {
             const output = s.typeOf(inst.a) orelse return "bad set_empty output";
@@ -1307,7 +1308,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (callee.kind == .stream) return "a direct call to a stream";
             if (callee.worker_slots != null) return "a direct call to a worker";
             if (callee.kind == .@"test") return "a call to a test";
-            if (inst.d != ir.none and (inst.d != ir.call_observe_result or s.table().desc(callee.ret) != .result)) return "invalid call result observation";
+            if (inst.d != ir.none and (inst.d != ir.call_observe_result or !s.table().observesFailure(callee.ret))) return "invalid call result observation";
             if (pure and callee.kind == .proc) return "a pure function calls a proc";
             const args = operands(p, inst.c) orelse return "call operands out of bounds";
             if (args.len != callee.params) return "call arity does not match the callee";
@@ -1467,8 +1468,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             for (args) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
         },
         .assert, .assert_capture => {
-            if (inst.op == .assert and s.table().desc(f.ret) == .typed_result) return "an assertion cannot propagate into a typed return";
-            if (inst.op == .assert and pure and s.table().desc(f.ret) != .result) return "a pure function asserts without a Result";
+            if (inst.op == .assert and s.table().desc(f.ret) == .typed_result and !s.table().observesFailure(f.ret)) return "an assertion cannot propagate into a typed return";
+            if (inst.op == .assert and pure and !s.table().observesFailure(f.ret)) return "a pure function asserts without a Result";
             if (inst.op == .assert_capture) {
                 const result = s.typeOf(inst.a) orelse return "bad assertion result";
                 const result_desc = s.table().desc(result);
@@ -1640,6 +1641,13 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (desc != .error_family or desc.error_family.module != null or !std.mem.eql(u8, desc.error_family.name, "AssertionError") or desc.error_family.variants.len != 1) return "bad test comparison";
             const variant = desc.error_family.variants[0];
             if (!std.mem.eql(u8, variant.name, "Failed") or variant.fields.len != 1 or variant.fields[0].ty != .str or !std.mem.eql(u8, variant.fields[0].name, "message")) return "bad test comparison";
+        },
+        .test_ok => {
+            const dst = s.typeOf(inst.a) orelse return "bad test condition";
+            const result = s.table().desc(dst);
+            if (result != .typed_result or result.typed_result.item != .unit or !s.is(inst.b, .bool) or (inst.c != ir.none and !s.is(inst.c, .str)) or inst.d != ir.none or inst.span >= p.spans.len) return "bad test condition";
+            const desc = s.table().desc(result.typed_result.failure);
+            if (desc != .error_family or desc.error_family.module != null or !std.mem.eql(u8, desc.error_family.name, "AssertionError") or desc.error_family.variants.len != 1) return "bad test condition";
         },
         .test_error_kind => {
             const dst = s.typeOf(inst.a) orelse return "bad test_error_kind";
@@ -2235,6 +2243,11 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             if (inst.d != ir.none) { buffer[2] = inst.d; break :blk buffer[0..3]; }
             break :blk buffer[0..2];
         },
+        .test_ok => blk: {
+            buffer[0] = inst.b;
+            if (inst.c != ir.none) { buffer[1] = inst.c; break :blk buffer[0..2]; }
+            break :blk buffer[0..1];
+        },
         .test_stop => blk: {
             if (inst.a == ir.none) break :blk &.{};
             buffer[0] = inst.a;
@@ -2272,7 +2285,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .path_mkdir, .path_write, .path_write_atomic => inst.a,
-        .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
+        .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
