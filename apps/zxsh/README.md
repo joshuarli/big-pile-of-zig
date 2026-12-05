@@ -1027,12 +1027,16 @@ A proc exported from the entry module requires parameter annotations.
     as executed. Core commands, dev tooling, examples and showcases act on
     the host when run without arguments and are not swept.
   - Each run writes a receipt to `.work/tmp/zxsh-parity/receipts/`: the
-    BPOZ revision and whether the tree was dirty, the target, the case-set
-    and binary digests, host and execution class, per-case verdicts, and
+    BPOZ revision, its tree ID and every change against it (untracked files
+    included), the target, the case-set and binary digests with the
+    candidate's origin, host and execution class, per-case verdicts, and
     paths to bounded evidence for every case that did not match. A run is
     `qualifying` when its reference was built at the target by the runner,
-    or given with `--reference-provenance` naming the target, and the tree
-    was clean; otherwise it is `exploratory`.
+    or given with `--reference-provenance` naming the target, the checkout
+    has no change against its commit, and the candidate is the build
+    graph's own artifact (`--candidate-from-build`, which `build.zig`
+    passes); otherwise it is `exploratory`. A qualifying receipt therefore
+    names the exact tree that produced both the binary and the verdicts.
   - The harness kills each interpreter's process group when the case ends.
     Children `run` starts stay in that group and are covered. A descendant
     that moves itself to another process group or session escapes this

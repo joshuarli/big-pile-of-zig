@@ -35,8 +35,11 @@ and is counted separately.
 Without --reference, Rust XSH is built in a worktree at the compatibility
 target from apps/zxsh/compat/pins.json, and the run qualifies. A supplied
 --reference qualifies only with --reference-provenance, a JSON file whose
-"revision" is the target; otherwise the run is exploratory. A dirty BPOZ
-checkout also makes it exploratory.
+"revision" is the target; otherwise the run is exploratory. A BPOZ checkout
+with any change, untracked files included, also makes it exploratory, and so
+does a candidate the build graph did not produce: build.zig passes
+--candidate-from-build when its own artifact is the candidate (or the
+--native zxsht), so a qualifying receipt names the exact tree it ran from.
 
 Each run writes a receipt (revisions, case-set and binary digests, host and
 execution class, per-case verdicts) to .work/tmp/zxsh-parity/receipts/, and
@@ -76,6 +79,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 if sys.version_info < (3, 11):
     sys.exit(f'zxsh-parity: needs Python 3.11 or later; {sys.executable} is {platform.python_version()}')
@@ -742,30 +746,56 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
     return judge(ref, cand, allow_unsupported)
 
 
+@dataclass(frozen=True)
+class SourceState:
+    """The BPOZ checkout a run compares from: its commit, that commit's tree,
+    and every change against it, untracked files included."""
+    revision: str
+    tree: str
+    changes: tuple[str, ...]
+
+
+def source_state(directory: Path) -> SourceState:
+    status = subprocess.run(['git', '-C', str(directory), 'status', '--porcelain', '--untracked-files=all'],
+                            capture_output=True, text=True, check=True).stdout
+    return SourceState(git(directory, 'rev-parse', 'HEAD'), git(directory, 'rev-parse', 'HEAD^{tree}'),
+                       tuple(status.splitlines()))
+
+
+CandidateOrigin = Literal['none', 'build', 'supplied']
+
+
+def run_class(target: str, reference_provenance: dict | None, source: SourceState, origin: CandidateOrigin) -> str:
+    """A run qualifies only against a reference built at the target, from a
+    checkout identical to its commit, with no candidate or one built from it."""
+    qualifies = (reference_provenance is not None and reference_provenance.get('revision') == target
+                 and not source.changes and origin != 'supplied')
+    return 'qualifying' if qualifies else 'exploratory'
+
+
 class Receipt:
     """What a run compared, with what, and what it found. Written before the
     run directory is removed; failing evidence is copied beside it."""
 
     def __init__(self, mode: str, target: str, reference: Path, reference_provenance: dict | None,
-                 candidate: Path | None, case_set: str):
+                 candidate: Path | None, case_set: str, origin: CandidateOrigin):
         self.started = datetime.datetime.now(datetime.timezone.utc)
         self.run_id = self.started.strftime('%Y%m%dT%H%M%SZ') + f'-{mode}-{os.getpid()}'
         self.evidence = SCRATCH / 'evidence' / self.run_id
-        revision = git(ROOT, 'rev-parse', 'HEAD')
-        dirty = git(ROOT, 'status', '--porcelain', '--untracked-files=no') != ''
-        qualifies = reference_provenance is not None and reference_provenance.get('revision') == target and not dirty
+        source = source_state(ROOT)
         self.data = {
             'run': self.run_id,
             'mode': mode,
-            'class': 'qualifying' if qualifies else 'exploratory',
-            'bpoz': {'revision': revision, 'dirty': dirty},
+            'class': run_class(target, reference_provenance, source, origin),
+            'bpoz': {'revision': source.revision, 'tree': source.tree, 'dirty': bool(source.changes),
+                     'changes': list(source.changes)},
             'target': target,
             'case_set': case_set,
             'host': {'system': platform.system(), 'release': platform.release(), 'machine': platform.machine()},
             'execution': os.environ.get('ZXSH_PARITY_EXECUTION', 'native'),
             'diagnostics': DIAGNOSTICS,
             'reference': {'path': str(reference), 'sha256': digest(reference), 'provenance': reference_provenance},
-            'candidate': None if candidate is None else {'path': str(candidate), 'sha256': digest(candidate)},
+            'candidate': None if candidate is None else {'path': str(candidate), 'sha256': digest(candidate), 'origin': origin},
             'counts': {},
             'cases': [],
         }
@@ -1335,6 +1365,52 @@ def selection_controls(directory: Path) -> tuple[int, int]:
     return 1, failures
 
 
+def provenance_controls(directory: Path, target: str) -> tuple[int, int]:
+    """A receipt qualifies only for the exact committed tree and a candidate
+    built from it: a modified or untracked file, a supplied binary or a
+    reference built elsewhere each make the run exploratory."""
+    directory.mkdir(parents=True)
+    repo = directory / 'checkout'
+    repo.mkdir()
+    identity = ['-c', 'user.name=control', '-c', 'user.email=control@invalid', '-c', 'commit.gpgsign=false']
+    subprocess.run(['git', '-C', str(repo), 'init', '-q'], check=True)
+    (repo / 'tracked').write_text('one\n', encoding='utf-8')
+    (repo / '.gitignore').write_text('ignored\n', encoding='utf-8')
+    subprocess.run(['git', '-C', str(repo), 'add', '.'], check=True)
+    subprocess.run(['git', '-C', str(repo), *identity, 'commit', '-q', '-m', 'control'], check=True)
+    built = {'revision': target}
+    elsewhere = {'revision': 'another'}
+    states: dict[str, SourceState] = {'clean': source_state(repo)}
+    (repo / 'ignored').write_text('scratch\n', encoding='utf-8')
+    states['ignored-file'] = source_state(repo)
+    (repo / 'untracked').write_text('new\n', encoding='utf-8')
+    states['untracked-file'] = source_state(repo)
+    (repo / 'untracked').unlink()
+    (repo / 'tracked').write_text('two\n', encoding='utf-8')
+    states['modified-file'] = source_state(repo)
+    # label: (state, reference provenance, candidate origin, expected class)
+    table: dict[str, tuple[str, dict | None, CandidateOrigin, str]] = {
+        'clean-build': ('clean', built, 'build', 'qualifying'),
+        'ignored-file': ('ignored-file', built, 'build', 'qualifying'),
+        'untracked-file': ('untracked-file', built, 'build', 'exploratory'),
+        'modified-file': ('modified-file', built, 'build', 'exploratory'),
+        'supplied-candidate': ('clean', built, 'supplied', 'exploratory'),
+        'reference-elsewhere': ('clean', elsewhere, 'build', 'exploratory'),
+        'no-provenance': ('clean', None, 'build', 'exploratory'),
+        'no-candidate': ('clean', built, 'none', 'qualifying'),
+    }
+    failures = 0
+    for label, (state, provenance, origin, expected) in table.items():
+        found = run_class(target, provenance, states[state], origin)
+        ok = found == expected
+        print(f'{"ok  " if ok else "FAIL"} control provenance-{label}: {found}')
+        failures += not ok
+    tree_ok = states['modified-file'].tree == states['clean'].tree and states['clean'].changes == ()
+    print(f'{"ok  " if tree_ok else "FAIL"} control provenance-tree: {states["clean"].tree}')
+    failures += not tree_ok
+    return len(table) + 1, failures
+
+
 def capture_controls(directory: Path) -> tuple[int, int]:
     directory.mkdir(parents=True)
     cases = [('matching', 6, False, True, 2), ('wrong-line', 12, True, True, 2),
@@ -1476,11 +1552,13 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> 
     failures += capture_failures
     selections, selection_failures = selection_controls(run_dir / 'selection-controls')
     failures += selection_failures
-    receipt.write({'controls': len(table) + ratchets + captures + selections, 'failed': failures})
+    provenances, provenance_failures = provenance_controls(run_dir / 'provenance-controls', target)
+    failures += provenance_failures
+    receipt.write({'controls': len(table) + ratchets + captures + selections + provenances, 'failed': failures})
     if failures:
         print(f'zxsh-parity: {failures} control(s) did not produce their expected verdict', file=sys.stderr)
         return 1
-    print(f'zxsh-parity: all {len(table) + ratchets + captures + selections} controls produced their expected verdicts')
+    print(f'zxsh-parity: all {len(table) + ratchets + captures + selections + provenances} controls produced their expected verdicts')
     return 0
 
 
@@ -1592,6 +1670,8 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--candidate', type=Path)
+    parser.add_argument('--candidate-from-build', action='store_true',
+                        help="the candidate or --native zxsht is this checkout's build artifact; set by build.zig")
     parser.add_argument('--reference', type=Path)
     parser.add_argument('--reference-provenance', type=Path)
     parser.add_argument('--selection', type=Path, default=SELECTION)
@@ -1623,6 +1703,8 @@ def main() -> int:
         die('--allow-check-regression needs --frontier and --update-baseline')
     if options.milestone is not None and options.native is None:
         die('--milestone needs --native')
+    if options.candidate_from_build and options.candidate is None and options.native is None:
+        die('--candidate-from-build needs --candidate or --native')
     if options.frontier is not None:
         SCRATCH.mkdir(parents=True, exist_ok=True)
         run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
@@ -1645,7 +1727,8 @@ def main() -> int:
         if not (tool.parent / 'zxsh').is_file():
             die(f'{tool} runs nested scripts with the zxsh beside it, and {tool.parent} has none')
         case_set = digest(TESTS) + (' restricted to ' + ','.join(options.native_only) if options.native_only else '')
-        receipt = Receipt('native', target, reference, provenance, tool, case_set)
+        receipt = Receipt('native', target, reference, provenance, tool, case_set,
+                          'build' if options.candidate_from_build else 'supplied')
         run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
         try:
             return native(tool, target, run_dir, receipt, options.native_only, options.update_baseline, options.milestone,
@@ -1670,7 +1753,8 @@ def main() -> int:
         cases = [c for c in cases if c.case_id in wanted]
         case_set += ' restricted to ' + ','.join(sorted(wanted))
     SCRATCH.mkdir(parents=True, exist_ok=True)
-    receipt = Receipt(mode, target, reference, provenance, candidate, case_set)
+    origin: CandidateOrigin = 'none' if candidate is None else 'build' if options.candidate_from_build else 'supplied'
+    receipt = Receipt(mode, target, reference, provenance, candidate, case_set, origin)
     run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
     try:
         if options.self_test:

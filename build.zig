@@ -95,11 +95,11 @@ pub fn build(b: *std.Build) void {
     const parity_step = b.step("zxsh-parity", "Compare zxsh with Rust XSH at the compatibility target on the selected cases");
     const parity_controls = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--self-test" });
     parity_controls.setCwd(b.path("."));
-    const parity_run = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--candidate" });
+    const parity_run = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--candidate-from-build", "--candidate" });
     parity_run.setCwd(b.path("."));
     parity_run.addArtifactArg(b.dependency("zxsh", .{ .target = target, .optimize = optimize }).artifact("zxsh"));
     parity_run.step.dependOn(&parity_controls.step);
-    const parity_sweep = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--sweep", "--candidate" });
+    const parity_sweep = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--sweep", "--candidate-from-build", "--candidate" });
     parity_sweep.setCwd(b.path("."));
     parity_sweep.addArtifactArg(b.dependency("zxsh", .{ .target = target, .optimize = optimize }).artifact("zxsh"));
     parity_sweep.step.dependOn(&parity_run.step);
@@ -111,7 +111,7 @@ pub fn build(b: *std.Build) void {
     const zxsh_bin = b.addWriteFiles();
     _ = zxsh_bin.addCopyFile(zxsh_dep.artifact("zxsh").getEmittedBin(), "zxsh");
     const zxsht = zxsh_bin.addCopyFile(zxsh_dep.artifact("zxsht").getEmittedBin(), "zxsht");
-    const progress_native = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--native" });
+    const progress_native = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--candidate-from-build", "--native" });
     progress_native.setCwd(b.path("."));
     progress_native.addFileArg(zxsht);
     const progress_frontier = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--frontier" });
