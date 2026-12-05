@@ -853,6 +853,18 @@ fn ViewFor(comptime Descriptor: type) type {
         return true;
     }
 
+    fn supportsProcErasure(self: Self, signature: Callable) bool {
+        if (signature.pure) return false;
+        const payload = switch (self.desc(signature.ret)) {
+            .result => |success| success,
+            .typed_result => |result| result.item,
+            else => signature.ret,
+        };
+        if (!self.assignable(payload, .any)) return false;
+        for (signature.params) |param| if (!self.supportsPureHandleArgument(param.ty)) return false;
+        return true;
+    }
+
     pub fn isDisplayable(self: Self, ty: Type) bool {
         if (ty.isDisplayable()) return true;
         const descriptor = self.desc(ty);
@@ -995,6 +1007,7 @@ fn ViewFor(comptime Descriptor: type) type {
         if (source == .typed_result and target == .typed_result and source.typed_result.failure == target.typed_result.failure and
             self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
         if (source == .callable and self.present(to) == .pure_handle) return self.supportsPureErasure(source.callable);
+        if (source == .callable and self.present(to) == .proc_handle) return self.supportsProcErasure(source.callable);
         if (source == .callable and wanted == .callable) {
             const actual = source.callable;
             const expected = wanted.callable;

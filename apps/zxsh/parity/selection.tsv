@@ -3715,3 +3715,7 @@ local/bpoz217-env-path-bound-membership	local:cases/bpoz217/env-path-bound-membe
 local/bpoz217-env-path-named-bytes	local:cases/bpoz217/env-path-named-bytes.xsh	[]
 local/bpoz217-env-path-nul-literal	local:cases/bpoz217/env-path-nul-literal.xsh	[]
 local/bpoz217-env-path-relpath	local:cases/bpoz217/env-path-relpath.xsh	[]
+local/bpoz217-erase-typed-proc	local:cases/bpoz217/erase-typed-proc.xsh	[]
+local/bpoz217-erase-selected-proc-increment	local:cases/bpoz217/erase-selected-proc.xsh	[]
+local/bpoz217-erase-selected-proc-decrement	local:cases/bpoz217/erase-selected-proc.xsh	["down"]
+local/bpoz217-pure-call-failure-order	local:cases/bpoz217/pure-call-failure-order.xsh	[]
