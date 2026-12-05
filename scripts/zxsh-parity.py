@@ -233,9 +233,11 @@ def case_bytes(case: Case, target: str) -> bytes | None:
     return TargetTree.at(target).read(rel)
 
 
-USE = re.compile(rb'^[ \t]*(?:export[ \t]+)?use[ \t]+([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)', re.M)
+# Nested test scripts can begin their first `use` on the raw string's opening line.
+USE = re.compile(rb'(?:^[ \t]*|\br"""[ \t]*)(?:export[ \t]+)?use[ \t]+([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)', re.M)
 # A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
 PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
+CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 
 
 class TargetTree:
@@ -304,8 +306,14 @@ class TargetTree:
         repository root: each named file, every file under a directory a
         literal names or interpolates into, and the modules each imports."""
         staged: dict[str, bytes] = {}
-        for match in PATH_LITERAL.finditer(self.read(entry) or b''):
+        source = self.read(entry) or b''
+        cwd_prefixes = ('{fs.cwd()?}/', *(f'{{{name.decode()}}}/' for name in CWD_BINDING.findall(source)))
+        for match in PATH_LITERAL.finditer(source):
             literal = match.group(1).decode('utf-8', 'replace')
+            for prefix in cwd_prefixes:
+                if literal.startswith(prefix):
+                    literal = literal[len(prefix):]
+                    break
             parent = '{ctx.file.parent()}/'
             if literal.startswith(parent):
                 literal = posixpath.normpath(posixpath.join(posixpath.dirname(entry), literal[len(parent):]))
@@ -1497,9 +1505,14 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     run = lambda tool, rows, update=False: quietly(lambda: frontier(tools[tool], target, directory / 'work', update, paths,
                                                                   baseline(tool, rows)))
     # label: (outcome, expected)
-    fixture = TargetTree.at(target).fixtures('tests/xsh/full-inference-callables.xsh')
+    tree = TargetTree.at(target)
+    fixture = tree.fixtures('tests/xsh/full-inference-callables.xsh')
+    nested_imports = tree.closure('tests/xsh/typing-imported-pure.xsh')
     table = {
         'fixture-file-parent': ('staged' if 'tests/fixtures/modules/full-inference/identity.xsh' in fixture else 'missing', 'staged'),
+        'fixture-raw-script-first-import': ('staged' if 'core/lib/sys_source.xsh' in nested_imports else 'missing', 'staged'),
+        'fixture-cwd-expression': ('staged' if 'tools/llvm-lines-repeat-offenders.xsh' in tree.fixtures('tests/xsh/llvm-lines-repeat-offenders.xsh') else 'missing', 'staged'),
+        'fixture-cwd-binding': ('staged' if 'core/tests/data/btop/defaults.json' in tree.fixtures('core/tests/test-btop-defaults.xsh') else 'missing', 'staged'),
         'frontier-holds': (run('one', {first: a, second: a}), 0),
         'frontier-progress-unrecorded': (run('clean-first', {first: a, second: a}), 1),
         'frontier-progress-recorded': (run('clean-first', {first: a, second: a}, update=True), 0),

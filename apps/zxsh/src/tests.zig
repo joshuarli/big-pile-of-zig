@@ -1462,6 +1462,26 @@ test "the verifier rejects uppercase on a non-string slot" {
     try expectRejected(arena, m.program(), "bad string uppercase");
 }
 
+test "the verifier requires a string-list destination for regex captures" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let groups = rx\"(a)?(b)\".captures(\"b\")\nlet invalid = [1]\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .regex_captures)].a = m.code[m.find(0, .list_new)].a;
+    try expectRejected(arena, m.program(), "bad regex captures");
+}
+
+test "the verifier rejects an unknown Int bitset operation" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let value = 4.bit_or(1)\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .int_bitset)].d = ir.none;
+    try expectRejected(arena, m.program(), "bad bitset operands");
+}
+
 test "the verifier checks split operands and their initialization" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -2106,6 +2126,26 @@ test "cli calls release their records and failures on allocation failure" {
         \\test.error_kind(failed, "cli-parse")
         \\
     , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "regex captures are released on reuse and allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const allocator = state.allocator();
+    const source =
+        \\let re = rx"^(é)?(文)$"
+        \\for text in ["é文", "文", "none"] {
+        \\  let groups = re.captures(text)
+        \\  if text == "none" { assert groups == [] }
+        \\}
+        \\
+    ;
+    const ran = try runCounted(allocator, source, &.{});
+    try testing.expectEqual(0, ran.status);
+    try testing.expectEqual(0, ran.stats.live_bytes);
+    const program = try zxsh.prepare(allocator, "t.xsh", source, .run);
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
@@ -3024,7 +3064,7 @@ test "destructuring a refused value reports only the refusal" {
     }
 }
 
-test "a module's function used as a value is refused, not reported as an unknown export" {
+test "a module function in an inferred callable list retains its import" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -3035,7 +3075,16 @@ test "a module's function used as a value is refused, not reported as an unknown
     var env: std.process.Environ.Map = .init(arena);
     try env.put("XSH_MODULE_PATH", root);
     const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
-    switch (try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet f = [implementation.render]\nprint 1\n", .run)) {
+    const source = "use implementation\nlet callbacks = [implementation.render]\nassert callbacks[0](\"demo\") == \"demo\"\n";
+    const result = try zxsh.prepareScript(arena, testing.io, &env, path, source, .run);
+    const program = switch (result) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const status, _ = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 0), status);
+
+    switch (try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet f = [implementation.render, 1]\nprint 1\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
@@ -3289,7 +3338,7 @@ test "a rejected literal, sigil or operator is named by its form" {
         .{ .source = "let a = [1] | [2]\n", .message = "`|` requires two sets, not List[Int]", .code = "check.set-operator" },
         .{ .source = "let a = [1] & [2]\n", .message = "`&` requires two sets, not List[Int]", .code = "check.set-operator" },
         .{ .source = "let a = [1]\nlet b = a[0](42)\n", .message = "calling an indexed value is not supported by zxsh yet" },
-        .{ .source = "pure f() -> Int { 1 }\nlet a = [f]\n", .message = "a function used as a value is not supported by zxsh yet" },
+        .{ .source = "pure f() -> Int { 1 }\nlet a = [f, 1]\n", .message = "a function used as a value is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a?[0..1]\n", .code = "check.null-safe-index", .message = "guarded indexing requires a checked Optional or Result receiver" },
         .{ .source = "let a = {a: 1, key: key for key in [1]}\n", .message = "map comprehensions with earlier entries is not supported by zxsh yet" },
         .{ .source = "let a = 1\n  |> sum()\n", .message = "the `|>` operator is not supported by zxsh yet" },
@@ -5224,18 +5273,19 @@ test "allocation failures release iteration cleanup in a suspended producer" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
 }
 
-test "stream aliases are refused before execution" {
+test "immutable stream aliases share cursor ownership under allocation failure" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source = "stream rows() [] -> Stream[Int] { yield 1 }\nproc main() { let source = rows(); let alias = source; print \"not reached\" }\n";
-    switch (try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            var unsupported = false;
-            for (result.diagnostics) |diagnostic| if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) { unsupported = true; };
-            try testing.expect(unsupported);
-        },
-    }
+    const source =
+        \\stream rows() -> Stream[Int] { yield 1; yield 2 }
+        \\let original = rows()
+        \\let alias = original
+        \\for item in alias { assert item == 1; break }
+        \\for item in original { assert false }
+    ;
+    const program = try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
 test "par-map joins workers and frees transferred results" {
@@ -8248,6 +8298,30 @@ test "composing calls that return an inferred receiver preserves the reference r
 }
 
 
+test "an early-fixed local does not relabel an unrelated annotation mismatch" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\pure f() {
+        \\  var inferred = null
+        \\  let _ = inferred ?? 4
+        \\  let wrong: Bool = "not a boolean"
+        \\  wrong
+        \\}
+        \\print f()
+    ;
+    switch (try zxsh.prepare(state.allocator(), "early-fix.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            const diagnostic = result.diagnostics[0];
+            try testing.expectEqualStrings("check.type-mismatch", diagnostic.code);
+            try testing.expectEqualStrings("expected Bool, found Str", diagnostic.label);
+            try testing.expectEqualStrings("\"not a boolean\"", source[diagnostic.span.start..diagnostic.span.end]);
+        },
+    }
+}
+
 test "an inferred fallback keeps the independent projection mismatch" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -9085,6 +9159,132 @@ test "the verifier checks JSON encode operands and failure origin" {
     }
 }
 
+test "FsRoot resolves link parents beneath the descriptor without following the leaf" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var fixture = testing.tmpDir(.{});
+    defer fixture.cleanup();
+    const io = testing.io;
+    try fixture.dir.createDir(io, "inside", .default_dir);
+    try fixture.dir.createDir(io, "outside", .default_dir);
+    try fixture.dir.writeFile(io, .{ .sub_path = "inside/file.txt", .data = "bytes" });
+    try fixture.dir.symLink(io, "file.txt", "inside/link", .{});
+    try fixture.dir.symLink(io, "../outside", "inside/escape", .{ .is_directory = true });
+    try fixture.dir.symLink(io, "target", "outside/link", .{});
+    const root_path = try fixture.dir.realPathFileAlloc(io, "inside", arena);
+    const script_path = try std.fs.path.join(arena, &.{ root_path, "case.xsh" });
+    const source =
+        \\let script = process.script_path()?
+        \\let root = fs.open_root(script.parent())?
+        \\let leaf = root.readlink_result(p"link")?
+        \\assert leaf.state == "observed"
+        \\assert leaf.target == p"file.txt"
+        \\let info = root.metadata(p"link")?
+        \\assert info.name == "link"
+        \\assert info.kind == "file"
+        \\assert info.size == 5
+        \\assert root.metadata(p"escape/link") is Err(_)
+        \\let escaped = root.readlink_result(p"escape/link")?
+        \\assert escaped.state != "observed"
+        \\assert escaped.target == null
+    ;
+    const p = try zxsh.prepare(arena, script_path, source, .run);
+    try testing.expect(p == .program);
+    var env: std.process.Environ.Map = .init(arena);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .script_path = script_path,
+        .args = &.{},
+        .env = &env,
+        .source = p.program.source,
+    }, p.program.ir);
+    try testing.expectEqualStrings("", err.written());
+    try testing.expectEqual(@as(u8, 0), status);
+}
+
+test "the verifier rejects path mutations without a Result destination" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let entry = p\"entry\"\nentry.mkdir()?\nentry.write(\"text\")?\nentry.write_atomic(\"text\")?\n");
+    for ([_]ir.Op{ .path_mkdir, .path_write, .path_write_atomic }) |op| {
+        var malformed = try Mutable.init(arena, program);
+        const index = malformed.find(0, op);
+        malformed.code[index].a = malformed.code[index].b;
+        try expectRejected(arena, malformed.program(), if (op == .path_mkdir) "bad path mkdir" else "bad path write");
+    }
+}
+
+test "the verifier rejects malformed FsRoot open and read operands" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let n = 5\nlet root = fs.open_root(p\".\")?\nlet result = root.read_result(p\"entry\", max_bytes: n)\n");
+    var malformed = try Mutable.init(arena, p);
+    const open = malformed.find(0, .fs_open_root);
+    malformed.code[open].b = malformed.code[malformed.find(0, .const_int)].a;
+    try expectRejected(arena, malformed.program(), "bad fs.open_root");
+    var invalid_read = try Mutable.init(arena, p);
+    const read = invalid_read.find(0, .fs_root_read);
+    invalid_read.code[read].d = invalid_read.code[read].b;
+    try expectRejected(arena, invalid_read.program(), "bad FsRoot.read_result");
+}
+
+test "an opened FsRoot is owned through aliases and allocation failures" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const program = try zxsh.prepare(arena_state.allocator(), "fs-root.xsh",
+        \\pure copy(root: FsRoot) -> FsRoot { root }
+        \\let root = fs.open_root(p".")?
+        \\let alias = copy(root)
+        \\let _ = alias
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "the verifier checks JSON decode input, lookup fallback, and edit path" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let doc = json.decode(\"{}\")?\nlet value = json.get(doc, [\"key\"], 7)\nlet updated = json.set(doc, [\"key\"], 7)\n");
+    var invalid_input = try Mutable.init(arena, p);
+    invalid_input.code[invalid_input.find(0, .json_decode)].b = invalid_input.code[invalid_input.find(0, .const_int)].a;
+    try expectRejected(arena, invalid_input.program(), "bad JSON decode");
+    var invalid_fallback = try Mutable.init(arena, p);
+    invalid_fallback.code[invalid_fallback.find(0, .json_get)].d = ir.none;
+    try expectRejected(arena, invalid_fallback.program(), "bad JSON lookup result");
+    var invalid_path = try Mutable.init(arena, p);
+    const edit = invalid_path.find(0, .json_edit);
+    invalid_path.code[edit].c = invalid_path.code[edit].b;
+    try expectRejected(arena, invalid_path.program(), "bad JSON edit");
+}
+
+test "JSON decoding, lookup, and edits release owned values on allocation failure" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\let document = json.decode("{\"list\":[{\"answer\":42}]}")?
+        \\assert json.get(document, ["list", 0, "answer"], -1) == 42
+        \\assert json.get(document, ["missing"], "fallback") == "fallback"
+        \\let edited = json.set(document, ["list", 0, "extra"], [7])?
+        \\let removed = json.remove(edited, ["list", 0, "answer"])?
+        \\assert json.get(removed, ["list", 0, "extra", 0], -1) == 7
+        \\assert json.get(document, ["list", 0, "answer"], -1) == 42
+        \\assert json.decode("{\"k\":1,\"k\":2}") is Err(_)
+    ;
+    const program = try zxsh.prepare(arena_state.allocator(), "json-decode.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "the verifier rejects invalid bytes unpack operands" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -9783,6 +9983,33 @@ test "allocation failures release nominal map schema validation" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "wire enum schema decoding owns replacements without changing input aliases" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\enum State: Str { Ready = "ready" }
+        \\type Row = {items: Map[List[State?]]}
+        \\type RawItems = {a: List[Str?]}
+        \\type Raw = {items: RawItems}
+        \\let raw = json.decode("{\"items\":{\"a\":[\"ready\",null]}}")?
+        \\let row = raw.require(Row)?
+        \\let states = row.items.get("a")?
+        \\assert states[0] == Ready
+        \\assert states[1] == null
+        \\assert raw.require(Raw)?.items.a[0] == "ready"
+        \\let invalid = json.decode("{\"items\":{\"a\":[\"ready\"],\"z\":[\"invalid\"]}}")?
+        \\match invalid.require(Row) {
+        \\    Err(failure) => assert failure.message == "schema check failed at items[\"z\"][0]: unknown wire string \"invalid\" for State"
+        \\    Ok(_) => assert false
+        \\}
+        \\assert invalid.require(Raw)?.items.a[0] == "ready"
+        \\
+    ;
+    const program = try zxsh.prepare(state.allocator(), "wire-enum-schema.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "generic integer indexing specializes lists and maps with checked keys" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -9839,21 +10066,21 @@ test "inferred pure nominal failures join plain completions" {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| try testing.expect(result.diagnostics.len != 0),
     };
-    const generic = "error Failure = Bad\npure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; value }\nprint \"before\"\n";
-    switch (try zxsh.prepare(state.allocator(), "generic.xsh", generic, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code),
-    }
-    const generic_list = "error Failure = Bad\npure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; [value] }\nprint \"before\"\nlet _ = choose(false, 7)\n";
-    switch (try zxsh.prepare(state.allocator(), "generic-list.xsh", generic_list, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code),
-    }
-    const generic_field = "error Failure = Bad\npure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; value.x }\nprint \"before\"\nlet _ = choose(false, {x: 7})\n";
-    switch (try zxsh.prepare(state.allocator(), "generic-field.xsh", generic_field, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code),
-    }
+    const generic =
+        \\error Failure = Bad
+        \\pure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; value }
+        \\pure choose_list(flag: Bool, value) { return Err(Failure.Bad()) when flag; [value] }
+        \\pure choose_field(flag: Bool, value) { return Err(Failure.Bad()) when flag; value.x }
+        \\assert choose(false, 7) == Ok(7)
+        \\assert choose(true, 7) is Err(_)
+        \\assert choose_list(false, 7) == Ok([7])
+        \\assert choose_list(true, 7) is Err(_)
+        \\assert choose_field(false, {x: 7}) == Ok(7)
+        \\assert choose_field(true, {x: 7}) is Err(_)
+    ;
+    const instantiated = try zxsh.prepare(state.allocator(), "generic.xsh", generic, .run);
+    try testing.expect(instantiated == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ instantiated, 0 });
 }
 
 test "map literal spreads are checked by the verifier" {

@@ -21,6 +21,7 @@ pub const Raw = struct {
     gid: u32,
     links: u64,
     size: u64,
+    blocks_512: u64,
     atime_ns: i128,
     mtime_ns: i128,
     ctime_ns: i128,
@@ -35,6 +36,7 @@ fn fromDarwin(st: std.c.Stat) Raw {
         .gid = st.gid,
         .links = st.nlink,
         .size = @intCast(st.size),
+        .blocks_512 = @bitCast(st.blocks),
         .atime_ns = @as(i128, st.atimespec.sec) * 1_000_000_000 + st.atimespec.nsec,
         .mtime_ns = @as(i128, st.mtimespec.sec) * 1_000_000_000 + st.mtimespec.nsec,
         .ctime_ns = @as(i128, st.ctimespec.sec) * 1_000_000_000 + st.ctimespec.nsec,
@@ -50,6 +52,7 @@ fn fromLinux(st: std.os.linux.Statx) Raw {
         .gid = st.gid,
         .links = st.nlink,
         .size = st.size,
+        .blocks_512 = st.blocks,
         .atime_ns = @as(i128, st.atime.sec) * 1_000_000_000 + st.atime.nsec,
         .mtime_ns = @as(i128, st.mtime.sec) * 1_000_000_000 + st.mtime.nsec,
         .ctime_ns = @as(i128, st.ctime.sec) * 1_000_000_000 + st.ctime.nsec,
@@ -67,20 +70,30 @@ const linux_mask: std.os.linux.STATX = .{
     .CTIME = true,
     .INO = true,
     .SIZE = true,
+    .BLOCKS = true,
 };
 
 const at_symlink_nofollow: u32 = if (builtin.os.tag == .linux) 0x100 else 0x20;
 const empty_path_flag: u32 = 0x1000;
 
-pub fn fromFd(fd: posix.fd_t) !Raw {
+pub const DescriptorObservation = union(enum) { stat: Raw, errno: posix.E };
+
+pub fn observeDescriptor(fd: posix.fd_t) DescriptorObservation {
     if (builtin.os.tag == .linux) {
         var st: std.os.linux.Statx = undefined;
-        if (std.c.statx(fd, "", empty_path_flag, linux_mask, &st) != 0) return error.MetadataUnavailable;
-        return fromLinux(st);
+        const code = posix.errno(std.c.statx(fd, "", empty_path_flag, linux_mask, &st));
+        return if (code == .SUCCESS) .{ .stat = fromLinux(st) } else .{ .errno = code };
     }
     var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0) return error.MetadataUnavailable;
-    return fromDarwin(st);
+    const code = posix.errno(std.c.fstat(fd, &st));
+    return if (code == .SUCCESS) .{ .stat = fromDarwin(st) } else .{ .errno = code };
+}
+
+pub fn fromFd(fd: posix.fd_t) !Raw {
+    return switch (observeDescriptor(fd)) {
+        .stat => |stat| stat,
+        .errno => error.MetadataUnavailable,
+    };
 }
 
 /// Observes one name in an open directory without following a final symlink.

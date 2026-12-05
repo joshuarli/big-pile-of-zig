@@ -32,6 +32,7 @@ pub const Intent = enum {
     create_new,
     stat,
     dir,
+    dir_anchor,
 };
 
 pub fn validate(path: []const u8) ConfineError!void {
@@ -54,18 +55,22 @@ pub fn leaf(path: []const u8) ConfineError![]const u8 {
 /// Opens the trusted root anchor. This is the one ambient pathname lookup.
 pub fn openRoot(path: []const u8) ConfineError!posix.fd_t {
     const flags: posix.O = .{ .DIRECTORY = true, .CLOEXEC = true };
-    return rawOpenAt(posix.AT.FDCWD, path, @bitCast(flags), 0);
+    return rawOpenAt(posix.AT.FDCWD, path, @bitCast(flags), 0, null);
 }
 
 extern "c" fn openat(dirfd: c_int, path: [*:0]const u8, flags: c_int, mode: c_uint) c_int;
 
-fn rawOpenAt(dirfd: posix.fd_t, path: []const u8, flags: u32, mode: posix.mode_t) ConfineError!posix.fd_t {
-    const path_z = posix.toPosixPath(path) catch return error.NameTooLong;
+fn rawOpenAt(dirfd: posix.fd_t, path: []const u8, flags: u32, mode: posix.mode_t, code_out: ?*posix.E) ConfineError!posix.fd_t {
+    const path_z = posix.toPosixPath(path) catch {
+        if (code_out) |out| out.* = .NAMETOOLONG;
+        return error.NameTooLong;
+    };
     const rc = openat(dirfd, &path_z, @bitCast(flags), mode);
     const code = posix.errno(rc);
     if (code == .SUCCESS) {
         return @intCast(rc);
     }
+    if (code_out) |out| out.* = code;
     return errno(code);
 }
 
@@ -117,8 +122,30 @@ fn errno(code: posix.E) ConfineError {
 /// components and the final symlink, is decided by the kernel.
 pub fn open(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool) ConfineError!posix.fd_t {
     try validate(path);
-    if (builtin.os.tag == .linux) return openLinux(dirfd, path, intent, mode, no_symlinks);
-    return openDarwin(dirfd, path, intent, mode, no_symlinks);
+    return openBeneath(dirfd, path, intent, mode, no_symlinks, null);
+}
+
+pub const ObservationOpen = union(enum) {
+    fd: posix.fd_t,
+    invalid_path,
+    errno: posix.E,
+};
+
+pub const ObservationAccess = enum { read, directory };
+
+/// Observations allow internal `..` components; the kernel checks confinement.
+/// The caller owns the returned descriptor. Read opens are nonblocking.
+/// Kernel errors retain their errno so callers can report exact observations.
+pub fn openObservation(dirfd: posix.fd_t, path: []const u8, access: ObservationAccess) ObservationOpen {
+    if (path.len == 0 or std.fs.path.isAbsolute(path) or std.mem.indexOfScalar(u8, path, 0) != null) return .invalid_path;
+    var code: posix.E = .IO;
+    const fd = openBeneath(dirfd, path, if (access == .read) .read else .dir_anchor, 0, false, &code) catch return .{ .errno = code };
+    return .{ .fd = fd };
+}
+
+fn openBeneath(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool, code_out: ?*posix.E) ConfineError!posix.fd_t {
+    if (builtin.os.tag == .linux) return openLinux(dirfd, path, intent, mode, no_symlinks, code_out);
+    return openDarwin(dirfd, path, intent, mode, no_symlinks, code_out);
 }
 
 const OpenHow = extern struct {
@@ -141,7 +168,7 @@ fn resolveFlags(no_symlinks: bool) u64 {
     return resolve;
 }
 
-fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool) ConfineError!posix.fd_t {
+fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool, code_out: ?*posix.E) ConfineError!posix.fd_t {
     var flags: posix.O = .{ .CLOEXEC = true, .NOCTTY = true };
     switch (intent) {
         .read => {
@@ -161,12 +188,16 @@ fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mo
         },
         .stat => flags.NONBLOCK = true,
         .dir => flags.DIRECTORY = true,
+        .dir_anchor => flags = .{ .PATH = true, .DIRECTORY = true, .CLOEXEC = true },
     }
     if (no_symlinks) flags.NOFOLLOW = true;
     const resolve = resolveFlags(no_symlinks);
     const bits: u32 = @bitCast(flags);
     var how = OpenHow{ .flags = bits, .mode = mode, .resolve = resolve };
-    const path_z = posix.toPosixPath(path) catch return error.NameTooLong;
+    const path_z = posix.toPosixPath(path) catch {
+        if (code_out) |out| out.* = .NAMETOOLONG;
+        return error.NameTooLong;
+    };
     var attempts: usize = 0;
     while (true) {
         const rc = linux.syscall4(
@@ -181,17 +212,18 @@ fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mo
             .SUCCESS => return @bitCast(@as(u32, @truncate(rc))),
             .AGAIN => {
                 attempts += 1;
-                if (attempts >= 8) return error.WouldBlock;
-                continue;
+                if (attempts < 8) continue;
             },
-            else => return errno(code),
+            else => {},
         }
+        if (code_out) |out| out.* = code;
+        return errno(code);
     }
 }
 
-fn openDarwin(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool) ConfineError!posix.fd_t {
+fn openDarwin(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool, code_out: ?*posix.E) ConfineError!posix.fd_t {
     const accmode: posix.ACCMODE = switch (intent) {
-        .read, .stat, .dir => .RDONLY,
+        .read, .stat, .dir, .dir_anchor => .RDONLY,
         .write, .create_new => .WRONLY,
     };
     var flags: posix.O = .{
@@ -210,7 +242,7 @@ fn openDarwin(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.m
             flags.EXCL = true;
             flags.TRUNC = true;
         },
-        .dir => flags.DIRECTORY = true,
+        .dir, .dir_anchor => flags.DIRECTORY = true,
     }
     if (no_symlinks) {
         const O_NOFOLLOW_ANY: u32 = 0x2000_0000;
@@ -221,7 +253,7 @@ fn openDarwin(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.m
         const fd = posix.openat(dirfd, path, flags, mode) catch |err| return map(err);
         return fd;
     }
-    return rawOpenAt(dirfd, path, @bitCast(flags), 0);
+    return rawOpenAt(dirfd, path, @bitCast(flags), 0, code_out);
 }
 
 test "validate rejects escapes and accepts relative names" {

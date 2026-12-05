@@ -8,6 +8,7 @@ pub const Conflict = struct {
     established: Span,
     expected: Type,
     found: Type,
+    early_fixed: bool = false,
 };
 
 pub const Outcome = union(enum) {
@@ -19,6 +20,7 @@ const Variable = struct {
     origin: Span,
     binding: ?Type = null,
     established: ?Span = null,
+    early_fixed: bool = false,
 };
 
 pub const Scheme = struct {
@@ -45,6 +47,47 @@ pub const Solver = struct {
             current = variable.binding orelse break;
         }
         return current;
+    }
+
+    /// Mark an unresolved variable about to be fixed by an eager checker rule.
+    pub fn markEarlyFix(self: *Solver, ty: Type) void {
+        const variable = self.table.desc(self.resolve(ty)).variable;
+        self.variables.items[variable].early_fixed = true;
+    }
+
+    fn isEarlyFixed(self: *const Solver, ty: Type) bool {
+        var current = ty;
+        while (self.table.desc(current) == .variable) {
+            const variable = self.variables.items[self.table.desc(current).variable];
+            if (variable.early_fixed) return true;
+            current = variable.binding orelse return false;
+        }
+        return false;
+    }
+
+    /// An annotation compares resolved types. Follow the original binding's
+    /// shape to distinguish a fixed component from an unrelated mismatch.
+    pub fn earlyAnnotationConflict(self: *const Solver, inferred: Type, expected: Type) bool {
+        var actual = inferred;
+        var wanted = expected;
+        for (0..types.max_type_depth + 1) |_| {
+            const resolved = self.resolve(actual);
+            if (resolved == wanted) return false;
+            if (self.isEarlyFixed(actual)) return !self.table.assignable(resolved, wanted);
+            const target = self.table.desc(wanted);
+            switch (self.table.desc(resolved)) {
+                .list => |item| if (target == .list) {
+                    actual = item;
+                    wanted = target.list;
+                } else return false,
+                .optional => |item| if (target == .optional) {
+                    actual = item;
+                    wanted = target.optional;
+                } else return false,
+                else => return false,
+            }
+        }
+        return false;
     }
 
     fn withinDepth(self: *const Solver, depth: usize) bool {
@@ -165,7 +208,7 @@ pub const Solver = struct {
         const variable = if (self.table.desc(left) == .variable) self.table.desc(left).variable else if (self.table.desc(right) == .variable) self.table.desc(right).variable else null;
         const origin = if (variable) |id| self.variables.items[id].origin else span;
         const established = if (variable) |id| self.variables.items[id].established orelse origin else span;
-        return .{ .conflict = .{ .origin = origin, .established = established, .expected = self.resolve(left), .found = self.resolve(right) } };
+        return .{ .conflict = .{ .origin = origin, .established = established, .expected = self.resolve(left), .found = self.resolve(right), .early_fixed = self.isEarlyFixed(left) or self.isEarlyFixed(right) } };
     }
 
     pub fn collect(self: *Solver, t: Type, variables: *std.ArrayList(Type)) error{OutOfMemory}!void {

@@ -1,5 +1,6 @@
 # Native test ids that match their recorded macOS outcome. Written by
 # `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.
+core/tests/test-btop-defaults.xsh::test_btop_default_constants_match_upstream
 core/tests/test-btop-loop.xsh::test_btop_loop_coalesces_overdue_deadlines_without_catch_up_bursts
 core/tests/test-btop-loop.xsh::test_btop_loop_rejects_invalid_times_intervals_and_completion_order
 core/tests/test-btop-loop.xsh::test_btop_loop_separates_due_and_completed_sample_times
@@ -21,6 +22,11 @@ core/tests/test-false.xsh::test_false_fails_and_ignores_arguments
 core/tests/test-false.xsh::test_false_help_and_version_as_the_sole_argument_still_fail
 core/tests/test-true.xsh::test_true_help_and_version_as_the_sole_argument
 core/tests/test-true.xsh::test_true_succeeds_and_ignores_arguments
+core/tests/test-tui-colors.xsh::test_tui_colors_ports_fdu_default_type_colors
+core/tests/test-tui-colors.xsh::test_tui_colors_ports_fdu_extended_bright_and_malformed_values
+core/tests/test-tui-colors.xsh::test_tui_colors_ports_fdu_glob_matching_order_and_case
+core/tests/test-tui-colors.xsh::test_tui_colors_ports_fdu_type_and_extension_precedence
+core/tests/test-tui-colors.xsh::test_tui_colors_renders_complete_sgr_and_cursor_highlight
 dev/tests/test-stage-runner.xsh::test_static_runner_satisfies_the_stage_contract
 tests/xsh/absence-lookups.xsh::test_absence_lookup_byte_at_returns_null_outside_byte_domain
 tests/xsh/absence-lookups.xsh::test_absence_lookup_byte_literal_comparisons
@@ -76,6 +82,10 @@ tests/xsh/binding-defects.xsh::test_result_guard_let_block_must_leave
 tests/xsh/branch-mismatch.xsh::test_a_branch_of_the_wrong_type_is_reported_once_at_the_branch
 tests/xsh/branch-mismatch.xsh::test_separate_mismatches_are_each_reported
 tests/xsh/bytes-length-scalar.xsh::test_bytes_length_in_scalar_expressions
+tests/xsh/call-argument-binding.xsh::test_call_arguments_mix_defaults_labels_and_spliced_records
+tests/xsh/call-argument-binding.xsh::test_call_arguments_that_need_frames_bind_in_source_order
+tests/xsh/call-argument-binding.xsh::test_call_with_captured_mutation_writes_back_and_pure_calls_do_not_capture
+tests/xsh/call-argument-binding.xsh::test_script_main_splice_arguments_and_helper_calls_keep_their_binding
 tests/xsh/call-depth.xsh::test_a_pure_function_that_never_returns_is_the_same_error
 tests/xsh/call-depth.xsh::test_deep_recursion_inside_a_context_block_returns_promptly
 tests/xsh/call-depth.xsh::test_deep_recursion_returns_promptly
@@ -140,6 +150,7 @@ tests/xsh/default-parameters.xsh::test_default_parameters_cli_computes_a_default
 tests/xsh/default-parameters.xsh::test_default_parameters_cli_uses_checked_inferred_prepared_types
 tests/xsh/default-parameters.xsh::test_default_parameters_exported_alias_is_callable_inside_a_generic_body
 tests/xsh/default-parameters.xsh::test_default_parameters_infer_const_projection_primitive_and_constructor_types
+tests/xsh/default-parameters.xsh::test_default_parameters_infer_generic_call_defaults
 tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_default_anchor_and_never_body_or_callers
 tests/xsh/default-parameters.xsh::test_default_parameters_inferred_types_constrain_arguments_spreads_and_bodies
 tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults
@@ -174,6 +185,7 @@ tests/xsh/defer-blocks.xsh::test_defer_blocks_skip_unregistered_actions_and_cont
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_return_and_keep_return_value
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_started_stream_on_early_consumer_exit
 tests/xsh/defer-blocks.xsh::test_defer_capture_uses_nearest_shadowed_binding
+tests/xsh/diagnostic-cascades.xsh::test_dynamic_argument_for_a_field_reader_reports_one_diagnostic
 tests/xsh/diagnostic-cascades.xsh::test_erased_open_spread_override_asks_for_a_declared_result
 tests/xsh/diagnostic-cascades.xsh::test_failed_callback_call_does_not_reject_later_valid_calls
 tests/xsh/diagnostic-cascades.xsh::test_failed_statement_callback_application_reports_one_diagnostic
@@ -260,6 +272,7 @@ tests/xsh/full-inference-argument-closure.xsh::test_full_inference_record_field_
 tests/xsh/full-inference-callable-lists.xsh::test_full_inference_callable_list_generalizes_its_outer_relationship
 tests/xsh/full-inference-callable-lists.xsh::test_full_inference_callable_list_rejects_an_incompatible_shared_contract
 tests/xsh/full-inference-callable-lists.xsh::test_full_inference_callable_list_typed_ground_control
+tests/xsh/full-inference-callable-lists.xsh::test_full_inference_reuses_call_site_with_changing_generic_target
 tests/xsh/full-inference-callable-relays.xsh::test_full_inference_imported_generic_proc_alias_retains_its_scheme
 tests/xsh/full-inference-callable-relays.xsh::test_full_inference_imported_generic_stream_alias_retains_its_scheme_and_lazy_order
 tests/xsh/full-inference-callables.xsh::test_full_inference_callable_values_in_records_keep_the_outer_scheme
@@ -292,6 +305,7 @@ tests/xsh/full-inference-callables.xsh::test_full_inference_unannotated_callback
 tests/xsh/full-inference-callables.xsh::test_full_inference_unannotated_conditional_selection_infers_one_callable
 tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_fallback_distinguishes_optional_results_from_result_failures
 tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_fields_preserve_null_and_optional_field_idempotence
+tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_fields_preserve_result_propagation_and_caught_errors
 tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_fields_reject_a_second_optional_hop
 tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_handlers_preserve_named_and_implicit_errors
 tests/xsh/full-inference-captured-callables.xsh::test_full_inference_proc_return_keeps_explicit_and_missing_context_rules
@@ -361,6 +375,8 @@ tests/xsh/full-inference-generated.xsh::test_generated_alpha_names_and_grounded_
 tests/xsh/full-inference-generated.xsh::test_generated_defaults_extraction_and_cleanup_traces
 tests/xsh/full-inference-generated.xsh::test_generated_inference_equivalences_and_type_mutants
 tests/xsh/full-inference-generated.xsh::test_generated_named_argument_order_and_failure_cleanup
+tests/xsh/full-inference-ground-captures.xsh::checked_script_argument_capture_rejects_a_byte_entry_in_a_dynamic_module
+tests/xsh/full-inference-ground-captures.xsh::script_arguments_remain_shared_by_value_across_calls_and_workers
 tests/xsh/full-inference-ground-captures.xsh::test_full_inference_ground_result_reader_observes_mutable_shared_updates
 tests/xsh/full-inference-ground-captures.xsh::test_full_inference_mutable_callable_record_keeps_ground_handle_and_any_sibling
 tests/xsh/full-inference-ground-captures.xsh::test_full_inference_optional_erased_pure_keeps_only_dynamic_call
@@ -373,6 +389,7 @@ tests/xsh/full-inference-ground-producers.xsh::test_inferred_record_parameter_ke
 tests/xsh/full-inference-ground-producers.xsh::test_inferred_record_parameter_preserves_a_pattern_bound_argument
 tests/xsh/full-inference-ground-producers.xsh::test_match_arm_preserves_an_optional_assignment_requirement
 tests/xsh/full-inference-ground-producers.xsh::test_pipeline_callback_projections_authenticate_generic_arguments
+tests/xsh/full-inference-ground-producers.xsh::test_registered_dynamic_results_preserve_their_json_boundary
 tests/xsh/full-inference-hidden-resources.xsh::test_full_inference_scalar_extra_fields_survive_record_require
 tests/xsh/full-inference-host-results.xsh::test_full_inference_late_byte_receivers_preserve_optional_comparisons
 tests/xsh/full-inference-host-results.xsh::test_full_inference_result_bindings_discard_only_without_propagation
@@ -439,6 +456,7 @@ tests/xsh/full-inference-order.xsh::test_required_inputs_reject_nullable_callers
 tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_fallback_on_a_null_tested_field_matches_its_annotated_twin
 tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guard_with_equal_closed_branches_is_displayable_in_a_later_interpolation
 tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_test_over_a_plain_field_is_the_optional_injection_twin
+tests/xsh/full-inference-pattern-guards.xsh::test_guarded_forwarded_generic_method_selects_each_receiver
 tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_source_reads_store_into_optional_fields_as_present_values
 tests/xsh/full-inference-pattern-guards.xsh::test_inferred_nested_optional_bindings_on_independent_sources_match_annotations
 tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_matches_accept_each_payload_type
@@ -724,6 +742,7 @@ tests/xsh/main-callable-path.xsh::test_conditional_main_splice_converts_paths_an
 tests/xsh/main-callable-path.xsh::test_conditional_main_splice_keeps_optional_paths_and_defaults
 tests/xsh/main-callable-path.xsh::test_entry_splice_keeps_refined_optional_parameter_checks
 tests/xsh/main-callable-path.xsh::test_fixed_splice_exception_belongs_only_to_script_main
+tests/xsh/main-callable-path.xsh::test_implicit_quantified_main_binds_fixed_and_rest_arguments
 tests/xsh/main-callable-path.xsh::test_main_optional_path_binds_supplied_text_and_omitted_null
 tests/xsh/main-callable-path.xsh::test_main_optional_text_keeps_text_arguments
 tests/xsh/main-callable-path.xsh::test_main_path_and_text_rest_keep_positional_binding
@@ -892,6 +911,8 @@ tests/xsh/result-contexts.xsh::test_result_unit_nested_match_tail_keeps_error_da
 tests/xsh/retry-no-completion.xsh::retry_no_completion
 tests/xsh/root-binding-publication.xsh::test_typed_top_level_assignment_reaches_defer_on_failure
 tests/xsh/root-binding-publication.xsh::test_typed_top_level_assignments_reach_every_reader
+tests/xsh/scalar-arithmetic-depth.xsh::deep_scalar_arithmetic_and_short_circuit
+tests/xsh/scalar-arithmetic-depth.xsh::scalar_overflow_keeps_the_failing_expression
 tests/xsh/scalar-iteration.xsh::bytes_iteration_keeps_all_octets_without_decoding
 tests/xsh/scalar-iteration.xsh::scalar_comprehension_errors_keep_nominal_payloads
 tests/xsh/scalar-iteration.xsh::scalar_comprehensions_keep_types_nested_order_and_guards
@@ -1024,6 +1045,9 @@ tests/xsh/stdlib/method_effects.xsh::test_env_path_methods_require_the_env_effec
 tests/xsh/stdlib/method_effects.xsh::test_filesystem_path_methods_require_the_fs_effect
 tests/xsh/stdlib/random.xsh::test_random_bytes
 tests/xsh/stdlib/random.xsh::test_random_effect
+tests/xsh/stdlib/record.xsh::test_record_schema_validation_and_any_require
+tests/xsh/stdlib/record.xsh::test_schema_runtime_checks_unknown_values
+tests/xsh/stdlib/record.xsh::test_schema_runtime_names_the_wrong_kind_of_value_for_a_record_slot
 tests/xsh/stdlib/set.xsh::test_set_module
 tests/xsh/stdlib/stage-result-contracts.xsh::test_count_and_sort_by_require_direct_supported_keys
 tests/xsh/stdlib/stage-result-contracts.xsh::test_flat_map_requires_list_or_stream_and_explicit_result_propagation
@@ -1035,9 +1059,15 @@ tests/xsh/stdlib/stage-result-contracts.xsh::test_par_map_runtime_faults_remain_
 tests/xsh/stdlib/stage-result-contracts.xsh::test_predicate_callable_requires_direct_bool_return
 tests/xsh/stdlib/stage-result-contracts.xsh::test_predicate_stages_require_direct_bool_callbacks
 tests/xsh/stdlib/text.xsh::test_float_atan2_preserves_coordinate_order
+tests/xsh/stdlib/text.xsh::test_map_index_assignment_keeps_value_semantics_and_key_checks
+tests/xsh/stdlib/text.xsh::test_text_case_concat_and_join_keep_unicode_and_empty_edges
+tests/xsh/stdlib/text.xsh::test_text_fields_outlive_their_source_and_share_no_state
 tests/xsh/stdlib/text.xsh::test_text_fields_replacement_and_counts
+tests/xsh/stdlib/text.xsh::test_text_fields_rows_aggregate_through_index_try_and_map_updates
 tests/xsh/stdlib/text.xsh::test_text_fields_selects_runs_or_literal_delimiters
+tests/xsh/stdlib/text.xsh::test_text_line_pipeline_matches_crlf_unicode_and_optional_captures
 tests/xsh/stdlib/text.xsh::test_text_number_conversion_rounding_and_errors
+tests/xsh/stdlib/text.xsh::test_text_replace_preserves_noops_and_applies_unicode_matches
 tests/xsh/stdlib/text.xsh::test_text_wrap_fills_lines_and_cuts_overlong_words
 tests/xsh/stdlib/text.xsh::test_text_wrap_rejects_a_non_positive_width
 tests/xsh/stdlib/text.xsh::test_text_wrap_short_unicode_lines_keep_normalization_and_trailing_line
@@ -1099,6 +1129,7 @@ tests/xsh/typing-generic-body.xsh::test_typing_generic_body_captures_ground_muta
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_keeps_host_ambiguity_and_effect_rejections
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_keeps_named_argument_failure_order
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_retains_cross_type_host_requirements
+tests/xsh/typing-generic-body.xsh::test_typing_generic_body_retains_ordinary_ground_helper_syntax
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_sequences_immutable_values_and_captures
 tests/xsh/typing-generic-comprehensions.xsh::test_typing_generic_comprehension_import_order_keeps_list_and_map_values
 tests/xsh/typing-generic-comprehensions.xsh::test_typing_generic_comprehension_preserves_only_unfiltered_nonempty_mapping
@@ -1117,6 +1148,7 @@ tests/xsh/typing-imported-pure.xsh::test_imported_callables_pass_directly_as_arg
 tests/xsh/typing-imported-pure.xsh::test_imported_defaulted_and_rest_calls_infer_the_caller_parameter
 tests/xsh/typing-imported-pure.xsh::test_imported_generic_calls_keep_kind_and_parameter_restrictions
 tests/xsh/typing-imported-pure.xsh::test_imported_required_pure_calls_match_local_and_module_aliases
+tests/xsh/typing-imported-pure.xsh::test_imported_source_issue_preserves_required_field_arguments
 tests/xsh/value-blocks.xsh::test_bool_statement_branch_tails_are_rejected
 tests/xsh/value-blocks.xsh::test_bool_value_callbacks_and_retry
 tests/xsh/value-blocks.xsh::test_result_bool_tails_and_nested_predicates
@@ -1143,6 +1175,9 @@ tests/xsh/value-pipeline-holes.xsh::test_value_pipeline_holes_preserve_explicit_
 tests/xsh/value-pipeline-holes.xsh::test_value_pipeline_holes_preserve_optional_argument_laziness
 tests/xsh/value-pipeline-holes.xsh::test_value_pipeline_holes_preserve_record_presence_refinement
 tests/xsh/value-pipeline-holes.xsh::test_value_pipeline_holes_reject_other_placeholder_contexts
+tests/xsh/wire-enums.xsh::test_wire_enum_map_values_and_missing_defaults
+tests/xsh/wire-enums.xsh::test_wire_enum_nested_json_round_trip
+tests/xsh/wire-enums.xsh::test_wire_enum_strings_preserve_case_escapes_and_unicode
 tests/xsh/yield-delegation.xsh::test_opaque_stream_pulls_require_error_effect
 tests/xsh/yield-delegation.xsh::test_yield_delegation_aliases_share_one_cursor
 tests/xsh/yield-delegation.xsh::test_yield_delegation_cleanup_failure_still_closes_parent

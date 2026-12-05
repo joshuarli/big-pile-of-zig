@@ -7,7 +7,8 @@ The reference runs use XSH's `verification` profile on macOS arm64
 
 | Run | Revision | Result |
 | --- | --- | --- |
-| Native suite, `xsht test --events-jsonl` | `389b6ab570f1ac8dd39645d4c909af0413895908` (current target, macOS 27.2.1) | 15,804 selected, 14,475 passed, 1,320 skipped with named limitations, 9 failed, none timed out. All nine failures are in `dev/tests/test-gates.xsh`. See `macos-arm64.json` and `../inventory/tests.tsv`. |
+| Native suite, `xsht test --events-jsonl` | `2c92eebef38921a7177569b86d12e3c5a4bd7936` (new target, macOS 27.2.1) | 15,877 selected: 14,542 passed, 1,321 skipped, 14 failed, none timed out. All 867 Z2 closing-set IDs passed. See `macos-arm64.json` and `../inventory/tests.tsv`. |
+| Native suite, `xsht test --events-jsonl` | `389b6ab570f1ac8dd39645d4c909af0413895908` (previous target, macOS 27.2.1) | 15,804 selected, 14,475 passed, 1,320 skipped with named limitations, 9 failed, none timed out. All nine failures are in `dev/tests/test-gates.xsh`. See `macos-arm64.json` and `../inventory/tests.tsv`. |
 | Native suite, `xsht test --events-jsonl` | `3b22d0a44423248a379129e6dd55a6f8dd705cf5` (previous target) | 15,717 selected, 14,387 passed, 1,321 skipped, 9 failed, none timed out. |
 | Native suite, `xsht test --events-jsonl` | `4f9f956912af3c1b9d6b2a5851a6aae4d88196a2` (previous target) | 15,687 selected, 14,359 passed, 1,321 skipped, 7 failed, none timed out. The seven system-report tests had mismatched module contract defaults and pass at `3b22d0a44` and later. |
 | Native suite, `xsht test --events-jsonl` | `abfcce22b1770814e60c861ff72731b22055f8b1` (the previous target) | 15,675 selected: 14,358 passed, 1,317 skipped, none failed or timed out |
@@ -28,9 +29,14 @@ XSH-198 records the cause of the `sort` failures: macOS has no atomic
 close-on-exec for `pipe` or `socket`, so a child can inherit a descriptor
 another thread is creating; a diagnostic run showed an inherited socket.
 
+The `2c92eebef` receipt uses umask `022`, Python 3.15, and default signal
+handlers. Nine failures are in `dev/tests/test-gates.xsh`, four in the
+`sed` corpus, and one in `tests/xsh/stdlib/process_prims.xsh` (setting a
+resource limit returned `EINVAL`). They are recorded as failures, not skips.
+
 ## Reproducing
 
-The current target's gate failures exercise Linux-shaped fixtures on macOS.
+The `389b6ab57` gate failures exercise Linux-shaped fixtures on macOS.
 `acec152ce` selects `/proc/self/exe` from the fixture's Linux host context,
 so the product observer cannot launch. To reproduce, run
 `xsht test --exact-id dev/tests/test-gates.xsh::test_cargo_harness_reports_required_results`
@@ -47,7 +53,7 @@ group, which breaks the ownership tests. `openssl` on `PATH` must be OpenSSL
 tests' `-accept host:port`. The `4f9f9569` run used `TMPDIR=$HOME/.xt` and
 `PATH=/bin:<dir with python3 3.15>:/opt/homebrew/bin:/usr/bin:/usr/sbin:/sbin`;
 in it four `dev/tests/test-lifecycle.xsh` tests skip with `requires writable
-gate scratch`, which passed in the `abfcce22` run. Then build
+gate scratch`, which passed in the `abfcce22` run. Use umask `022` and include `python3.15` on `PATH` for tests that invoke that name explicitly. Then build
 `cargo build --locked --profile verification --target aarch64-apple-darwin -p xsh -p xsht -p xshi`
 and run `target/aarch64-apple-darwin/verification/xsht test --events-jsonl EVENTS`
 from the checkout root. The `389b6ab57` run used a user-owned `TMPDIR`

@@ -47,7 +47,7 @@ case "$milestone" in
     Z0)
         # The product is zxsh itself, built from its exported closure.
         consumers="zxsh"
-        packages="json process sqlite sqlite3 text zio zxsh"
+        packages="json process regex rootfs sqlite sqlite3 text zio zxsh"
         ;;
 esac
 
@@ -253,6 +253,7 @@ run true
 let rows = "{\"answer\":42}" |> json.lines()
 let answer = json.get(rows[0], ["answer"])?
 assert answer == 42
+assert rx"^(a)?(b)$".captures("b") == ["b", "", "b"]
 print "gate Z0: PASS; exported zxsh checked verified and ran a script" ${triple(14)}
 XSH
 cp "$snapshot/zig" "$ws/compiler/zig"

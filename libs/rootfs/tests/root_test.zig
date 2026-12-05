@@ -67,6 +67,24 @@ test "a planted symlink cannot open, stat or mutate a path outside the root" {
 
     try inside.root.symLink(testing.io, outside_abs, "escape");
     try std.testing.expect(openRefused(inside.root, "escape/secret.txt"));
+    switch (rootfs.confine.openObservation(inside.root.fd, "escape/secret.txt", .read)) {
+        .errno => {},
+        .fd => |fd| {
+            _ = std.posix.system.close(fd);
+            return error.TestUnexpectedResult;
+        },
+        .invalid_path => return error.TestUnexpectedResult,
+    }
+    try std.testing.expectEqual(rootfs.confine.ObservationOpen{ .errno = .NOENT }, rootfs.confine.openObservation(inside.root.fd, "missing", .read));
+    try std.testing.expectEqual(rootfs.confine.ObservationOpen.invalid_path, rootfs.confine.openObservation(inside.root.fd, outside_abs, .read));
+    switch (rootfs.confine.openObservation(inside.root.fd, "escape", .directory)) {
+        .errno => {},
+        .fd => |fd| {
+            _ = std.posix.system.close(fd);
+            return error.TestUnexpectedResult;
+        },
+        .invalid_path => return error.TestUnexpectedResult,
+    }
     const stat_refused = blk: {
         _ = inside.root.stat(testing.io, "escape/secret.txt") catch |err| break :blk isRefusal(err);
         break :blk false;

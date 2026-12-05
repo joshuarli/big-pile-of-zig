@@ -49,10 +49,10 @@ dirs/xdg-edge-values	reproduces	present	src/runtime/eval/lowered_run.rs::lowered
 extract/bad-gzip-checksum	reproduces	present	xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_reports_missing_trailers_and_damaged_compression
 extract/collision-refuse-replace	reproduces	present	xsh@88c37ad:crates/xsh-archive/tests/extract.rs::destination_collisions_publish_nothing_unless_replace_is_requested
 extract/corrupt-tar-trailer	reproduces	present	xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_reports_missing_trailers_and_damaged_compression
-extract/entry-budget	reproduces	present	xsh@88c37ad:crates/xsh-archive/src/budget.rs::Budget::count_entry
+extract/entry-budget	reproduces	moved	xsh@88c37ad:crates/xsh-archive/src/budget.rs::Budget::count_entry
 extract/hardlink-strip	reproduces	present	xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_strips_tar_hardlink_targets_like_their_names
 extract/link-policy	reproduces	present	xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_extraction_policy_and_budgets
-extract/output-budget	reproduces	present	xsh@88c37ad:crates/xsh-archive/src/budget.rs::Budget::charge_output
+extract/output-budget	reproduces	moved	xsh@88c37ad:crates/xsh-archive/src/budget.rs::Budget::charge_output
 extract/tar-gzip-extract	reproduces	present	xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_tar_cpio_and_compression
 extract/unsafe-names	reproduces	present	xsh@88c37ad:crates/xsh-archive/src/extract.rs::normalize
 http/pool-bound-rejection	reproduces	present	tests/xsh/stdlib/net.xsh::test_net_transport_rejects_invalid_shapes

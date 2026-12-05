@@ -1,0 +1,5 @@
+let string = "nested"
+let entry: RelPath = p"nested"
+let bad: RelPath = fp"{string}/device"
+let joined: RelPath = fp"prefix{entry}/device"
+let escaped: RelPath = fp"{entry}/../.."

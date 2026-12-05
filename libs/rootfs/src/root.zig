@@ -9,6 +9,8 @@
 //! address the inode the rooted layer checked.
 pub const confine = @import("confine.zig");
 pub const Root = @import("rooted.zig").Root;
+/// Collects inode metadata from a descriptor without another pathname lookup.
+pub const observeDescriptor = @import("sysstat.zig").observeDescriptor;
 pub const publication = @import("publication.zig");
 pub const metadata = @import("metadata.zig");
 pub const xattr = @import("xattr.zig");
