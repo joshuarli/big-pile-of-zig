@@ -1367,6 +1367,7 @@ const Context = struct {
     inferred_ret: bool = false,
     bare_unit_return_seen: bool = false,
     inferred_pure: bool = false,
+    pure_exit: bool = false,
     inferred_proc: bool = false,
     inferred_type: ?Type = null,
     inferred_failure: ?InferredFailure = null,
@@ -1764,6 +1765,7 @@ const Checker = struct {
         }
         if (!self.diags.has()) try self.checkPureHandleContracts();
         try self.settleFunctionHandles();
+        try @import("check_resource.zig").run(&self.facts, self.diags, modules);
         if (!self.diags.has()) try self.closeInstances();
         const script = modules[0].program.stmts;
         _ = try self.refuseInvalidTypes(if (script.len != 0) script[0].span else .{ .start = 0, .end = 0 });
@@ -5486,6 +5488,11 @@ const Checker = struct {
         }
         try self.checkBody(func.body, info.ret);
         if (self.ctx.inferred_pure) {
+            if (self.ctx.pure_exit and !self.ctx.return_reachable and self.ctx.inferred_type == null and !self.ctx.inferred_poison) {
+                const message = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{func.name});
+                try self.err("check.infer-return", message, func.span, message);
+                self.ctx.inferred_poison = true;
+            }
             try self.validateInferredPureReturns(func);
             const inferred = self.solver.resolve(self.ctx.inferred_type orelse .unit);
             if (inferred != .poison) for (self.ctx.inferred_pure_propagations.items) |propagation| {
@@ -7873,8 +7880,16 @@ const Checker = struct {
                 try self.assume(a.cond, true);
             },
             .exit => |e| {
-                if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "`exit` in a pure function");
-                if (self.ctx.func) |index| if (self.facts.funcs[index].decl.signal != null) try self.requireEffect(.process, stmt.span, "`exit` requires the `process` effect");
+                if (self.ctx.kind == .pure) {
+                    const message = "`exit` forms are not allowed in pure functions";
+                    try self.err("check.pure-run", message, stmt.span, message);
+                    self.ctx.pure_exit = true;
+                } else {
+                    const message = "`exit` requires the `process` effect";
+                    const denied = if (self.ctx.func) |index| if (self.facts.funcs[index].declared) |effects| !allows(effects, .process) else false else false;
+                    if (denied) try self.err("check.effect-violation", message, stmt.span, message);
+                    try self.recordEffect(.{ .effect = .process, .span = stmt.span, .message = message, .reported = denied, .check_exclusions = true });
+                }
                 try self.mismatch(e.span, .int, try self.checkExpr(e));
             },
             .guard => |g| {
