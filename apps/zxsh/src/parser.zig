@@ -2042,12 +2042,23 @@ const Parser = struct {
         return block;
     }
 
+    fn parseThenBlock(self: *Parser, condition: ?bool) Error!*ast.Block {
+        const enclosing = self.loop_break;
+        defer self.loop_break = enclosing;
+        if (condition == false) self.loop_break = null;
+        return self.parseBlock();
+    }
+
     fn parseIf(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
         if (self.isIdent("let")) return self.parsePatternBranch(start, .conditional);
         const cond = try self.parseCondition();
-        const then = try self.parseBlock();
+        const selected = ast.literalBool(cond);
+        const then = try self.parseThenBlock(selected);
+        const enclosing = self.loop_break;
+        defer self.loop_break = enclosing;
+        if (selected == true) self.loop_break = null;
         var end = then.span;
         var otherwise: ?ast.Else = null;
         if (self.isIdent("else")) {
@@ -5266,7 +5277,11 @@ const Parser = struct {
             return self.newExpr(branch.span, .{ .if_let_expr = branch });
         }
         const cond = try self.parseCondition();
-        const then = try self.parseBlock();
+        const selected = ast.literalBool(cond);
+        const then = try self.parseThenBlock(selected);
+        const enclosing = self.loop_break;
+        defer self.loop_break = enclosing;
+        if (selected == true) self.loop_break = null;
         if (!self.isIdent("else")) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
         self.advance();
         const otherwise = if (self.isIdent("if")) blk: {
