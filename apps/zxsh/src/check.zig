@@ -6107,6 +6107,7 @@ const Checker = struct {
     }
 
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
+        try self.rejectBlockParameters(body);
         const return_item: ?Type = switch (self.facts.table.desc(ret)) {
             .result => |item| item,
             .typed_result => |result| result.item,
@@ -6322,11 +6323,22 @@ const Checker = struct {
 
     // Statements -------------------------------------------------------------
 
+    fn rejectBlockParameters(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
+        if (block.parameters.len == 0) return;
+        const message = "this block does not receive parameters";
+        try self.err("check.block-params", message, block.parameters[0], message);
+    }
+
     fn checkBlock(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
-        const saved_bounds = try self.enterEffectBounds(block);
-        defer self.ctx.excluded = saved_bounds;
+        try self.rejectBlockParameters(block);
         try self.pushScope();
         defer self.popScope();
+        try self.checkBlockContents(block);
+    }
+
+    fn checkBlockContents(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
+        const saved_bounds = try self.enterEffectBounds(block);
+        defer self.ctx.excluded = saved_bounds;
         try self.hoistConstants(block.stmts);
         const reachable = self.ctx.return_reachable;
         defer self.ctx.return_reachable = reachable;
@@ -6794,12 +6806,13 @@ const Checker = struct {
                         try self.factsOf(l.value, false, &false_proofs);
                     }
                     const entry_stream = self.ctx.kind == .entry and !l.mutable and self.typeContainsStream(ty, 0);
+                    const binding_span = self.terminatedStatementSpan(stmt.span);
                     const ref = if (entry_stream) blk: {
-                        try self.checkBindingName(name, stmt.span);
+                        try self.checkBindingName(name, binding_span);
                         const local: Ref = .{ .local = try self.newLocal(ty) };
                         try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = ty, .mutable = false, .entry_stream = true });
                         break :blk local;
-                    } else try self.declare(name, ty, l.mutable, stmt.span);
+                    } else try self.declare(name, ty, l.mutable, binding_span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
                     const binding = &scope.items[scope.items.len - 1];
@@ -6831,14 +6844,14 @@ const Checker = struct {
                 if (self.ctx.parallel_scope) |start| {
                     if (self.bindingInScopeFrom(a.name, start) == null and self.bindingInScope(a.name) != null) {
                         const message = try self.diags.fmt("a `par-map` callback cannot assign to `{s}`, which is declared outside it: each worker runs on its own copy, so the write would be lost", .{a.name});
-                        return self.err("check.par-map-captured-write", message, self.assignmentDiagnosticSpan(stmt.span), message);
+                        return self.err("check.par-map-captured-write", message, self.terminatedStatementSpan(stmt.span), message);
                     }
                 }
                 if (self.ctx.pure_callback_scope) |start| {
                     if (self.bindingInScopeFrom(a.name, start) == null) {
                         if (self.bindingInScope(a.name)) |binding| if (binding.ref == .local and binding.mutable) {
                             const message = "pure functions can assign only to local `var` bindings declared inside the same pure function";
-                            try self.err("check.pure-assignment", message, self.assignmentDiagnosticSpan(stmt.span), message);
+                            try self.err("check.pure-assignment", message, self.terminatedStatementSpan(stmt.span), message);
                         };
                     }
                 }
@@ -9834,7 +9847,7 @@ const Checker = struct {
         return true;
     }
 
-    fn assignmentDiagnosticSpan(self: *const Checker, span: Span) Span {
+    fn terminatedStatementSpan(self: *const Checker, span: Span) Span {
         const file = self.source.fileAt(span.start);
         var end = span.end;
         while (end < file.end and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
@@ -9847,7 +9860,7 @@ const Checker = struct {
     }
 
     fn checkPlaceAssignment(self: *Checker, stmt: *const ast.Stmt, name: []const u8, name_span: Span, target: *const ast.Expr, op: ast.AssignOp, value: *const ast.Expr) error{OutOfMemory}!void {
-        const assignment_span = self.assignmentDiagnosticSpan(stmt.span);
+        const assignment_span = self.terminatedStatementSpan(stmt.span);
         const binding = self.lookup(name) orelse {
             const message = try self.diags.fmt("unresolved name `{s}`", .{name});
             return self.err("check.unresolved-name", message, name_span, "unresolved name");
@@ -16307,6 +16320,7 @@ const Checker = struct {
             try self.checkBlock(block);
             return .poison;
         }
+        try self.rejectBlockParameters(block);
         const saved_bounds = try self.enterEffectBounds(block);
         defer self.ctx.excluded = saved_bounds;
         try self.pushScope();
@@ -16458,25 +16472,36 @@ const Checker = struct {
         if (branch.continuation) {
             const failure = branch.otherwise.?;
             const before = try self.saveProofState();
-            if (branch.failure_binding) |binding| {
-                const failure_type: ?Type = switch (self.facts.table.desc(subject)) {
-                    .result => try self.facts.table.errorValue(self.arena),
-                    .typed_result => |result| result.failure,
-                    else => null,
-                };
-                if (failure_type) |ty| {
-                    try self.pushScope();
-                    defer self.popScope();
-                    const ref = try self.declare(binding.name, ty, false, binding.span);
-                    try self.facts.guard_failure_bindings.put(self.arena, stmt, ref);
-                    try self.checkBlock(failure);
-                } else {
-                    try self.err("check.block-params", "a guard failure parameter requires a Result subject", binding.span, "this failure block has no error value");
-                    try self.checkBlock(failure);
+            const optional_header = failure.parameters.len != 0 and self.facts.table.view().isOptional(subject);
+            if (optional_header) {
+                const message = "an optional `guard let` has no error to bind: a null subject carries none, so its `else` block takes no parameter";
+                try self.err("check.block-params", message, failure.parameters[0], message);
+            }
+            {
+                try self.pushScope();
+                defer self.popScope();
+                if (failure.parameters.len > 1) {
+                    const message = "an error handler accepts at most one parameter";
+                    try self.err("check.handler-block-params", message, failure.parameters[1], message);
                 }
-            } else try self.checkBlock(failure);
+                if (failure.parameters.len != 0) {
+                    const failure_type: Type = if (subject == .poison) .poison else switch (self.facts.table.desc(subject)) {
+                        .result => try self.facts.table.errorValue(self.arena),
+                        .typed_result => |result| result.failure,
+                        .optional, .variable => .poison,
+                        else => try self.facts.table.errorValue(self.arena),
+                    };
+                    for (failure.parameters, 0..) |span, index| {
+                        const name = self.source.slice(span);
+                        if (std.mem.eql(u8, name, "_")) continue;
+                        const ref = try self.declare(name, failure_type, false, span);
+                        if (index == 0 and self.isResultType(subject)) try self.facts.guard_failure_bindings.put(self.arena, stmt, ref);
+                    }
+                }
+                try self.checkBlockContents(failure);
+            }
             self.restoreProofState(before);
-            if (!diverges(failure)) {
+            if (!optional_header and !diverges(failure)) {
                 const message = "guard failure branch must leave the enclosing continuation on every reachable path";
                 try self.err("check.guard-fallthrough", message, failure.span, message);
             }
