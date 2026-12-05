@@ -2135,7 +2135,7 @@ const Checker = struct {
                 try self.err("check.module-top-level", message, stmt.span, message);
                 continue;
             }
-            if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and stmt.kind.expr.kind != .scalar_match and implicit_main == null) {
+            if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and stmt.kind.expr.kind != .scalar_match and stmt.kind.expr.kind != .name and implicit_main == null) {
                 if (try self.discardEmptyMap(stmt.kind.expr)) continue;
                 const previous_root = self.ctx.statement_root;
                 self.ctx.statement_root = stmt.kind.expr.id;
@@ -6548,7 +6548,7 @@ const Checker = struct {
         defer self.ctx.return_reachable = reachable;
         for (block.stmts, 0..) |stmt, i| {
             const last = i + 1 == block.stmts.len;
-            try self.checkListedStmt(stmt, if (!last) .command else if (tail == .unit_completion) .unit_tail else .tail);
+            try self.checkListedStmt(stmt, if (!last) .command else if (tail == .unit_completion) .unit_tail else .statement_tail);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
         }
     }
@@ -6677,7 +6677,32 @@ const Checker = struct {
         return false;
     }
 
-    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail, unit_tail }) error{OutOfMemory}!void {
+    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail, unit_tail, statement_tail }) error{OutOfMemory}!void {
+        if (stmt.kind == .expr and stmt.kind.expr.kind == .name and (stmt.command_head != null or position == .command or (position == .statement_tail and self.lookup(stmt.kind.expr.kind.name) == null))) {
+            const name = stmt.kind.expr.kind.name;
+            var span = stmt.span;
+            const file = self.source.fileAt(span.start);
+            var end = span.end;
+            while (end < file.end and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
+            if (end < file.end and self.source.text[end] == ';') span.end = end + 1;
+            if (self.ctx.kind == .pure) try self.err("check.pure-command", "commands are not allowed in pure functions", span, "commands are not allowed in pure functions");
+            if (self.module_funcs[self.module].get(name)) |index| {
+                const kind = self.facts.funcs[index].decl.kind;
+                const message = if (kind == .pure) "pure functions cannot be called with command syntax" else "procs must be called with expression-call syntax";
+                return self.err(if (kind == .pure) "check.command-pure" else "check.proc-command-syntax", message, span, message);
+            }
+            const print_command = std.mem.eql(u8, name, "echo") or std.mem.eql(u8, name, "printf");
+            const note = if (std.mem.eql(u8, name, "source"))
+                "XSH does not source shell scripts; import an XSH module with `use`, or run a shell script with `run sh FILE`"
+            else if (std.mem.eql(u8, name, "set") or std.mem.eql(u8, name, "unset") or std.mem.eql(u8, name, "declare") or std.mem.eql(u8, name, "typeset") or std.mem.eql(u8, name, "readonly") or std.mem.eql(u8, name, "local"))
+                "declare variables with `let` or `var`; set a child's environment with `env ({NAME: value}) { ... }`"
+            else if (print_command)
+                try self.diags.fmt("print text with `print`, or run the external program with `run {s} ...`", .{name})
+            else
+                try self.diags.fmt("XSH never looks up commands on PATH implicitly; run an external program with `run {s} ...`", .{name});
+            try self.diags.add(.{ .code = "check.unresolved-proc-command", .message = try self.diags.fmt("unresolved proc command `{s}`", .{name}), .span = span, .label = "unresolved proc command", .note = note, .help = if (print_command) "use `print` -> print" else null });
+            return;
+        }
         const saved = self.ctx.command_statement;
         defer self.ctx.command_statement = saved;
         self.ctx.command_statement = if (position == .command and stmt.kind == .expr) stmt.kind.expr.id else null;
@@ -12196,7 +12221,11 @@ const Checker = struct {
         return previous;
     }
 
-    fn pipelineCallbackValue(self: *Checker, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
+    fn pipelineCallbackValue(self: *Checker, body: *const ast.Block, expected: ?Type, max_parameters: u8) error{OutOfMemory}!Type {
+        if (body.excess_parameter) |span| {
+            const message = if (max_parameters == 2) "fold/reduce blocks accept at most two parameters (accumulator, item)" else "stream stage blocks accept at most one parameter";
+            try self.err("check.stream-block-params", message, span, message);
+        }
         const previous = self.enterPureCallback();
         defer self.ctx.pure_callback_scope = previous;
         const outer_loops = self.ctx.loops;
@@ -12253,7 +12282,7 @@ const Checker = struct {
         const previous = self.ctx.in_pipeline;
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = previous;
-        const updated = try self.pipelineCallbackValue(fold.body, if (result_match) initial else null);
+        const updated = try self.pipelineCallbackValue(fold.body, if (result_match) initial else null, 2);
         if (updated == .poison) return .poison;
         if (self.facts.table.isOpen(initial) or self.facts.table.isOpen(updated)) {
             try self.unifyTypes(initial, updated, fold.stage);
@@ -12367,7 +12396,7 @@ const Checker = struct {
         const previous = self.ctx.in_pipeline;
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = previous;
-        const projected = self.solver.resolve(try self.pipelineCallbackValue(reduce.body, null));
+        const projected = self.solver.resolve(try self.pipelineCallbackValue(reduce.body, null, 1));
         if (projected == .poison) return .poison;
         const key = (try self.reduceField(projected, "key", reduce.stage)) orelse return .poison;
         const value = (try self.reduceField(projected, "value", reduce.stage)) orelse return .poison;
@@ -12482,7 +12511,7 @@ const Checker = struct {
                 if (stmt.kind == .expr) self.ctx.statement_expr = unparen(stmt.kind.expr).id;
             };
             defer self.ctx.statement_expr = saved_statement;
-            break :blk .{ .local = binding.local, .item_type = try self.pipelineCallbackValue(pipeline.body, null) };
+            break :blk .{ .local = binding.local, .item_type = try self.pipelineCallbackValue(pipeline.body, null, 1) };
         };
         if (mapped.item_type == .poison) return .poison;
         const result = switch (pipeline.stage) {
@@ -12731,7 +12760,7 @@ const Checker = struct {
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = previous;
         const binding = try self.declare(callback.binding, item, false, callback.binding_span);
-        return .{ .local = binding.local, .ty = try self.pipelineCallbackValue(callback.body, null) };
+        return .{ .local = binding.local, .ty = try self.pipelineCallbackValue(callback.body, null, 1) };
     }
 
     fn requirePipelineKey(self: *Checker, domain: PipelineKeyDomain, ty: Type, at: Span) error{OutOfMemory}!bool {

@@ -500,6 +500,7 @@ pub const ErrorFieldPattern = struct {
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
+    excess_parameter: ?Span = null,
     parameters: []const Span = &.{},
     comprehension: bool = false,
     excluded_effects: []const Effect = &.{},
@@ -643,6 +644,7 @@ pub const ResourceBinding = struct {
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
+    command_head: ?Span = null,
 
     pub const Kind = union(enum) {
         let: struct {
