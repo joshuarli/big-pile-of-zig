@@ -9432,6 +9432,28 @@ test "with else is named as unsupported" {
     }
 }
 
+test "an escaping lock and a discarded lock unwind under allocation failure" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source = try std.fmt.allocPrint(arena,
+        \\proc locks() [fs, error] -> Result[List[FsLock]] {{
+        \\  let discarded = fs.lock(p"{s}/discarded", nonblocking: true)?
+        \\  [fs.lock(p"{s}/kept", nonblocking: true)?]
+        \\}}
+        \\let held = locks()?
+        \\assert fs.lock(p"{s}/kept", nonblocking: true) is Err(_)
+        \\assert fs.lock(p"{s}/discarded", nonblocking: true) is Ok(_)
+        \\fs.unlock(held[0])?
+    , .{ root, root, root, root });
+    const program = try zxsh.prepare(arena, "t.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "multiple with bindings enter left to right and close their resources" {
     const allocator = testing.allocator;
     var state: std.heap.ArenaAllocator = .init(allocator);

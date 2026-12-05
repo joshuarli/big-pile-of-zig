@@ -1081,6 +1081,10 @@ A proc exported from the entry module requires parameter annotations.
   of handles in order and either returns their statuses or reports the first
   error. Both forms require the `process` effect and are unavailable in pure
   code. `process.wait_timeout` waits for a child from a list of handles.
+  On block exit, zxsh stops the block's unfinished process streams, then
+  cancels and reaps its children before running deferred actions. Its file
+  locks remain held through those actions. Assigning a resource to an outer
+  binding or returning it transfers ownership to the receiving scope.
   A handle carried by an error or its cause stays live for the caller.
   A restored context rejects such a transfer, and discarding a secondary
   cleanup failure releases the child it owned.

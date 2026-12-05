@@ -772,7 +772,7 @@ test "contextual module read failures retain path and cause through worker trans
         defer machine.release(original);
         const first = try machine.propagatedFailure(original.result_fail, 0, null);
         defer machine.release(.{ .result_fail = first });
-        try machine.cleanups.append(heap, .{ .scope = .{ .bytes = "read plugin", .obj = null } });
+        try machine.cleanups.append(heap, .{ .scope = .{ .label = .{ .bytes = "read plugin", .obj = null } } });
         _ = try machine.returnPropagatedResult(first, 0);
         _ = machine.cleanups.pop();
         const propagated_message = try std.mem.concat(arena, u8, &.{ input.message, " (ctx: read plugin)" });
@@ -805,7 +805,7 @@ test "contextual module read failures retain path and cause through worker trans
         try testing.expectEqualStrings(propagated_message, (try returned.result_fail.detail.display(arena)).bytes);
         const copy = try machine.propagatedFailure(returned.result_fail, 0, null);
         machine.failure = .{ .result_failure = copy };
-        try machine.cleanups.append(heap, .{ .scope = .{ .bytes = "recover", .obj = null } });
+        try machine.cleanups.append(heap, .{ .scope = .{ .label = .{ .bytes = "recover", .obj = null } } });
         const captured = try machine.captureFailure();
         _ = machine.cleanups.pop();
         const detail = captured.recoverable.?.detail;
@@ -1296,10 +1296,20 @@ const Within = struct {
     span: u32,
 };
 
+const OwnedResource = struct {
+    value: Slot,
+    next: ?*OwnedResource,
+};
+
+const BlockScope = struct {
+    label: ?Str = null,
+    hosts: ?*OwnedResource = null,
+};
+
 const Cleanup = union(enum) {
     within,
     context: u32,
-    scope: ?Str,
+    scope: BlockScope,
     parallel_item: i64,
     resource: struct { value: Slot, span: u32 },
     environment: *SavedEnvironment,
@@ -1537,6 +1547,7 @@ const CleanupFailure = struct {
 };
 
 const ScopeLeave = struct {
+    value: u32,
     result: u32,
     transfer: bool,
 };
@@ -1567,6 +1578,7 @@ const Unwind = struct {
         exit: u8,
     },
     active: bool = false,
+    scope_prepared: bool = false,
     saved_pc: u32 = 0,
     action_temps: ir.Range = .{ .start = 0, .len = 0 },
     action_base: usize = 0,
@@ -1871,6 +1883,7 @@ const Machine = struct {
     cwd: []const u8 = ".",
     process_cwd: []const u8 = ".",
     scope_failure: ?ScopeFailure = null,
+    owned_hosts: usize = 0,
     arena: std.mem.Allocator,
     heap: std.mem.Allocator,
     host: Host,
@@ -1989,9 +2002,148 @@ const Machine = struct {
         return v;
     }
 
+    fn scopeBefore(self: *Machine, end: usize) ?usize {
+        var i = end;
+        while (i != 0) {
+            i -= 1;
+            if (self.cleanups.items[i] == .scope) return i;
+        }
+        return null;
+    }
+
+    fn ownHost(self: *Machine, value: Slot) Error!void {
+        const index = self.scopeBefore(self.cleanups.items.len).?;
+        const scope = &self.cleanups.items[index].scope;
+        const node = try self.heap.create(OwnedResource);
+        node.* = .{ .value = share(value), .next = scope.hosts };
+        scope.hosts = node;
+        self.owned_hosts += 1;
+    }
+
+    fn discardHost(self: *Machine, node: *OwnedResource) void {
+        self.release(node.value);
+        self.heap.destroy(node);
+        self.owned_hosts -= 1;
+    }
+
+    fn releaseActivities(self: *Machine, scope: *BlockScope) void {
+        var producer = scope.hosts;
+        while (producer) |node| : (producer = node.next) {
+            if (node.value == .stream) self.closeProcessLines(node.value.stream);
+        }
+        var link = &scope.hosts;
+        while (link.*) |node| {
+            switch (node.value) {
+                .stream => {},
+                .process_handle => |handle| {
+                    const signal = shutdown.primary.load(.acquire);
+                    self.stopHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), 150);
+                },
+                .fs_lock => {
+                    link = &node.next;
+                    continue;
+                },
+                else => unreachable,
+            }
+            link.* = node.next;
+            self.discardHost(node);
+        }
+    }
+
+    fn sameResource(value: Slot, owned: Slot) bool {
+        return switch (value) {
+            .fs_lock => |lock| owned == .fs_lock and lock.owner == owned.fs_lock.owner and lock.id == owned.fs_lock.id,
+            .process_handle => |handle| owned == .process_handle and handle == owned.process_handle,
+            .stream => |stream| owned == .stream and stream == owned.stream,
+            else => false,
+        };
+    }
+
+    fn takeOwnedResource(entries: []Cleanup, value: Slot) ?*OwnedResource {
+        for (entries) |*item| {
+            if (item.* != .scope) continue;
+            var link = &item.scope.hosts;
+            while (link.*) |node| : (link = &node.next) {
+                if (sameResource(value, node.value)) {
+                    link.* = node.next;
+                    return node;
+                }
+            }
+        }
+        return null;
+    }
+
+    fn forgetResource(self: *Machine, value: Slot) void {
+        if (takeOwnedResource(self.cleanups.items, value)) |node| self.discardHost(node);
+    }
+
+    fn transferHosts(self: *Machine, value: Slot, to: usize) Error!void {
+        const sources = self.cleanups.items[to + 1 ..];
+        for (sources) |entry| {
+            if (entry == .scope and entry.scope.hosts != null) break;
+        } else return;
+        const destination = &self.cleanups.items[to].scope;
+
+        var remaining: std.ArrayList(Slot) = .empty;
+        defer remaining.deinit(self.heap);
+        var visited: std.AutoHashMapUnmanaged(usize, void) = .empty;
+        defer visited.deinit(self.heap);
+        var current = value;
+        while (true) {
+            const children: []const Slot, const identity: usize = switch (current) {
+                .fs_lock, .process_handle, .stream => leaf: {
+                    if (current == .stream and current.stream.source == .producer) break :leaf .{ current.stream.source.producer.slots, @intFromPtr(current.stream) };
+                    if (takeOwnedResource(sources, current)) |node| {
+                        node.next = destination.hosts;
+                        destination.hosts = node;
+                    }
+                    break :leaf .{ &.{}, 0 };
+                },
+                .result_ok => |ok| if (ok) |box| .{ @as(*const [1]Slot, &box.value), @intFromPtr(box) } else .{ &.{}, 0 },
+                .result_fail => |failure| result: {
+                    if (failure.typed) |typed| try remaining.append(self.heap, .{ .typed_error = typed });
+                    if (failure.annotations) |notes| if (notes.cause) |*cause| break :result .{ @as(*const [1]Slot, cause), @intFromPtr(failure) };
+                    break :result .{ &.{}, 0 };
+                },
+                .typed_error => |typed| .{ typed.fields, @intFromPtr(typed) },
+                .tag => |tag| if (tag.payload) |payload| .{ payload.items.items, @intFromPtr(payload) } else .{ &.{}, 0 },
+                .list, .map, .set => |list| .{ list.items.items, @intFromPtr(list) },
+                .record => |record| .{ record.values, @intFromPtr(record) },
+                else => .{ &.{}, 0 },
+            };
+            if (children.len != 0 and !(try visited.getOrPut(self.heap, identity)).found_existing) {
+                try remaining.appendSlice(self.heap, children[1..]);
+                current = children[0];
+            } else current = remaining.pop() orelse break;
+        }
+    }
+
+    fn transferToGlobal(self: *Machine, value: Slot) Error!void {
+        if (self.owned_hosts == 0) return;
+        for (self.cleanups.items, 0..) |entry, index| {
+            if (entry == .scope) return self.transferHosts(value, index);
+        }
+    }
+
+    fn transferOutward(self: *Machine, value: Slot, levels: u32) Error!void {
+        if (self.owned_hosts == 0 or levels == 0) return;
+        var scope = self.scopeBefore(self.cleanups.items.len).?;
+        for (0..levels) |_| scope = self.scopeBefore(scope).?;
+        try self.transferHosts(value, scope);
+    }
+
     fn releaseCleanup(self: *Machine, cleanup: Cleanup) void {
         switch (cleanup) {
-            .scope => |label| if (label) |value| self.release(.{ .str = value }),
+            .scope => |scope| {
+                var owned = scope;
+                self.releaseActivities(&owned);
+                while (owned.hosts) |host| {
+                    owned.hosts = host.next;
+                    if (self.locks.fetchRemove(host.value.fs_lock.id)) |entry| _ = std.c.close(entry.value);
+                    self.discardHost(host);
+                }
+                if (scope.label) |label| self.release(.{ .str = label });
+            },
             .parallel_item => self.parallel_depth -= 1,
             .stream => |stream| self.release(.{ .stream = stream }),
             .environment => |saved| self.restoreEnvironment(saved),
@@ -3312,10 +3464,13 @@ const Machine = struct {
     fn newFrame(self: *Machine, func: u32, ret_slot: u32, call_span: u32) Error!void {
         const f = self.p.functions[func];
         const base: u32 = @intCast(self.stack.items.len);
+        try self.frames.ensureUnusedCapacity(self.heap, 1);
+        try self.cleanups.ensureUnusedCapacity(self.heap, 1);
         const slots = try self.stack.addManyAsSlice(self.heap, f.slots.len);
         @memset(slots, .none);
         const machine_depth = if (self.frames.getLastOrNull()) |caller| caller.machine_depth else 1;
-        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .cleanup_base = self.cleanups.items.len, .machine_depth = machine_depth });
+        self.frames.appendAssumeCapacity(.{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .cleanup_base = self.cleanups.items.len, .machine_depth = machine_depth });
+        self.cleanups.appendAssumeCapacity(.{ .scope = .{} });
     }
 
     fn popFrame(self: *Machine) void {
@@ -3360,7 +3515,7 @@ const Machine = struct {
         var output: std.Io.Writer.Allocating = .init(arena);
         var remaining = std.mem.reverseIterator(self.cleanups.items[base..]);
         while (remaining.next()) |cleanup| {
-            const label = if (cleanup == .scope) cleanup.scope orelse continue else continue;
+            const label = if (cleanup == .scope) cleanup.scope.label orelse continue else continue;
             if (output.written().len == 0) {
                 if (message.len == 0) {
                     output.writer.print("ctx: {s}", .{label.bytes}) catch return error.OutOfMemory;
@@ -3375,7 +3530,7 @@ const Machine = struct {
 
     fn contextualizeResult(self: *Machine, failure: *ResultFailure, base: usize) Error!void {
         for (self.cleanups.items[base..]) |cleanup| {
-            if (cleanup == .scope and cleanup.scope != null) break;
+            if (cleanup == .scope and cleanup.scope.label != null) break;
         } else return;
         var temporary: std.heap.ArenaAllocator = .init(self.heap);
         defer temporary.deinit();
@@ -3679,7 +3834,9 @@ const Machine = struct {
         const lock: FsLock = .{ .owner = self.lock_owner, .id = id, .path = share(.{ .path = shown }).path, .shared = shared };
         const result = try self.successValue(.{ .fs_lock = lock });
         errdefer self.release(result);
-        try self.locks.put(self.heap, id, fd);
+        try self.locks.ensureUnusedCapacity(self.heap, 1);
+        try self.ownHost(.{ .fs_lock = lock });
+        self.locks.putAssumeCapacity(id, fd);
         owned = false;
         return result;
     }
@@ -3691,6 +3848,7 @@ const Machine = struct {
         else
             self.failureValue("lock handle is not active", "fs-lock", span);
         defer _ = std.c.close(entry.value);
+        self.forgetResource(.{ .fs_lock = lock });
         return self.hostUnit(std.posix.errno(std.c.flock(entry.value, std.posix.LOCK.UN)), "fs-lock", null, span);
     }
 
@@ -7165,6 +7323,7 @@ const Machine = struct {
         try self.cleanups.ensureUnusedCapacity(self.heap, state.cleanups.items.len);
         try self.newFrame(state.function, ret_slot, span);
         const producer = &self.frames.items[self.frames.items.len - 1];
+        if (state.pc != 0) _ = self.cleanups.pop();
         producer.stream = stream;
         producer.machine_depth = machine_depth;
         producer.stream_close_action = close_action;
@@ -7185,7 +7344,7 @@ const Machine = struct {
             .action_failure => |action| cleanupCarriesResource(action.failure),
             .captured_result => frame.recovery != null and carriesResource(slots[frame.recovery.?.slot]),
             .returned => |value| carriesResource(value) or (value != .result_fail and job.failure != null and cleanupCarriesResource(job.failure.?)),
-            .scope => |leave| if (job.failure) |failure| cleanupCarriesResource(failure) else leave.result != ir.none and carriesResource(slots[leave.result]),
+            .scope => |leave| if (job.failure) |failure| cleanupCarriesResource(failure) else leave.value != ir.none and carriesResource(slots[leave.value]),
             .halt, .exit => job.failure != null and cleanupCarriesResource(job.failure.?),
             .timed_out => false,
         };
@@ -7204,6 +7363,33 @@ const Machine = struct {
         job.* = .{ .owner = job.owner, .base = frame.cleanup_base, .mode = .{ .fatal = fatal } };
     }
 
+    fn transferFailureHosts(self: *Machine, failure: CleanupFailure, parent: usize) Error!void {
+        if (failure.result) |result| try self.transferHosts(.{ .result_fail = result }, parent);
+        if (failure.recoverable) |captured| {
+            if (captured.typed) |typed| try self.transferHosts(.{ .typed_error = typed }, parent);
+            if (captured.annotations) |notes| if (notes.cause) |cause| try self.transferHosts(cause, parent);
+        }
+    }
+
+    fn transferLeavingHosts(self: *Machine, job: Unwind, parent: usize) Error!void {
+        const frame = self.frames.items[job.owner];
+        switch (job.mode) {
+            .returned => |value| {
+                if (value != .result_fail) if (job.failure) |failure| return self.transferFailureHosts(failure, parent);
+                try self.transferHosts(value, parent);
+            },
+            .scope => |leave| {
+                if (job.failure) |failure| return self.transferFailureHosts(failure, parent);
+                if (leave.value != ir.none) try self.transferHosts(self.slotsOf(frame)[leave.value], parent);
+            },
+            .fatal, .recovered => |failure| try self.transferFailureHosts(failure, parent),
+            .action_failure => |action| try self.transferFailureHosts(action.failure, parent),
+            .convert => |conversion| try self.transferFailureHosts(conversion.failure, parent),
+            .captured_result => try self.transferHosts(self.slotsOf(frame)[frame.recovery.?.slot], parent),
+            .halt, .exit, .timed_out => {},
+        }
+    }
+
     fn drive(self: *Machine) (Error || error{Failed})!u8 {
         while (true) {
             if (self.unwinds.items.len != 0 and !self.unwinds.items[self.unwinds.items.len - 1].active) {
@@ -7211,6 +7397,18 @@ const Machine = struct {
                 const job = self.unwinds.items[index];
                 var done = self.cleanups.items.len == job.base;
                 if (!done) {
+                    if (!job.scope_prepared) {
+                        if (self.owned_hosts != 0) {
+                            if (self.scopeBefore(self.cleanups.items.len)) |owner| if (owner >= job.base) {
+                                if (self.scopeBefore(owner)) |parent| try self.transferLeavingHosts(job, parent);
+                                self.releaseActivities(&self.cleanups.items[owner].scope);
+                            };
+                        }
+                        self.unwinds.items[index].scope_prepared = true;
+                    }
+                    if (self.owned_hosts != 0 and self.cleanups.items[self.cleanups.items.len - 1] == .scope and job.failure != null) {
+                        if (self.scopeBefore(self.cleanups.items.len - 1)) |parent| try self.transferLeavingHosts(job, parent);
+                    }
                     const item = self.cleanups.pop().?;
                     switch (item) {
                         .context => |span| try self.checkContextExit(index, span),
@@ -7235,6 +7433,7 @@ const Machine = struct {
                             }
                         },
                         .scope => {
+                            self.unwinds.items[index].scope_prepared = false;
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
                         },
@@ -7538,6 +7737,7 @@ const Machine = struct {
                     errdefer self.release(value);
                     const frame = self.frames.items[self.frames.items.len - 1];
                     const stream = frame.stream.?;
+                    if (self.owned_hosts != 0) if (self.scopeBefore(frame.cleanup_base)) |caller| try self.transferHosts(value, caller);
                     try stream.source.producer.cleanups.appendSlice(self.heap, self.cleanups.items[frame.cleanup_base..]);
                     self.cleanups.shrinkRetainingCapacity(frame.cleanup_base);
                     _ = self.frames.pop();
@@ -8523,6 +8723,7 @@ const Machine = struct {
                 },
                 .const_bool => s[inst.a] = .{ .boolean = inst.b == 1 },
                 .copy, .stream_copy, .record_view => {
+                    if (inst.op != .record_view) try self.transferOutward(s[inst.b], inst.c);
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .load_global => {
@@ -8535,6 +8736,7 @@ const Machine = struct {
                 },
                 .store_global => {
                     if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
+                    try self.transferToGlobal(s[inst.b]);
                     self.store(&self.globals[inst.a], share(s[inst.b]));
                     self.initialized[inst.a] = true;
                 },
@@ -8768,15 +8970,20 @@ const Machine = struct {
                     self.cleanups.appendAssumeCapacity(.within);
                 },
                 .scope_enter => {
+                    if (inst.c == ir.frame_scope) continue;
                     try self.cleanups.ensureUnusedCapacity(self.heap, 1 + @as(usize, inst.b));
                     const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
-                    self.cleanups.appendAssumeCapacity(.{ .scope = label });
+                    self.cleanups.appendAssumeCapacity(.{ .scope = .{ .label = label } });
                     if (inst.b != 0) {
                         self.parallel_depth += 1;
                         self.cleanups.appendAssumeCapacity(.{ .parallel_item = s[inst.a].int });
                     }
                 },
-                .scope_leave => return .{ .scope = .{ .result = inst.d, .transfer = inst.c == ir.scope_transfer } },
+                .scope_leave => return .{ .scope = .{
+                    .value = inst.d,
+                    .result = if (inst.b == ir.scope_value) ir.none else inst.d,
+                    .transfer = inst.c == ir.scope_transfer,
+                } },
                 .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = frame.pc - 1 } else .{ .action = frame.pc - 1 }),
                 .defer_end => return .{ .action_end = inst.span },
                 .env_enter => self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
@@ -9883,6 +10090,7 @@ const Machine = struct {
                 },
                 .list_extend => {
                     const other = s[inst.b].list;
+                    try self.transferOutward(s[inst.b], inst.c);
                     try self.extend(&s[inst.a], other, other.items.items.len);
                 },
                 .table_print => try self.printTable(s[inst.a].list, if (inst.b == ir.none) null else s[inst.b].list),
@@ -9970,6 +10178,7 @@ const Machine = struct {
                     if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
                     if (!self.initialized[inst.a]) return self.fail(.{ .uninitialized = .{ .global = inst.a, .span = frame.call_span } });
                     const other = s[inst.b].list;
+                    try self.transferToGlobal(s[inst.b]);
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
@@ -10468,9 +10677,12 @@ const Machine = struct {
         handle.hook_owned = self.hook_frame != null;
         self.live_handles.append(&handle.node);
         if (clock) |active| active.finishWorkerLaunch(&handle.group);
-        errdefer self.release(.{ .process_handle = handle });
+        const value = Slot{ .process_handle = handle };
+        const result = try self.successValue(value);
+        errdefer self.release(result);
         try self.writeSpawnInput(&handle.child.?, input, inst.span);
-        self.store(&s[inst.a], try self.successValue(.{ .process_handle = handle }));
+        try self.ownHost(value);
+        self.store(&s[inst.a], result);
     }
 
     fn writeSpawnInput(self: *Machine, child: *process.Child, input: []const u8, span: u32) error{Failed, WithinExpired}!void {
@@ -10514,10 +10726,10 @@ const Machine = struct {
         handle.child = null;
         handle.unlink();
         defer if (handle.clock) |clock| clock.removeWorkerGroup(&handle.group);
+        if (handle.relay.signal == 0) {
+            _ = if (child.status.pgid != null) child.signalGroup(signal) else child.signal(signal);
+        }
         if (child.tryWait() == null) {
-            if (handle.relay.signal == 0) {
-                _ = if (child.status.pgid != null) child.signalGroup(signal) else child.signal(signal);
-            }
             const grace: std.Io.Timeout = .{ .deadline = timeoutDeadline(io, grace_ms).? };
             const finished = child.waitChecking(io, grace, handle.relay.checkpoint()) catch null;
             if (finished == null) _ = child.killGroup(io) catch null;
@@ -10569,6 +10781,7 @@ const Machine = struct {
     fn waitHandle(self: *Machine, handle: *ProcessHandle, span: u32) (Error || error{ Failed, WithinExpired })!?Slot {
         const io = self.host.io;
         const child = &handle.child.?;
+        defer if (handle.child == null) self.forgetResource(.{ .process_handle = handle });
         errdefer self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
         const term = while (true) {
             if (self.pendingHook() != null) return null;
@@ -10660,6 +10873,7 @@ const Machine = struct {
                 }
                 if (inst.d & ir.process_grace_given != 0) grace_ms = s[args[next]].duration;
                 self.stopHandle(handle, signal, grace_ms);
+                self.forgetResource(.{ .process_handle = handle });
                 self.store(&s[inst.a], try self.successValue(.unit));
             },
             .kill, .kill_group => {
@@ -11643,6 +11857,9 @@ const Machine = struct {
         const lines = try self.heap.create(ProcessLines);
         errdefer self.heap.destroy(lines);
         const cursor = try self.heap.create(StreamCursor);
+        errdefer self.heap.destroy(cursor);
+        cursor.* = .{ .refs = 1, .origin = inst.span, .source = .{ .process_lines = lines } };
+        try self.ownHost(.{ .stream = cursor });
         const stdout = child.takeStdout();
         lines.* = .{
             .relay = .{ .io = io },
@@ -11656,7 +11873,6 @@ const Machine = struct {
         };
         self.live_process_lines.append(&lines.node);
         owned = false;
-        cursor.* = .{ .refs = 1, .origin = inst.span, .source = .{ .process_lines = lines } };
         self.store(&s[inst.a], .{ .stream = cursor });
     }
 
@@ -11730,6 +11946,7 @@ const Machine = struct {
     }
 
     fn nextProcessLine(self: *Machine, cursor: *StreamCursor) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        defer if (cursor.finished) self.forgetResource(.{ .stream = cursor });
         const io = self.host.io;
         const lines = cursor.source.process_lines;
         if (cursor.finished or cursor.remaining == 0) {
