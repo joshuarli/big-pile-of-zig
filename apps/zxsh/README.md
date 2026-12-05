@@ -55,6 +55,9 @@ Other formatting rules, directory discovery and edits to imported files remain
 unsupported. The lint commands omit Rust XSH's timing summary.
 `zxsht lint --only lint.dead-code FILE...` also reports unreachable statements.
 It exits 1 when it reports a warning and 2 when preparation rejects a file.
+`zxsht trace FILE` reports preparation errors with exit 2. A checker error
+includes the empty trace summary. A script that prepares successfully receives
+`zxsh.unsupported` before execution, including scripts that would fail at runtime.
 
 `Regex.captures` returns the full match followed by its capture groups, with
 empty strings for unmatched groups and an empty list for no match. Capture
@@ -1060,7 +1063,11 @@ A proc exported from the entry module requires parameter annotations.
   unsupported. Command pipelines and descriptor redirections are unsupported.
 - `spawn run` and `spawn plan` return `Result[ProcessHandle]`. A plan built
   by `process.command_argv` keeps its working directory, environment and
-  deadline. `process.wait_timeout` waits for a child from a list of handles.
+  deadline. `wait handle` consumes a live handle and returns its `Status` in
+  a `Result`, including a nonzero exit status. `wait handles` consumes a list
+  of handles in order and either returns their statuses or reports the first
+  error. Both forms require the `process` effect and are unavailable in pure
+  code. `process.wait_timeout` waits for a child from a list of handles.
   A handle carried by an error or its cause stays live for the caller.
   A restored context rejects such a transfer, and discarding a secondary
   cleanup failure releases the child it owned.

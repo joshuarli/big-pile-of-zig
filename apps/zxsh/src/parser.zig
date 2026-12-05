@@ -134,7 +134,6 @@ const Parser = struct {
     run_capture_head: ?Span = null,
     run_stream_form: bool = false,
     command_question_ends: bool = false,
-    postfix_question_ends: bool = false,
     place_assignments: std.ArrayList(Span) = .empty,
     /// Open parentheses inside the current expression; newlines inside them
     /// are insignificant.
@@ -526,7 +525,7 @@ const Parser = struct {
             const next = probe.next();
             const separated = next.span.start > start.end;
             const command_word = switch (next.tag) {
-                .ident => !eqlAny(self.text(next.span), &.{ "and", "or", "is", "in", "when", "unless" }),
+                .ident => !eqlAny(self.text(next.span), &.{ "and", "or", "is", "in", "not", "as", "when", "unless" }),
                 .string, .string_other, .fstring, .int, .number_other, .dollar, .at => true,
                 .lparen => separated,
                 .minus => blk: {
@@ -3029,8 +3028,7 @@ const Parser = struct {
         }
         self.advance();
         const operand = try self.parsePrimary();
-        self.postfix_question_ends = true;
-        const plan = try self.parsePostfixOn(operand);
+        const plan = try self.parsePostfixOn(operand, .before_try);
         return self.newExpr(head.join(plan.span), .{ .spawn = .{ .plan = plan } });
     }
 
@@ -3938,7 +3936,7 @@ const Parser = struct {
             },
         };
         const shaped = try self.newExpr(source.span.join(stage), .{ .shape_pipeline = .{ .source = source, .stage = stage, .operator = operator } });
-        return if (self.tok.tag == .dot) self.parsePostfixOn(shaped) else shaped;
+        return if (self.tok.tag == .dot) self.parsePostfixOn(shaped, .all) else shaped;
     }
 
     fn parseBatchOptions(self: *Parser, args: Args, pipe: Span) Error!ast.BatchStage {
@@ -4307,7 +4305,7 @@ const Parser = struct {
     }
 
     fn parseBinary(self: *Parser, min_level: u8) Error!*ast.Expr {
-        var lhs = try self.parseUnary();
+        var lhs = try self.parseUnary(.all);
         while (true) {
             self.continueLine();
             const symbolic = self.symbolicBooleanOperator();
@@ -4383,9 +4381,7 @@ const Parser = struct {
                         .{ .collect_stream = lhs };
                     lhs = try self.newExpr(lhs.span.join(end), kind);
                     if (aggregate != null and self.tok.tag == .question and self.tok.span.start == end.end) {
-                        const mark = self.tok.span;
-                        self.advance();
-                        lhs = try self.newExpr(lhs.span.join(mark), .{ .@"try" = lhs });
+                        lhs = try self.parsePostfixOn(lhs, .all);
                     }
                     continue;
                 }
@@ -4641,7 +4637,9 @@ const Parser = struct {
         return error.Reported;
     }
 
-    fn parseUnary(self: *Parser) Error!*ast.Expr {
+    const Postfix = enum { all, before_try };
+
+    fn parseUnary(self: *Parser, postfix: Postfix) Error!*ast.Expr {
         const start = self.tok.span;
         const op: ?ast.UnaryOp = switch (self.tok.tag) {
             .bang => .not,
@@ -4652,14 +4650,14 @@ const Parser = struct {
             try self.enter(start);
             defer self.leave();
             self.advance();
-            const operand = try self.parseUnary();
+            const operand = try self.parseUnary(postfix);
             return self.newExpr(start.join(operand.span), .{ .unary = .{ .op = unary, .operand = operand } });
         }
-        return self.parsePostfix();
+        return self.parsePostfixOn(try self.parsePrimary(), postfix);
     }
 
     fn parsePostfix(self: *Parser) Error!*ast.Expr {
-        return self.parsePostfixOn(try self.parsePrimary());
+        return self.parsePostfixOn(try self.parsePrimary(), .all);
     }
 
     fn startsMatchArmOnNextLine(self: *Parser, probe_start: lexer.Lexer) bool {
@@ -4679,9 +4677,7 @@ const Parser = struct {
         };
     }
 
-    fn parsePostfixOn(self: *Parser, primary: *ast.Expr) Error!*ast.Expr {
-        const question_ends = self.postfix_question_ends;
-        self.postfix_question_ends = false;
+    fn parsePostfixOn(self: *Parser, primary: *ast.Expr, postfix: Postfix) Error!*ast.Expr {
         var e = primary;
         while (true) {
             if (self.tok.tag == .newline) {
@@ -4763,7 +4759,7 @@ const Parser = struct {
                     } });
                 },
                 .question => {
-                    if (question_ends) return e;
+                    if (postfix == .before_try) return e;
                     const mark = self.tok.span;
                     self.advance();
                     if (mark.start == e.span.end and self.tok.span.start == mark.end) {
@@ -5597,6 +5593,12 @@ const Parser = struct {
                     return self.parseRunValue(t.span, form);
                 };
                 if (std.mem.eql(u8, word, "spawn")) return self.parseSpawn(t.span);
+                if (std.mem.eql(u8, word, "wait")) {
+                    self.advance();
+                    if (self.isIdent("until")) return self.unsupported(t.span, "`wait`");
+                    const target = try self.parseUnary(.before_try);
+                    return self.newExpr(t.span.join(target.span), .{ .wait = target });
+                }
                 if (std.mem.eql(u8, word, "with")) {
                     const scope = try self.parseWith();
                     return self.newExpr(scope.span, .{ .scope = scope });
@@ -6105,7 +6107,7 @@ fn formatSpec(text: []const u8) error{Overflow}!?ast.Pad {
 
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
-    "within", "cli",   "spawn",   "wait",  "yield",
+    "within", "cli",   "spawn",   "yield",
     "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
     "without", "on", "nominal",
 };

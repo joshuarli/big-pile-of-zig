@@ -3923,7 +3923,7 @@ const Checker = struct {
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.iterable) or
                 stage.named_callback != null or self.recoveryCallbackCallsProc(stage.body),
-            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream, .spawn => true,
+            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream, .spawn, .wait => true,
             .parallel_pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.source) or
                 (if (stage.jobs) |jobs| self.callsProc(jobs) else false) or stage.callback.named != null or
                 self.recoveryCallbackCallsProc(stage.callback.body),
@@ -6313,7 +6313,7 @@ const Checker = struct {
         if (tail.kind == .@"while") return ast.literalBool(tail.kind.@"while".cond) == true;
         if (tail.kind == .@"return") {
             const value = unparen(tail.kind.@"return" orelse return false);
-            return value.kind == .name and self.module_funcs[info.module].contains(value.kind.name);
+            return value.kind == .wait or (value.kind == .name and self.module_funcs[info.module].contains(value.kind.name));
         }
         if (tail.kind == .@"if") {
             const branch = tail.kind.@"if";
@@ -6324,13 +6324,14 @@ const Checker = struct {
         return switch (unparen(tail.kind.expr).kind) {
             .@"try" => |operand| direct: {
                 const call = unparen(operand);
+                if (call.kind == .wait) break :direct true;
                 if (call.kind != .call) break :direct false;
                 const callee = self.module_funcs[info.module].get(call.kind.call.callee) orelse break :direct false;
                 const target = self.facts.funcs[callee].decl.ret orelse break :direct false;
                 break :direct target.module == null and std.mem.eql(u8, target.name, "Result");
             },
             .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
-            .sort_pipeline, .name, .int, .boolean, .null, .record => true,
+            .sort_pipeline, .name, .int, .boolean, .null, .record, .wait => true,
             .binary => |binary| binary.op.isEquality() or binary.op.isOrdering(),
             .scalar_match => |match| for (match.arms) |arm| {
                 if (unparen(arm.value).kind != .boolean) break false;
@@ -6343,10 +6344,12 @@ const Checker = struct {
                 break :direct target.kind == .pure and target.ret == null and literalBlockTail(target.body);
             },
             .method => |method| direct: {
-                if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "io") or
-                    !std.mem.eql(u8, method.name, "write_stderr") or self.bindingInScope("io") != null)
-                    break :direct false;
-                for (declaration.params) |param| if (std.mem.eql(u8, param.name, "io")) break :direct false;
+                if (method.receiver.kind != .name) break :direct false;
+                const module = method.receiver.kind.name;
+                const returns_result = (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
+                    (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail"));
+                if (!returns_result or self.bindingInScope(module) != null) break :direct false;
+                for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct false;
                 for ([_][]const *const ast.Stmt{ self.module_statements, stmts }) |scope| {
                     for (scope) |stmt| {
                         if (stmt.span.start >= tail.span.start) break;
@@ -6354,8 +6357,8 @@ const Checker = struct {
                             .let => |binding| binding,
                             else => continue,
                         };
-                        if ((binding.name != null and std.mem.eql(u8, binding.name.?, "io")) or
-                            (binding.fields != null and pendingFieldsContain(binding.fields.?, "io", 0)))
+                        if ((binding.name != null and std.mem.eql(u8, binding.name.?, module)) or
+                            (binding.fields != null and pendingFieldsContain(binding.fields.?, module, 0)))
                             break :direct false;
                     }
                 }
@@ -6778,7 +6781,7 @@ const Checker = struct {
         }
         if ((self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) or
             (self.facts.callback_calls.contains(unparen(e).id) and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit)) {
-            if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
+            if (!self.ctx.in_defer and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
             if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                 const failure = if (descriptor == .result) try self.facts.table.errorValue(self.arena) else descriptor.typed_result.failure;
                 _ = try self.inferPureStatementPropagation(failure, e.span);
@@ -10011,7 +10014,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn, .wait => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
             .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
@@ -11572,6 +11575,40 @@ const Checker = struct {
                 try self.requireEffect(.process, e.span, "`spawn` requires the `process` effect");
                 return self.facts.table.result(self.arena, .process_handle);
             },
+            .wait => |target| {
+                var denied = false;
+                if (self.ctx.kind == .pure) {
+                    const message = "`wait` forms are not allowed in pure functions";
+                    try self.err("check.pure-run", message, e.span, message);
+                    denied = true;
+                } else {
+                    const message = "`wait` requires the `process` effect";
+                    denied = self.ctx.kind == .proc and if (self.facts.funcs[self.ctx.func.?].declared) |effects| !allows(effects, .process) else false;
+                    if (denied) try self.err("check.effect-violation", message, e.span, message);
+                    try self.recordEffect(.{ .effect = .process, .span = e.span, .message = message, .reported = denied });
+                }
+                if (unparen(target).kind == .list) self.list_expected = try self.listOf(.process_handle);
+                const ty = try self.checkExpr(target);
+                if (self.isList(ty)) {
+                    try self.mismatch(target.span, .process_handle, self.itemOf(ty));
+                    if (denied) return .poison;
+                    return self.facts.table.result(self.arena, try self.facts.table.list(self.arena, .process_status));
+                }
+                switch (ty) {
+                    .process_handle, .poison => {},
+                    .any => {
+                        const message = "unchecked Any used as a wait target must be validated; validate with `.require(Type)` or use a checked type pattern";
+                        try self.err("check.dynamic-boundary", message, target.span, message);
+                        return .poison;
+                    },
+                    else => {
+                        const message = "`wait` expects ProcessHandle or List[ProcessHandle]";
+                        try self.err("check.wait-target", message, target.span, message);
+                    },
+                }
+                if (denied) return .poison;
+                return self.facts.table.result(self.arena, .process_status);
+            },
             .record => |fields| {
                 if (opaqueRecordLiteralMessage(result_expected orelse .poison)) |message| {
                     for (fields) |field| _ = try self.checkExpr(field.value);
@@ -12043,9 +12080,11 @@ const Checker = struct {
             },
             .block => |b| {
                 const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
-                const collection = if (result_expected) |want| self.facts.table.view().present(want) else null;
-                const context = if (collection) |ty| (if (self.isList(ty) or self.facts.table.desc(ty) == .map or self.facts.table.desc(ty) == .set or
-                    opaqueRecordLiteralMessage(result_expected.?) != null) result_expected else null) else null;
+                const context = if (result_expected) |want| context: {
+                    const ty = self.facts.table.view().present(want);
+                    break :context if (self.isResultType(ty) or self.isList(ty) or self.facts.table.desc(ty) == .map or
+                        self.facts.table.desc(ty) == .set or opaqueRecordLiteralMessage(want) != null) want else null;
+                } else null;
                 return self.blockValueExpected(b, if (completion) .proc_completion else .expression, context);
             },
             .value_loop => |body| {
@@ -15381,8 +15420,17 @@ const Checker = struct {
             if (!pop) {
                 if (m.named.len != 0 and !std.mem.eql(u8, m.named[0].name, "path")) return self.unsupportedTypeExpr(e, "this env.PATH named argument");
                 const argument = if (m.args.len != 0) m.args[0] else m.named[0].value;
-                const arg = try self.checkExpr(argument);
-                if (arg != .path and arg != .str and arg != .bytes and arg != .poison) try self.err("check.type-mismatch", "expected Path", argument.span, "expected Path");
+                const span = if (m.args.len != 0) argument.span else m.named[0].span;
+                const actual = try self.checkExpr(argument);
+                const arg = try self.pathLiteralAs(argument, actual, .path);
+                if (arg == .any) {
+                    try self.mismatch(span, .path, arg);
+                } else if (arg == .str and argument.kind == .string) {
+                    const message = "a Path cannot contain NUL, so this string literal cannot be a Path";
+                    try self.err("check.type-mismatch", message, argument.span, message);
+                } else if (!self.facts.table.assignable(arg, .path)) {
+                    try self.err("check.type-mismatch", "expected Path", span, "expected Path");
+                }
             }
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             const message = try self.diags.fmt("method `{s}` requires the `env` effect", .{m.name});
@@ -17528,9 +17576,9 @@ const Checker = struct {
             }
         }
         if (self.ctx.in_recovery) {
-            if (inner.kind == .spawn or inner.kind == .call or inner.kind == .name or inner.kind == .method or operand.kind == .@"try" or operand.kind == .recovery) {
+            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or operand.kind == .@"try" or operand.kind == .recovery) {
                 const ty = switch (inner.kind) {
-                    .spawn, .call, .name => try self.checkExpr(inner),
+                    .spawn, .wait, .call, .name => try self.checkExpr(inner),
                     .method => try self.recoveryMethodOperand(inner, e.span),
                     else => try self.groupedPropagationOperand(inner),
                 };
@@ -17596,7 +17644,7 @@ const Checker = struct {
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;
-        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .spawn or (static_module != null and static_module.?.ref == .module)) {
+        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .spawn or inner.kind == .wait or (static_module != null and static_module.?.ref == .module)) {
             const saved_callback_try = self.ctx.callback_try;
             self.ctx.callback_try = if (inner.kind == .call) inner.id else null;
             defer self.ctx.callback_try = saved_callback_try;
@@ -18098,8 +18146,7 @@ const Checker = struct {
         const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .result or view.desc(ty) == .typed_result or
             (view.isRecord(ty) and recordBlockMatches(branch.then, view, ty) and
                 (if (branch.otherwise) |other| recordBlockMatches(other, view, ty) else false)) or
-            (branch.pattern == .present and view.desc(subject) == .variable and view.isOptional(ty) and
-                view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
+            (branch.pattern == .present and view.isOptional(ty) and view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
         const matched = blk: {
             try self.pushScope();
             defer self.popScope();
@@ -18184,7 +18231,7 @@ const Checker = struct {
         const fallback_type = if (value_type == null and self.isList(matched) and isEmptyListBlock(other)) matched else value_type;
         const fallback = try self.blockValueExpected(other, if (position == .proc_completion) .proc_completion else .expression, fallback_type);
         if (position == .proc_completion and try self.joinProcResult(stmt, matched, fallback)) return self.ctx.ret;
-        return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span);
+        return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span, position == .proc_completion);
     }
 
     fn ifValue(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition) error{OutOfMemory}!Type {
@@ -18335,7 +18382,7 @@ const Checker = struct {
             .block => |b| if (b.stmts.len != 0) b.stmts[b.stmts.len - 1].span else b.span,
             .@"if" => |nested| nested.span,
         };
-        return self.joinIfValues(stmt, then, otherwise, else_span);
+        return self.joinIfValues(stmt, then, otherwise, else_span, position == .proc_completion);
     }
 
     fn joinProcResult(self: *Checker, stmt: *const ast.Stmt, then: Type, otherwise: Type) error{OutOfMemory}!bool {
@@ -18399,7 +18446,7 @@ const Checker = struct {
         return null;
     }
 
-    fn joinIfValues(self: *Checker, stmt: *const ast.Stmt, then: Type, otherwise: Type, else_span: Span) error{OutOfMemory}!Type {
+    fn joinIfValues(self: *Checker, stmt: *const ast.Stmt, then: Type, otherwise: Type, else_span: Span, proc_completion: bool) error{OutOfMemory}!Type {
         const view = self.facts.table.view();
         const declared_payload = view.present(self.ctx.ret);
         const declared_optional_join = view.isOptional(self.ctx.ret) and
@@ -18410,7 +18457,9 @@ const Checker = struct {
         else
             false;
         const copied = if (inferred_branch) self.guardedCopiedBranch(then, otherwise) else null;
-        const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
+        const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (proc_completion and self.ctx.inferred_proc)
+            try self.joinCompletions(then, otherwise, stmt.span)
+        else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };

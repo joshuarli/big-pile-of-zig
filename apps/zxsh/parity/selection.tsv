@@ -2,7 +2,8 @@
 # xsh:PATH is read unchanged from the compatibility target in compat/pins.json;
 # local:PATH is under apps/zxsh/parity/. Every case must match Rust XSH.
 # Optional columns set JSON environment overrides and, for an authored case,
-# the missing-module expectation, which also compares the module search paths.
+# a mode. missing-module also compares module search paths. xsht-trace runs
+# xsht trace and zxsht trace and compares any trace summary exactly.
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
@@ -3726,3 +3727,43 @@ local/bpoz216-environment-variable-name	local:cases/bpoz216/environment-variable
 local/bpoz216-export-assignment	local:cases/bpoz216/export-assignment.xsh	[]
 local/bpoz216-increment-operator	local:cases/bpoz216/increment-operator.xsh	[]
 local/bpoz216-local-declaration	local:cases/bpoz216/local-declaration.xsh	[]
+local/bpoz217-env-path-bound-string	local:cases/bpoz217/env-path-bound-string.xsh	[]
+local/bpoz217-env-path-bound-membership	local:cases/bpoz217/env-path-bound-membership.xsh	[]
+local/bpoz217-env-path-named-bytes	local:cases/bpoz217/env-path-named-bytes.xsh	[]
+local/bpoz217-env-path-nul-literal	local:cases/bpoz217/env-path-nul-literal.xsh	[]
+local/bpoz217-env-path-relpath	local:cases/bpoz217/env-path-relpath.xsh	[]
+local/bpoz217-erase-typed-proc	local:cases/bpoz217/erase-typed-proc.xsh	[]
+local/bpoz217-erase-selected-proc-increment	local:cases/bpoz217/erase-selected-proc.xsh	[]
+local/bpoz217-erase-selected-proc-decrement	local:cases/bpoz217/erase-selected-proc.xsh	["down"]
+local/bpoz217-pure-call-failure-order	local:cases/bpoz217/pure-call-failure-order.xsh	[]
+local/bpoz214-function-exits	local:cases/bpoz214/function-exits.xsh	[]
+local/bpoz214-unit-exits	local:cases/bpoz214/unit-exits.xsh	[]
+local/bpoz214-scoped-value	local:cases/bpoz214/scoped-value.xsh	[]
+local/bpoz214-cleanup-failure	local:cases/bpoz214/cleanup-failure.xsh	[]
+local/bpoz214-partial-file	local:cases/bpoz214/partial-file.xsh	[]
+local/bpoz214-cleanup-secondary	local:cases/bpoz214/cleanup-secondary.xsh	[]
+local/bpoz214-cancellation	local:cases/bpoz214/cancellation.xsh	[]
+local/bpoz214-stream-stop	local:cases/bpoz214/stream-stop.xsh	[]
+local/bpoz218-pipeline-guarded-member	local:cases/bpoz218/pipeline-guarded-member.xsh	[]
+local/bpoz218-pipeline-guarded-member-empty	local:cases/bpoz218/pipeline-guarded-member-empty.xsh	[]
+local/bpoz219-wait-dynamic-target	local:cases/bpoz219/wait-dynamic-target.xsh	[]
+local/bpoz219-wait-excluded-effect	local:cases/bpoz219/wait-excluded-effect.xsh	[]
+local/bpoz219-wait-failure-status	local:cases/bpoz219/wait-failure-status.xsh	[]
+local/bpoz219-wait-invalid-list	local:cases/bpoz219/wait-invalid-list.xsh	[]
+local/bpoz219-wait-invalid-target	local:cases/bpoz219/wait-invalid-target.xsh	[]
+local/bpoz219-wait-list	local:cases/bpoz219/wait-list.xsh	[]
+local/bpoz219-wait-missing-effect	local:cases/bpoz219/wait-missing-effect.xsh	[]
+local/bpoz219-wait-pure	local:cases/bpoz219/wait-pure.xsh	[]
+local/bpoz219-wait-success	local:cases/bpoz219/wait-success.xsh	[]
+local/bpoz219-wait-twice	local:cases/bpoz219/wait-twice.xsh	[]
+local/bpoz219-wait-timeout	local:cases/bpoz219/wait-timeout.xsh	[]
+local/bpoz219-wait-negative	local:cases/bpoz219/wait-negative.xsh	[]
+local/bpoz219-wait-grouped-empty	local:cases/bpoz219/wait-grouped-empty.xsh	[]
+local/bpoz219-trace-parse-error	local:cases/bpoz219/trace-parse-error.xsh	[]	{}	xsht-trace
+local/bpoz219-trace-check-error	local:cases/bpoz219/trace-check-error.xsh	[]	{}	xsht-trace
+local/bpoz213-scope-unit-branch	local:cases/bpoz213/scope-unit-branch.xsh	[]
+local/bpoz213-invalid-text-conversion	local:cases/bpoz213/invalid-text-conversion.xsh	[]
+local/bpoz213-dynamic-text-conversion	local:cases/bpoz213/dynamic-text-conversion.xsh	[]
+local/bpoz213-negated-membership	local:cases/bpoz213/negated-membership.xsh	[]
+local/bpoz213-optional-pattern-else-if	local:cases/bpoz213/optional-pattern-else-if.xsh	[]
+local/bpoz213-scope-error-branch	local:cases/bpoz213/scope-error-branch.xsh	[]

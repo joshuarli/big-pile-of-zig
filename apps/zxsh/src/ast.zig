@@ -398,6 +398,7 @@ pub const Expr = struct {
         run_stream: Command,
         /// `spawn run WORDS` or `spawn PLAN`: a started child's handle.
         spawn: Spawn,
+        wait: *Expr,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
         slice: struct { target: *Expr, start: ?*Expr, end: ?*Expr, access: SelectorAccess },
         record: []const RecordField,
