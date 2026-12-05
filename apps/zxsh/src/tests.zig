@@ -7121,6 +7121,11 @@ test "the verifier refuses malformed null instructions" {
         try expectRejected(arena, m.program(), "bad unwrap");
     }
     {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(0, .unwrap)].c = ir.unwrap_method_receiver;
+        try expectRejected(arena, m.program(), "bad method receiver unwrap");
+    }
+    {
         // Storing null into an Int slot.
         var m = try Mutable.init(arena, p);
         const null_at = m.find(0, .const_null);

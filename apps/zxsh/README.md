@@ -299,9 +299,11 @@ and 8,192 items) and nothing is live at the end.
   contexts apply to children launched within the body and are restored on
   exit. Environment overrides accept strings, paths, path lists and scalar
   values. `tempdir name { ... }` owns a temporary directory and removes it
-  after the body defers run. As expressions, these scopes return a
-  `Result` with the body's tail as the success value. A propagated scope
-  can also supply the tail value of a function.
+  after the body defers run. In a value position, including a callable
+  tail, `with`, `cd`, `env`, and `tempdir` produce a `Result` whose
+  success value comes from the body. A trailing `?` unwraps that result.
+  An early `return` exits the enclosing callable and leaves the scope
+  with no inferred success type when the body always exits.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
   and `T?`. A `Unit` value can be bound, passed, returned, compared, held
   in a list, `Unit?` or `Ok`, and read as `Any`; a record field, map value,
@@ -594,11 +596,11 @@ and 8,192 items) and nothing is live at the end.
   `POSIXLY_CORRECT` ends scanning at the first operand. A declared stop
   option returns immediately, before assigning operands. GNU usage errors
   print the program name and help hint to stderr and exit with `gnu.status`
-  (default `1`). When a conflict can clear a repeated value option with no
-  explicit default, both parsers return `null` for the cleared field.
-  zxsh infers an optional list for that field and requires a presence check
-  before `.len()`. XSH accepts the call and fails at run time if the field
-  was cleared. The `exists`, `file` and `dir` constraints, `cli.usage` and
+  (default `1`). Clearing a repeated value option with no explicit default
+  sets its field to `null`. A cleared repeated flag holds `false`.
+  List methods such as `.len()` resolve on the
+  declared option and report a runtime type error when called on a cleared
+  field. The `exists`, `file` and `dir` constraints, `cli.usage` and
   `cli.tokens` are unsupported.
 - `cli main` accepts `Str`, `Path`, `Int`, `UInt` and `Bool` parameters and defaulted
   lists of those types as options, and a final rest list of strings or paths.

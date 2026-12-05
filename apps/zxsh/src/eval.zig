@@ -7985,7 +7985,10 @@ const Machine = struct {
                 },
                 .unwrap => {
                     const to = self.p.slot_types[f.slots.start + inst.a];
-                    if (!self.holds(s[inst.b], to)) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                    if (!self.holds(s[inst.b], to)) {
+                        if (inst.c == ir.unwrap_method_receiver) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "unsupported lowered method", .span = inst.span } });
+                        return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                    }
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .test_script => try self.testScript(s, inst),
@@ -9309,7 +9312,7 @@ const Machine = struct {
                 .map => v == .map,
                 .record => v == .record,
                 .optional => |inner| v == .none or self.holds(v, inner),
-                .scalar, .nominal_record => unreachable,
+                .scalar, .nominal_record, .cli_reset_list => unreachable,
             },
         };
     }

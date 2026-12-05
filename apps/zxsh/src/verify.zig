@@ -86,6 +86,7 @@ fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const
     return switch (descriptor) {
         .module_handle, .loaded_module, .module_callable => true,
         .nominal_record => |nominal_type| earlier[@intFromEnum(nominal_type.base)],
+        .cli_reset_list => |option| earlier[@intFromEnum(option.list())],
         .list, .nonempty, .stream, .result, .optional => |child| earlier[@intFromEnum(child)],
         .typed_result => |result| earlier[@intFromEnum(result.item)],
         .map => |map| earlier[@intFromEnum(map.key)] or earlier[@intFromEnum(map.value)],
@@ -105,6 +106,7 @@ fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const
 fn descriptorContainsNominal(descriptor: ir.types.Desc, earlier: []const bool) bool {
     return switch (descriptor) {
         .nominal_record => true,
+        .cli_reset_list => |option| earlier[@intFromEnum(option.list())],
         .list, .nonempty, .set, .stream, .result, .optional => |child| earlier[@intFromEnum(child)],
         .typed_result => |result| earlier[@intFromEnum(result.item)] or earlier[@intFromEnum(result.failure)],
         .map => |map| earlier[@intFromEnum(map.key)] or earlier[@intFromEnum(map.value)],
@@ -1746,6 +1748,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             const view = s.table();
             const narrows = if (view.isOptional(from)) view.within(to, view.present(from)) else view.isUnion(from) and to != from and view.within(to, from);
             if (!narrows) return "bad unwrap";
+            if (inst.c != 0) {
+                if (inst.c != ir.unwrap_method_receiver or from == to or view.methodReceiver(from) != to) return "bad method receiver unwrap";
+            }
         },
         .test_script_io => {
             if (pure or !s.table().isRecord(s.typeOf(inst.a) orelse return "bad test script result") or inst.c > 2) return "bad test script with input";
@@ -1771,7 +1776,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 if (want) |w| {
                     if (t != w) return "test script operand of the wrong type";
                 } else if (i == 0 or i == 7) {
-                    if (!s.table().isRecord(t)) return "test script record operand has wrong type";
+                    if (!(i == 7 and t == .erased_record) and !s.table().isRecord(t)) return "test script record operand has wrong type";
                 } else if (i == 5 and inst.c != 2) {
                     if (!s.table().isArgvWordList(t)) return "test script argv has invalid item type";
                 } else if (!s.list(arg) or s.item(arg) != .str) return "test script list operand is not List[Str]";
@@ -2173,7 +2178,7 @@ fn cliSchemaSlot(s: anytype, slot: u32) bool {
 }
 
 fn cliFieldType(table: ir.types.View, ty: ir.Type) bool {
-    const present = table.present(ty);
+    const present = table.present(table.methodReceiver(ty));
     const scalar = if (table.desc(present) == .list) table.desc(present).list else present;
     return switch (scalar) {
         .str, .int, .uint, .bool, .path, .duration, .any => true,
