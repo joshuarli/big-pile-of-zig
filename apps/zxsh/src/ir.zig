@@ -67,7 +67,6 @@ pub const Op = enum(u16) {
     defer_register,
     defer_end,
     resource_enter,
-    resource_leave,
     env_enter,
     cwd_enter,
     tempdir_enter,

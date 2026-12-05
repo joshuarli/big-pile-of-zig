@@ -9299,17 +9299,30 @@ test "test runner recognizes options and rejects unknown options" {
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("-x"));
 }
 
-
-test "multiple with bindings are named as unsupported" {
+test "with else is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "with root = 1, view = 2 { print view }\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "with item = Ok(1) { print $item } else { print 0 }\n", .run)) {
         .program => return error.TestUnexpectedResult,
-        .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expectEqualStrings("multiple `with` bindings is not supported by zxsh yet", r.diagnostics[0].message);
-        },
+        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
     }
+}
+
+test "multiple with bindings enter left to right and close their resources" {
+    const allocator = testing.allocator;
+    var state: std.heap.ArenaAllocator = .init(allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\let root = fs.open_root(p".")?
+        \\with held = root, inner = held.open_root(p".")? {
+        \\  assert inner.exists(p".")?
+        \\}
+        \\assert root.exists(p".") is Err(_)
+    ;
+    const program = try zxsh.prepare(arena, "t.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(allocator, runUnderAllocator, .{ program, 0 });
 }
 
 test "opaque stream delegation requires the error effect" {

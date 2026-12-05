@@ -396,6 +396,7 @@ pub const Expr = struct {
             payload: union(enum) { ok: ?Span, err: ?Span, err_facet: Span },
             pattern: Span,
             literal: ?*Expr = null,
+            nested_ok: ?bool = null,
         },
     };
 };
@@ -595,6 +596,12 @@ pub const While = struct {
 
 pub const ContextScope = enum { env, cwd, tempdir };
 
+pub const ResourceBinding = struct {
+    name: []const u8,
+    name_span: Span,
+    value: *Expr,
+};
+
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
@@ -630,7 +637,7 @@ pub const Stmt = struct {
         },
         @"while": While,
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: bool = false },
-        @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
+        @"with": struct { bindings: []const ResourceBinding, body: *Block },
         env_scope: struct { overlay: ?*Expr, body: *Block, propagated: bool, kind: ContextScope = .env, name: []const u8 = "" },
         @"return": ?*Expr,
         @"fail": *Expr,

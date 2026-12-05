@@ -671,7 +671,6 @@ test "contextual module read failures retain path and cause through worker trans
         .base = 0,
         .ret_slot = ir.none,
         .call_span = ir.none,
-        .resource_base = 0,
         .cleanup_base = 0,
         .recovery = .{ .slot = 0, .end = 0, .cleanup_base = 0 },
     });
@@ -1128,7 +1127,6 @@ const Frame = struct {
     observes_result: bool = false,
     boxes_unit: bool = false,
     completes_as_result: bool = false,
-    resource_base: usize,
     cleanup_base: usize,
     stream: ?*StreamCursor = null,
     machine_depth: u32 = 1,
@@ -1170,7 +1168,7 @@ const Within = struct {
 const Cleanup = union(enum) {
     within,
     scope: ?Str,
-    resource,
+    resource: struct { value: Slot, span: u32 },
     environment: *SavedEnvironment,
     cwd: *SavedCwd,
     tempdir: *ScopedTempdir,
@@ -1734,7 +1732,6 @@ const Machine = struct {
     initialized: []bool = &.{},
     frames: std.ArrayList(Frame) = .empty,
     stack: std.ArrayList(Slot) = .empty,
-    resources: std.ArrayList(*Database) = .empty,
     lock_owner: u64 = 0,
     next_lock: u64 = 0,
     locks: std.AutoHashMapUnmanaged(u64, std.posix.fd_t) = .empty,
@@ -1773,7 +1770,6 @@ const Machine = struct {
         self.heap.free(self.initialized);
         self.frames.deinit(self.heap);
         self.stack.deinit(self.heap);
-        self.resources.deinit(self.heap);
         var locks = self.locks.valueIterator();
         while (locks.next()) |fd| _ = std.c.close(fd.*);
         self.locks.deinit(self.heap);
@@ -1836,7 +1832,8 @@ const Machine = struct {
                     self.reportReleaseFailure(failure.result_fail, span + 1) catch return;
                 }
             },
-            .action, .error_action, .resource, .within => {},
+            .resource => |resource| self.release(resource.value),
+            .action, .error_action, .within => {},
         }
     }
 
@@ -3069,7 +3066,7 @@ const Machine = struct {
         const slots = try self.stack.addManyAsSlice(self.heap, f.slots.len);
         @memset(slots, .none);
         const machine_depth = if (self.frames.getLastOrNull()) |caller| caller.machine_depth else 1;
-        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .resource_base = self.resources.items.len, .cleanup_base = self.cleanups.items.len, .machine_depth = machine_depth });
+        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .cleanup_base = self.cleanups.items.len, .machine_depth = machine_depth });
     }
 
     fn popFrame(self: *Machine) void {
@@ -3080,19 +3077,24 @@ const Machine = struct {
             self.outer_recoveries.shrinkRetainingCapacity(bottom);
         };
         if (frame.stream) |stream| stream.finished = true;
-        while (self.resources.items.len > frame.resource_base) self.closeResource();
         for (self.slotsOf(frame)) |slot| self.release(slot);
         self.stack.shrinkRetainingCapacity(frame.base);
         if (frame.stream_close_action != null) self.release(.{ .stream = frame.stream.? });
     }
 
-    fn closeResource(self: *Machine) void {
-        const db = self.resources.pop().?;
-        if (db.connection) |*connection| {
-            connection.close() catch unreachable;
-            db.connection = null;
-        }
-        self.release(.{ .database = db });
+    fn closeResource(self: *Machine, value: Slot, span: u32) Error!Slot {
+        return switch (value) {
+            .database => |db| blk: {
+                if (db.connection) |*connection| {
+                    connection.close() catch |err| break :blk self.databaseFailure("close", .sqlite_closed, @errorName(err));
+                    db.connection = null;
+                }
+                break :blk .{ .result_ok = null };
+            },
+            .fs_root => |root| self.closeFsRoot(root, true, span),
+            .fs_lock => |lock| self.unlockFile(lock, true, span),
+            else => unreachable,
+        };
     }
 
     fn contextMessage(self: *Machine, message: []const u8, base: usize) error{OutOfMemory}![]const u8 {
@@ -3190,6 +3192,7 @@ const Machine = struct {
     }
 
     fn commandDirectory(self: *Machine) error{OutOfMemory}![]const u8 {
+        if (self.childCwd()) |cwd| return cwd;
         return std.process.currentPathAlloc(self.host.io, self.arena) catch |err| switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             else => ".",
@@ -6016,13 +6019,23 @@ const Machine = struct {
         return self.failureValue("could not reserve a unique temporary directory", "fs-temp-dir", span);
     }
 
+    fn rollbackTemporaryDirectory(self: *Machine, path: []const u8, span: u32) void {
+        std.Io.Dir.cwd().deleteTree(self.host.io, path) catch |err| {
+            if (err == error.Canceled) return;
+            const detail = fileErrorDetail(self.arena, err) catch return;
+            const message = std.fmt.allocPrint(self.arena, "{s}: {s}", .{ path, detail.message }) catch return;
+            const secondary = self.cleanupDiagnostic(null, "fs-remove", message, span) catch return;
+            self.host.err.writeAll(secondary) catch return;
+        };
+    }
+
     fn temporaryRoot(self: *Machine, span: u32) Error!Slot {
         const result = try self.makeTemporaryDirectory(span);
         if (result == .result_fail) return result;
         defer self.release(result);
         const path = result.path.bytes;
         var transferred = false;
-        defer if (!transferred) std.Io.Dir.cwd().deleteTree(self.host.io, path) catch {};
+        defer if (!transferred) self.rollbackTemporaryDirectory(path, span);
         const root = Root.open(path) catch |err| return self.rootFileFailure("fs-root", err, span);
         var owns_root = true;
         defer if (owns_root) root.close();
@@ -6049,7 +6062,7 @@ const Machine = struct {
             }
             const path = fresh_value.path.bytes;
             const acquired = self.heap.dupe(u8, path) catch |err| {
-                std.Io.Dir.cwd().deleteTree(io, path) catch {};
+                self.rollbackTemporaryDirectory(path, inst.span);
                 return err;
             };
             break :fresh .{ path, acquired };
@@ -6074,7 +6087,7 @@ const Machine = struct {
         };
         const scoped = self.heap.create(ScopedTempdir) catch |err| {
             defer self.heap.free(host);
-            std.Io.Dir.cwd().deleteTree(io, host) catch return err;
+            self.rollbackTemporaryDirectory(host, inst.span);
             return err;
         };
         scoped.* = .{ .path = host, .span = inst.span };
@@ -6135,7 +6148,8 @@ const Machine = struct {
     fn recordReleaseFailure(self: *Machine, index: usize, result: *ResultFailure, span: u32) Error!void {
         const job = self.unwinds.items[index];
         if (job.mode != .scope or job.mode.scope.transfer or job.failure != null) return self.reportReleaseFailure(result, span);
-        const rendered = try self.propagatedFailure(result, span - 1, null);
+        const rendered = try self.propagatedFailure(result, 0, null);
+        rendered.origin = span;
         self.failure = .{ .result_failure = rendered };
         var captured = try self.captureFailure();
         if (captured.recoverable) |*recoverable| recoverable.origin = null;
@@ -6373,7 +6387,12 @@ const Machine = struct {
                     const item = self.cleanups.pop().?;
                     switch (item) {
                         .within => _ = self.deadlines.pop(),
-                        .resource => self.closeResource(),
+                        .resource => |resource| {
+                            defer self.release(resource.value);
+                            const result = try self.closeResource(resource.value, resource.span);
+                            defer self.release(result);
+                            if (result == .result_fail) try self.recordReleaseFailure(index, result.result_fail, resource.span);
+                        },
                         .environment => |saved| self.restoreEnvironment(saved),
                         .cwd => |saved| self.restoreCwd(saved),
                         .tempdir => |scoped| {
@@ -7787,17 +7806,8 @@ const Machine = struct {
                     self.store(&s[inst.a], if (failure) |entry| try self.scopeFailureValue(entry) else .{ .result_ok = null });
                 },
                 .resource_enter => {
-                    const db = s[inst.a].database;
-                    try self.resources.append(self.heap, db);
-                    db.refs += 1;
-                    errdefer self.closeResource();
-                    try self.cleanups.append(self.heap, .resource);
-                },
-                .resource_leave => {
-                    if (self.cleanups.items.len <= frame.cleanup_base or self.cleanups.items[self.cleanups.items.len - 1] != .resource) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
-                    _ = self.cleanups.pop();
-                    if (self.resources.items.len <= frame.resource_base) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
-                    self.closeResource();
+                    try self.cleanups.ensureUnusedCapacity(self.heap, 1);
+                    self.cleanups.appendAssumeCapacity(.{ .resource = .{ .value = share(s[inst.a]), .span = inst.span } });
                 },
                 .unwrap => {
                     const to = self.p.slot_types[f.slots.start + inst.a];
@@ -9482,7 +9492,9 @@ const Machine = struct {
     /// Opens a command plan's file redirection in the parent before the child
     /// exists, as Rust XSH does; a failure becomes the run's `redirection` error.
     fn openRedirection(self: *Machine, s: []Slot, inst: ir.Inst, path: []const u8, flags: std.c.O) Error!?std.Io.File {
-        const name = try self.heap.dupeSentinel(u8, path, 0);
+        const resolved = try self.scopedPath(path);
+        defer resolved.deinit(self.heap);
+        const name = try self.heap.dupeSentinel(u8, resolved.bytes, 0);
         defer self.heap.free(name);
         switch (openPlanRedirection(name, flags)) {
             .fd => |fd| return .{ .handle = fd, .flags = .{ .nonblocking = false } },

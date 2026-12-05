@@ -162,6 +162,12 @@ and 8,192 items) and nothing is live at the end.
   applies the exact mode before truncating an existing file. A mode outside
   that range fails without changing the file. Native test contexts expose
   `file` and `temp_root` as paths.
+- Filesystem resources: `fs.open_root(path)` and `fs.tempdir()` return
+  `FsRoot` handles, and `fs.lock(path, shared:, nonblocking:)` returns an
+  `FsLock`. A `with` scope acquires bindings in order and releases them in
+  reverse order after the body defers. A release failure becomes the scope's
+  error after normal completion. On early exit, it is printed as a cleanup
+  error and the original control transfer continues.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
   including early return and failure; aliases observe the same close state.
@@ -275,13 +281,14 @@ and 8,192 items) and nothing is live at the end.
   than 16 MiB of stdout fails with `capture-limit`. A file the
   kernel refuses to execute, such as a script without `#!`, fails with
   `exec-format` and is never run through `/bin/sh`.
-- Environment scopes: `env ({NAME: value, ...}) { ... }?` sets each listed
-  name for the body and restores the previous environment on exit, including
-  early return and failure. A value is a `Str`, a `Path` or a `List[Path]`,
-  whose entries join with `:`; an entry containing `:` or a value containing
-  NUL fails at entry. A repeated name is refused. A body ending in a value
-  makes the scope a value at the tail of a function body. An inferred
-  parameter can supply a value after a null check.
+- Context scopes: `cd (path) { ... }` changes the working directory for the
+  body, and `env (overlay) { ... }` applies environment overrides. Both
+  contexts apply to children launched within the body and are restored on
+  exit. Environment overrides accept strings, paths, path lists and scalar
+  values. `tempdir name { ... }` owns a temporary directory and removes it
+  after the body defers run. As expressions, these scopes return a
+  `Result` with the body's tail as the success value. A propagated scope
+  can also supply the tail value of a function.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
   and `T?`. A `Unit` value can be bound, passed, returned, compared, held
   in a list, `Unit?` or `Ok`, and read as `Any`; a record field, map value,

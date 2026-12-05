@@ -313,7 +313,6 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "while")) return self.parseWhile();
             if (std.mem.eql(u8, word, "loop")) return self.parseLoop();
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
-            if (std.mem.eql(u8, word, "with")) return self.parseWith();
             if (std.mem.eql(u8, word, "without") and self.isWithoutHead()) return self.parseWithout();
             if (std.mem.eql(u8, word, "defer") or std.mem.eql(u8, word, "errdefer")) {
                 const on_error = word[0] == 'e';
@@ -376,6 +375,7 @@ const Parser = struct {
             }
         }
         const value = try self.parseExpr();
+        if (value.kind == .scope and value.kind.scope.kind == .@"with") return value.kind.scope;
         if (value.kind == .pipeline and value.kind.pipeline.stage == .each and !value.eachUsesCallback()) {
             const pipeline = value.kind.pipeline;
             return self.newStmt(value.span, .{ .@"for" = .{
@@ -2220,19 +2220,24 @@ const Parser = struct {
     fn parseWith(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
-        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `with` binding");
-        const name_span = self.tok.span;
-        self.advance();
-        if (self.tok.tag != .eq) return self.unsupported(self.tok.span, "this `with` form");
-        self.advance();
-        const value = try self.parseExpr();
-        if (self.tok.tag == .comma) return self.unsupported(self.tok.span, "multiple `with` bindings");
+        var bindings: std.ArrayList(ast.ResourceBinding) = .empty;
+        while (true) {
+            while (self.tok.tag == .newline) self.advance();
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `with` binding");
+            const name_span = self.tok.span;
+            self.advance();
+            if (self.tok.tag != .eq) return self.unsupported(self.tok.span, "this `with` form");
+            self.advance();
+            const value = try self.parseExpr();
+            try bindings.append(self.arena, .{ .name = self.text(name_span), .name_span = name_span, .value = value });
+            if (self.tok.tag != .comma) break;
+            self.advance();
+        }
+        while (self.tok.tag == .newline) self.advance();
         const body = try self.parseBlock();
         if (self.isIdent("else")) return self.unsupported(self.tok.span, "`with` with `else`");
         return self.newStmt(start.join(body.span), .{ .@"with" = .{
-            .name = self.text(name_span),
-            .name_span = name_span,
-            .value = value,
+            .bindings = try bindings.toOwnedSlice(self.arena),
             .body = body,
         } });
     }
@@ -4264,7 +4269,8 @@ const Parser = struct {
         var probe = self.lex;
         if (probe.next().tag != .lparen) return null;
         const payload = probe.next();
-        if (((!ok and payload.tag == .string) or (ok and payload.tag == .int)) and probe.next().tag == .rparen) {
+        const bool_literal = payload.tag == .ident and eqlAny(self.text(payload.span), &.{ "true", "false" });
+        if (((!ok and payload.tag == .string) or (ok and (payload.tag == .int or bool_literal))) and probe.next().tag == .rparen) {
             self.advance();
             self.advance();
             const literal = try self.parsePrimary();
@@ -4279,6 +4285,18 @@ const Parser = struct {
             return pattern;
         }
         const after_payload = probe.next();
+        if (ok and after_payload.tag == .lparen and eqlAny(self.text(payload.span), &.{ "Ok", "Err" })) {
+            const discard = probe.next();
+            if (discard.tag != .ident or !std.mem.eql(u8, self.text(discard.span), "_") or probe.next().tag != .rparen) return null;
+            const close = probe.next();
+            if (close.tag != .rparen) return null;
+            self.lex = probe;
+            self.advance();
+            return self.newExpr(value.span.join(close.span), .{ .is_result = .{
+                .value = value, .payload = .{ .ok = null }, .pattern = start.join(close.span),
+                .nested_ok = std.mem.eql(u8, self.text(payload.span), "Ok"),
+            } });
+        }
         if (after_payload.tag == .rparen) {
             const name = self.text(payload.span);
             if (std.ascii.isUpper(name[0]) or eqlAny(name, &.{ "true", "false", "null" })) return null;
@@ -4577,6 +4595,10 @@ const Parser = struct {
                 if (std.mem.eql(u8, word, "run")) if (runStreamForm(self.source.text[0..self.lex.limit], t.span.end)) |form_end| {
                     return self.parseRunStream(t.span, form_end);
                 };
+                if (std.mem.eql(u8, word, "with")) {
+                    const scope = try self.parseWith();
+                    return self.newExpr(scope.span, .{ .scope = scope });
+                }
                 if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try" })) {
                     const what = try self.diags.fmt("`{s}`", .{word});
                     return self.unsupported(t.span, what);
@@ -4989,7 +5011,7 @@ fn formatSpec(text: []const u8) error{Overflow}!?ast.Pad {
 
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
-    "with",   "within", "cli",   "spawn",   "wait",  "yield",
+    "within", "cli",   "spawn",   "wait",  "yield",
     "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
     "without", "on", "nominal",
 };
@@ -5063,7 +5085,7 @@ fn isWordEnd(c: u8) bool {
 /// parenthesized expression, or a call written without a space before `(`.
 fn startsTypedArgument(t: []const u8, at: u32) bool {
     if (t[at] == '(') return true;
-    if (at + 1 < t.len and t[at] == 'f' and t[at + 1] == '"') return true;
+    if (at + 1 < t.len and (t[at] == 'f' or t[at] == 'e') and t[at + 1] == '"') return true;
     if (at + 1 < t.len and t[at] == 'p' and t[at + 1] == '"') return true;
     if (at + 2 < t.len and t[at] == 'f' and t[at + 1] == 'p' and t[at + 2] == '"') return true;
     var probe = lexer.Lexer.init(t, at, @intCast(t.len));

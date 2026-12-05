@@ -233,7 +233,9 @@ fn statementReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
         .@"while" => |loop| loop.neverFallsThrough(),
+        .let => |binding| check.withExpressionDiverges(binding.value),
         .expr => |e| switch (e.kind) {
+            .scope, .@"try" => check.withExpressionDiverges(e),
             .block => |b| blockReturns(b),
             .error_context => |scope| blockReturns(scope.body),
             else => false,
@@ -838,6 +840,11 @@ const Lowerer = struct {
                 }
                 slot = try self.returnUint(try self.unitData(slot), s.kind.expr.span);
                 try self.emit(.{ .op = .ret, .a = slot, .span = completion_span });
+                break;
+            }
+            if (last and self.facts.with_results.contains(s)) {
+                const value = try self.withScope(s);
+                try self.emit(.{ .op = .ret, .a = value });
                 break;
             }
             if (last and self.facts.result_env_scopes.get(s) != null) {
@@ -2568,6 +2575,10 @@ const Lowerer = struct {
             .expr => |e| try self.statementExpr(e),
             .let => |l| {
                 if (l.constant) return;
+                if (check.withExpressionDiverges(l.value)) {
+                    _ = try self.expr(l.value);
+                    return;
+                }
                 if (self.facts.poly_initializations.get(s)) |initialization| {
                     if (initialization.condition) |condition| {
                         const selected = try self.expr(condition);
@@ -2766,16 +2777,7 @@ const Lowerer = struct {
                 try self.block(scope.body);
                 if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
             },
-            .@"with" => |w| {
-                const value = try self.expr(w.value);
-                const ref = self.facts.bindings.get(s).?;
-                try self.write(ref, value);
-                try self.emit(.{ .op = .resource_enter, .a = value });
-                try self.block(w.body);
-                if (!blockReturns(w.body)) {
-                    try self.emit(.{ .op = .resource_leave, .span = try self.span(s.span) });
-                }
-            },
+            .@"with" => _ = try self.withScope(s),
             .@"for" => |f| {
                 const iterable_span = try self.span(f.iterable.span);
                 var first_stage = f.iterable;
@@ -3908,6 +3910,19 @@ const Lowerer = struct {
                     return failed;
                 }
                 try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                if (x.nested_ok) |ok| {
+                    const matched = try self.temp(.bool);
+                    try self.emit(.{ .op = .const_bool, .a = matched, .b = 0 });
+                    const branch = self.here();
+                    try self.emit(.{ .op = .branch, .a = failed, .c = branch + 1 });
+                    const ty = self.facts.table.desc(self.slots.items[value]);
+                    const payload = try self.temp(if (ty == .result) ty.result else ty.typed_result.item);
+                    try self.emit(.{ .op = .result_value, .a = payload, .b = value, .span = try self.spanPair(e.span, e.span) });
+                    try self.emit(.{ .op = .is_result_fail, .a = matched, .b = payload });
+                    if (ok) try self.emit(.{ .op = .not, .a = matched, .b = matched });
+                    self.body.items[branch].b = self.here();
+                    return matched;
+                }
                 if (x.literal) |literal| {
                     const matched = try self.temp(.bool);
                     try self.emit(.{ .op = .const_bool, .a = matched, .b = 0 });
@@ -4857,7 +4872,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .within_scope or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
+                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .within_scope or inner.kind == .scope or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const saved_retry = self.immediate_retry;
@@ -5149,7 +5164,11 @@ const Lowerer = struct {
                 return rows;
             },
             .if_let_expr => |branch| return self.ifValue(branch),
-            .scope => |scope| return if (self.facts.result_env_scopes.get(scope) != null) self.envScopeResult(scope) else self.envScopeValue(scope),
+            .scope => |scope| return switch (scope.kind) {
+                .@"with" => self.withScope(scope),
+                .env_scope => if (self.facts.result_env_scopes.contains(scope)) self.envScopeResult(scope) else self.envScopeValue(scope),
+                else => unreachable,
+            },
             .map_collect => |rows| {
                 const values = try self.expr(rows);
                 const result = try self.temp(self.typeOf(e));
@@ -5689,6 +5708,33 @@ const Lowerer = struct {
         try target.failed.append(self.arena, branch);
     }
 
+    fn withScope(self: *Lowerer, statement: *const ast.Stmt) Error!u32 {
+        const scope = statement.kind.@"with";
+        const where = try self.span(statement.span);
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        for (scope.bindings) |*binding| {
+            const value = try self.expr(binding.value);
+            try self.emit(.{ .op = .resource_enter, .a = value, .span = where });
+            if (self.facts.with_bindings.get(binding)) |ref| try self.write(ref, value);
+        }
+        const result_type = self.facts.with_results.get(statement);
+        const result = if (result_type) |ty| try self.temp(ty) else ir.none;
+        const completes = !blockReturns(scope.body);
+        const tail = if (result_type != null and completes and check.endsInValue(scope.body))
+            try self.blockValue(scope.body)
+        else body: {
+            try self.block(scope.body);
+            break :body ir.none;
+        };
+        if (completes) {
+            if (result != ir.none) try self.emit(.{ .op = .result_ok, .a = result, .b = tail });
+            try self.emit(.{ .op = .scope_leave, .d = result, .span = where });
+        }
+        return result;
+    }
+
     fn envScopeResult(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
         const scope = s.kind.env_scope;
         const result = try self.temp(self.facts.result_env_scopes.get(s).?);
@@ -5748,7 +5794,9 @@ const Lowerer = struct {
             const tail = b.stmts[b.stmts.len - 1];
             const first = self.here();
             defer if (first < self.here()) { self.body.items[first].checkpoint = true; };
-            if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (self.facts.value_env_scopes.contains(tail)) {
+            if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (self.facts.with_results.contains(tail)) {
+                value = try self.withScope(tail);
+            } else if (self.facts.value_env_scopes.contains(tail)) {
                 value = try self.envScopeValue(tail);
             } else if (self.facts.result_match_value_forms.get(tail)) |expression| {
                 value = try self.expr(expression);
