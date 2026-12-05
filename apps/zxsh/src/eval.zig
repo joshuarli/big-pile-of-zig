@@ -143,6 +143,7 @@ pub const Host = struct {
     stdin_closed: bool = false,
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
     compile_module: ?ModuleCompiler = null,
+    preparation_observation: ?std.Io.File = null,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
@@ -4077,7 +4078,9 @@ const Machine = struct {
         const sorted = try sortedMapIndices(scratch, entries);
         const envp = try scratch.allocSentinel(?[*:0]const u8, sorted.len, null);
         var path: ?[]const u8 = null;
-        for (sorted, envp) |index, *entry| {
+        var observation_env_index: ?usize = null;
+        var observation_env_value: ?[]const u8 = null;
+        for (sorted, envp, 0..) |index, *entry, env_index| {
             const key = entries[2 * index].str.bytes;
             const value = switch (entries[2 * index + 1]) {
                 .str => |str| str.bytes,
@@ -4088,6 +4091,10 @@ const Machine = struct {
                 return self.failureValue("invalid environment key or value", kind, span);
             entry.* = (try std.mem.concatWithSentinel(scratch, u8, &.{ key, "=", value }, 0)).ptr;
             if (std.mem.eql(u8, key, "PATH")) path = value;
+            if (self.host.preparation_observation != null and std.mem.eql(u8, key, preparation_observation_env)) {
+                observation_env_index = env_index;
+                observation_env_value = value;
+            }
         }
         const argv0 = if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
         if (argv0) |word| if (std.mem.indexOfScalar(u8, word, 0) != null)
@@ -4123,6 +4130,25 @@ const Machine = struct {
                 .ACCES, .PERM => return self.failureValue("permission denied resolving executable", "permission-denied", span),
                 else => return self.failureValue(try osErrorMessage(scratch, code), "spawn", span),
             },
+        };
+        const observation = self.host.preparation_observation;
+        const forwarded_envp = forwarded: {
+            const file = observation orelse break :forwarded null;
+            if (observation_env_value) |value| if (value.len > 65535) break :forwarded null;
+            const own_path = try scratch.dupeSentinel(u8, self.host.executable, 0);
+            if (!std.mem.eql(u8, own_path, executable)) {
+                const own = hostStat(-1, own_path, true);
+                const target_stat = hostStat(-1, executable, true);
+                if (own != .stat or target_stat != .stat or own.stat.dev != target_stat.stat.dev or own.stat.ino != target_stat.stat.ino) break :forwarded null;
+            }
+            const original = observation_env_value orelse "";
+            const data = try std.mem.concat(scratch, u8, &.{ preparation_observation_prefix, if (observation_env_value != null) "1" else "0", original });
+            file.writePositionalAll(self.host.io, data, 0) catch return self.propagate("test-observation", "failed to write replacement environment observation", span);
+            file.setLength(self.host.io, data.len) catch return self.propagate("test-observation", "failed to resize replacement environment observation", span);
+            const forwarded = try scratch.allocSentinel(?[*:0]const u8, envp.len + @intFromBool(observation_env_index == null), null);
+            @memcpy(forwarded[0..envp.len], envp);
+            forwarded[observation_env_index orelse envp.len] = (try std.fmt.allocPrintSentinel(scratch, preparation_observation_env ++ "=fd:{d}", .{file.handle}, 0)).ptr;
+            break :forwarded forwarded;
         };
 
         const words = plan[1].list.items.items;
@@ -4187,7 +4213,18 @@ const Machine = struct {
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
         }
         std.posix.sigprocmask(std.posix.SIG.SETMASK, &blocked, null);
-        var code = std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
+        var code = exec: {
+            if (forwarded_envp) |forwarded| {
+                const fd = observation.?.handle;
+                if (std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, 0)) >= 0) {
+                    const result = std.c.errno(std.c.execve(executable, argv[1..argv.len :null], forwarded));
+                    if (std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0)
+                        std.log.err("failed to restore close-on-exec for the preparation observation descriptor", .{});
+                    break :exec result;
+                }
+            }
+            break :exec std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
+        };
         if (code == .NOEXEC) {
             argv[1] = executable.ptr;
             code = std.c.errno(std.c.execve("/bin/sh", argv, envp));
