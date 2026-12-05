@@ -8149,15 +8149,30 @@ test "nested script byte output retains its bytes type" {
 }
 
 
-test "a value branch paired with an early return is named as unsupported" {
+test "a value branch paired with an early return completes its function" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source = "pure branch(flag: Bool) -> Int { if flag { return 8 } else { 9 } }\n";
+    const ran = try runCounted(arena_state.allocator(),
+        \\pure branch(flag: Bool) -> Int { if flag { return 8 } else { 9 } }
+        \\pure chain(n: Int) -> Int { if n == 1 { 8 } else if n == 2 { return 7 } else { return 9 } }
+        \\print ${branch(true)} ${branch(false)} ${chain(1)} ${chain(2)} ${chain(3)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("8 9 8 7 9\n", ran.stdout);
+}
+
+test "a value conditional with no completing branch is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "pure branch(flag: Bool) -> Int { if flag { return 1; 5 } else { return 2; 6 } }\n";
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a value branch paired with an early return") != null);
+            const refused = for (r.diagnostics) |diagnostic| {
+                if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported") and std.mem.indexOf(u8, diagnostic.message, "a value conditional with no completing branch") != null) break true;
+            } else false;
+            try testing.expect(refused);
         },
     }
 }

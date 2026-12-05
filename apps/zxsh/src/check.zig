@@ -6218,7 +6218,7 @@ const Checker = struct {
                 } else if ((expected != .uint or actual != .int) and !self.facts.table.view().recordUintConvertible(actual, expected)) try self.mismatch(stmt.kind.expr.span, expected, actual);
                 continue;
             }
-            if (last and ret != .unit and (isValueIf(stmt) or (stmt.kind == .if_let and mixedValueIf(stmt)))) {
+            if (last and ret != .unit and (isValueIf(stmt) or mixedValueIf(stmt))) {
                 const desc = self.facts.table.desc(ret);
                 const contextual_completion = stmt.kind == .@"if" and self.facts.funcs[self.ctx.func.?].decl.ret != null and switch (desc) {
                     .result => |item| item != .unit,
@@ -6250,13 +6250,10 @@ const Checker = struct {
                     }
                     continue;
                 }
-                if (branch.otherwise) |other| switch (other) {
-                    .block => |b| if ((diverges(branch.then) and endsInValue(b)) or (endsInValue(branch.then) and diverges(b))) {
-                        try self.unsupported(stmt.span, "a value branch paired with an early return");
-                        continue;
-                    },
-                    .@"if" => {},
-                };
+            }
+            if (last and ret != .unit and ret != .poison and return_item != .unit and stmt.kind == .guard and self.facts.funcs[self.ctx.func.?].decl.ret != null and guardMayCompleteValue(stmt.kind.guard.otherwise)) {
+                try self.checkTailGuard(stmt, ret);
+                continue;
             }
             try self.checkListedStmt(stmt, if (last) .tail else .command);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
@@ -7003,6 +7000,12 @@ const Checker = struct {
                 const saved = self.ctx.in_defer;
                 self.ctx.in_defer = true;
                 defer self.ctx.in_defer = saved;
+                const saved_loops = self.ctx.loops;
+                self.ctx.loops = 0;
+                defer self.ctx.loops = saved_loops;
+                const saved_loop = self.ctx.value_loop;
+                self.ctx.value_loop = null;
+                defer self.ctx.value_loop = saved_loop;
                 try self.checkBlock(block);
             },
             .@"if" => |i| {
@@ -7135,7 +7138,12 @@ const Checker = struct {
                 }
             },
             .@"return" => |value| {
-                if (self.ctx.in_defer) return self.unsupported(stmt.span, "control flow escaping a defer block");
+                if (self.ctx.in_defer) {
+                    if (self.ctx.kind == .entry) try self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
+                    const message = "`return` cannot leave a deferred cleanup block";
+                    try self.err("check.defer-control-flow", message, stmt.span, message);
+                    if (self.ctx.kind == .entry) return;
+                }
                 if (self.ctx.in_default) {
                     const function = if (self.ctx.func) |index| self.facts.funcs[index].decl else return self.unsupported(stmt.span, "a return in this parameter default");
                     if (function.ret == null or self.facts.table.isOpen(self.ctx.ret) or function.exported or function.cli or (function.kind != .pure and function.kind != .proc)) return self.unsupported(stmt.span, "a return in this parameter default");
@@ -7288,7 +7296,10 @@ const Checker = struct {
                 try self.condition(g.cond, "check.if-condition");
                 const before = try self.saveProofState();
                 try self.checkBlockAssuming(g.otherwise, g.cond, false, .other);
-                if (!diverges(g.otherwise)) try self.unsupported(g.otherwise.span, "a `guard` whose `else` can fall through");
+                if (!diverges(g.otherwise)) {
+                    const message = "guard failure branch must leave the enclosing continuation on every reachable path";
+                    try self.err("check.guard-fallthrough", message, g.otherwise.span, message);
+                }
                 if (diverges(g.otherwise)) self.restoreProofState(before);
                 try self.assume(g.cond, true);
             },
@@ -7299,16 +7310,16 @@ const Checker = struct {
                 "declarations are allowed only at the top level of a script or module",
             ),
             .break_value => |value| {
-                if (self.ctx.in_defer) return self.unsupported(stmt.span, "control flow in a defer block");
-                const loop = self.ctx.value_loop orelse return self.unsupported(stmt.span, "a break value outside a value loop");
+                try self.checkLoopControl(stmt.span, .@"break");
+                const loop = self.ctx.value_loop orelse {
+                    _ = try self.checkValueExpression(value, .expression);
+                    return;
+                };
                 const ty = try self.checkValueExpression(value, .expression);
                 if (loop.ty) |expected| try self.unifyTypes(expected, ty, value.span) else loop.ty = ty;
             },
-            .@"break", .@"continue" => if (self.ctx.in_defer) try self.unsupported(stmt.span, "control flow in a defer block") else if (self.ctx.loops == 0) {
-                if (self.ctx.in_pipeline) {
-                    const message = "loop control is valid only inside a loop in this callback";
-                    try self.err("check.loop-control", message, stmt.span, message);
-                } else try self.unsupported(stmt.span, "`break` or `continue` outside a loop");
+            .@"break", .@"continue" => if (self.ctx.loops == 0) {
+                try self.checkLoopControl(stmt.span, if (stmt.kind == .@"break") .@"break" else .@"continue");
             } else if (stmt.kind == .@"break") if (self.ctx.value_loop) |loop| {
                 if (loop.ty) |expected| try self.unifyTypes(expected, .unit, stmt.span) else loop.ty = .unit;
             },
@@ -7319,6 +7330,39 @@ const Checker = struct {
                 "declarations are allowed only at the top level of a script or module",
             ),
         }
+    }
+
+    /// Checks a `guard` that ends a function whose declared value its `else`
+    /// block may complete. XSH expands the guard to `if COND {} else { ... }`,
+    /// a value `if` whose empty success branch stands at the `guard` word.
+    fn checkTailGuard(self: *Checker, stmt: *const ast.Stmt, ret: Type) error{OutOfMemory}!void {
+        const g = stmt.kind.guard;
+        try self.condition(g.cond, "check.if-condition");
+        try self.mismatch(.{ .start = stmt.span.start, .end = stmt.span.start + @as(u32, "guard".len) }, ret, .unit);
+        _ = try self.blockValueAssuming(g.otherwise, g.cond, false, .expression, ret);
+        if (diverges(g.otherwise)) return;
+        const message = "guard failure branch must leave the enclosing continuation on every reachable path";
+        try self.err("check.guard-fallthrough", message, g.otherwise.span, message);
+        if (g.otherwise.stmts[g.otherwise.stmts.len - 1].kind == .command) try self.mismatch(g.otherwise.span, ret, .unit);
+    }
+
+    /// Reports a `break` or `continue` that has no enclosing loop to target
+    /// from where it stands.
+    fn checkLoopControl(self: *Checker, span: Span, kind: enum { @"break", @"continue" }) error{OutOfMemory}!void {
+        if (self.ctx.loops != 0) return;
+        if (self.ctx.in_defer) {
+            const message = "loop control cannot leave a deferred cleanup block";
+            return self.err("check.defer-control-flow", message, span, message);
+        }
+        if (self.ctx.in_pipeline) {
+            const message = "loop control is valid only inside a loop in this callback";
+            return self.err("check.loop-control", message, span, message);
+        }
+        const message = switch (kind) {
+            .@"break" => "`break` is valid only inside while or for loops",
+            .@"continue" => "`continue` is valid only inside while or for loops",
+        };
+        try self.err("check.loop-control", message, span, message);
     }
 
     fn checkResultMatch(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
@@ -16304,6 +16348,10 @@ const Checker = struct {
                     const saved = self.scoped_null_guard;
                     defer self.scoped_null_guard = saved;
                     self.activateNullGuard(i.cond, false);
+                    if (!isValueIf(nested) and !mixedValueIf(nested)) {
+                        try self.checkStmt(nested);
+                        break :alternative .poison;
+                    }
                     break :alternative try self.ifValueExpected(nested, position, expected);
                 },
             };
@@ -22577,6 +22625,31 @@ fn isValueIf(stmt: *const ast.Stmt) bool {
     };
 }
 
+/// Whether a `guard`'s `else` block ends in a statement that can supply a
+/// value: an expression, a command, or an `if` one of whose branches does.
+fn guardMayCompleteValue(block: *const ast.Block) bool {
+    if (block.stmts.len == 0) return false;
+    const tail = block.stmts[block.stmts.len - 1];
+    return switch (tail.kind) {
+        .expr, .command => true,
+        .@"if" => ifMayCompleteValue(tail),
+        else => endsInValue(block),
+    };
+}
+
+fn ifMayCompleteValue(stmt: *const ast.Stmt) bool {
+    const branch = switch (stmt.kind) {
+        .@"if" => |branch| branch,
+        else => return isValueIf(stmt),
+    };
+    if (guardMayCompleteValue(branch.then)) return true;
+    const otherwise = branch.otherwise orelse return false;
+    return switch (otherwise) {
+        .block => |b| guardMayCompleteValue(b),
+        .@"if" => |nested| ifMayCompleteValue(nested),
+    };
+}
+
 fn mixedValueIf(stmt: *const ast.Stmt) bool {
     if (stmt.kind == .if_let) {
         const branch = stmt.kind.if_let;
@@ -22589,7 +22662,7 @@ fn mixedValueIf(stmt: *const ast.Stmt) bool {
     const otherwise = branch.otherwise orelse return false;
     return switch (otherwise) {
         .block => |b| (diverges(branch.then) and endsInValue(b)) or (endsInValue(branch.then) and diverges(b)),
-        .@"if" => false,
+        .@"if" => |nested| (endsInValue(branch.then) or diverges(branch.then)) and (isValueIf(nested) or mixedValueIf(nested) or (endsInValue(branch.then) and alwaysReturns(nested))),
     };
 }
 

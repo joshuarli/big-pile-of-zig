@@ -59,6 +59,21 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
     return .{ .stmts = try stmts.toOwnedSlice(arena), .expr_count = p.next_id, .place_assignments = try p.place_assignments.toOwnedSlice(arena) };
 }
 
+/// Whether the bare word `when` or `unless` starts at `pos` in command
+/// text: the postfix guard of a `print` or `eprint` statement.
+fn guardWordAt(text: []const u8, pos: usize) bool {
+    for ([_][]const u8{ "when", "unless" }) |word| {
+        if (!std.mem.startsWith(u8, text[pos..], word)) continue;
+        const after = pos + word.len;
+        if (after == text.len) return true;
+        switch (text[after]) {
+            ' ', '\t', '\n', '\r', ';', '}', '#' => return true,
+            else => {},
+        }
+    }
+    return false;
+}
+
 /// Whether a statement ends with its own block, as XSH's compound
 /// statements and declarations do; another statement may follow its `}`
 /// on the same line.
@@ -218,7 +233,6 @@ const Parser = struct {
             .rbrace => if (in_block) return,
             else => {},
         }
-        if (self.isIdent("unless") or self.isIdent("when")) return self.unsupported(self.tok.span, "statement modifiers");
         return self.fail("parse.expected-terminator", "expected statement terminator", self.tok.span, "expected statement terminator");
     }
 
@@ -341,7 +355,7 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "exit") and self.operandFollowsOnLine()) {
                 self.advance();
                 const value = try self.parseExpr();
-                return self.newStmt(start.join(value.span), .{ .exit = value });
+                return self.parseStatementModifier(try self.newStmt(start.join(value.span), .{ .exit = value }));
             }
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
@@ -383,19 +397,20 @@ const Parser = struct {
             if (value.kind != .name) try self.place_assignments.append(self.arena, value.span);
             self.advance();
             const rhs = try self.parseExpr();
-            return self.newStmt(value.span.join(rhs.span), .{ .assign = .{
+            return self.parseStatementModifier(try self.newStmt(value.span.join(rhs.span), .{ .assign = .{
                 .name = root.kind.name,
                 .name_span = root.span,
                 .target = if (value.kind == .name) null else value,
                 .op = assign_op,
                 .value = rhs,
-            } });
+            } }));
         }
         if (value.kind == .field and value.kind.field.target.kind == .name) switch (self.tok.tag) {
             .newline, .semicolon, .eof, .rbrace => {},
             else => return self.unsupported(value.span, "a module function called in command style"),
         };
-        return self.newStmt(value.span, .{ .expr = value });
+        if (value.kind == .name and (self.isIdent("when") or self.isIdent("unless"))) return self.unsupported(value.span, "a name called in command style");
+        return self.parseStatementModifier(try self.newStmt(value.span, .{ .expr = value }));
     }
 
     const Snapshot = struct {
@@ -1929,21 +1944,21 @@ const Parser = struct {
         const start = self.tok.span;
         const follows = self.operandFollowsOnLine();
         self.advance();
-        const value = if (kind == .@"break" and !self.isIdent("when") and follows) try self.parseExpr() else null;
+        const value = if (kind == .@"break" and !self.isIdent("when") and !self.isIdent("unless") and follows) try self.parseExpr() else null;
         const transfer = try self.newStmt(if (value) |v| start.join(v.span) else start, if (value) |v| .{ .break_value = v } else if (kind == .@"break") .@"break" else .@"continue");
-        if (!self.isIdent("when")) {
+        const inverted = self.isIdent("unless");
+        if (!self.isIdent("when") and !inverted) {
             if (kind == .@"break") if (self.loop_break) |flag| {
                 flag.* = true;
             };
             return transfer;
         }
-        self.advance();
-        const cond = try self.parseExpr();
-        if (kind == .@"break" and ast.literalBool(cond) != false) if (self.loop_break) |flag| {
+        const guarded = try self.parseStatementModifier(transfer);
+        const cond = guarded.kind.@"if".cond;
+        if (kind == .@"break" and ast.literalBool(cond) != inverted) if (self.loop_break) |flag| {
             flag.* = true;
         };
-        const body = try self.singleStatementBlock(transfer);
-        return self.newStmt(start.join(cond.span), .{ .@"if" = .{ .cond = cond, .then = body, .otherwise = null } });
+        return guarded;
     }
 
     fn parseLoopBody(self: *Parser) Error!struct { body: *ast.Block, has_break: bool } {
@@ -2070,6 +2085,10 @@ const Parser = struct {
         if (!self.isIdent("when") and !inverted) return statement;
         self.advance();
         const cond = try self.parseCondition();
+        switch (self.tok.tag) {
+            .newline, .semicolon, .eof, .rbrace, .comma => {},
+            else => return self.fail("parse.expected-terminator", "expected statement terminator", self.tok.span, "expected statement terminator"),
+        }
         const span = statement.span.join(cond.span);
         const body = try self.singleStatementBlock(statement);
         if (inverted) {
@@ -2144,7 +2163,9 @@ const Parser = struct {
             if (at < text_all.len and text_all[at] == '(') return self.unsupported(head, "`run` blocks");
         }
         const scanned = try self.scanCommand(kind, head, head.end);
-        return self.newStmt(head.join(scanned.end), .{ .command = scanned.command });
+        const command = try self.newStmt(head.join(scanned.end), .{ .command = scanned.command });
+        if (kind == .print or kind == .eprint) return self.parseStatementModifier(command);
+        return command;
     }
 
     fn parseRunCapture(self: *Parser, head: Span, form_end: u32) Error!*ast.Expr {
@@ -2197,6 +2218,7 @@ const Parser = struct {
             if (kind == .run and words.items.len == 0 and self.run_capture_head != null and startsRunSetting(text_all[pos..])) {
                 return self.unsupported(.{ .start = pos, .end = pos + 1 }, "this `run` option or environment overlay");
             }
+            if ((kind == .print or kind == .eprint) and guardWordAt(text_all, pos)) break;
             const word = try self.parseWord(&pos);
             end = word.span;
             if (kind != .run and words.items.len == 0 and !flush and std.mem.eql(u8, self.text(word.span), "--flush")) {
@@ -4339,7 +4361,7 @@ const Parser = struct {
                     self.advance();
                     return self.newExpr(t.span, .null);
                 }
-                if (std.mem.eql(u8, word, "not")) return self.expectedExpression();
+                if (eqlAny(word, &.{ "not", "when", "unless" })) return self.expectedExpression();
                 if (std.mem.eql(u8, word, "run")) if (runCaptureForm(self.source.text[0..self.lex.limit], t.span.end)) |form_end| {
                     return self.parseRunCapture(t.span, form_end);
                 };
@@ -4718,7 +4740,7 @@ const Parser = struct {
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
     "with",   "within", "cli",   "spawn",   "wait",  "yield",
-    "unless", "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
+    "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
     "without", "on", "nominal",
 };
 
