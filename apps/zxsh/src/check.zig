@@ -7072,7 +7072,8 @@ const Checker = struct {
                 if (self.ctx.in_pipeline and self.hasLoopControlDiagnostic(diagnostics_start)) return;
                 try self.guardEffects(guard, function, site_count, true);
                 try self.guardCallbacks(guard, i.cond, then_marks, true);
-                const then_leaves = diverges(i.then);
+                const targets: ControlTargets = .{ .callable = self.ctx.kind != .entry, .loop = self.ctx.loops != 0 };
+                const then_leaves = divergesWithTargets(i.then, targets);
                 if (then_leaves) self.restoreProofState(before);
                 const after_then = try self.saveProofState();
                 const else_site_count = if (function) |index| self.facts.funcs[index].sites.items.len else 0;
@@ -7092,8 +7093,8 @@ const Checker = struct {
                 try self.guardEffects(guard, function, else_site_count, false);
                 try self.guardCallbacks(guard, i.cond, else_marks, false);
                 const else_leaves = if (i.otherwise) |o| switch (o) {
-                    .block => |b| diverges(b),
-                    .@"if" => |nested| alwaysReturns(nested),
+                    .block => |b| divergesWithTargets(b, targets),
+                    .@"if" => |nested| alwaysReturnsWithTargets(nested, targets),
                 } else false;
                 if (else_leaves) self.restoreProofState(after_then);
                 if (then_leaves and !else_leaves) try self.assume(i.cond, false);
@@ -7201,12 +7202,14 @@ const Checker = struct {
                     if (function.ret == null or self.facts.table.isOpen(self.ctx.ret) or function.exported or function.cli or (function.kind != .pure and function.kind != .proc)) return self.unsupported(stmt.span, "a return in this parameter default");
                 }
                 if (self.ctx.kind == .entry) {
-                    return self.err(
+                    try self.err(
                         "check.return-outside-callable",
                         "`return` is valid only inside a callable body",
                         stmt.span,
                         "`return` is valid only inside a callable body",
                     );
+                    if (value) |v| _ = try self.checkExpr(v);
+                    return;
                 }
                 if (value) |v| {
                     if (self.ctx.within_scope != null and try self.withinStreamValue(v)) {
@@ -23329,44 +23332,55 @@ fn statementContains(stmt: *const ast.Stmt, comptime matches: fn (*const ast.Stm
     };
 }
 
+const ControlTargets = struct { callable: bool = true, loop: bool = true };
+
 fn alwaysReturns(stmt: *const ast.Stmt) bool {
+    return alwaysReturnsWithTargets(stmt, .{});
+}
+
+fn alwaysReturnsWithTargets(stmt: *const ast.Stmt, targets: ControlTargets) bool {
     return switch (stmt.kind) {
-        .@"return", .@"fail", .exit => true,
+        .@"return", .@"fail" => targets.callable,
+        .exit => true,
         .@"while" => |loop| loop.neverFallsThrough(),
         .expr => |e| switch (e.kind) {
-            .block => |b| diverges(b),
-            .error_context => |scope| diverges(scope.body),
+            .block => |b| divergesWithTargets(b, targets),
+            .error_context => |scope| divergesWithTargets(scope.body, targets),
             else => false,
         },
-        .result_match => |m| alwaysReturns(m.success) and alwaysReturns(m.failure),
-        .@"with" => |scope| diverges(scope.body),
-        .env_scope => |scope| diverges(scope.body),
-        .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and diverges(guard.otherwise) else false,
+        .result_match => |m| alwaysReturnsWithTargets(m.success, targets) and alwaysReturnsWithTargets(m.failure, targets),
+        .@"with" => |scope| divergesWithTargets(scope.body, targets),
+        .env_scope => |scope| divergesWithTargets(scope.body, targets),
+        .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and divergesWithTargets(guard.otherwise, targets) else false,
         .@"if" => |i| {
             if (ast.literalBool(i.cond)) |value| {
-                if (value) return diverges(i.then);
+                if (value) return divergesWithTargets(i.then, targets);
                 const otherwise = i.otherwise orelse return false;
                 return switch (otherwise) {
-                    .block => |b| diverges(b),
-                    .@"if" => |nested| alwaysReturns(nested),
+                    .block => |b| divergesWithTargets(b, targets),
+                    .@"if" => |nested| alwaysReturnsWithTargets(nested, targets),
                 };
             }
             const otherwise = i.otherwise orelse return false;
-            if (!diverges(i.then)) return false;
+            if (!divergesWithTargets(i.then, targets)) return false;
             return switch (otherwise) {
-                .block => |b| diverges(b),
-                .@"if" => |nested| alwaysReturns(nested),
+                .block => |b| divergesWithTargets(b, targets),
+                .@"if" => |nested| alwaysReturnsWithTargets(nested, targets),
             };
         },
-        .if_let => |i| if (i.otherwise) |otherwise| diverges(i.then) and diverges(otherwise) else false,
+        .if_let => |i| if (i.otherwise) |otherwise| divergesWithTargets(i.then, targets) and divergesWithTargets(otherwise, targets) else false,
         else => false,
     };
 }
 
 fn diverges(block: *const ast.Block) bool {
+    return divergesWithTargets(block, .{});
+}
+
+fn divergesWithTargets(block: *const ast.Block, targets: ControlTargets) bool {
     for (block.stmts) |stmt| {
-        if (alwaysReturns(stmt)) return true;
-        if (stmt.kind == .@"break" or stmt.kind == .break_value or stmt.kind == .@"continue") return true;
+        if (alwaysReturnsWithTargets(stmt, targets)) return true;
+        if (targets.loop and (stmt.kind == .@"break" or stmt.kind == .break_value or stmt.kind == .@"continue")) return true;
     }
     return false;
 }
