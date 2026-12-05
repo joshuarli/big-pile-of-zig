@@ -3734,3 +3734,5 @@ local/bpoz215-stream-loop-branches	local:cases/bpoz215/stream-loop-branches.xsh	
 local/bpoz215-float-rounding-limit	local:cases/bpoz215/float-rounding-limit.xsh	[]
 local/bpoz215-byte-regex-find	local:cases/bpoz215/byte-regex-find.xsh	[]
 local/bpoz215-time-format	local:cases/bpoz215/time-format.xsh	[]
+local/bpoz215-fs-children	local:cases/bpoz215/fs-children.xsh	[]
+local/bpoz215-fs-children-unstatted	local:cases/bpoz215/fs-children-unstatted.xsh	[]

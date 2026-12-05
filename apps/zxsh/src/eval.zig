@@ -511,6 +511,7 @@ const RecordObj = struct {
     /// The type's fields, for reports; program data.
     names: []const ir.types.Field,
     owned_names: ?*RecordNames = null,
+    without_metadata: bool = false,
     values: []Slot,
 };
 
@@ -959,7 +960,16 @@ const StreamCursor = struct {
         },
         file_lines: *FileLines,
         process_lines: *ProcessLines,
+        directory: *DirectoryEntries,
+        directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
     },
+};
+
+const DirectoryEntries = struct {
+    handle: ?*std.c.DIR,
+    path: []u8,
+    fields: []const ir.types.Field,
+    stat: bool,
 };
 
 /// The child of a `run.stream --text` and the stdout it has not yet split
@@ -2019,6 +2029,12 @@ const Machine = struct {
                     self.heap.free(lines.name);
                     self.heap.destroy(lines);
                 },
+                .directory => |entries| {
+                    closeDirectory(stream);
+                    self.heap.free(entries.path);
+                    self.heap.destroy(entries);
+                },
+                .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
             }
             self.heap.destroy(stream);
         }
@@ -2364,6 +2380,7 @@ const Machine = struct {
 
     fn cloneRecord(self: *Machine, record: *const RecordObj) Error!*RecordObj {
         const copy = try self.newRecord(record.names, record.values);
+        copy.without_metadata = record.without_metadata;
         if (record.owned_names) |names| {
             names.refs += 1;
             copy.owned_names = names;
@@ -2444,7 +2461,7 @@ const Machine = struct {
                     for (values) |field| self.release(field);
                     self.heap.free(values);
                 }
-                copy.* = .{ .refs = 1, .names = record.names, .values = values };
+                copy.* = .{ .refs = 1, .names = record.names, .without_metadata = record.without_metadata, .values = values };
                 if (record.owned_names != null) {
                     const names = try self.heap.create(RecordNames);
                     errdefer self.heap.destroy(names);
@@ -4281,38 +4298,11 @@ const Machine = struct {
                 const format = stat.mode & std.posix.S.IFMT;
                 if (call == .path_is_file) return self.successValue(.{ .boolean = format == std.posix.S.IFREG });
                 if (call == .path_is_symlink) return self.successValue(.{ .boolean = format == std.posix.S.IFLNK });
-                const leaf = if (rootLeaf(path)) |entry| entry.name else "";
-                const name = try self.ownStr(try lossyUtf8(self.heap, leaf));
-                defer self.release(name);
-                const dot = std.mem.lastIndexOfScalar(u8, leaf, '.') orelse 0;
-                const ext = try self.ownStr(try lossyUtf8(self.heap, if (dot == 0) "" else leaf[dot + 1 ..]));
-                defer self.release(ext);
-                const shown = try self.ownPath(try self.heap.dupe(u8, path));
-                defer self.release(shown);
-                const mode = stat.mode;
-                const values = std.enums.EnumArray(fs_root_contract.MetadataField, Slot).init(.{
-                    .accessed = .{ .int = stat.atime },
-                    .blocks_512 = .{ .int = stat.blocks },
-                    .executable = .{ .boolean = mode & 0o111 != 0 },
-                    .ext = ext,
-                    .gid = .{ .int = stat.gid },
-                    .group_executable = .{ .boolean = mode & 0o010 != 0 },
-                    .kind = staticText(hostKind(mode, false)),
-                    .mode = .{ .int = mode },
-                    .modified = .{ .int = stat.mtime },
-                    .name = name,
-                    .other_executable = .{ .boolean = mode & 0o001 != 0 },
-                    .owner_executable = .{ .boolean = mode & 0o100 != 0 },
-                    .path = shown,
-                    .setgid = .{ .boolean = mode & 0o2000 != 0 },
-                    .setuid = .{ .boolean = mode & 0o4000 != 0 },
-                    .size = .{ .int = stat.size },
-                    .sticky = .{ .boolean = mode & 0o1000 != 0 },
-                    .uid = .{ .int = stat.uid },
-                    .world_writable = .{ .boolean = mode & 0o002 != 0 },
-                });
-                return self.rootObservationRecord(result_type, &values.values);
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(result_type).result).record;
+                return self.successValue(try self.metadataEntry(fields, path, stat, hostKind(stat.mode, false)));
             },
+            .fs_children => return self.openDirectory(scratch, args, result_type, span),
             .path_readlink => {
                 const path = try self.hostPath(scratch, args.path(0));
                 return switch (try hostReadlink(scratch, path)) {
@@ -6959,6 +6949,166 @@ const Machine = struct {
         cursor.finished = true;
     }
 
+    fn metadataEntry(self: *Machine, fields: []const ir.types.Field, path: []const u8, stat: ?HostStat, kind: []const u8) Error!Slot {
+        const leaf = if (rootLeaf(path)) |entry| entry.name else "";
+        const name = try self.ownStr(try lossyUtf8(self.heap, leaf));
+        defer self.release(name);
+        const dot = std.mem.lastIndexOfScalar(u8, leaf, '.') orelse 0;
+        const ext = try self.ownStr(try lossyUtf8(self.heap, if (dot == 0) "" else leaf[dot + 1 ..]));
+        defer self.release(ext);
+        const shown = try self.ownPath(try self.heap.dupe(u8, path));
+        defer self.release(shown);
+        var values: std.enums.EnumArray(fs_root_contract.MetadataField, Slot) = .initFill(.none);
+        if (stat) |info| {
+            const mode = info.mode;
+            values.set(.accessed, .{ .int = info.atime });
+            values.set(.blocks_512, .{ .int = info.blocks });
+            values.set(.executable, .{ .boolean = mode & 0o111 != 0 });
+            values.set(.gid, .{ .int = info.gid });
+            values.set(.group_executable, .{ .boolean = mode & 0o010 != 0 });
+            values.set(.mode, .{ .int = mode });
+            values.set(.modified, .{ .int = info.mtime });
+            values.set(.other_executable, .{ .boolean = mode & 0o001 != 0 });
+            values.set(.owner_executable, .{ .boolean = mode & 0o100 != 0 });
+            values.set(.setgid, .{ .boolean = mode & 0o2000 != 0 });
+            values.set(.setuid, .{ .boolean = mode & 0o4000 != 0 });
+            values.set(.size, .{ .int = info.size });
+            values.set(.sticky, .{ .boolean = mode & 0o1000 != 0 });
+            values.set(.uid, .{ .int = info.uid });
+            values.set(.world_writable, .{ .boolean = mode & 0o002 != 0 });
+        }
+        values.set(.ext, ext);
+        values.set(.kind, staticText(kind));
+        values.set(.name, name);
+        values.set(.path, shown);
+        const record = try self.newRecord(fields, &values.values);
+        record.without_metadata = stat == null;
+        return .{ .record = record };
+    }
+
+    fn directoryRecordPath(record: *const RecordObj) []const u8 {
+        return record.values[@intFromEnum(fs_root_contract.MetadataField.path)].path.bytes;
+    }
+
+    fn openDirectory(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const path = try self.hostPath(scratch, args.path(0));
+        const value: Slot = directory: {
+            const handle = std.c.opendir(path) orelse {
+                const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                return self.hostFailure("fs-ls", try lossyUtf8(scratch, path), code, span);
+            };
+            errdefer _ = std.c.closedir(handle);
+            const entries = try self.heap.create(DirectoryEntries);
+            errdefer self.heap.destroy(entries);
+            const cursor = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(cursor);
+            const copied = try self.heap.dupe(u8, path);
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const fields = view.desc(view.desc(view.desc(result_type).result).stream).record;
+            entries.* = .{ .handle = handle, .path = copied, .fields = fields, .stat = args.flag(1, true) };
+            cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory = entries } };
+            break :directory .{ .stream = cursor };
+        };
+        const cursor = value.stream;
+        if (!args.flag(2, true)) return self.successValue(value);
+        defer self.release(value);
+        const records = try self.newList(&.{}, 0);
+        var own_records = true;
+        defer if (own_records) self.release(.{ .list = records });
+        while (true) {
+            try self.checkInputWait();
+            const entry = try self.readDirectoryEntry(scratch, cursor);
+            switch (entry) {
+                .none => break,
+                .result_fail => return entry,
+                else => {
+                    errdefer self.release(entry);
+                    try records.items.append(self.heap, entry);
+                },
+            }
+        }
+        std.mem.sort(Slot, records.items.items, {}, struct {
+            fn lessThan(_: void, left: Slot, right: Slot) bool {
+                return std.mem.lessThan(u8, directoryRecordPath(left.record), directoryRecordPath(right.record));
+            }
+        }.lessThan);
+        const snapshot = try self.heap.create(StreamCursor);
+        snapshot.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+        own_records = false;
+        return self.successValue(.{ .stream = snapshot });
+    }
+
+    fn closeDirectory(cursor: *StreamCursor) void {
+        const entries = cursor.source.directory;
+        if (entries.handle) |handle| {
+            _ = std.c.closedir(handle);
+            entries.handle = null;
+        }
+        cursor.finished = true;
+    }
+
+    fn readDirectoryEntry(self: *Machine, scratch: std.mem.Allocator, cursor: *StreamCursor) Error!Slot {
+        const entries = cursor.source.directory;
+        const handle = entries.handle orelse return .none;
+        while (true) {
+            std.c._errno().* = 0;
+            const entry = std.c.readdir(handle) orelse {
+                const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                closeDirectory(cursor);
+                if (code == .SUCCESS) return .none;
+                return self.hostFailure("fs-ls", null, code, cursor.origin);
+            };
+            const name = std.mem.sliceTo(&entry.name, 0);
+            if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
+            const separator = if (std.mem.endsWith(u8, entries.path, "/")) "" else "/";
+            const path = try std.fmt.allocPrintSentinel(scratch, "{s}{s}{s}", .{ entries.path, separator, name }, 0);
+            defer scratch.free(path);
+            const stat = if (entries.stat or entry.type == std.c.DT.UNKNOWN) switch (hostStat(-1, path, false)) {
+                .stat => |info| info,
+                .errno => |code| return self.hostFailure("fs-ls", null, code, cursor.origin),
+            } else null;
+            const kind = if (stat) |info| hostKind(info.mode, false) else switch (entry.type) {
+                std.c.DT.DIR => "dir",
+                std.c.DT.REG => "file",
+                std.c.DT.LNK => "symlink",
+                else => "other",
+            };
+            return self.metadataEntry(entries.fields, path, if (entries.stat) stat else null, kind);
+        }
+    }
+
+    fn nextDirectoryEntry(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        if (cursor.finished or cursor.remaining == 0) {
+            if (cursor.source == .directory) closeDirectory(cursor);
+            return .none;
+        }
+        const value = if (cursor.source == .directory) direct: {
+            try self.checkInputWait();
+            var buffer = std.heap.ArenaAllocator.init(self.heap);
+            defer buffer.deinit();
+            break :direct try self.readDirectoryEntry(buffer.allocator(), cursor);
+        } else snapshot: {
+            const snapshot = &cursor.source.directory_snapshot;
+            if (snapshot.next == snapshot.entries.items.items.len) {
+                cursor.finished = true;
+                return .none;
+            }
+            const entry = share(snapshot.entries.items.items[snapshot.next]);
+            snapshot.next += 1;
+            break :snapshot entry;
+        };
+        if (value == .result_fail) {
+            defer self.release(value);
+            closeDirectory(cursor);
+            const message = try self.arena.dupe(u8, value.result_fail.detail.text.bytes);
+            return self.fail(.{ .adapter_error = .{ .kind = "fs-ls", .message = message, .span = span } });
+        }
+        if (value != .none) if (cursor.remaining) |*remaining| {
+            remaining.* -= 1;
+        };
+        return value;
+    }
+
     fn nextFileLine(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
         if (cursor.finished or cursor.remaining == 0) {
             self.closeFileLines(cursor);
@@ -7094,6 +7244,8 @@ const Machine = struct {
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source == .file_lines) self.closeFileLines(stream);
                             if (stream.source == .process_lines) self.closeProcessLines(stream);
+                            if (stream.source == .directory) closeDirectory(stream);
+                            if (stream.source == .directory_snapshot) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
                                 owned = false;
@@ -9001,6 +9153,10 @@ const Machine = struct {
                         self.store(&s[inst.a], try self.nextProcessLine(cursor));
                         continue;
                     }
+                    if (cursor.source == .directory or cursor.source == .directory_snapshot) {
+                        self.store(&s[inst.a], try self.nextDirectoryEntry(cursor, inst.span));
+                        continue;
+                    }
                     const producer_state = &cursor.source.producer;
                     const exhausted = cursor.remaining == 0;
                     if (cursor.finished or (exhausted and producer_state.pc == 0)) {
@@ -9398,7 +9554,12 @@ const Machine = struct {
                     };
                     const checked = inst.op == .record_get or inst.op == .field_get_result;
                     const value: Slot = for (record.names, record.values) |field, item| {
-                        if (std.mem.eql(u8, field.name, key)) break if (checked) try self.successValue(share(item)) else share(item);
+                        if (!std.mem.eql(u8, field.name, key)) continue;
+                        if (record.without_metadata and item == .none) {
+                            const message = try std.fmt.allocPrint(self.arena, "filesystem entry field `{s}` requires stat=true; this entry was created with stat=false", .{key});
+                            return self.fail(.{ .runtime_error = .{ .kind = "metadata-unavailable", .message = message, .span = inst.span } });
+                        }
+                        break if (checked) try self.successValue(share(item)) else share(item);
                     } else missing: {
                         if (!checked) return self.fail(.{ .missing_field = .{ .name = try self.arena.dupe(u8, key), .span = inst.span } });
                         const failure = try self.arena.create(ResultFailure);

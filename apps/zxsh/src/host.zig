@@ -61,6 +61,7 @@ pub const Call = enum(u32) {
     process_set_signal_action,
     regex_find_bytes,
     time_format,
+    fs_children,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -121,7 +122,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname, regex_matches };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname, regex_matches, directory_entries };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -336,6 +337,11 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "format", .arg = .str },
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
+    .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "stat", .arg = .bool, .optional = true },
+        .{ .name = "ordered", .arg = .bool, .optional = true },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -452,6 +458,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .str_list => table.list(arena, .str),
         .bytes_list => table.list(arena, .bytes),
         .regex_matches => table.list(arena, try shapeType(&regex_match_fields, table, arena)),
+        .directory_entries => table.stream(arena, try fs_root_contract.record(fs_root_contract.MetadataField, table, arena)),
     };
 }
 
@@ -466,5 +473,6 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .str_list => view.desc(ty) == .list and view.desc(ty).list == .str,
         .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
         .regex_matches => view.desc(ty) == .list and matchesShape(&regex_match_fields, view, view.desc(ty).list),
+        .directory_entries => view.desc(ty) == .stream and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, view.desc(ty).stream),
     };
 }
