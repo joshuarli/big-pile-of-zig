@@ -986,17 +986,24 @@ A proc exported from the entry module requires parameter annotations.
 - Everything outside the subset above is unsupported.
 - `run` passes the resolved executable path as the child's first argument.
   Its error report retains the command as written.
-- `run` inherits the script's stdin, stdout and stderr and keeps the child
-  in the script's own process group, so a terminal interrupt reaches both.
-  As in XSH, a `run --timeout=` or `run.bytes` child leads its own process
-  group, which takes the terminal's foreground while it runs when the script
-  holds it; the capture limit and the deadline kill that group with
-  `SIGKILL`, and capture ends when the child exits. A `run.stream` child
-  also leads its own group; a stream whose consumer stops early, fails, or
-  is dropped unfinished has that group killed with `SIGKILL` and the child
-  reaped. Its options, `run.stream --bytes`, a `run.stream` in parentheses,
-  as a `for` iterable or followed by `|>` are unsupported. Other `run` forms and
-  options, redirections and pipelines are unsupported.
+- `run` inherits the script's stdin, stdout and stderr. As in XSH, every
+  `run` child leads its own process group, which takes the terminal's
+  foreground while it runs when the script holds it; the capture limit and
+  the deadline kill that group with `SIGKILL`, and capture ends when the
+  child exits. A `run.stream` child also leads its own group; a stream whose
+  consumer stops early, fails, or is dropped unfinished has that group killed
+  with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
+  `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
+  unsupported. Other `run` forms and options, redirections and pipelines
+  are unsupported.
+- As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded,
+  not fatal; an inherited ignored disposition stays ignored. While `run` or
+  `run.bytes` waits, the signal is forwarded to the child's process group,
+  which gets `SIGKILL` 150 ms later, or at once on a second signal; once the
+  child is reaped, the command fails with `canceled` and cleanup runs. With
+  no child running, the script stops at its next instruction with status 3
+  and no diagnostic after running its cleanup. Signal hooks (`on SIGINT`)
+  are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
 - Rust XSH refuses a generic call argument whose traced literal shape fans
   out past a work budget sized from its own compact IR (for example, 17
