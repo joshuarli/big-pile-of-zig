@@ -5606,7 +5606,9 @@ const Lowerer = struct {
                 _ = try self.ifValueIn(tail, .{ .outer = chain, .span = b.span });
                 return;
             }
-            if (self.facts.result_match_value_forms.get(tail)) |expression| {
+            if (self.facts.value_env_scopes.contains(tail)) {
+                value = try self.envScopeValue(tail);
+            } else if (self.facts.result_match_value_forms.get(tail)) |expression| {
                 value = try self.expr(expression);
             } else if (tail.kind != .expr) try self.stmt(tail) else value = try self.expr(tail.kind.expr);
         }
