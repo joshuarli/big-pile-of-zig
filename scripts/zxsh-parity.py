@@ -263,6 +263,16 @@ USE = re.compile(rb'(?:^[ \t]*|\br"""[ \t]*)(?:export[ \t]+)?use[ \t]+([A-Za-z_]
 # A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
 PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
 XSH_OPERAND = re.compile(rb'(?<![A-Za-z0-9_./-])"?xsh"?[ \t]+"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?')
+XSHT_INVOCATION = re.compile(
+    rb'(?<![A-Za-z0-9_./-])"?xsht"?[ \t]+(check|lint|fmt|test|trace|ast|highlight|desugar|profile)[ \t]+([^\n;|]*)'
+)
+XSHT_ARGUMENT = re.compile(rb'"[^"\n]*"|[^ \t"}]+')
+XSHT_SCRIPT = re.compile(rb'(?:\./)?[A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh')
+XSHT_OPTION_VALUES = frozenset({
+    b'--compare-with', b'--candidate-root', b'--only', b'--timeout', b'--events-jsonl',
+    b'--trace-limit', b'--trace-format', b'--trace-file', b'--trace-top-syscalls',
+    b'--json', b'--folded', b'--threshold',
+})
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir\}/')
 
@@ -413,8 +423,23 @@ class TargetTree:
                     staged[path] = self.staged(path)
                     if path.endswith('.xsh'):
                         staged.update(self.closure(path))
-        for match in XSH_OPERAND.finditer(source):
-            script = match.group(1).decode('utf-8', 'replace')
+        operands = [match.group(1) for match in XSH_OPERAND.finditer(source)]
+        for invocation in XSHT_INVOCATION.finditer(source):
+            command, arguments = invocation.groups()
+            args = iter(XSHT_ARGUMENT.findall(arguments))
+            for arg in args:
+                if arg in XSHT_OPTION_VALUES:
+                    next(args, None)
+                    continue
+                if arg.startswith(b'-'):
+                    continue
+                literal = arg.strip(b'"')
+                if XSHT_SCRIPT.fullmatch(literal):
+                    operands.append(literal)
+                if command in (b'trace', b'profile'):
+                    break
+        for operand in operands:
+            script = posixpath.normpath(operand.decode('utf-8', 'replace'))
             if script in self.paths and script != source_path and script not in staged:
                 staged[script] = self.staged(script)
                 staged.update(self.closure(script))
@@ -1564,6 +1589,22 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     return len(cases) + 5 + len(preparation_cases), failures
 
 
+def fixture_controls(target: str) -> tuple[int, int]:
+    tree = TargetTree.at(target)
+    cases = [
+        ('tests/xsh/parser-diagnostics.xsh', 'tests/fixtures/sema/named-argument-pun-missing.xsh'),
+        ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/run-trace-argv.xsh'),
+        ('tests/xsh/tooling-commands.xsh', 'tests/fixtures/runtime/cli-trace.xsh'),
+    ]
+    failures = 0
+    for source, fixture in cases:
+        staged = tree.native_files(source)
+        ok = fixture in staged and staged[fixture] == tree.read(fixture)
+        print(f'{"ok  " if ok else "FAIL"} control stage-{Path(fixture).name}')
+        failures += not ok
+    return len(cases), failures
+
+
 def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> int:
     """Each control must produce its expected verdict; any other outcome
     means the runner can no longer tell a wrong candidate from a right one."""
@@ -1654,11 +1695,14 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> 
     failures += selection_failures
     provenances, provenance_failures = provenance_controls(run_dir / 'provenance-controls', target)
     failures += provenance_failures
-    receipt.write({'controls': len(table) + ratchets + captures + selections + provenances, 'failed': failures})
+    fixtures, fixture_failures = fixture_controls(target)
+    failures += fixture_failures
+    count = len(table) + ratchets + captures + selections + provenances + fixtures
+    receipt.write({'controls': count, 'failed': failures})
     if failures:
         print(f'zxsh-parity: {failures} control(s) did not produce their expected verdict', file=sys.stderr)
         return 1
-    print(f'zxsh-parity: all {len(table) + ratchets + captures + selections + provenances} controls produced their expected verdicts')
+    print(f'zxsh-parity: all {count} controls produced their expected verdicts')
     return 0
 
 
