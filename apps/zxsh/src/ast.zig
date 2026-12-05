@@ -321,6 +321,7 @@ pub const Expr = struct {
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         if_let_expr: *Stmt,
+        scope: *Stmt,
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr },
         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
         scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm, pattern_condition: bool = false, pattern_test: bool = false },
@@ -404,6 +405,7 @@ pub const Expr = struct {
             payload: union(enum) { ok: ?Span, err: ?Span, err_facet: Span },
             pattern: Span,
             literal: ?*Expr = null,
+            nested_ok: ?bool = null,
         },
     };
 };
@@ -624,6 +626,14 @@ pub const While = struct {
     }
 };
 
+pub const ContextScope = enum { env, cwd, tempdir };
+
+pub const ResourceBinding = struct {
+    name: []const u8,
+    name_span: Span,
+    value: *Expr,
+};
+
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
@@ -658,8 +668,8 @@ pub const Stmt = struct {
         },
         @"while": While,
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: bool = false },
-        @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
-        env_scope: struct { overlay: *Expr, body: *Block, propagated: bool },
+        @"with": struct { bindings: []const ResourceBinding, body: *Block },
+        env_scope: struct { overlay: ?*Expr, body: *Block, propagated: bool, kind: ContextScope = .env, name: []const u8 = "" },
         @"return": ?*Expr,
         @"fail": *Expr,
         yield: struct { value: *Expr, splice: bool },
