@@ -17,7 +17,7 @@ If the CLI's stdout pipe closes, script output is discarded and execution
 continues, including deferred actions. Other output errors remain errors;
 embedded writers retain their own error behavior.
 
-`zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
+`zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [FILE...]` runs the
 native tests the files declare, each in a fresh evaluator after its file's
 top level. `--events-jsonl` creates a new file and writes each event as it
 occurs. An existing path is refused before the tests start. The default test
@@ -37,12 +37,16 @@ also observes a launcher that replaces itself with the same zxsh through
 meaning.
 
 `--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht check FILE...` checks files without running them. Discovery
-through `xsht-config.ini` and xsht's other options are not implemented.
+without explicit files walks `tests/` when the starting directory has no
+project config. Configured discovery and ignore rules remain unsupported.
+`zxsht lint FILE...` reports source and checker errors. Lint rules remain
+unsupported.
 
 `Regex.captures` returns the full match followed by its capture groups, with
 empty strings for unmatched groups and an empty list for no match. Capture
-patterns use `libs/regex`. Some Unicode scalar patterns, such as `^.$`, are
-available only to `Regex.matches`; inline flags remain unsupported.
+patterns use `libs/regex`. Some Unicode scalar patterns, such as
+`[\x{300}-\x{36f}]` and `^.$`, are available only to `Regex.matches`.
+Inline flags remain unsupported.
 
 | Exit status | Meaning |
 | --- | --- |
@@ -859,6 +863,8 @@ integers toward the exclusive end without pulling the source.
 `shuffle(seed: Int)` returns a deterministic permutation.
 The `text.lines()` and `bytes.lines()` methods split Str and Bytes values
 into lines without their line endings. `bytes.concat(chunks)` joins a list of byte strings in order.
+`bytes.squeeze(data, byte)` returns the bytes with consecutive copies of the
+selected byte collapsed. Values outside 0 through 255 return a `bytes-squeeze` error.
 `Bytes.slice(offset, length:)` takes a byte range and reports invalid offsets
 and negative lengths; `Bytes.base64()` encodes with standard padding.
 `bytes.chunks(size)` splits Bytes into pieces of up to the

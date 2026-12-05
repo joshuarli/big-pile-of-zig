@@ -27,7 +27,10 @@ const ir = @import("ir.zig");
 const loader = @import("loader.zig");
 const cli = @import("cli.zig");
 const cli_schema = @import("cli_schema.zig");
-const Source = @import("source.zig").Source;
+const source_mod = @import("source.zig");
+const Source = source_mod.Source;
+const invalidUtf8Offset = source_mod.invalidUtf8Offset;
+const lossyUtf8 = source_mod.lossyUtf8;
 
 // Rust XSH caps its Vec at a signed pointer offset divided by the 56-byte Value size.
 const max_shape_items = std.math.maxInt(isize) / 56;
@@ -765,9 +768,11 @@ test "contextual module read failures retain path and cause through worker trans
 
 test "discarded sqlite failures retain bounded runtime storage" {
     const testing = std.testing;
+    var heap = @import("test_heap.zig").init();
+    defer _ = heap.deinit();
     var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
     defer runtime.deinit();
-    var counted: Counting = .{ .child = testing.allocator };
+    var counted: Counting = .{ .child = heap.allocator() };
     var machine: Machine = .{ .arena = runtime.allocator(), .heap = counted.allocator(), .p = undefined, .host = undefined };
     var capacity: usize = 0;
     var live_bytes: u64 = 0;
@@ -802,10 +807,12 @@ test "sqlite failure allocation cleans up on error" {
 
 test "discarded module failures retain bounded runtime storage" {
     const testing = std.testing;
+    var heap = @import("test_heap.zig").init();
+    defer _ = heap.deinit();
     var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
     defer runtime.deinit();
     const arena = runtime.allocator();
-    var counted: Counting = .{ .child = testing.allocator };
+    var counted: Counting = .{ .child = heap.allocator() };
     const source = try Source.init(arena, "test.xsh", "load?\n");
     var output: std.Io.Writer.Allocating = .init(arena);
     const env: std.process.Environ.Map = .init(arena);
@@ -4204,6 +4211,19 @@ const Machine = struct {
                 }
             },
             .unix_redirect_fd => return self.redirectDescriptor(scratch, args, span),
+            .bytes_squeeze => {
+                const target = std.math.cast(u8, args.int(1)) orelse return self.failureValue("byte must be between 0 and 255", "bytes-squeeze", span);
+                const data = args.get(0).?.bytes.bytes;
+                var output = try std.ArrayList(u8).initCapacity(self.heap, data.len);
+                defer output.deinit(self.heap);
+                var previous: ?u8 = null;
+                for (data) |byte| {
+                    if (byte != target or previous != target) output.appendAssumeCapacity(byte);
+                    previous = byte;
+                }
+                const value = try self.ownStr(try output.toOwnedSlice(self.heap));
+                return self.successValue(.{ .bytes = value.str });
+            },
             .bytes_read_at => {
                 const kind = "bytes-read-at";
                 const offset = args.int(1);
@@ -5268,9 +5288,16 @@ const Machine = struct {
         const arena = child.arena_state.allocator();
         child.path = try arena.dupe(u8, absolute);
         const source_text = try arena.dupe(u8, text);
-        const loaded = loader.load(arena, self.host.io, cwd, child.path, source_text, self.activeEnv().get("XSH_MODULE_PATH")) catch |err| switch (err) {
+        const load_result = loader.load(arena, self.host.io, cwd, child.path, source_text, self.activeEnv().get("XSH_MODULE_PATH")) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
+        };
+        const loaded = switch (load_result) {
+            .loaded => |loaded| loaded,
+            .project_error => |message| {
+                const owned = try self.ownStr(try self.heap.dupe(u8, message));
+                return .{ .failure = .{ .kind = .module_load, .detail = .{ .text = owned.str }, .refs = 1 } };
+            },
         };
         const fingerprint = loader.fingerprint(loaded);
         for (self.children.items) |existing| {
@@ -6041,17 +6068,6 @@ const Machine = struct {
         }
         const value = try self.ownStr(try input.toOwnedSlice(self.heap));
         return self.successValue(.{ .bytes = value.str });
-    }
-
-    fn invalidUtf8Offset(data: []const u8) usize {
-        var index: usize = 0;
-        while (index < data.len) {
-            const length = std.unicode.utf8ByteSequenceLength(data[index]) catch return index;
-            if (length > data.len - index) return index;
-            _ = std.unicode.utf8Decode(data[index..][0..length]) catch return index;
-            index += length;
-        }
-        unreachable;
     }
 
     fn capturedWrite(self: *Machine, message: []const u8, span: u32) (Error || error{Failed}) {
@@ -11248,31 +11264,6 @@ fn pathBasename(path: []const u8) []const u8 {
     var start = end;
     while (start > 0 and path[start - 1] != '/') start -= 1;
     return path[start..end];
-}
-
-fn lossyUtf8(allocator: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}![]u8 {
-    var output: std.ArrayList(u8) = .empty;
-    errdefer output.deinit(allocator);
-    var i: usize = 0;
-    while (i < bytes.len) {
-        const length = std.unicode.utf8ByteSequenceLength(bytes[i]) catch 1;
-        const available = @min(length, bytes.len - i);
-        if ((bytes[i] < 0x80 or (bytes[i] >= 0xc2 and bytes[i] <= 0xf4)) and
-            available == length and (std.unicode.utf8Decode(bytes[i..][0..length]) catch null) != null) {
-            try output.appendSlice(allocator, bytes[i..][0..length]);
-            i += length;
-            continue;
-        }
-        var consumed: usize = 1;
-        while (bytes[i] >= 0xc2 and bytes[i] <= 0xf4 and consumed < available) : (consumed += 1) {
-            const next = bytes[i + consumed];
-            if (next < 0x80 or next > 0xbf) break;
-            if (consumed == 1 and ((bytes[i] == 0xe0 and next < 0xa0) or (bytes[i] == 0xed and next >= 0xa0) or (bytes[i] == 0xf0 and next < 0x90) or (bytes[i] == 0xf4 and next >= 0x90))) break;
-        }
-        try output.appendSlice(allocator, "\xef\xbf\xbd");
-        i += consumed;
-    }
-    return output.toOwnedSlice(allocator);
 }
 
 fn pathName(path: []const u8) []const u8 {
