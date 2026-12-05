@@ -1672,13 +1672,13 @@ const Lowerer = struct {
         const key_type = view.desc(projection_type).record[key_index].ty;
         const raw_key = try self.temp(key_type);
         const value = try self.temp(view.desc(self.typeOf(expression)).map.value);
-        try self.emit(.{ .op = .field_get, .a = raw_key, .b = projection, .c = key_index });
+        try self.emit(.{ .op = .field_get, .a = raw_key, .b = projection, .c = key_index, .span = where });
         const key = if (key_type == .str) raw_key else blk: {
             const text = try self.temp(.str);
             try self.emit(.{ .op = .reduce_key, .a = text, .b = raw_key, .span = where });
             break :blk text;
         };
-        try self.emit(.{ .op = .field_get, .a = value, .b = projection, .c = view.field(projection_type, "value").? });
+        try self.emit(.{ .op = .field_get, .a = value, .b = projection, .c = view.field(projection_type, "value").?, .span = where });
         var insertion: ir.Inst = .{ .op = .map_reduce, .a = result, .b = key, .c = value, .span = where };
         switch (reduce.options) {
             .fixed => |fixed| {
@@ -1915,7 +1915,7 @@ const Lowerer = struct {
             .spread_field => |field| blk: {
                 const record = self.slots.items[given[field.argument]];
                 const result = try self.temp(self.facts.table.desc(record).record[field.field].ty);
-                try self.emit(.{ .op = .field_get, .a = result, .b = given[field.argument], .c = field.field });
+                try self.emit(.{ .op = .field_get, .a = result, .b = given[field.argument], .c = field.field, .span = try self.span(positional[field.argument].span) });
                 break :blk result;
             },
             .rest => |rest| blk: {
@@ -2428,7 +2428,7 @@ const Lowerer = struct {
             switch (step.expr.kind) {
                 .field => |field| {
                     const position = self.facts.table.view().field(self.slots.items[current], field.name).?;
-                    try self.emit(.{ .op = .field_get, .a = child, .b = current, .c = position });
+                    try self.emit(.{ .op = .field_get, .a = child, .b = current, .c = position, .span = try self.spanAssignment(statement.span) });
                 },
                 .index => try self.emit(.{ .op = if (self.facts.table.desc(self.slots.items[current]) == .map) .map_index else .list_place_get, .a = child, .b = current, .c = step.selector, .span = try self.spanAssignment(statement.span) }),
                 else => unreachable,
@@ -2466,7 +2466,7 @@ const Lowerer = struct {
             switch (step.expr.kind) {
                 .field => |field| {
                     const position = self.facts.table.view().field(parent_type, field.name).?;
-                    try self.emit(.{ .op = .field_set, .a = result, .b = try self.list(&.{ step.parent, value }), .c = position });
+                    try self.emit(.{ .op = .field_set, .a = result, .b = try self.list(&.{ step.parent, value }), .c = position, .span = try self.spanAssignment(statement.span) });
                 },
                 .index => try self.emit(.{ .op = if (self.facts.table.desc(parent_type) == .map) .map_set else .list_set, .a = result, .b = try self.list(&.{ step.parent, step.selector, value }), .span = try self.spanAssignment(statement.span) }),
                 else => unreachable,
@@ -3296,7 +3296,7 @@ const Lowerer = struct {
         for (fields) |*field| {
             const fact = self.facts.binding_fields.get(field).?;
             const value = try self.temp(irType(fact.ty));
-            try self.emit(.{ .op = .field_get, .a = value, .b = source, .c = fact.index });
+            try self.emit(.{ .op = .field_get, .a = value, .b = source, .c = fact.index, .span = try self.span(field.span) });
             switch (field.target) {
                 .name => if (fact.ref) |ref| try selected.append(self.arena, .{ .ref = ref, .slot = value }),
                 .record => |nested| try self.bindingFields(nested, value, selected),
@@ -3804,7 +3804,7 @@ const Lowerer = struct {
                 }
                 if (self.facts.record_indexes.get(e.id)) |field| {
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = field });
+                    try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = field, .span = try self.span(e.span) });
                     return dst;
                 }
                 const index = try self.expr(x.index);
@@ -3858,7 +3858,7 @@ const Lowerer = struct {
                             for (fields, 0..) |field, index| {
                                 const field_index = self.facts.table.view().field(ty, field.name).?;
                                 const saved = try self.temp(field.ty);
-                                try self.emit(.{ .op = .field_get, .a = saved, .b = value, .c = @intCast(index) });
+                                try self.emit(.{ .op = .field_get, .a = saved, .b = value, .c = @intCast(index), .span = try self.span(e.span) });
                                 operands[field_index] = saved;
                             }
                         },
@@ -3875,7 +3875,7 @@ const Lowerer = struct {
                 for (entries[1..]) |entry| {
                     const field = entry.field;
                     const replacement = try self.expr(field.value);
-                    result = try self.recordUpdate(result, field.name, field.path_tail, replacement);
+                    result = try self.recordUpdate(result, field.name, field.path_tail, replacement, try self.span(field.span));
                 }
                 return result;
             },
@@ -4027,7 +4027,7 @@ const Lowerer = struct {
                 };
                 const field_type = self.facts.table.view().desc(self.slots.items[target]).record[index].ty;
                 const dst = try self.temp(field_type);
-                try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index });
+                try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index, .span = try self.span(e.span) });
                 if (field_type != self.typeOf(e)) {
                     const narrowed = try self.temp(self.typeOf(e));
                     if (self.facts.table.view().assignable(field_type, self.typeOf(e))) {
@@ -4113,7 +4113,7 @@ const Lowerer = struct {
                         const record_type = self.slots.items[record];
                         const index = view.field(record_type, m.name).?;
                         const callable = try self.temp(view.desc(record_type).record[index].ty);
-                        try self.emit(.{ .op = .field_get, .a = callable, .b = record, .c = index });
+                        try self.emit(.{ .op = .field_get, .a = callable, .b = record, .c = index, .span = try self.span(e.span) });
                         break :field callable;
                     } else try self.expr(m.receiver);
                     const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
@@ -4440,12 +4440,7 @@ const Lowerer = struct {
                     const ty = if (guard != null) self.facts.table.view().present(self.typeOf(e)) else self.typeOf(e);
                     const dst = try self.temp(ty);
                     switch (get.access) {
-                        .field => |field| {
-                            const field_type = self.facts.table.desc(self.slots.items[source]).record[field].ty;
-                            const item = try self.temp(field_type);
-                            try self.emit(.{ .op = .field_get, .a = item, .b = source, .c = field });
-                            try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
-                        },
+                        .field => |field| try self.emit(.{ .op = .field_get_result, .a = dst, .b = source, .c = field }),
                         .key => |key| {
                             const saved = try self.temp(self.slots.items[source]);
                             try self.copyInto(saved, source);
@@ -5176,7 +5171,7 @@ const Lowerer = struct {
         const record = self.slots.items[guard.present];
         const index = view.field(record, name).?;
         const selected = try self.temp(view.desc(record).record[index].ty);
-        try self.emit(.{ .op = .field_get, .a = selected, .b = guard.present, .c = index });
+        try self.emit(.{ .op = .field_get, .a = selected, .b = guard.present, .c = index, .span = try self.span(at) });
         return self.finishGuardedSelection(guard, selected);
     }
 
@@ -5242,17 +5237,17 @@ const Lowerer = struct {
         return result;
     }
 
-    fn recordUpdate(self: *Lowerer, record: u32, name: []const u8, path_tail: []const []const u8, replacement: u32) Error!u32 {
+    fn recordUpdate(self: *Lowerer, record: u32, name: []const u8, path_tail: []const []const u8, replacement: u32, where: u32) Error!u32 {
         const ty = self.slots.items[record];
         const view = self.facts.table.view();
         const position = view.field(ty, name).?;
         const value = if (path_tail.len == 0) replacement else blk: {
             const inner = try self.temp(view.desc(ty).record[position].ty);
-            try self.emit(.{ .op = .field_get, .a = inner, .b = record, .c = position });
-            break :blk try self.recordUpdate(inner, path_tail[0], path_tail[1..], replacement);
+            try self.emit(.{ .op = .field_get, .a = inner, .b = record, .c = position, .span = where });
+            break :blk try self.recordUpdate(inner, path_tail[0], path_tail[1..], replacement, where);
         };
         const result = try self.temp(ty);
-        try self.emit(.{ .op = .field_set, .a = result, .b = try self.list(&.{ record, value }), .c = position });
+        try self.emit(.{ .op = .field_set, .a = result, .b = try self.list(&.{ record, value }), .c = position, .span = where });
         return result;
     }
 
@@ -5523,7 +5518,7 @@ const Lowerer = struct {
                 const boxed = try self.temp(record);
                 try self.emit(.{ .op = .unwrap, .a = boxed, .b = return_value, .span = try self.span(e.span) });
                 const unboxed = try self.temp(self.current_return);
-                try self.emit(.{ .op = .field_get, .a = unboxed, .b = boxed, .c = 0 });
+                try self.emit(.{ .op = .field_get, .a = unboxed, .b = boxed, .c = 0, .span = try self.span(e.span) });
                 break :blk unboxed;
             } else ir.none;
             try self.emit(.{ .op = .ret, .a = value });

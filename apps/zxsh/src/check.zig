@@ -14786,12 +14786,17 @@ const Checker = struct {
             .record => |value| value,
         };
         var normalizer: cli_schema.Reader = .{ .arena = self.arena };
-        const specs = normalizer.schema(try self.cliPairs(constant), operation.policy()) catch |failure| {
+        const descriptor = normalizer.schema(try self.cliPairs(constant), operation.policy()) catch |failure| {
             try self.cliRejected(&normalizer, failure, argument);
             return null;
         };
-        const result = try self.cliRecordType(try self.cliOptionFields(specs));
-        return result;
+        const fields = try self.cliOptionFields(descriptor.specs);
+        for (descriptor.specs, fields) |spec, *field| {
+            if (try descriptor.mayResetWithoutDefault(self.arena, spec)) {
+                field.ty = if (spec.flag) .any else try self.facts.table.optional(self.arena, field.ty);
+            }
+        }
+        return self.cliRecordType(fields);
     }
 
     fn cliCommandsType(self: *Checker, argument: CliArgument, fallback: ?CliArgument) error{OutOfMemory}!?Type {
@@ -14833,7 +14838,7 @@ const Checker = struct {
         return self.facts.table.record(self.arena, sorted);
     }
 
-    fn cliOptionFields(self: *Checker, specs: []const cli_schema.Spec) error{OutOfMemory}![]const types.Field {
+    fn cliOptionFields(self: *Checker, specs: []const cli_schema.Spec) error{OutOfMemory}![]types.Field {
         const fields = try self.arena.alloc(types.Field, specs.len);
         for (specs, fields) |spec, *field| {
             const scalar: Type = if (spec.holdsEitherBoolOrScalar()) .any else switch (spec.scalar) {

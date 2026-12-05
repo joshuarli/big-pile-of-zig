@@ -302,6 +302,7 @@ pub const Op = enum(u16) {
     record_new,
     /// a = dst (field type), b = record, c = field position
     field_get,
+    field_get_result,
     record_get,
     record_read,
     field_set,
