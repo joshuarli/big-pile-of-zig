@@ -13,6 +13,10 @@ verification, evaluation, values and XSH diagnostics.
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
 `args: List[Str]`.
 
+Debug builds of `zxsh` and `zxsht` detect leaks and writes after free.
+Allocator reports omit the stack frames recorded at allocation and free
+by default. Set `ZXSH_ALLOC_STACK_TRACES=1` to restore those frames.
+
 If the CLI's stdout pipe closes, script output is discarded and execution
 continues, including deferred actions. Other output errors remain errors;
 embedded writers retain their own error behavior.
