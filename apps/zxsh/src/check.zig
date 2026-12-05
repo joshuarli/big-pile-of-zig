@@ -24090,7 +24090,11 @@ fn parallelValueCallback(body: *const ast.Block) bool {
     const stmts = body.stmts;
     if (stmts.len == 0) return false;
     const tail = stmts[stmts.len - 1];
-    if (tail.kind != .expr and !(isValueEnvScope(tail) and tail.kind.env_scope.kind == .env)) return false;
+    switch (tail.kind) {
+        .expr => {},
+        .env_scope => |scope| if (scope.kind != .env or !scope.propagated or !endsInValue(scope.body)) return false,
+        else => return false,
+    }
     for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
         .let, .assign, .env_assign, .expr, .command, .@"if", .@"return" => {},
         else => return false,
