@@ -299,9 +299,11 @@ and 8,192 items) and nothing is live at the end.
   contexts apply to children launched within the body and are restored on
   exit. Environment overrides accept strings, paths, path lists and scalar
   values. `tempdir name { ... }` owns a temporary directory and removes it
-  after the body defers run. As expressions, these scopes return a
-  `Result` with the body's tail as the success value. A propagated scope
-  can also supply the tail value of a function.
+  after the body defers run. In a value position, including a callable
+  tail, `with`, `cd`, `env`, and `tempdir` produce a `Result` whose
+  success value comes from the body. A trailing `?` unwraps that result.
+  An early `return` exits the enclosing callable and leaves the scope
+  with no inferred success type when the body always exits.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
   and `T?`. A `Unit` value can be bound, passed, returned, compared, held
   in a list, `Unit?` or `Ok`, and read as `Any`; a record field, map value,
