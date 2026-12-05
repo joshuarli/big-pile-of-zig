@@ -9994,7 +9994,7 @@ const Machine = struct {
         };
     }
 
-    fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+    fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!void {
         const items = self.operands(inst.b);
         if (inst.c == 1) return self.commandPlan(s, inst, items[0]);
         var argv: std.ArrayList([]const u8) = .empty;
@@ -10012,7 +10012,7 @@ const Machine = struct {
         }, "", null);
     }
 
-    fn launchHandle(self: *Machine, s: []Slot, inst: ir.Inst, options: process.SpawnOptions, input: []const u8, timeout: ?u64) (Error || error{Failed})!void {
+    fn launchHandle(self: *Machine, s: []Slot, inst: ir.Inst, options: process.SpawnOptions, input: []const u8, timeout: ?u64) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
         const handle = try self.heap.create(ProcessHandle);
@@ -10035,17 +10035,42 @@ const Machine = struct {
         handle.hook_owned = self.hook_frame != null;
         self.live_handles.append(&handle.node);
         if (clock) |active| active.finishWorkerLaunch(&handle.group);
-        if (handle.child.?.takeStdin()) |stdin| {
-            defer stdin.close(io);
-            stdin.writeStreamingAll(io, input) catch |err| switch (err) {
-                error.BrokenPipe => {},
-                else => {
-                    self.release(.{ .process_handle = handle });
-                    return self.propagate("process-spawn", "could not write standard input", inst.span);
-                },
-            };
-        }
+        errdefer self.release(.{ .process_handle = handle });
+        try self.writeSpawnInput(&handle.child.?, input, inst.span);
         self.store(&s[inst.a], try self.successValue(.{ .process_handle = handle }));
+    }
+
+    fn writeSpawnInput(self: *Machine, child: *process.Child, input: []const u8, span: u32) error{Failed, WithinExpired}!void {
+        const pipe = child.stdin orelse return;
+        if (input.len != 0) {
+            const flags = std.c.fcntl(pipe.handle, std.c.F.GETFL);
+            const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
+            if (flags < 0 or std.c.fcntl(pipe.handle, std.c.F.SETFL, flags | nonblocking) < 0)
+                return self.propagate("process-spawn", "could not write standard input", span);
+        }
+        var written: usize = 0;
+        while (written < input.len) {
+            if (self.shutdownRequested() or (self.hook_frame != null and shutdown.escalation.load(.acquire) != 0)) return;
+            try self.checkWithin();
+            try self.checkWorkerStop();
+            try self.checkTestDeadline();
+            const pending = input[written..];
+            const count = std.c.write(pipe.handle, pending.ptr, @min(pending.len, 64 * 1024));
+            switch (std.posix.errno(count)) {
+                .SUCCESS => written += @intCast(count),
+                .PIPE => break,
+                .INTR => continue,
+                .AGAIN => {
+                    var fds = [_]std.posix.pollfd{.{ .fd = pipe.handle, .events = std.posix.POLL.OUT, .revents = 0 }};
+                    switch (std.posix.errno(std.c.poll(&fds, fds.len, 10))) {
+                        .SUCCESS, .INTR => continue,
+                        else => return self.propagate("process-spawn", "could not write standard input", span),
+                    }
+                },
+                else => return self.propagate("process-spawn", "could not write standard input", span),
+            }
+        }
+        child.closeStdin(self.host.io);
     }
 
     /// Signals the handle's process group, waits `grace_ms` for the child to
@@ -10215,7 +10240,7 @@ const Machine = struct {
         }
     }
 
-    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32) (Error || error{Failed})!void {
+    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32) (Error || error{Failed, WithinExpired})!void {
         const values = s[plan].command.items.items;
         const target = commandWordBytes(values[0]);
         const words = values[1].list.items.items;
