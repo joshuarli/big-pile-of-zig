@@ -13,7 +13,7 @@ const Span = @import("source.zig").Span;
 const Tag = lexer.Tag;
 const Token = lexer.Token;
 
-pub const Error = error{ OutOfMemory, Reported };
+pub const Error = error{ OutOfMemory, Reported, RecoverFromToken };
 
 pub const max_depth = 128;
 
@@ -42,6 +42,10 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
         const statement_lex = p.lex;
         const stmt = p.parseStmt() catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
+            error.RecoverFromToken => {
+                p.recoverFromToken();
+                continue;
+            },
             error.Reported => {
                 if (!p.reportedKeywordLabelBinding()) {
                     p.tok = statement_tok;
@@ -53,7 +57,7 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
         };
         try stmts.append(arena, stmt);
         if (endsWithBlock(stmt)) continue;
-        p.expectTerminator(false) catch |err| switch (err) {
+        p.expectTerminator(stmt.span, false) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Reported => if (!p.resumeAfterTerminator()) p.recover(),
         };
@@ -130,7 +134,7 @@ const Parser = struct {
         return self.tok.tag == .ident and std.mem.eql(u8, self.text(self.tok.span), word);
     }
 
-    fn fail(self: *Parser, code: []const u8, message: []const u8, span: Span, label: []const u8) Error {
+    fn fail(self: *Parser, code: []const u8, message: []const u8, span: Span, label: []const u8) error{ OutOfMemory, Reported } {
         try self.diags.add(.{ .code = code, .message = message, .span = span, .label = label });
         return error.Reported;
     }
@@ -256,13 +260,57 @@ const Parser = struct {
         }
     }
 
-    fn expectTerminator(self: *Parser, in_block: bool) Error!void {
+    fn recoverFromToken(self: *Parser) void {
+        var braces: u32 = 0;
+        while (self.tok.tag != .eof) {
+            const tag = self.tok.tag;
+            self.advance();
+            if (braces == 0 and (tag == .newline or tag == .semicolon or tag == .rbrace)) return;
+            switch (tag) {
+                .lbrace => braces += 1,
+                .rbrace => braces -= 1,
+                else => {},
+            }
+        }
+    }
+
+    fn expectTerminator(self: *Parser, statement: Span, in_block: bool) error{ OutOfMemory, Reported }!void {
         switch (self.tok.tag) {
             .newline, .semicolon, .eof => return,
             .rbrace => if (in_block) return,
             else => {},
         }
+        if (self.foreignStatementContinuation(statement)) |diagnostic| {
+            try self.diags.add(diagnostic);
+            self.recoverFromToken();
+            return;
+        }
         return self.fail("parse.expected-terminator", "expected statement terminator", self.tok.span, "expected statement terminator");
+    }
+
+    fn foreignStatementContinuation(self: *Parser, statement: Span) ?diag.Diagnostic {
+        const last = self.source.text[statement.end - 1];
+        if (last == '}' and (self.isIdent("catch") or self.isIdent("except"))) {
+            return .{
+                .code = "parse.foreign-syntax",
+                .message = "XSH has no `catch`: `try { ... }` produces a Result",
+                .span = self.tok.span,
+                .label = "handle the Result with `??`, `match`, or `if let Err(error) = ...`",
+            };
+        }
+        if (last != '?' and self.tok.tag != .question) return null;
+        var probe = self.lex;
+        var token = self.tok;
+        while (true) : (token = probe.next()) switch (token.tag) {
+            .colon => return .{
+                .code = "parse.foreign-syntax",
+                .message = "XSH has no `? :` conditional operator",
+                .span = if (self.tok.tag == .question) self.tok.span else .{ .start = statement.end - 1, .end = statement.end },
+                .label = "write `if condition { a } else { b }`",
+            },
+            .newline, .semicolon, .lbrace, .rbrace, .eof => return null,
+            else => {},
+        };
     }
 
     fn expect(self: *Parser, tag: Tag, what: []const u8) Error!Token {
@@ -316,8 +364,9 @@ const Parser = struct {
         if (self.tok.tag == .pipe_gt) return self.unsupported(start, "the `|>` operator");
         if (self.tok.tag == .ident) {
             const word = self.text(start);
-            if (std.mem.eql(u8, word, "fn") and self.nextIsFunctionHead()) {
-                try self.diags.add(.{ .code = "parse.foreign-syntax", .message = "XSH declares functions with `proc` (or `pure`), not `fn`", .span = start, .label = "write `proc name(param: Type) { ... }`", .help = "replace with `proc` -> proc" });
+            if (eqlAny(word, &.{ "fn", "def", "func", "function" }) and self.nextIsFunctionHead()) {
+                const message = try self.diags.fmt("XSH declares functions with `proc` (or `pure`), not `{s}`", .{word});
+                try self.diags.add(.{ .code = "parse.foreign-syntax", .message = message, .span = start, .label = "write `proc name(param: Type) { ... }`", .help = "replace with `proc` -> proc" });
                 return error.Reported;
             }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
@@ -340,7 +389,6 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "while")) return self.parseWhile();
             if (std.mem.eql(u8, word, "loop")) return self.parseLoop();
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
-            if (std.mem.eql(u8, word, "with")) return self.parseWith();
             if (std.mem.eql(u8, word, "without") and self.isWithoutHead()) return self.parseWithout();
             if (std.mem.eql(u8, word, "defer") or std.mem.eql(u8, word, "errdefer")) {
                 const on_error = word[0] == 'e';
@@ -378,8 +426,9 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "guard")) return self.parseGuard();
             if (std.mem.eql(u8, word, "break")) return self.parseLoopTransfer(.@"break");
             if (std.mem.eql(u8, word, "continue")) return self.parseLoopTransfer(.@"continue");
-            if (std.mem.eql(u8, word, "print")) return self.parseCommand(.print);
-            if (std.mem.eql(u8, word, "eprint")) return self.parseCommand(.eprint);
+            if (eqlAny(word, &.{ "print", "eprint" }) and !self.outputHeadIsExpression()) {
+                return self.parseCommand(if (word[0] == 'e') .eprint else .print);
+            }
             if (std.mem.eql(u8, word, "run")) {
                 const source = self.source.text[0..self.lex.limit];
                 const form = if (start.end < source.len and source[start.end] == '.') runValueForm(source, start.end) else null;
@@ -392,13 +441,22 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
-            if (std.mem.eql(u8, word, "env") and self.nextIsParen()) return self.parseEnvScope();
+            if (std.mem.eql(u8, word, "env") and !self.nextIsDot()) {
+                if (self.nextIsParen()) return self.parseEnvScope(.env);
+                if (self.scopeCommandHasBlock()) return self.removedScopeCommand(.env);
+            }
+            if (std.mem.eql(u8, word, "cd")) {
+                if (self.nextIsParen()) return self.parseEnvScope(.cwd);
+                return self.removedScopeCommand(.cwd);
+            }
+            if (std.mem.eql(u8, word, "tempdir") and self.startsTempdirScope()) return self.parseEnvScope(.tempdir);
             if (eqlAny(word, &unsupported_heads) and !eqlAny(word, &.{ "try", "within" }) and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
             }
         }
         const value = try self.parseExpr();
+        if (value.kind == .scope and value.kind.scope.kind == .@"with") return value.kind.scope;
         if (value.kind == .pipeline and value.kind.pipeline.stage == .each and !value.eachUsesCallback()) {
             const pipeline = value.kind.pipeline;
             return self.newStmt(value.span, .{ .@"for" = .{
@@ -408,16 +466,7 @@ const Parser = struct {
                 .pipeline = true,
             } });
         }
-        const op: ?ast.AssignOp = switch (self.tok.tag) {
-            .eq => .set,
-            .plus_eq => .add,
-            .minus_eq => .sub,
-            .star_eq => .mul,
-            .slash_eq => .div,
-            .percent_eq => .rem,
-            else => null,
-        };
-        if (op) |assign_op| {
+        if (assignmentOp(self.tok.tag)) |assign_op| {
             var root = value;
             while (true) {
                 root = switch (root.kind) {
@@ -444,6 +493,28 @@ const Parser = struct {
         };
         if (value.kind == .name and (self.isIdent("when") or self.isIdent("unless"))) return self.unsupported(value.span, "a name called in command style");
         return self.parseStatementModifier(try self.newStmt(value.span, .{ .expr = value }));
+    }
+
+    fn assignmentOp(tag: Tag) ?ast.AssignOp {
+        return switch (tag) {
+            .eq => .set,
+            .plus_eq => .add,
+            .minus_eq => .sub,
+            .star_eq => .mul,
+            .slash_eq => .div,
+            .percent_eq => .rem,
+            else => null,
+        };
+    }
+
+    fn outputHeadIsExpression(self: *const Parser) bool {
+        var probe = self.lex;
+        const next = probe.next();
+        if (assignmentOp(next.tag) != null) return true;
+        return next.span.start == self.tok.span.end and switch (next.tag) {
+            .lparen, .dot, .lbracket, .question => true,
+            else => false,
+        };
     }
 
     const Snapshot = struct {
@@ -497,7 +568,7 @@ const Parser = struct {
         const saved = self.snapshot();
         return self.parseErrorDecl() catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.Reported => {
+            error.Reported, error.RecoverFromToken => {
                 self.restore(saved);
                 return self.unsupported(saved.tok.span, "`error` declarations");
             },
@@ -547,6 +618,13 @@ const Parser = struct {
         return probe.next().tag == .ident;
     }
 
+    fn startsTempdirScope(self: *Parser) bool {
+        var probe = self.lex;
+        if (probe.next().tag != .ident) return false;
+        const head = probe.next();
+        return head.tag == .lbrace or (head.tag == .ident and std.mem.eql(u8, self.text(head.span), "at"));
+    }
+
     fn nextIsFunctionHead(self: *Parser) bool {
         var probe = self.lex;
         if (probe.next().tag != .ident) return false;
@@ -585,6 +663,12 @@ const Parser = struct {
                 .value = value,
             } });
         }
+        if (self.hyphenatedName()) |span| {
+            return self.fail("parse.expected-ident", "expected binding name", span, "expected binding name");
+        }
+        if (self.tok.tag == .ident and isClauseKeyword(self.text(self.tok.span))) {
+            return self.reservedName("expected binding name");
+        }
         if (self.tok.tag != .ident or isKeyword(self.text(self.tok.span))) {
             return self.fail("parse.expected-ident", "expected binding name", self.tok.span, "expected binding name");
         }
@@ -607,6 +691,22 @@ const Parser = struct {
             .ty = ty,
             .value = value,
         } });
+    }
+
+    fn hyphenatedName(self: *const Parser) ?Span {
+        if (self.tok.tag != .ident) return null;
+        const source = self.source.text[0..self.lex.limit];
+        var end = self.tok.span.end;
+        if (end == source.len or source[end] != '-') return null;
+        while (end < source.len and (std.ascii.isAlphanumeric(source[end]) or source[end] == '_' or source[end] == '-')) : (end += 1) {}
+        return .{ .start = self.tok.span.start, .end = end };
+    }
+
+    fn reservedName(self: *Parser, expectation: []const u8) Error {
+        const word = self.text(self.tok.span);
+        const message = try self.diags.fmt("{s}, found reserved word `{s}`", .{ expectation, word });
+        const label = try self.diags.fmt("`{s}` is reserved and cannot be used as a name; rename it, for example `{s}_value`", .{ word, word });
+        return self.fail("parse.expected-ident", message, self.tok.span, label);
     }
 
     const BindingFields = struct { fields: []const ast.BindingField, close: Span };
@@ -709,6 +809,7 @@ const Parser = struct {
         self.advance();
         _ = try self.expect(.lparen, "`(`");
         var params: std.ArrayList(ast.Param) = .empty;
+        var reported_untyped = false;
         self.skipNewlines();
         while (self.tok.tag != .rparen) {
             const rest = self.tok.tag == .dotdot;
@@ -725,6 +826,17 @@ const Parser = struct {
                 self.advance();
                 break :blk try self.parseExpr();
             } else null;
+            if (ty == null and default == null) {
+                const message = "expected `:` or default value after parameter name";
+                if (self.tok.tag != .comma and self.tok.tag != .rparen) {
+                    return self.fail("parse.expected-param-type", message, self.tok.span, message);
+                }
+                if (!reported_untyped) {
+                    const label = try self.diags.fmt("parameters declare their types: write `{s}: Type`", .{self.text(name)});
+                    try self.diags.add(.{ .code = "parse.expected-param-type", .message = message, .span = name, .label = label });
+                    reported_untyped = true;
+                }
+            }
             try params.append(self.arena, .{ .name = self.text(name), .span = name, .ty = ty, .default = default, .rest = rest });
             self.skipNewlines();
             if (self.tok.tag != .comma) break;
@@ -745,6 +857,12 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag != .ident) {
             return self.fail("parse.expected-ident", "expected function name", self.tok.span, "expected function name");
+        }
+        if (isClauseKeyword(self.text(self.tok.span))) {
+            const message = if (std.mem.eql(u8, word, "proc")) "expected proc name"
+                else if (std.mem.eql(u8, word, "pure")) "expected pure function name"
+                else try self.diags.fmt("expected {s} name", .{word});
+            return self.reservedName(message);
         }
         const name_span = self.tok.span;
         if (std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, self.text(name_span), "main")) return self.unsupported(name_span, "this cli entry");
@@ -1848,6 +1966,17 @@ const Parser = struct {
         defer self.bracket_depth = saved_depth;
         const open = self.tok;
         if (open.tag != .lbrace) {
+            const diagnostics = self.diags.items.items;
+            if (diagnostics.len != 0) {
+                const last = diagnostics[diagnostics.len - 1];
+                if (last.span.start == open.span.start and
+                    eqlAny(last.code, &.{ "parse.unsupported-boolean-operator", "parse.unsupported-then" }))
+                {
+                    const message = "expected `{` to start block";
+                    try self.diags.add(.{ .code = "parse.expected-token", .message = message, .span = open.span, .label = message });
+                    return error.RecoverFromToken;
+                }
+            }
             const at: Span = .{ .start = open.span.start, .end = open.span.start + 1 };
             return self.fail("parse.expected-token", "expected `{` to start block", at, "expected `{` to start block");
         }
@@ -1885,6 +2014,10 @@ const Parser = struct {
             const statement_lex = self.lex;
             const stmt = self.parseStmt() catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
+                error.RecoverFromToken => {
+                    self.recoverFromToken();
+                    continue;
+                },
                 error.Reported => {
                     self.tok = statement_tok;
                     self.lex = statement_lex;
@@ -1897,7 +2030,7 @@ const Parser = struct {
                 if (self.tok.tag == .question) return self.unsupported(self.tok.span, "`?` after this block");
                 continue;
             }
-            self.expectTerminator(true) catch |err| switch (err) {
+            self.expectTerminator(stmt.span, true) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Reported => if (!self.resumeAfterTerminator()) self.recoverInBlock(),
             };
@@ -2214,11 +2347,137 @@ const Parser = struct {
         };
     }
 
-    fn parseEnvScope(self: *Parser) Error!*ast.Stmt {
+    fn scopeCommandEnd(token: Token) bool {
+        return switch (token.tag) {
+            .lbrace, .rbrace, .newline, .semicolon, .eof => true,
+            else => false,
+        };
+    }
+
+    fn scopeCommandWord(lex: *lexer.Lexer, token: *Token) Span {
+        const start = token.span.start;
+        var end = token.span.end;
+        var depth: usize = 0;
+        var dollar = false;
+        while (true) {
+            switch (token.tag) {
+                .lparen, .lbracket => depth += 1,
+                .lbrace => if (dollar or depth != 0) { depth += 1; },
+                .rparen, .rbracket, .rbrace => if (depth != 0) { depth -= 1; },
+                else => {},
+            }
+            dollar = token.tag == .dollar;
+            end = token.span.end;
+            token.* = lex.next();
+            if (token.tag == .eof or token.tag == .newline or token.tag == .semicolon) break;
+            if (depth == 0 and (token.span.start != end or (scopeCommandEnd(token.*) and !dollar))) break;
+        }
+        return .{ .start = start, .end = end };
+    }
+
+    fn scopeCommandHasBlock(self: *Parser) bool {
+        var lex = self.lex;
+        var token = lex.next();
+        while (!scopeCommandEnd(token)) _ = scopeCommandWord(&lex, &token);
+        return token.tag == .lbrace;
+    }
+
+    fn scopeCommandOperand(self: *Parser, raw: []const u8, cwd: bool) error{OutOfMemory}!?[]const u8 {
+        if (raw.len == 0) return "\"\"";
+        if (std.mem.startsWith(u8, raw, "p\"") or std.mem.startsWith(u8, raw, "fp\"") or std.mem.startsWith(u8, raw, "f\"")) return raw;
+        if (raw[0] == '(' and raw[raw.len - 1] == ')') return if (cwd) raw else raw[1 .. raw.len - 1];
+        if (std.mem.startsWith(u8, raw, "${") and raw[raw.len - 1] == '}') return raw[2 .. raw.len - 1];
+        if (raw[0] == '$' and isIdentText(raw[1..])) return if (cwd) raw else raw[1..];
+        if (std.mem.indexOfAny(u8, raw, "$@~*?[]\\") != null) return null;
+        const literal = if (raw[0] == '"' and raw[raw.len - 1] == '"') raw else try self.diags.fmt("\"{s}\"", .{raw});
+        return if (cwd) try self.diags.fmt("p{s}", .{literal}) else literal;
+    }
+
+    fn removedScopeCommand(self: *Parser, kind: ast.ContextScope) Error {
+        const cwd = kind == .cwd;
+        const start = self.tok.span;
+        var lex = self.lex;
+        var token = lex.next();
+        var head = start;
+        var note: ?[]const u8 = null;
+        var replacement: ?[]const u8 = null;
+        if (cwd) {
+            if (!scopeCommandEnd(token)) {
+                const first = scopeCommandWord(&lex, &token);
+                head = start.join(first);
+                if (scopeCommandEnd(token)) {
+                    replacement = try self.scopeCommandOperand(self.text(first), true);
+                } else {
+                    note = "`cd` takes one path";
+                    while (!scopeCommandEnd(token)) head = start.join(scopeCommandWord(&lex, &token));
+                }
+            }
+        } else {
+            var fields: std.ArrayList(u8) = .empty;
+            var rewritable = true;
+            while (!scopeCommandEnd(token)) {
+                const span = scopeCommandWord(&lex, &token);
+                const word = self.text(span);
+                const equal = std.mem.indexOfScalar(u8, word, '=') orelse {
+                    note = "only NAME=value assignments may stand before the block";
+                    break;
+                };
+                const name = word[0..equal];
+                if (!isIdentText(name)) {
+                    note = "only NAME=value assignments may stand before the block";
+                    break;
+                }
+                head = start.join(span);
+                if (try self.scopeCommandOperand(word[equal + 1 ..], false)) |value| {
+                    if (fields.items.len != 0) try fields.appendSlice(self.arena, ", ");
+                    try fields.appendSlice(self.arena, try self.diags.fmt("{s}: {s}", .{ name, value }));
+                } else rewritable = false;
+            }
+            if (rewritable and fields.items.len != 0 and note == null) replacement = try self.diags.fmt("{{{s}}}", .{fields.items});
+        }
+        const name = if (cwd) "cd" else "env";
+        const operand = if (cwd) "path" else "overlay";
+        const syntax = if (cwd) "cd (PATH) { ... }" else "env (OVERLAY) { ... }";
+        const written = if (replacement) |value| try self.diags.fmt("{s} ({s}) {{ ... }}", .{ name, value }) else syntax;
+        if (token.tag != .lbrace and note == null) note = try self.diags.fmt(
+            "a script never changes its own working directory or environment; `{s}` scopes only its block",
+            .{name},
+        );
+        const labels = try self.arena.alloc(diag.Secondary, 1);
+        labels[0] = .{ .span = start, .label = try self.diags.fmt("this `{s}`", .{name}) };
+        try self.diags.add(.{
+            .code = "parse.scope-command",
+            .message = try self.diags.fmt("`{s}` takes its {s} in parentheses: write `{s}`", .{ name, operand, written }),
+            .span = head,
+            .label = try self.diags.fmt("write `{s}`", .{syntax}),
+            .secondary = labels,
+            .note = note,
+            .help = if (replacement) |value| try self.diags.fmt("{s} -> ({s})", .{
+                if (cwd) "write the path as an expression" else "write the overlay as a record", value,
+            }) else null,
+        });
+        return error.Reported;
+    }
+
+    fn parseEnvScope(self: *Parser, kind: ast.ContextScope) Error!*ast.Stmt {
+        const scope = try self.parseEnvScopeBody(kind);
+        switch (self.tok.tag) {
+            .newline, .semicolon, .rbrace, .eof => {},
+            else => return self.unsupported(self.tok.span, switch (kind) {
+                .env => "an `env` scope used as a value",
+                .cwd => "a `cd` scope used as a value",
+                .tempdir => "a `tempdir` scope used as a value",
+            }),
+        }
+        return scope;
+    }
+
+    fn parseEnvScopeBody(self: *Parser, kind: ast.ContextScope) Error!*ast.Stmt {
+        if (kind == .tempdir) return self.parseTempdirScopeBody();
         const start = self.tok.span;
         self.advance();
         const overlay = try self.parseExpr();
-        if (overlay.kind != .paren or self.tok.tag != .lbrace) return self.unsupported(start, "this `env` form");
+        if (overlay.kind != .paren or self.tok.tag != .lbrace) return self.unsupported(start, if (kind == .env) "this `env` form" else "this `cd` form");
         const body = try self.parseBlock();
         var end = body.span;
         const propagated = self.tok.tag == .question;
@@ -2226,29 +2485,53 @@ const Parser = struct {
             end = self.tok.span;
             self.advance();
         }
-        switch (self.tok.tag) {
-            .newline, .semicolon, .rbrace, .eof => {},
-            else => return self.unsupported(self.tok.span, "an `env` scope used as a value"),
+        return self.newStmt(start.join(end), .{ .env_scope = .{ .overlay = overlay, .body = body, .propagated = propagated, .kind = kind } });
+    }
+
+    fn parseTempdirScopeBody(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const name = self.text(self.tok.span);
+        self.advance();
+        const at: ?*ast.Expr = if (self.isIdent("at")) blk: {
+            self.advance();
+            const previous = self.field_before_block;
+            self.field_before_block = true;
+            defer self.field_before_block = previous;
+            break :blk try self.parseExpr();
+        } else null;
+        if (self.tok.tag != .lbrace) return self.unsupported(start, "this `tempdir` form");
+        const body = try self.parseBlock();
+        var end = body.span;
+        const propagated = self.tok.tag == .question;
+        if (propagated) {
+            end = self.tok.span;
+            self.advance();
         }
-        return self.newStmt(start.join(end), .{ .env_scope = .{ .overlay = overlay, .body = body, .propagated = propagated } });
+        return self.newStmt(start.join(end), .{ .env_scope = .{ .overlay = at, .body = body, .propagated = propagated, .kind = .tempdir, .name = name } });
     }
 
     fn parseWith(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
-        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `with` binding");
-        const name_span = self.tok.span;
-        self.advance();
-        if (self.tok.tag != .eq) return self.unsupported(self.tok.span, "this `with` form");
-        self.advance();
-        const value = try self.parseExpr();
-        if (self.tok.tag == .comma) return self.unsupported(self.tok.span, "multiple `with` bindings");
+        var bindings: std.ArrayList(ast.ResourceBinding) = .empty;
+        while (true) {
+            while (self.tok.tag == .newline) self.advance();
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `with` binding");
+            const name_span = self.tok.span;
+            self.advance();
+            if (self.tok.tag != .eq) return self.unsupported(self.tok.span, "this `with` form");
+            self.advance();
+            const value = try self.parseExpr();
+            try bindings.append(self.arena, .{ .name = self.text(name_span), .name_span = name_span, .value = value });
+            if (self.tok.tag != .comma) break;
+            self.advance();
+        }
+        while (self.tok.tag == .newline) self.advance();
         const body = try self.parseBlock();
         if (self.isIdent("else")) return self.unsupported(self.tok.span, "`with` with `else`");
         return self.newStmt(start.join(body.span), .{ .@"with" = .{
-            .name = self.text(name_span),
-            .name_span = name_span,
-            .value = value,
+            .bindings = try bindings.toOwnedSlice(self.arena),
             .body = body,
         } });
     }
@@ -2730,12 +3013,12 @@ const Parser = struct {
     }
 
     fn decodeString(self: *Parser, out: *std.ArrayList(u8), span: Span) Error!void {
-        return self.decodeBytes(out, self.source.text[0..span.end], span.start);
+        return self.decodeEscapes(out, self.source.text[0..span.end], span.start, .text);
     }
 
     /// Decodes the escapes in `t[start..]`; spans in errors index `t`, which
     /// is the source text or a copy of it with the same offsets.
-    fn decodeBytes(self: *Parser, out: *std.ArrayList(u8), t: []const u8, start: u32) Error!void {
+    fn decodeEscapes(self: *Parser, out: *std.ArrayList(u8), t: []const u8, start: u32, literal: enum { text, bytes }) Error!void {
         const span: Span = .{ .start = start, .end = @intCast(t.len) };
         var i = span.start;
         while (i < span.end) {
@@ -2765,6 +3048,15 @@ const Parser = struct {
                     i += 2;
                 },
                 'u' => {
+                    if (literal == .bytes) {
+                        try self.diags.add(.{
+                            .code = "lex.invalid-bytes-escape",
+                            .message = "unicode escapes are not valid in bytes literals",
+                            .span = esc_span,
+                            .label = "bytes literals use byte escapes only",
+                        });
+                        continue;
+                    }
                     if (i >= span.end or t[i] != '{') return self.unsupported(esc_span, "this escape");
                     const close = std.mem.indexOfScalarPos(u8, t[0..span.end], i, '}') orelse return self.unsupported(esc_span, "this escape");
                     const code = std.fmt.parseInt(u21, t[i + 1 .. close], 16) catch return self.unsupported(esc_span, "this escape");
@@ -2803,6 +3095,21 @@ const Parser = struct {
             .ge => .ge,
             .qq => .fallback,
             .ident => if (self.isIdent("and")) .@"and" else if (self.isIdent("or")) .@"or" else null,
+            else => null,
+        };
+    }
+
+    fn symbolicBooleanOperator(self: *const Parser) ?struct { op: ast.BinaryOp, span: Span, joined: bool } {
+        const first = self.tok;
+        return switch (first.tag) {
+            .pipe_pipe => .{ .op = .@"or", .span = first.span, .joined = true },
+            .amp_amp => .{ .op = .@"and", .span = first.span, .joined = true },
+            .pipe, .amp => blk: {
+                var probe = self.lex;
+                const second = probe.next();
+                if (second.tag != first.tag) break :blk null;
+                break :blk .{ .op = if (first.tag == .pipe) .@"or" else .@"and", .span = first.span.join(second.span), .joined = false };
+            },
             else => null,
         };
     }
@@ -3512,8 +3819,27 @@ const Parser = struct {
         var lhs = try self.parseUnary();
         while (true) {
             self.continueLine();
-            if (self.tok.tag == .pipe_pipe or self.tok.tag == .amp_amp) {
-                return self.fail("parse.unsupported-boolean-operator", "use `or` and `and` for Boolean operators", self.tok.span, "unsupported Boolean operator");
+            const symbolic = self.symbolicBooleanOperator();
+            if (symbolic) |operator| {
+                if (min_level > (if (operator.joined) operator.op.level() else 1)) return lhs;
+                const word = if (operator.op == .@"or") "or" else "and";
+                const spelling = if (operator.op == .@"or") "||" else "&&";
+                try self.diags.add(.{
+                    .code = "parse.unsupported-boolean-operator",
+                    .message = try self.diags.fmt("unsupported operator '{s}': XSH boolean operators are the word forms '{s}'", .{ spelling, word }),
+                    .span = operator.span,
+                    .label = try self.diags.fmt("use '{s}' instead of '{s}'", .{ word, spelling }),
+                    .help = try self.diags.fmt("replace with `{s}` -> {s}", .{ word, word }),
+                });
+                if (!operator.joined) return lhs;
+            } else if (self.isIdent("then") and min_level == 1) {
+                try self.diags.add(.{
+                    .code = "parse.unsupported-then",
+                    .message = "the `then` keyword is not used in XSH",
+                    .span = self.tok.span,
+                    .label = "XSH `if`/`while`/`for` heads are followed directly by `{`, not `then`",
+                });
+                return lhs;
             }
             if (self.tok.tag == .pipe_gt) {
                 if (self.shorthand_pipeline_depth != null and self.shorthand_pipeline_depth.? == self.depth) return lhs;
@@ -3745,7 +4071,7 @@ const Parser = struct {
                 return self.unsupported(self.tok.span, what);
             }
             const integer_division = try self.unsupportedIntegerDivision();
-            const op = if (integer_division != null) .div else membership orelse self.binaryOp() orelse return lhs;
+            const op = if (symbolic) |operator| operator.op else if (integer_division != null) .div else membership orelse self.binaryOp() orelse return lhs;
             const level = op.level();
             if (level < min_level) return lhs;
             var op_span = integer_division orelse self.tok.span;
@@ -4373,6 +4699,9 @@ const Parser = struct {
                 rest = true;
                 const dots = self.tok.span;
                 self.advance();
+                if (self.hyphenatedName()) |span| {
+                    return self.fail("parse.expected-ident", "expected rest binding", span, "expected rest binding");
+                }
                 if (self.tok.tag == .ident) {
                     if (!self.isIdent("_")) {
                         if (conditional == null or isKeyword(self.text(self.tok.span))) return self.unsupported(self.tok.span, "this list pattern binding");
@@ -4413,7 +4742,8 @@ const Parser = struct {
         var probe = self.lex;
         if (probe.next().tag != .lparen) return null;
         const payload = probe.next();
-        if (((!ok and payload.tag == .string) or (ok and payload.tag == .int)) and probe.next().tag == .rparen) {
+        const bool_literal = payload.tag == .ident and eqlAny(self.text(payload.span), &.{ "true", "false" });
+        if (((!ok and payload.tag == .string) or (ok and (payload.tag == .int or bool_literal))) and probe.next().tag == .rparen) {
             self.advance();
             self.advance();
             const literal = try self.parsePrimary();
@@ -4428,6 +4758,18 @@ const Parser = struct {
             return pattern;
         }
         const after_payload = probe.next();
+        if (ok and after_payload.tag == .lparen and eqlAny(self.text(payload.span), &.{ "Ok", "Err" })) {
+            const discard = probe.next();
+            if (discard.tag != .ident or !std.mem.eql(u8, self.text(discard.span), "_") or probe.next().tag != .rparen) return null;
+            const close = probe.next();
+            if (close.tag != .rparen) return null;
+            self.lex = probe;
+            self.advance();
+            return self.newExpr(value.span.join(close.span), .{ .is_result = .{
+                .value = value, .payload = .{ .ok = null }, .pattern = start.join(close.span),
+                .nested_ok = std.mem.eql(u8, self.text(payload.span), "Ok"),
+            } });
+        }
         if (after_payload.tag == .rparen) {
             const name = self.text(payload.span);
             if (std.ascii.isUpper(name[0]) or eqlAny(name, &.{ "true", "false", "null" })) return null;
@@ -4589,7 +4931,7 @@ const Parser = struct {
                 if (std.mem.startsWith(u8, literal, "b\"") and !std.mem.startsWith(u8, literal, "b\"\"\"")) {
                     self.advance();
                     var decoded: std.ArrayList(u8) = .empty;
-                    try self.decodeBytes(&decoded, self.source.text[0 .. t.span.end - 1], t.span.start + 2);
+                    try self.decodeEscapes(&decoded, self.source.text[0 .. t.span.end - 1], t.span.start + 2, .bytes);
                     return self.newExpr(t.span, .{ .bytes = try decoded.toOwnedSlice(self.arena) });
                 }
                 return self.unsupportedLiteral(t.span);
@@ -4604,6 +4946,13 @@ const Parser = struct {
             .slash => return self.barePath(t.span.start),
             .dot, .dotdot => {
                 if (t.span.end < self.source.text.len and self.source.text[t.span.end] == '/') return self.barePath(t.span.start);
+                if (t.tag == .dotdot or self.nextIsDot()) {
+                    self.advance();
+                    const second: Span = if (t.tag == .dotdot) .{ .start = t.span.start + 1, .end = t.span.end } else self.tok.span;
+                    const message = "expected field name after `.`";
+                    try self.diags.add(.{ .code = "parse.expected-ident", .message = message, .span = second, .label = message });
+                    return error.RecoverFromToken;
+                }
                 if (t.tag == .dot and self.fold_item) return self.fail("check.stream-item", "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`", t.span, "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`");
                 if (t.tag == .dot) if (self.explicit_item) |binding| {
                     const message = if (std.mem.eql(u8, binding, "_"))
@@ -4724,6 +5073,10 @@ const Parser = struct {
                 if (std.mem.eql(u8, word, "run")) if (runValueForm(self.source.text[0..self.lex.limit], t.span.end)) |form| {
                     return self.parseRunValue(t.span, form);
                 };
+                if (std.mem.eql(u8, word, "with")) {
+                    const scope = try self.parseWith();
+                    return self.newExpr(scope.span, .{ .scope = scope });
+                }
                 if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try" })) {
                     const what = try self.diags.fmt("`{s}`", .{word});
                     return self.unsupported(t.span, what);
@@ -4742,6 +5095,14 @@ const Parser = struct {
                 if (eqlAny(word, &.{ "env", "cd", "tempdir" })) {
                     var probe = self.lex;
                     const next = probe.next().tag;
+                    if (next == .lparen and (std.mem.eql(u8, word, "env") or std.mem.eql(u8, word, "cd"))) {
+                        const scope = try self.parseEnvScopeBody(if (word[0] == 'c') .cwd else .env);
+                        return self.newExpr(scope.span, .{ .scope = scope });
+                    }
+                    if (std.mem.eql(u8, word, "tempdir") and self.startsTempdirScope()) {
+                        const scope = try self.parseEnvScopeBody(.tempdir);
+                        return self.newExpr(scope.span, .{ .scope = scope });
+                    }
                     if (next == .lparen or next == .lbrace) {
                         const what = try self.diags.fmt("`{s}` scopes", .{word});
                         return self.unsupported(t.span, what);
@@ -4943,7 +5304,7 @@ const Parser = struct {
         var padded: std.ArrayList(u8) = .empty;
         try padded.appendNTimes(self.arena, ' ', span.start);
         try padded.appendSlice(self.arena, content.items);
-        try self.decodeBytes(&decoded, padded.items, span.start);
+        try self.decodeEscapes(&decoded, padded.items, span.start, .text);
         return self.newExpr(span, .{ .string = try decoded.toOwnedSlice(self.arena) });
     }
 
@@ -5155,21 +5516,25 @@ fn formatSpec(text: []const u8) error{Overflow}!?ast.Pad {
 
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
-    "with",   "within", "cli",   "spawn",   "wait",  "yield",
+    "within", "cli",   "spawn",   "wait",  "yield",
     "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
     "without", "on", "nominal",
 };
 
 const keywords = [_][]const u8{
-    "and",   "assert", "atomically", "backoff", "break",  "const", "continue", "defer", "else",
-    "enum",  "errdefer", "every",    "export",  "false",  "for",   "guard",    "if",    "in",
+    "and",   "assert",              "break",  "const", "continue", "defer", "else",
+    "enum",  "errdefer",            "export",  "false",  "for",   "guard",    "if",    "in",
     "let",   "loop",   "match",      "not",     "null",   "or",    "proc",     "pure",  "retry",
-    "return", "run",   "spawn",      "stream",  "true",   "try",   "type",     "unless", "until",
-    "use",   "var",    "wait",       "when",    "while",  "with",  "within",   "yield",
+    "return", "run",   "spawn",      "stream",  "true",   "try",   "type",     "unless",
+    "use",   "var",    "wait",       "when",    "while",  "with",  "yield",
 };
 
 fn isKeyword(word: []const u8) bool {
-    return eqlAny(word, &keywords);
+    return eqlAny(word, &keywords) or isClauseKeyword(word);
+}
+
+fn isClauseKeyword(word: []const u8) bool {
+    return eqlAny(word, &.{ "until", "every", "backoff", "atomically", "within" });
 }
 
 fn eqlAny(word: []const u8, set: []const []const u8) bool {
@@ -5268,7 +5633,7 @@ fn isWordEnd(c: u8) bool {
 /// parenthesized expression, or a call written without a space before `(`.
 fn startsTypedArgument(t: []const u8, at: u32) bool {
     if (t[at] == '(') return true;
-    if (at + 1 < t.len and t[at] == 'f' and t[at + 1] == '"') return true;
+    if (at + 1 < t.len and (t[at] == 'f' or t[at] == 'e') and t[at + 1] == '"') return true;
     if (at + 1 < t.len and t[at] == 'p' and t[at + 1] == '"') return true;
     if (at + 2 < t.len and t[at] == 'f' and t[at + 1] == 'p' and t[at + 2] == '"') return true;
     var probe = lexer.Lexer.init(t, at, @intCast(t.len));

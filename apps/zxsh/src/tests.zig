@@ -1259,10 +1259,15 @@ test "an invalid env PATH value fails before the scope body" {
     }) |source| try expectFirstCode(state.allocator(), source, "check.env-value");
     try expectFirstCode(state.allocator(), "proc f() [error] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.effect-violation");
     try expectFirstCode(state.allocator(), "pure f() -> Result[Unit] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.pure-effect");
-    for ([_][]const u8{
-        "let r: Result[Unit] = env ({PATH: \"/a\"}) {\n}\n",
-        "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n",
-    }) |source| try expectRefusedSource(state.allocator(), source);
+    try expectRefusedSource(state.allocator(), "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n");
+    const captured = try runCounted(state.allocator(),
+        \\let r: Result[Unit] = env ({PATH: [p"/b:c"]}) {
+        \\}
+        \\match r { Ok(_) => print "ok"; Err(error) => print $error.message }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), captured.status);
+    try testing.expectEqualStrings("environment path list entry 0 contains the separator `:`\n", captured.stdout);
 }
 
 test "a child process sees the scoped PATH" {
@@ -8085,7 +8090,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
     const source =
         \\test rejected { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"cd (p\".\") {}\n")?
+        \\  let source = test.temp_file(ctx, contents: b"atomically {}\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -8095,7 +8100,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test shared_redirect { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"cd (p\".\") {}\n")?
+        \\  let source = test.temp_file(ctx, contents: b"atomically {}\n")?
         \\  let out = fp"{dir}/combined"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, out))?
         \\  assert status.exit_code()? == 2
@@ -8133,7 +8138,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test runtime_refusal_after_output { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"cd (p\\\".\\\") {}\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
+        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"atomically {}\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -8254,8 +8259,8 @@ test "replacement zxsh reports preparation refusal without exposing its observat
         \\
     ;
     for ([_]struct { child: []const u8, refused: bool }{
-        .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
-        .{ .child = "cd (p\".\") {}\n", .refused = true },
+        .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
+        .{ .child = "let name = system.uname()\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
@@ -9365,17 +9370,30 @@ test "test runner recognizes options and rejects unknown options" {
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("-x"));
 }
 
-
-test "multiple with bindings are named as unsupported" {
+test "with else is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "with root = 1, view = 2 { print view }\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "with item = Ok(1) { print $item } else { print 0 }\n", .run)) {
         .program => return error.TestUnexpectedResult,
-        .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expectEqualStrings("multiple `with` bindings is not supported by zxsh yet", r.diagnostics[0].message);
-        },
+        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
     }
+}
+
+test "multiple with bindings enter left to right and close their resources" {
+    const allocator = testing.allocator;
+    var state: std.heap.ArenaAllocator = .init(allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\let root = fs.open_root(p".")?
+        \\with held = root, inner = held.open_root(p".")? {
+        \\  assert inner.exists(p".")?
+        \\}
+        \\assert root.exists(p".") is Err(_)
+    ;
+    const program = try zxsh.prepare(arena, "t.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(allocator, runUnderAllocator, .{ program, 0 });
 }
 
 test "opaque stream delegation requires the error effect" {

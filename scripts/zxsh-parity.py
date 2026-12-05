@@ -1090,8 +1090,12 @@ def native_case_verdict(expected: str, event: dict | None, preparation_refusals:
     outcome = event['outcome']
     if outcome == expected:
         return expected
-    if outcome == 'failed' and 'err[zxsh.unsupported]' in event.get('detail', ''):
-        return 'unsupported'
+    if outcome == 'failed':
+        detail = event.get('detail', '')
+        if isinstance(detail, list):
+            detail = bytes(detail).decode('utf-8', 'replace')
+        if 'err[zxsh.unsupported]' in detail:
+            return 'unsupported'
     return 'differ'
 
 
@@ -1590,6 +1594,16 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         ok = found == expected
         print(f'{"ok  " if ok else "FAIL"} control preparation-{name}: {found}')
         failures += not ok
+    binary_detail_cases = [
+        (b'tr a\xfe\xffz: err[zxsh.unsupported]: refused', 'unsupported'),
+        (b'tr a\xfe\xffz: expected a different result', 'differ'),
+    ]
+    for detail, expected in binary_detail_cases:
+        event = {'case_id': 'control::test', 'outcome': 'failed', 'detail': list(detail)}
+        found = native_case_verdict('passed', event, set())
+        ok = found == expected
+        print(f'{"ok  " if ok else "FAIL"} control native-binary-detail-{expected}: {found}')
+        failures += not ok
     interrupted = directory / 'interrupted'
     (interrupted / 'work/tmp/xsh-test-123-456-0-test').mkdir(parents=True)
     path = 'control.xsh'
@@ -1609,7 +1623,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     ok = verdicts == {f'{path}::test': 'differ'}
     print(f'{"ok  " if ok else "FAIL"} control native-case-timeout: {verdicts}')
     failures += not ok
-    return len(cases) + 5 + len(preparation_cases), failures
+    return len(cases) + 5 + len(preparation_cases) + len(binary_detail_cases), failures
 
 
 def fixture_controls(target: str) -> tuple[int, int]:

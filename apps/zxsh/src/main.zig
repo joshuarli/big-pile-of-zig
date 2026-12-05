@@ -78,9 +78,8 @@ pub fn main(init: std.process.Init) !u8 {
         const original = try arena.alloc(u8, length - offset);
         const count = file.readPositionalAll(io, original, offset) catch break :observation null;
         if (count != original.len) break :observation null;
-        if (original.len == 0 or (original[0] != '0' and original[0] != '1')) break :observation null;
+        if (original.len == 0 or (original[0] != '0' and original[0] != '1') or (original[0] == '0' and original.len != 1)) break :observation null;
         if (original[0] == '0') {
-            if (original.len != 1) break :observation null;
             _ = init.environ_map.swapRemove(zxsh.eval.preparation_observation_env);
         } else try init.environ_map.put(zxsh.eval.preparation_observation_env, original[1..]);
         break :observation file;
