@@ -3245,6 +3245,56 @@ const Machine = struct {
         return self.rootObservationRecord(result_type, &values.values);
     }
 
+    fn statPath(self: *Machine, path: []const u8, follow: bool, result_type: ir.Type) Error!Slot {
+        const host = try self.hostPath(path);
+        defer host.deinit(self.heap);
+        const name = try self.heap.dupeSentinel(u8, host.bytes, 0);
+        defer self.heap.free(name);
+        var stat: std.c.Stat = undefined;
+        if (std.c.fstatat(std.c.AT.FDCWD, name, &stat, if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW) != 0) {
+            const code = std.posix.errno(@as(c_int, -1));
+            const detail = try osErrorMessage(self.heap, code);
+            defer self.heap.free(detail);
+            const message = try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ path, detail });
+            defer self.heap.free(message);
+            const failure = try self.unlocatedFailureValue(message, "fs-stat");
+            failure.result_fail.errno = @intFromEnum(code);
+            return failure;
+        }
+        const nanos = struct {
+            fn of(time: std.c.timespec) Slot {
+                return .{ .int = @as(i64, time.sec) * std.time.ns_per_s + time.nsec };
+            }
+        }.of;
+        const values = std.enums.EnumArray(fs_root_contract.StatField, Slot).init(.{
+            .atime_ns = nanos(stat.atime()),
+            .birth_ns = if (@hasDecl(std.c.Stat, "birthtime")) nanos(stat.birthtime()) else .none,
+            .blksize = .{ .int = stat.blksize },
+            .blocks_512 = .{ .int = stat.blocks },
+            .ctime_ns = nanos(stat.ctime()),
+            .dev = .{ .int = @intCast(stat.dev) },
+            .gid = .{ .int = stat.gid },
+            .ino = .{ .int = @intCast(stat.ino) },
+            .kind = staticText(switch (stat.mode & std.posix.S.IFMT) {
+                std.posix.S.IFDIR => "dir",
+                std.posix.S.IFREG => "file",
+                std.posix.S.IFLNK => "symlink",
+                std.posix.S.IFIFO => "fifo",
+                std.posix.S.IFSOCK => "socket",
+                std.posix.S.IFBLK => "block",
+                std.posix.S.IFCHR => "char",
+                else => "other",
+            }),
+            .mode = .{ .int = stat.mode },
+            .mtime_ns = nanos(stat.mtime()),
+            .nlink = .{ .int = stat.nlink },
+            .rdev = .{ .int = @intCast(stat.rdev) },
+            .size = .{ .int = stat.size },
+            .uid = .{ .int = stat.uid },
+        });
+        return self.rootObservationRecord(result_type, &values.values);
+    }
+
     fn rootMetadataFailure(self: *Machine, code: std.posix.E, span: u32) Error!Slot {
         const message = try osErrorMessage(self.heap, code);
         defer self.heap.free(message);
@@ -4754,10 +4804,14 @@ const Machine = struct {
     }
 
     fn scopeFailureValue(self: *Machine, entry: ScopeFailure) Error!Slot {
-        const message = try self.ownStr(try self.heap.dupe(u8, entry.message));
+        return self.unlocatedFailureValue(entry.message, entry.kind.name());
+    }
+
+    fn unlocatedFailureValue(self: *Machine, text: []const u8, kind: []const u8) Error!Slot {
+        const message = try self.ownStr(try self.heap.dupe(u8, text));
         errdefer self.release(message);
         const failure = try self.heap.create(ResultFailure);
-        failure.* = .{ .detail = .{ .text = message.str }, .kind_label = entry.kind.name(), .refs = 1 };
+        failure.* = .{ .detail = .{ .text = message.str }, .kind_label = kind, .refs = 1 };
         return .{ .result_fail = failure };
     }
 
@@ -6245,6 +6299,7 @@ const Machine = struct {
                 else
                     try self.ownPath(try self.heap.dupe(u8, self.cwd)))),
                 .fs_open_root => self.store(&s[inst.a], try self.openFsRoot(s[inst.b].path.bytes, inst.span)),
+                .fs_stat => self.store(&s[inst.a], try self.statPath(s[inst.b].path.bytes, inst.c != ir.none and s[inst.c].boolean, self.p.slot_types[f.slots.start + inst.a])),
                 .fs_root_read => {
                     const max_bytes = if (inst.d == ir.none) fs_root_contract.default_read_limit else s[inst.d].int;
                     const result_type = self.p.slot_types[f.slots.start + inst.a];

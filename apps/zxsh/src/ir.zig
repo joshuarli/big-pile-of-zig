@@ -138,6 +138,7 @@ pub const Op = enum(u16) {
     env_get,
     fs_cwd,
     fs_open_root,
+    fs_stat,
     fs_root_read,
     fs_root_metadata,
     fs_root_readlink,

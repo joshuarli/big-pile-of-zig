@@ -82,6 +82,32 @@ pub const MetadataField = enum {
     }
 };
 
+pub const StatField = enum {
+    atime_ns,
+    birth_ns,
+    blksize,
+    blocks_512,
+    ctime_ns,
+    dev,
+    gid,
+    ino,
+    kind,
+    mode,
+    mtime_ns,
+    nlink,
+    rdev,
+    size,
+    uid,
+
+    fn presentType(field: StatField) types.Type {
+        return if (field == .kind) .str else .int;
+    }
+
+    fn isOptional(field: StatField) bool {
+        return field == .birth_ns;
+    }
+};
+
 pub fn record(comptime Field: type, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     var fields: [std.meta.tags(Field).len]types.Field = undefined;
     for (std.meta.tags(Field), &fields) |field, *entry| {

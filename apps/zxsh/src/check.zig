@@ -9,6 +9,7 @@ const ast = @import("ast.zig");
 const types = @import("types.zig");
 const infer = @import("infer.zig");
 const ir = @import("ir.zig");
+const fs_root_contract = @import("fs_root_contract.zig");
 
 const loader = @import("loader.zig");
 const diag = @import("diag.zig");
@@ -267,6 +268,7 @@ pub const Builtin = enum {
     io_flush_stdout,
     fs_cwd,
     fs_open_root,
+    fs_stat,
     fs_root_read,
     fs_root_metadata,
     fs_root_readlink,
@@ -14991,6 +14993,30 @@ const Checker = struct {
             self.facts.builtins[e.id] = .fs_open_root;
             return self.facts.table.result(self.arena, .fs_root);
         }
+        if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "stat")) {
+            if (m.args.len != 1 or m.named.len > 1) {
+                const message = "incorrect standard API arity";
+                try self.err("check.arity", message, e.span, message);
+                return .poison;
+            }
+            if (m.named.len == 1 and !std.mem.eql(u8, m.named[0].name, "follow_symlinks")) {
+                const message = try self.diags.fmt("unknown named parameter `{s}`", .{m.named[0].name});
+                try self.err("check.named-arg", message, m.named[0].span, message);
+                return .poison;
+            }
+            try self.checkArgAs(m.args[0], .path);
+            if (m.named.len == 1) try self.mismatch(m.named[0].span, .bool, try self.checkExpr(m.named[0].value));
+            if (self.ctx.kind == .pure) try self.diags.add(.{
+                .phase = phase_purity,
+                .code = "check.pure-effect",
+                .message = "effectful module API is not allowed in pure functions",
+                .span = e.span,
+                .label = "effectful module API is not allowed in pure functions",
+            });
+            try self.requireEffect(.fs, e.span, "`fs.stat` requires the `fs` effect");
+            self.facts.builtins[e.id] = .fs_stat;
+            return self.facts.table.result(self.arena, try fs_root_contract.record(fs_root_contract.StatField, &self.facts.table, self.arena));
+        }
         if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "cwd")) {
             if (m.args.len != 0 or m.named.len != 0) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -18492,7 +18518,6 @@ const Checker = struct {
     }
 
     fn checkRootMethod(self: *Checker, e: *const ast.Expr, m: @FieldType(ast.Expr.Kind, "method")) error{OutOfMemory}!Type {
-        const contract = @import("fs_root_contract.zig");
         const op: Builtin = if (std.mem.eql(u8, m.name, "read_result")) .fs_root_read else if (std.mem.eql(u8, m.name, "metadata")) .fs_root_metadata else if (std.mem.eql(u8, m.name, "readlink_result")) .fs_root_readlink else return self.unsupportedTypeExpr(e, "this FsRoot method");
         var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
         const params = [_]ast.Param{
@@ -18514,9 +18539,9 @@ const Checker = struct {
         try self.requireEffect(.fs, e.span, effect_message);
         self.facts.builtins[e.id] = op;
         const result = try switch (op) {
-            .fs_root_read => contract.record(contract.ReadField, &self.facts.table, self.arena),
-            .fs_root_metadata => contract.record(contract.MetadataField, &self.facts.table, self.arena),
-            .fs_root_readlink => contract.record(contract.ReadlinkField, &self.facts.table, self.arena),
+            .fs_root_read => fs_root_contract.record(fs_root_contract.ReadField, &self.facts.table, self.arena),
+            .fs_root_metadata => fs_root_contract.record(fs_root_contract.MetadataField, &self.facts.table, self.arena),
+            .fs_root_readlink => fs_root_contract.record(fs_root_contract.ReadlinkField, &self.facts.table, self.arena),
             else => unreachable,
         };
         return self.facts.table.result(self.arena, result);
