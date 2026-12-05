@@ -47,16 +47,10 @@ for tool in mkdir mktemp mv rm sleep tar awk find sort; do
     command -v "$tool" >/dev/null 2>&1 || die "missing required tool: $tool"
 done
 
-if command -v sha256sum >/dev/null 2>&1; then
-    sha256_tool=sha256sum
-elif command -v shasum >/dev/null 2>&1; then
-    sha256_tool=shasum
-else
-    die "need shasum -a 256 or sha256sum to verify the toolchain"
-fi
+command -v sha256sum >/dev/null 2>&1 || die "need sha256sum to verify the toolchain"
 
 sha256_file() {
-    if [ "$sha256_tool" = sha256sum ]; then sha256sum "$@"; else shasum -a 256 "$@"; fi
+    sha256sum "$@"
 }
 
 has_payload() {

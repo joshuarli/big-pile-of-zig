@@ -11,7 +11,7 @@ DIR="${TEST_DIR:-/home/neogoose/dev/fff.nvim/big-repo}"
 ZLOB_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 if [ ! -d "$DIR" ]; then
-    echo -e "${YELLOW}Warning: Test directory '$DIR' not found${NC}"
+    printf '%b\n' "${YELLOW}Warning: Test directory '$DIR' not found${NC}"
     echo "Set TEST_DIR environment variable to a valid directory (e.g., Linux kernel source)"
     echo "Skipping libc comparison tests..."
     exit 0
@@ -22,7 +22,7 @@ cd "$ZLOB_ROOT"
 zig build --release=fast
 
 if [ ! -f "$ZLOB_ROOT/zig-out/bin/compare_libc" ]; then
-    echo -e "${YELLOW}Warning: compare_libc not found, skipping libc comparison tests${NC}"
+    printf '%b\n' "${YELLOW}Warning: compare_libc not found, skipping libc comparison tests${NC}"
     exit 0
 fi
 
@@ -189,7 +189,7 @@ for pattern in "${PATTERNS[@]}"; do
     result=$("$ZLOB_ROOT/zig-out/bin/compare_libc" "$DIR" "$pattern" 2>&1 | grep "Match count:" || echo "ERROR")
     
     if [ "$result" = "ERROR" ]; then
-        echo -e "${RED}ERROR${NC}: Pattern '$pattern' - failed to run"
+        printf '%b\n' "${RED}ERROR${NC}: Pattern '$pattern' - failed to run"
         FAILED=$((FAILED + 1))
         FAILED_PATTERNS+=("$pattern (error)")
         continue
@@ -199,10 +199,10 @@ for pattern in "${PATTERNS[@]}"; do
     zlob=$(echo "$result" | sed 's/.*zlob=\([0-9]*\).*/\1/')
     
     if [ "$libc" = "$zlob" ]; then
-        echo -e "${GREEN}PASS${NC}: '$pattern' (libc=$libc, zlob=$zlob)"
+        printf '%b\n' "${GREEN}PASS${NC}: '$pattern' (libc=$libc, zlob=$zlob)"
         PASSED=$((PASSED + 1))
     else
-        echo -e "${RED}FAIL${NC}: '$pattern' (libc=$libc, zlob=$zlob)"
+        printf '%b\n' "${RED}FAIL${NC}: '$pattern' (libc=$libc, zlob=$zlob)"
         FAILED=$((FAILED + 1))
         FAILED_PATTERNS+=("$pattern (libc=$libc, zlob=$zlob)")
     fi
@@ -212,8 +212,8 @@ echo ""
 echo "========================================"
 echo "Summary"
 echo "========================================"
-echo -e "Passed: ${GREEN}$PASSED${NC}"
-echo -e "Failed: ${RED}$FAILED${NC}"
+printf '%b\n' "Passed: ${GREEN}$PASSED${NC}"
+printf '%b\n' "Failed: ${RED}$FAILED${NC}"
 echo "Total:  $((PASSED + FAILED))"
 
 if [ $FAILED -gt 0 ]; then
@@ -226,5 +226,5 @@ if [ $FAILED -gt 0 ]; then
 fi
 
 echo ""
-echo -e "${GREEN}All libc comparison tests passed!${NC}"
+printf '%b\n' "${GREEN}All libc comparison tests passed!${NC}"
 exit 0
