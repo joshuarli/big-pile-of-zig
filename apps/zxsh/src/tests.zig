@@ -8259,6 +8259,7 @@ test "replacement zxsh reports preparation refusal without exposing its observat
         \\
     ;
     for ([_]struct { child: []const u8, refused: bool }{
+        .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let name = system.uname()\n", .refused = true },
         .{ .child = "atomically {}\n", .refused = true },

@@ -75,6 +75,8 @@ pub const NamedArg = struct {
 
 pub const UnaryOp = enum { neg, not };
 
+pub const Comprehension = enum { list, map };
+
 pub fn literalBool(expr: *const Expr) ?bool {
     return switch (expr.kind) {
         .boolean => |value| value,
@@ -659,7 +661,7 @@ pub const Stmt = struct {
         expr: *Expr,
         command: Command,
         deferred: struct { body: *Block, on_error: bool },
-        @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else, comprehension_filter: bool = false },
+        @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else, comprehension_filter: ?Comprehension = null },
         if_let: struct {
             pattern: IfPattern,
             name: ?[]const u8,
@@ -671,7 +673,7 @@ pub const Stmt = struct {
             continuation: bool = false,
         },
         @"while": While,
-        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: bool = false },
+        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: ?Comprehension = null },
         @"with": struct { bindings: []const ResourceBinding, body: *Block },
         env_scope: struct { overlay: ?*Expr, body: *Block, propagated: bool, kind: ContextScope = .env, name: []const u8 = "" },
         @"return": ?*Expr,

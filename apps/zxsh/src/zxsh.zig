@@ -32,7 +32,7 @@ pub const Options = struct {
 };
 
 pub const Prepared = union(enum) {
-    program: struct { source: Source, ir: ir.Program },
+    program: struct { source: Source, ir: ir.Program, notes: []const diag.Diagnostic },
     rejected: struct {
         source: Source,
         diagnostics: []const diag.Diagnostic,
@@ -52,7 +52,7 @@ pub const Prepared = union(enum) {
 
 /// What a prepared program is for. A test file may only declare at its top
 /// level, as XSH's test runner requires.
-pub const Purpose = enum { run, tests, module };
+pub const Purpose = enum { run, check, tests, module };
 
 /// Parses, checks, lowers and verifies `text` alone: a `use` of anything but
 /// a standard module is unresolved. A verification failure is an internal
@@ -123,6 +123,12 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
     }
     var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags);
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+    if (purpose != .check and facts.reveals.count() != 0) {
+        const reveal = facts.reveals.values()[0];
+        const message = "`reveal_type` is available only through `xsht check`";
+        try diags.add(.{ .code = "check.reveal-type", .message = message, .span = reveal.call_span, .label = message });
+        return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+    }
     if (purpose == .module) {
         for (modules) |module| for (module.program.stmts) |stmt| {
             if (stmt.kind != .let or literalInitializer(stmt.kind.let.value)) continue;
@@ -143,7 +149,15 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
             return error.VerificationFailed;
         },
     }
-    return .{ .program = .{ .source = source, .ir = lowered } };
+    const notes = try arena.alloc(diag.Diagnostic, facts.reveals.count());
+    for (facts.reveals.values(), notes) |reveal, *note| note.* = .{
+        .severity = .note,
+        .code = "check.reveal-type",
+        .message = try diags.fmt("revealed type: {s}", .{reveal.type_name}),
+        .span = reveal.argument_span,
+        .label = "expression has this type",
+    };
+    return .{ .program = .{ .source = source, .ir = lowered, .notes = notes } };
 }
 
 /// A dynamic module runs no initializer code: its bindings are literals or
