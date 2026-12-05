@@ -325,8 +325,12 @@ fn modulePath(arena: std.mem.Allocator, config: []const u8) error{OutOfMemory}!M
     var collecting = false;
     var module_path_section = false;
     var blanks: usize = 0;
-    var lines = std.mem.tokenizeAny(u8, config, "\r\n");
-    while (lines.next()) |raw| {
+    var remaining = config;
+    while (remaining.len != 0) {
+        const end = std.mem.indexOfAny(u8, remaining, "\r\n") orelse remaining.len;
+        const raw = remaining[0..end];
+        const terminator: usize = if (std.mem.startsWith(u8, remaining[end..], "\r\n")) 2 else 1;
+        remaining = remaining[@min(end + terminator, remaining.len)..];
         const start = std.mem.trimStart(u8, raw, " \t");
         const line = std.mem.trimEnd(u8, start, " \t");
         if (line.len == 0) {
@@ -342,7 +346,7 @@ fn modulePath(arena: std.mem.Allocator, config: []const u8) error{OutOfMemory}!M
                 } else {
                     try entries.appendNTimes(arena, "", blanks);
                 }
-                try entries.append(arena, configValue(line));
+                try entries.append(arena, trimConfigComment(line));
             }
             blanks = 0;
             continue;
@@ -360,11 +364,11 @@ fn modulePath(arena: std.mem.Allocator, config: []const u8) error{OutOfMemory}!M
                     break;
                 }
             }
-            const end = close orelse return .{ .invalid_ini = if (std.mem.indexOfScalar(u8, line, ']') != null)
+            const section_end = close orelse return .{ .invalid_ini = if (std.mem.indexOfScalar(u8, line, ']') != null)
                 "unexpected text after the section header"
             else
                 "missing `]` of the section header" };
-            section = line[1..end];
+            section = line[1..section_end];
             in_section = true;
             if (root_keys.contains(section)) return .{ .invalid_ini = try std.fmt.allocPrint(arena, "`{s}` is a key and a section", .{section}) };
             const group = try sections.getOrPut(arena, section);
@@ -381,20 +385,47 @@ fn modulePath(arena: std.mem.Allocator, config: []const u8) error{OutOfMemory}!M
         }
         pending_indent = indent;
         collecting = !in_section and std.mem.eql(u8, key, "module_path");
-        if (collecting) try entries.append(arena, configValue(line[delimiter + 1 ..]));
+        if (collecting) try entries.append(arena, try configValue(arena, line[delimiter + 1 ..]));
     }
     if (module_path_section) return .module_path_section;
     return .{ .entries = if (root_keys.contains("module_path")) entries.items else &.{"."} };
 }
 
-fn configValue(raw: []const u8) []const u8 {
+fn configValue(arena: std.mem.Allocator, raw: []const u8) error{OutOfMemory}![]const u8 {
     const trimmed = std.mem.trimStart(u8, raw, " \t");
     if (trimmed.len > 1 and (trimmed[0] == '"' or trimmed[0] == '\'')) {
-        if (std.mem.indexOfScalarPos(u8, trimmed, 1, trimmed[0])) |close| {
-            const rest = std.mem.trimStart(u8, trimmed[close + 1 ..], " \t");
-            if (rest.len == 0 or rest[0] == '#' or rest[0] == ';') return trimmed[1..close];
+        const quote = trimmed[0];
+        var end: usize = 1;
+        var escapes = false;
+        while (end < trimmed.len and trimmed[end] != quote) : (end += 1) {
+            if (quote == '"' and escapedConfigByte(trimmed[end..])) {
+                escapes = true;
+                end += 1;
+            }
+        }
+        if (end < trimmed.len) {
+            const rest = std.mem.trimStart(u8, trimmed[end + 1 ..], " \t");
+            if (rest.len == 0 or rest[0] == '#' or rest[0] == ';') {
+                const value = trimmed[1..end];
+                if (!escapes) return value;
+                var decoded: std.ArrayList(u8) = .empty;
+                var i: usize = 0;
+                while (i < value.len) : (i += 1) {
+                    if (escapedConfigByte(value[i..])) i += 1;
+                    try decoded.append(arena, value[i]);
+                }
+                return decoded.items;
+            }
         }
     }
+    return trimConfigComment(raw);
+}
+
+fn escapedConfigByte(text: []const u8) bool {
+    return text.len > 1 and text[0] == '\\' and (text[1] == '"' or text[1] == '\\');
+}
+
+fn trimConfigComment(raw: []const u8) []const u8 {
     var seen_text = false;
     for (raw, 0..) |char, i| {
         if (i != 0 and (raw[i - 1] == ' ' or raw[i - 1] == '\t') and (char == ';' or (char == '#' and seen_text))) {
