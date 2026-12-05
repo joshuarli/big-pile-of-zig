@@ -264,7 +264,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             only_unsupported = false;
             continue;
         }
-        switch (zxsh.prepareScript(arena, io, env, path, text, .check) catch |e| switch (e) {
+        const preparation = zxsh.prepareScript(arena, io, env, path, text, .check) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
@@ -272,7 +272,17 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 continue;
             },
             else => |other| return other,
-        }) {
+        };
+        const prepared = switch (preparation) {
+            .project_error => |message| {
+                try err.print("xsht: {s}\n", .{message});
+                status = 2;
+                only_unsupported = false;
+                continue;
+            },
+            .prepared => |prepared| prepared,
+        };
+        switch (prepared) {
             .rejected => |r| {
                 try zxsh.diag.renderAll(err, r.source, r.diagnostics);
                 status = 2;
@@ -425,7 +435,16 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
         },
         else => |other| return other,
     };
-    switch (prepared) {
+    const script = switch (prepared) {
+        .project_error => |message| {
+            try run.err.print("xsht: {s}\n", .{message});
+            totals.rejected_files += 1;
+            try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "project-config" });
+            return;
+        },
+        .prepared => |script| script,
+    };
+    switch (script) {
         .rejected => |r| {
             if (r.hasUnsupported()) {
                 try zxsh.diag.renderAll(run.err, r.source, r.diagnostics);

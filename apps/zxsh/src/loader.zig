@@ -45,6 +45,11 @@ pub const Loaded = struct {
     order: []const u32,
 };
 
+pub const LoadResult = union(enum) {
+    loaded: Loaded,
+    project_error: []const u8,
+};
+
 /// Identifies the resolved closure, including import edges and every file's
 /// bytes, so a cached program is invalidated when an import changes.
 pub fn fingerprint(loaded: Loaded) [32]u8 {
@@ -122,17 +127,19 @@ pub fn load(
     entry_path: []const u8,
     entry_text: []const u8,
     module_path: ?[]const u8,
-) Error!Loaded {
+) Error!LoadResult {
     var files: std.ArrayList(File) = .empty;
     const entry_abs = try absolute(arena, cwd, entry_path);
-    try files.append(arena, .{ .display = try diagnosticPath(arena, cwd, entry_path), .import_path = entry_path, .absolute = try identity(arena, io, entry_abs), .text = entry_text, .imports = &.{} });
+    const display = try diagnosticPath(arena, cwd, entry_path);
+    if (!std.unicode.utf8ValidateSlice(entry_text)) return .{ .loaded = try alone(arena, display, entry_text) };
+    try files.append(arena, .{ .display = display, .import_path = entry_path, .absolute = try identity(arena, io, entry_abs), .text = entry_text, .imports = &.{} });
 
     var search: std.ArrayList([]const u8) = .empty;
     if (module_path) |list| {
         var dirs = std.mem.tokenizeScalar(u8, list, ':');
         while (dirs.next()) |dir| try search.append(arena, dir);
     }
-    try projectRoots(arena, io, std.fs.path.dirname(entry_abs) orelse "/", &search);
+    if (try projectRoots(arena, io, cwd, entry_path, entry_abs, &search)) |message| return .{ .project_error = message };
 
     var next: usize = 0;
     while (next < files.items.len) : (next += 1) {
@@ -148,7 +155,7 @@ pub fn load(
     const state = try arena.alloc(enum { new, visiting, done }, files.items.len);
     @memset(state, .new);
     try visit(arena, files.items, state, &order, 0);
-    return .{ .files = files.items, .order = order.items };
+    return .{ .loaded = .{ .files = files.items, .order = order.items } };
 }
 
 fn visit(arena: std.mem.Allocator, files: []File, state: anytype, order: *std.ArrayList(u32), index: u32) error{OutOfMemory}!void {
@@ -261,50 +268,147 @@ fn diagnosticPath(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) E
 /// The `module_path` roots of the nearest `xsht-config.ini` at or above
 /// `start`, relative to the config's directory; a config without
 /// `module_path` names its own directory.
-fn projectRoots(arena: std.mem.Allocator, io: std.Io, start: []const u8, out: *std.ArrayList([]const u8)) error{OutOfMemory}!void {
-    var dir: []const u8 = start;
+fn projectRoots(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, entry: []const u8, entry_abs: []const u8, out: *std.ArrayList([]const u8)) error{OutOfMemory}!?[]const u8 {
+    var dir = std.fs.path.dirname(entry_abs) orelse "/";
     while (true) {
         const config_path = try std.fs.path.join(arena, &.{ dir, "xsht-config.ini" });
-        if (std.Io.Dir.cwd().readFileAlloc(io, config_path, arena, .limited(1024 * 1024))) |config| {
-            const roots = try modulePath(arena, config);
-            if (roots.len == 0) return out.append(arena, dir);
-            for (roots) |root| try out.append(arena, try std.fs.path.resolvePosix(arena, &.{ dir, root }));
-            return;
-        } else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
-        const parent = std.fs.path.dirname(dir) orelse return;
-        if (std.mem.eql(u8, parent, dir)) return;
+        const stat = std.Io.Dir.cwd().statFile(io, config_path, .{}) catch null;
+        if (stat != null and stat.?.kind == .file) {
+            const shown_dir = if (!std.fs.path.isAbsolutePosix(entry))
+                relativeBelow(cwd, dir) orelse dir
+            else
+                dir;
+            const shown_path = try std.fs.path.join(arena, &.{ shown_dir, "xsht-config.ini" });
+            const config = std.Io.Dir.cwd().readFileAlloc(io, config_path, arena, .limited(1024 * 1024)) catch |err| switch (err) {
+                error.FileNotFound => return null,
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': {s}", .{ shown_path, @errorName(err) }),
+            };
+            if (!std.unicode.utf8ValidateSlice(config)) {
+                return try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': stream did not contain valid UTF-8", .{shown_path});
+            }
+            switch (try modulePath(arena, config)) {
+                .entries => |roots| {
+                    for (roots) |root| try out.append(arena, if (std.fs.path.isAbsolutePosix(root)) root else try std.fs.path.join(arena, &.{ shown_dir, root }));
+                    return null;
+                },
+                .invalid_ini => |reason| return try std.fmt.allocPrint(arena, "invalid xsht-config.ini '{s}': {s}", .{ shown_path, reason }),
+                .module_path_section => return try std.fmt.allocPrint(arena, "invalid xsht-config.ini module_path: expected a list of directories, not a section in '{s}'", .{shown_path}),
+            }
+        }
+        const parent = std.fs.path.dirname(dir) orelse return null;
+        if (std.mem.eql(u8, parent, dir)) return null;
         dir = parent;
     }
 }
 
-/// The `module_path` entries of a config's top section: a value, then
-/// indented continuation lines.
-fn modulePath(arena: std.mem.Allocator, config: []const u8) error{OutOfMemory}![]const []const u8 {
+fn relativeBelow(cwd: []const u8, path: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, cwd, path)) return ".";
+    if (std.mem.eql(u8, cwd, "/")) return path[1..];
+    if (path.len > cwd.len and path[cwd.len] == '/' and std.mem.startsWith(u8, path, cwd)) return path[cwd.len + 1 ..];
+    return null;
+}
+
+const ModulePath = union(enum) {
+    entries: []const []const u8,
+    invalid_ini: []const u8,
+    module_path_section,
+};
+
+fn modulePath(arena: std.mem.Allocator, config: []const u8) error{OutOfMemory}!ModulePath {
     var entries: std.ArrayList([]const u8) = .empty;
+    var sections: std.StringHashMapUnmanaged(std.StringHashMapUnmanaged(void)) = .empty;
+    var section: []const u8 = "";
+    var in_section = false;
+    var root_keys: std.StringHashMapUnmanaged(void) = .empty;
+    var pending_indent: ?usize = null;
     var collecting = false;
-    var lines = std.mem.splitScalar(u8, config, '\n');
+    var module_path_section = false;
+    var blanks: usize = 0;
+    var lines = std.mem.tokenizeAny(u8, config, "\r\n");
     while (lines.next()) |raw| {
-        const line = std.mem.trimEnd(u8, raw, "\r");
-        if (std.mem.startsWith(u8, line, "[")) break;
-        const trimmed = std.mem.trim(u8, line, " \t");
-        if (collecting and line.len != 0 and (line[0] == ' ' or line[0] == '\t') and trimmed.len != 0 and trimmed[0] != '#') {
-            try entries.append(arena, trimmed);
+        const start = std.mem.trimStart(u8, raw, " \t");
+        const line = std.mem.trimEnd(u8, start, " \t");
+        if (line.len == 0) {
+            blanks += 1;
             continue;
         }
+        if (line[0] == '#' or line[0] == ';') continue;
+        const indent = raw.len - start.len;
+        if (pending_indent != null and pending_indent.? < indent) {
+            if (collecting) {
+                if (entries.items.len == 1 and entries.items[0].len == 0) {
+                    entries.items.len = 0;
+                } else {
+                    try entries.appendNTimes(arena, "", blanks);
+                }
+                try entries.append(arena, configValue(line));
+            }
+            blanks = 0;
+            continue;
+        }
+        blanks = 0;
+        pending_indent = null;
         collecting = false;
-        const eq = std.mem.indexOfScalar(u8, line, '=') orelse continue;
-        if (!std.mem.eql(u8, std.mem.trim(u8, line[0..eq], " \t"), "module_path")) continue;
-        collecting = true;
-        const value = std.mem.trim(u8, line[eq + 1 ..], " \t");
-        if (value.len != 0) try entries.append(arena, value);
+        if (line[0] == '[') {
+            var close: ?usize = null;
+            for (line, 0..) |char, i| {
+                if (char != ']') continue;
+                const rest = std.mem.trimStart(u8, line[i + 1 ..], " \t");
+                if (rest.len == 0 or rest[0] == '#' or rest[0] == ';') {
+                    close = i;
+                    break;
+                }
+            }
+            const end = close orelse return .{ .invalid_ini = if (std.mem.indexOfScalar(u8, line, ']') != null)
+                "unexpected text after the section header"
+            else
+                "missing `]` of the section header" };
+            section = line[1..end];
+            in_section = true;
+            if (root_keys.contains(section)) return .{ .invalid_ini = try std.fmt.allocPrint(arena, "`{s}` is a key and a section", .{section}) };
+            const group = try sections.getOrPut(arena, section);
+            if (!group.found_existing) group.value_ptr.* = .empty;
+            if (std.mem.eql(u8, section, "module_path")) module_path_section = true;
+            continue;
+        }
+        const delimiter = std.mem.indexOfAny(u8, line, "=:") orelse return .{ .invalid_ini = "expected `=` or `:` after the key" };
+        const key = std.mem.trimEnd(u8, line[0..delimiter], " \t");
+        if (key.len == 0) return .{ .invalid_ini = "missing key before the delimiter" };
+        const keys = if (in_section) sections.getPtr(section).? else &root_keys;
+        if ((try keys.getOrPut(arena, key)).found_existing) {
+            return .{ .invalid_ini = try std.fmt.allocPrint(arena, "duplicate key `{s}`", .{key}) };
+        }
+        pending_indent = indent;
+        collecting = !in_section and std.mem.eql(u8, key, "module_path");
+        if (collecting) try entries.append(arena, configValue(line[delimiter + 1 ..]));
     }
-    return entries.items;
+    if (module_path_section) return .module_path_section;
+    return .{ .entries = if (root_keys.contains("module_path")) entries.items else &.{"."} };
+}
+
+fn configValue(raw: []const u8) []const u8 {
+    const trimmed = std.mem.trimStart(u8, raw, " \t");
+    if (trimmed.len > 1 and (trimmed[0] == '"' or trimmed[0] == '\'')) {
+        if (std.mem.indexOfScalarPos(u8, trimmed, 1, trimmed[0])) |close| {
+            const rest = std.mem.trimStart(u8, trimmed[close + 1 ..], " \t");
+            if (rest.len == 0 or rest[0] == '#' or rest[0] == ';') return trimmed[1..close];
+        }
+    }
+    var seen_text = false;
+    for (raw, 0..) |char, i| {
+        if (i != 0 and (raw[i - 1] == ' ' or raw[i - 1] == '\t') and (char == ';' or (char == '#' and seen_text))) {
+            return std.mem.trim(u8, raw[0..i], " \t");
+        }
+        if (char != ' ' and char != '\t') seen_text = true;
+    }
+    return std.mem.trim(u8, raw, " \t");
 }
 
 test "module_path reads a value and its continuation lines" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
-    const roots = try modulePath(arena_state.allocator(), "include = dev\nmodule_path = .\n  dev\n  core\nexclude = x\n[lint]\nmodule_path = no\n");
+    const roots = (try modulePath(arena_state.allocator(), "include = dev\nmodule_path = .\n  dev\n  core\nexclude = x\n[lint]\nmodule_path = no\n")).entries;
     try std.testing.expectEqual(@as(usize, 3), roots.len);
     try std.testing.expectEqualStrings("core", roots[2]);
 }

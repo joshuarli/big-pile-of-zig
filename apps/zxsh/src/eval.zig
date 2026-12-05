@@ -5259,9 +5259,16 @@ const Machine = struct {
         const arena = child.arena_state.allocator();
         child.path = try arena.dupe(u8, absolute);
         const source_text = try arena.dupe(u8, text);
-        const loaded = loader.load(arena, self.host.io, cwd, child.path, source_text, self.activeEnv().get("XSH_MODULE_PATH")) catch |err| switch (err) {
+        const load_result = loader.load(arena, self.host.io, cwd, child.path, source_text, self.activeEnv().get("XSH_MODULE_PATH")) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
+        };
+        const loaded = switch (load_result) {
+            .loaded => |loaded| loaded,
+            .project_error => |message| {
+                const owned = try self.ownStr(try self.heap.dupe(u8, message));
+                return .{ .failure = .{ .kind = .module_load, .detail = .{ .text = owned.str }, .refs = 1 } };
+            },
         };
         const fingerprint = loader.fingerprint(loaded);
         for (self.children.items) |existing| {

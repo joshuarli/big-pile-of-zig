@@ -51,6 +51,11 @@ pub const Prepared = union(enum) {
     },
 };
 
+pub const ScriptPreparation = union(enum) {
+    prepared: Prepared,
+    project_error: []const u8,
+};
+
 /// What a prepared program is for. A test file may only declare at its top
 /// level, as XSH's test runner requires.
 pub const Purpose = enum { run, check, tests, module };
@@ -63,9 +68,12 @@ pub fn prepare(arena: std.mem.Allocator, path: []const u8, text: []const u8, pur
 }
 
 /// Finds the modules `text` imports on the host, then prepares them with it.
-pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
     const cwd = std.process.currentPathAlloc(io, arena) catch ".";
-    return prepareLoaded(arena, try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH")), purpose);
+    return switch (try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH"))) {
+        .loaded => |loaded| .{ .prepared = try prepareLoaded(arena, loaded, purpose) },
+        .project_error => |message| .{ .project_error = message },
+    };
 }
 
 pub fn prepareModule(arena: std.mem.Allocator, loaded: loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!eval.ModulePreparation {
@@ -227,7 +235,15 @@ pub fn runScript(options: Options) !u8 {
         },
         else => |e| return e,
     };
-    switch (prepared) {
+    const script = switch (prepared) {
+        .project_error => |message| {
+            try w.print("xsh: {s}\n", .{message});
+            try w.flush();
+            return 2;
+        },
+        .prepared => |script| script,
+    };
+    switch (script) {
         .rejected => |r| {
             if (options.preparation_observation) |file| {
                 if (r.unsupportedReason()) |reason| {

@@ -3488,4 +3488,6 @@ local/bpoz206-format-grouped-record	local:cases/bpoz206/format-grouped-record.xs
 local/bpoz172-with-assertion-cleanup	local:cases/bpoz172-with-assertion-cleanup.xsh	[]
 local/bpoz209-invalid-import	local:cases/bpoz209/invalid-source/entry.xsh	[]
 local/bpoz209-unreadable-import	local:cases/bpoz209/blocked-import/entry.xsh	[]
+local/bpoz209-malformed-project-config	local:cases/bpoz209/malformed-config/entry.xsh	[]
+local/bpoz209-project-module-path-section	local:cases/bpoz209/section-config/entry.xsh	[]
 local/bpoz209-missing-module-search	local:cases/bpoz209/missing-root/entry.xsh	[]	{}	missing-module
