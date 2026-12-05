@@ -3727,6 +3727,10 @@ const Checker = struct {
             .map_collect => |rows| self.callsProc(rows),
             .block => |body| self.recoveryBlockCallsProc(body),
             // Other block forms retain the conservative answer.
+            .scope => |scope| switch (scope.kind) {
+                .env_scope => |env| self.callsProc(env.overlay) or self.recoveryBlockCallsProc(env.body),
+                else => true,
+            },
             .if_let_expr, .error_context, .recovery, .retry_delays => true,
             .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
@@ -6257,6 +6261,15 @@ const Checker = struct {
                     .@"if" => {},
                 };
             }
+            if (last and ret != .unit and ret != .poison and isValueEnvScope(stmt) and !self.ctx.inferred_ret) {
+                const item: Type = switch (self.facts.table.desc(ret)) {
+                    .result => |item| item,
+                    .typed_result => |result| result.item,
+                    else => ret,
+                };
+                _ = try self.checkEnvScopeValue(stmt, .expression, item);
+                continue;
+            }
             try self.checkListedStmt(stmt, if (last) .tail else .command);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
             if (last and stmt.kind == .@"with" and self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result != .unit) {
@@ -6272,7 +6285,7 @@ const Checker = struct {
             if (last and stmt.kind == .env_scope and ret != .unit and !alwaysReturns(stmt) and
                 !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit))
             {
-                try self.unsupported(stmt.span, "an `env` scope completing a value");
+                try self.unsupported(stmt.span, if (stmt.kind.env_scope.kind == .cwd) "a `cd` scope completing a value" else "an `env` scope completing a value");
                 continue;
             }
             const command_unit = stmt.kind == .command and (ret == .any or
@@ -7493,8 +7506,8 @@ const Checker = struct {
             else => false,
         };
         if (paths or ty == .str or ty == .path or ty == .rel_path or ty == .poison) return .accepted;
-        if (ty == .int or ty == .uint or ty == .bool or ty == .duration) return .unsupported;
-        if (ty == .null or ty == .float or ty == .bytes or view.isRecord(ty) or listed) return .invalid;
+        if (ty == .int or ty == .uint or ty == .bool or ty == .duration) return .accepted;
+        if (ty == .null or ty == .float or ty == .bytes or view.isRecord(ty) or listed or desc == .result or desc == .typed_result) return .invalid;
         return .unsupported;
     }
 
@@ -7505,6 +7518,11 @@ const Checker = struct {
         const view = self.facts.table.view();
         const present = if (guarded and view.isOptional(ty)) view.present(ty) else ty;
         if (guarded and ty == .null) return true;
+        if (present == .any and site == .argument and !guarded) {
+            const message = "unchecked Any used as a generic function argument must be validated; validate with `.require(Type)` or use a checked type pattern";
+            try self.err("check.dynamic-boundary", message, at, message);
+            return false;
+        }
         switch (self.envValueClass(present)) {
             .accepted => return true,
             .unsupported => try self.unsupported(at, "this `env` value"),
@@ -7538,13 +7556,14 @@ const Checker = struct {
     }
 
     fn checkEnvScopeHead(self: *Checker, stmt: *const ast.Stmt, overlay: *const ast.Expr, propagated: bool) error{OutOfMemory}!bool {
+        const cwd = stmt.kind.env_scope.kind == .cwd;
         const streaming = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
         if (streaming or self.ctx.parallel_worker or self.ctx.in_defer) {
-            try self.unsupported(stmt.span, "an `env` scope in a stream, worker or defer");
+            try self.unsupported(stmt.span, if (cwd) "a `cd` scope in a stream, worker or defer" else "an `env` scope in a stream, worker or defer");
             return false;
         }
         if (self.ctx.in_recovery and !self.ctx.recovery_expects_any_failure) {
-            try self.unsupported(stmt.span, "an `env` scope in a try block without a `Result` annotation");
+            try self.unsupported(stmt.span, if (cwd) "a `cd` scope in a try block without a `Result` annotation" else "an `env` scope in a try block without a `Result` annotation");
             return false;
         }
         if (self.ctx.kind == .pure) {
@@ -7554,6 +7573,46 @@ const Checker = struct {
         if (propagated) try self.requirePropagation(stmt.span) else try self.noteInferredFailure(.ordinary, stmt.span);
         if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
         const record = unparen(overlay);
+        if (cwd) {
+            const ty = try self.checkExpr(record);
+            if (ty == .poison) return false;
+            if (self.facts.table.isOpen(ty)) {
+                try self.unsupported(overlay.span, "this `cd` path");
+                return false;
+            }
+            if (ty != .path and ty != .rel_path and ty != .str) {
+                const message = "cwd scope requires Path or Str";
+                try self.err("check.context-scope-input", message, record.span, message);
+                return false;
+            }
+            return true;
+        }
+        if (record.kind == .map) {
+            if (record.kind.map.len == 0) {
+                try self.unsupported(overlay.span, "this `env` overlay");
+                return false;
+            }
+            for (record.kind.map) |entry| if (entry != .pair) {
+                try self.unsupported(overlay.span, "this `env` overlay");
+                return false;
+            };
+            const literal = record.kind.map[0].pair.value;
+            if (literalIsEnvAbsence(literal)) {
+                try self.err("check.env-value", env_scalar_message, record.span, env_scalar_message);
+                return false;
+            }
+            const ty = try self.checkExpr(record);
+            if (ty == .poison) return false;
+            const desc = self.facts.table.desc(ty);
+            if (desc != .map or desc.map.key != .str) {
+                try self.unsupported(overlay.span, "this `env` overlay");
+                return false;
+            }
+            for (record.kind.map) |entry| {
+                if (!try self.checkEnvOverlayType(entry.pair.value, self.facts.types[entry.pair.value.id], record.span)) return false;
+            }
+            return true;
+        }
         if (record.kind != .record) {
             try self.unsupported(overlay.span, "this `env` overlay");
             return false;
@@ -7569,37 +7628,48 @@ const Checker = struct {
             };
         }
         for (record.kind.record) |field| {
-            const literal = unparen(field.value);
-            if (literal.kind == .null or (literal.kind == .list and literal.kind.list.len == 0)) {
-                try self.err("check.env-value", env_scalar_message, record.span, env_scalar_message);
-                return false;
-            }
-            const ty = try self.checkExpr(field.value);
-            if (ty == .poison) return false;
-            if (self.facts.table.isOpen(ty)) {
-                const function = self.ctx.func orelse {
-                    try self.unsupported(field.value.span, "this `env` value");
-                    return false;
-                };
-                const info = &self.facts.funcs[function];
-                const guarded = self.isPresencePayload(info, ty) or try self.inferredPresence(field.value);
-                if (guarded) try self.facts.guarded_env_values.put(self.arena, field.value.id, {});
-                try info.operator_requirements.append(self.arena, .{ .env_value = .{ .value = ty, .span = field.value.span, .guarded = guarded } });
-                continue;
-            }
-            switch (self.envValueClass(ty)) {
-                .accepted => {},
-                .invalid => {
-                    try self.err("check.env-value", env_scalar_message, record.span, env_scalar_message);
-                    return false;
-                },
-                .unsupported => {
-                    try self.unsupported(field.value.span, "this `env` value");
-                    return false;
-                },
-            }
+            if (!try self.checkEnvOverlayValue(field.value, record.span)) return false;
         }
         return true;
+    }
+
+    fn literalIsEnvAbsence(value: *const ast.Expr) bool {
+        const literal = unparen(value);
+        return literal.kind == .null or (literal.kind == .list and literal.kind.list.len == 0);
+    }
+
+    fn checkEnvOverlayValue(self: *Checker, value: *const ast.Expr, overlay: Span) error{OutOfMemory}!bool {
+        if (literalIsEnvAbsence(value)) {
+            try self.err("check.env-value", env_scalar_message, overlay, env_scalar_message);
+            return false;
+        }
+        return self.checkEnvOverlayType(value, try self.checkExpr(value), overlay);
+    }
+
+    fn checkEnvOverlayType(self: *Checker, value: *const ast.Expr, ty: Type, overlay: Span) error{OutOfMemory}!bool {
+        if (ty == .poison) return false;
+        if (self.facts.table.isOpen(ty)) {
+            const function = self.ctx.func orelse {
+                try self.unsupported(value.span, "this `env` value");
+                return false;
+            };
+            const info = &self.facts.funcs[function];
+            const guarded = self.isPresencePayload(info, ty) or try self.inferredPresence(value);
+            if (guarded) try self.facts.guarded_env_values.put(self.arena, value.id, {});
+            try info.operator_requirements.append(self.arena, .{ .env_value = .{ .value = ty, .span = value.span, .guarded = guarded } });
+            return true;
+        }
+        switch (self.envValueClass(ty)) {
+            .accepted => return true,
+            .invalid => {
+                try self.err("check.env-value", env_scalar_message, overlay, env_scalar_message);
+                return false;
+            },
+            .unsupported => {
+                try self.unsupported(value.span, "this `env` value");
+                return false;
+            },
+        }
     }
 
     fn openProcTail(self: *Checker, expected: ?Type) bool {
@@ -9003,7 +9073,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
             .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
@@ -10906,6 +10976,10 @@ const Checker = struct {
             .if_let_expr => |branch| {
                 if (!isValueIf(branch)) return self.unsupportedTypeExpr(e, "a pattern guard with a non-value branch");
                 return self.checkIfLet(branch, .value, result_expected);
+            },
+            .scope => |scope| {
+                if (!isValueEnvScope(scope)) return self.unsupportedTypeExpr(e, if (scope.kind.env_scope.kind == .cwd) "a `cd` scope used as a value" else "an `env` scope used as a value");
+                return self.checkEnvScopeValue(scope, .expression, null);
             },
             .if_expr => |i| {
                 const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
@@ -17016,7 +17090,12 @@ const Checker = struct {
                 }
                 const propagated = !yielded.splice and operand.kind == .@"try" and streamSimpleExpr(operand.kind.@"try", 0) and
                     self.facts.table.desc(self.facts.types[operand.kind.@"try".id]) == .typed_result;
-                if (!propagated and !streamSimpleExpr(yielded.value, 0)) {
+                const env_read = !yielded.splice and operand.kind == .@"try" and operand.kind.@"try".kind == .method and
+                    (self.facts.builtins[operand.kind.@"try".id] == .env_get or self.facts.builtins[operand.kind.@"try".id] == .env_get_or) and
+                    for (operand.kind.@"try".kind.method.args) |argument| {
+                        if (!streamSimpleExpr(argument, 0)) break false;
+                    } else true;
+                if (!propagated and !env_read and !streamSimpleExpr(yielded.value, 0)) {
                     try self.unsupported(part.span, "this stream yield");
                     return false;
                 }

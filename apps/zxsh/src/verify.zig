@@ -336,7 +336,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
         const inst = code[at];
         var depth = depths[at].?;
         if (inst.op == .scope_enter) depth += 1;
-        if ((inst.op == .stream_open or inst.op == .stream_own or inst.op == .path_lines_open or inst.op == .env_enter) and depth == 0) return at;
+        if ((inst.op == .stream_open or inst.op == .stream_own or inst.op == .path_lines_open or inst.op == .env_enter or inst.op == .cwd_enter) and depth == 0) return at;
         if (inst.op == .scope_leave) {
             if (depth == 0) return at;
             depth -= 1;
@@ -659,7 +659,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         };
     }
     if (f.kind == .stream) switch (inst.op) {
-        .resource_enter, .resource_leave, .env_enter => return "unsupported stream control flow",
+        .resource_enter, .resource_leave, .env_enter, .cwd_enter => return "unsupported stream control flow",
         else => {},
     };
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
@@ -699,6 +699,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             const listed = s.list(inst.a) and (s.item(inst.a) == .path or s.item(inst.a) == .rel_path);
             if (pure or (!listed and value != .str and value != .path and value != .rel_path)) return "bad environment scope";
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad environment scope span";
+        },
+        .cwd_enter => {
+            const target = s.typeOf(inst.a) orelse return "bad directory scope";
+            if (pure or (target != .str and target != .path and target != .rel_path)) return "bad directory scope";
+            if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad directory scope span";
         },
         .resource_leave => if (pure or inst.span == ir.none or inst.span >= p.spans.len) return "bad resource exit",
         .random_bytes => {
@@ -2022,7 +2027,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.b;
             break :blk buffer[0..2];
         },
-        .resource_enter => blk: {
+        .resource_enter, .cwd_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },

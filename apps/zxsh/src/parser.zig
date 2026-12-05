@@ -343,7 +343,8 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
-            if (std.mem.eql(u8, word, "env") and self.nextIsParen()) return self.parseEnvScope();
+            if (std.mem.eql(u8, word, "env") and self.nextIsParen()) return self.parseEnvScope(.env);
+            if (std.mem.eql(u8, word, "cd") and self.nextIsParen()) return self.parseEnvScope(.cwd);
             if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try") and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
@@ -2011,11 +2012,20 @@ const Parser = struct {
         };
     }
 
-    fn parseEnvScope(self: *Parser) Error!*ast.Stmt {
+    fn parseEnvScope(self: *Parser, kind: ast.ContextScope) Error!*ast.Stmt {
+        const scope = try self.parseEnvScopeBody(kind);
+        switch (self.tok.tag) {
+            .newline, .semicolon, .rbrace, .eof => {},
+            else => return self.unsupported(self.tok.span, if (kind == .env) "an `env` scope used as a value" else "a `cd` scope used as a value"),
+        }
+        return scope;
+    }
+
+    fn parseEnvScopeBody(self: *Parser, kind: ast.ContextScope) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
         const overlay = try self.parseExpr();
-        if (overlay.kind != .paren or self.tok.tag != .lbrace) return self.unsupported(start, "this `env` form");
+        if (overlay.kind != .paren or self.tok.tag != .lbrace) return self.unsupported(start, if (kind == .env) "this `env` form" else "this `cd` form");
         const body = try self.parseBlock();
         var end = body.span;
         const propagated = self.tok.tag == .question;
@@ -2023,11 +2033,7 @@ const Parser = struct {
             end = self.tok.span;
             self.advance();
         }
-        switch (self.tok.tag) {
-            .newline, .semicolon, .rbrace, .eof => {},
-            else => return self.unsupported(self.tok.span, "an `env` scope used as a value"),
-        }
-        return self.newStmt(start.join(end), .{ .env_scope = .{ .overlay = overlay, .body = body, .propagated = propagated } });
+        return self.newStmt(start.join(end), .{ .env_scope = .{ .overlay = overlay, .body = body, .propagated = propagated, .kind = kind } });
     }
 
     fn parseWith(self: *Parser) Error!*ast.Stmt {
@@ -4321,6 +4327,10 @@ const Parser = struct {
                 if (eqlAny(word, &.{ "env", "cd", "tempdir", "within" })) {
                     var probe = self.lex;
                     const next = probe.next().tag;
+                    if (next == .lparen and (std.mem.eql(u8, word, "env") or std.mem.eql(u8, word, "cd"))) {
+                        const scope = try self.parseEnvScopeBody(if (word[0] == 'c') .cwd else .env);
+                        return self.newExpr(scope.span, .{ .scope = scope });
+                    }
                     if (next == .lparen or next == .lbrace) {
                         const what = try self.diags.fmt("`{s}` scopes", .{word});
                         return self.unsupported(t.span, what);

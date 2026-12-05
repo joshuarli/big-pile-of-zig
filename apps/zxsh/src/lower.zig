@@ -836,6 +836,16 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .ret, .a = slot, .span = completion_span });
                 break;
             }
+            if (last and self.current_return != .unit and self.facts.value_env_scopes.contains(s)) {
+                var slot = try self.envScopeValue(s);
+                if (return_item != null and !self.canReturnAs(slot, ret)) {
+                    const result = try self.temp(ret);
+                    try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
+                    slot = result;
+                }
+                try self.emit(.{ .op = .ret, .a = try self.unitData(slot) });
+                break;
+            }
             if (last and self.current_return != .unit and self.facts.value_ifs.contains(s)) {
                 if (return_item != null) {
                     _ = try self.ifValueIn(s, .{ .outer = &.{}, .span = s.span });
@@ -2735,11 +2745,11 @@ const Lowerer = struct {
                 loop.breaks.deinit(self.arena);
             },
             .env_scope => |scope| {
-                const overlay = try self.envOverlay(scope.overlay);
+                const overlay = try self.envOverlay(s);
                 try self.emit(.{ .op = .scope_enter, .span = try self.span(s.span) });
                 self.cleanup_depth += 1;
                 defer self.cleanup_depth -= 1;
-                try self.enterEnvOverlay(overlay, s.span);
+                try self.enterEnvOverlay(overlay, if (scope.propagated) try self.spanPair(s.span, s.span) else try self.scopeStatementSpan(s.span));
                 try self.block(scope.body);
                 if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
             },
@@ -5029,6 +5039,7 @@ const Lowerer = struct {
                 return rows;
             },
             .if_let_expr => |branch| return self.ifValue(branch),
+            .scope => |scope| return self.envScopeValue(scope),
             .map_collect => |rows| {
                 const values = try self.expr(rows);
                 const result = try self.temp(self.typeOf(e));
@@ -5482,47 +5493,75 @@ const Lowerer = struct {
         return self.blockValueWithLabel(b, ir.none);
     }
 
-    const EnvOverlay = struct { keys: []const u32, values: []const u32 };
+    const EnvOverlay = struct { keys: []const u32, values: []const u32, cwd: u32 = ir.none };
 
-    fn envOverlay(self: *Lowerer, overlay: *const ast.Expr) Error!EnvOverlay {
-        var record = overlay;
+    fn envOverlay(self: *Lowerer, s: *const ast.Stmt) Error!EnvOverlay {
+        const scope = s.kind.env_scope;
+        if (scope.kind == .cwd) return .{ .keys = &.{}, .values = &.{}, .cwd = try self.expr(scope.overlay) };
+        var record = scope.overlay;
         while (record.kind == .paren) record = record.kind.paren;
-        const fields = record.kind.record;
-        const keys = try self.arena.alloc(u32, fields.len);
-        const values = try self.arena.alloc(u32, fields.len);
+        const entries = switch (record.kind) {
+            .record => |fields| fields.len,
+            .map => |pairs| pairs.len,
+            else => unreachable,
+        };
+        const keys = try self.arena.alloc(u32, entries);
+        const values = try self.arena.alloc(u32, entries);
         var count: usize = 0;
-        for (fields) |field| {
-            var value = try self.expr(field.value);
-            if (self.facts.guarded_env_values.contains(field.value.id)) {
-                const ty = self.typeOf(field.value);
+        for (0..entries) |index| {
+            const key, const field_value = switch (record.kind) {
+                .record => |fields| .{ try self.constStr(fields[index].name), fields[index].value },
+                .map => |pairs| .{ try self.expr(pairs[index].pair.key), pairs[index].pair.value },
+                else => unreachable,
+            };
+            var value = try self.expr(field_value);
+            var ty = self.typeOf(field_value);
+            if (self.facts.guarded_env_values.contains(field_value.id)) {
                 if (ty == .null) continue;
                 const view = self.facts.table.view();
                 if (view.isOptional(ty)) {
-                    const payload = try self.temp(view.present(ty));
-                    try self.emit(.{ .op = .unwrap, .a = payload, .b = value, .span = try self.span(field.value.span) });
+                    ty = view.present(ty);
+                    const payload = try self.temp(ty);
+                    try self.emit(.{ .op = .unwrap, .a = payload, .b = value, .span = try self.span(field_value.span) });
                     value = payload;
                 }
             }
-            keys[count] = try self.constStr(field.name);
+            if (ty == .int or ty == .uint or ty == .bool or ty == .duration) {
+                const text = try self.temp(.str);
+                try self.emit(.{ .op = .display, .a = text, .b = value });
+                value = text;
+            }
+            keys[count] = key;
             values[count] = value;
             count += 1;
         }
         return .{ .keys = keys[0..count], .values = values[0..count] };
     }
 
-    fn enterEnvOverlay(self: *Lowerer, overlay: EnvOverlay, at: Span) Error!void {
+    fn enterEnvOverlay(self: *Lowerer, overlay: EnvOverlay, at: u32) Error!void {
+        if (overlay.cwd != ir.none) try self.emit(.{ .op = .cwd_enter, .a = overlay.cwd, .span = at });
         for (overlay.keys, overlay.values) |key, value| {
-            try self.emit(.{ .op = .env_enter, .a = value, .b = key, .span = try self.spanPair(at, at) });
+            try self.emit(.{ .op = .env_enter, .a = value, .b = key, .span = at });
         }
+    }
+
+    /// A statement scope's failure location runs through its terminator.
+    fn scopeStatementSpan(self: *Lowerer, s: Span) Error!u32 {
+        var end = s.end;
+        const text = self.source.text;
+        while (end < text.len and (text[end] == ' ' or text[end] == '\t')) : (end += 1) {}
+        if (end < text.len and (text[end] == ';' or text[end] == '\n')) end += 1;
+        const extended: Span = .{ .start = s.start, .end = end };
+        return self.spanPair(extended, extended);
     }
 
     fn envScopeValue(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
         const scope = s.kind.env_scope;
-        const overlay = try self.envOverlay(scope.overlay);
+        const overlay = try self.envOverlay(s);
         try self.emit(.{ .op = .scope_enter, .span = try self.span(s.span) });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
-        try self.enterEnvOverlay(overlay, s.span);
+        try self.enterEnvOverlay(overlay, try self.spanPair(s.span, s.span));
         const value = try self.blockValue(scope.body);
         try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
         return value;
