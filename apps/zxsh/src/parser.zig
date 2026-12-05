@@ -297,7 +297,8 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
             if (std.mem.eql(u8, word, "with")) return self.parseWith();
             if (std.mem.eql(u8, word, "without") and self.isWithoutHead()) return self.parseWithout();
-            if (std.mem.eql(u8, word, "defer")) {
+            if (std.mem.eql(u8, word, "defer") or std.mem.eql(u8, word, "errdefer")) {
+                const on_error = word[0] == 'e';
                 self.advance();
                 if (self.tok.tag != .lbrace) {
                     const value = try self.parseExpr();
@@ -307,10 +308,10 @@ const Parser = struct {
                     const block = try self.arena.create(ast.Block);
                     block.* = .{ .span = value.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{action}), .deferred_call = if (implicit_failure) .implicit else .propagated };
                     const end = if (self.tok.tag == .semicolon) self.tok.span else value.span;
-                    return self.newStmt(start.join(end), .{ .deferred = block });
+                    return self.newStmt(start.join(end), .{ .deferred = .{ .body = block, .on_error = on_error } });
                 }
                 const block = try self.parseBlock();
-                return self.newStmt(start.join(block.span), .{ .deferred = block });
+                return self.newStmt(start.join(block.span), .{ .deferred = .{ .body = block, .on_error = on_error } });
             }
             if (std.mem.eql(u8, word, "return")) return self.parseReturn();
             if (std.mem.eql(u8, word, "yield")) {

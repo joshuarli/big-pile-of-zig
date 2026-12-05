@@ -645,7 +645,7 @@ tests/xsh/declaration-hoisting.xsh	2	`process.command_argv` with named arguments
 tests/xsh/decoder-command-coverage.xsh	1	`json.read`
 tests/xsh/decoder-pattern-coverage.xsh	0
 tests/xsh/default-parameters.xsh	0
-tests/xsh/defer-blocks.xsh	5	test: Result propagation in a try block	test: `?` on this expression	test: `errdefer`	test: control flow escaping a defer block	test: control flow in a defer block
+tests/xsh/defer-blocks.xsh	4	test: Result propagation in a try block	test: `?` on this expression	test: control flow escaping a defer block	test: control flow in a defer block
 tests/xsh/desugar.xsh	2	`run`	interpolation width specs
 tests/xsh/diagnostic-cascades.xsh	4	test: ERR check.type-mismatch	test: `json.decode`	test: a dynamic Proc call	test: a field projection with an unbound receiver
 tests/xsh/diagnostic-rendering.xsh	0
@@ -660,7 +660,7 @@ tests/xsh/empty-membership.xsh	0
 tests/xsh/enum-declarations.xsh	2	test: `run`	test: an empty enum
 tests/xsh/ergonomics-extended.xsh	0
 tests/xsh/ergonomics.xsh	0
-tests/xsh/errdefer.xsh	2	`errdefer`	`run`
+tests/xsh/errdefer.xsh	2	`run`	this defer expression
 tests/xsh/error-context-blocks.xsh	0
 tests/xsh/error-families.xsh	2	`run`	this `is` pattern
 tests/xsh/error-resource-ownership.xsh	3	`env` scopes	`spawn`	this defer expression
@@ -685,7 +685,7 @@ tests/xsh/full-inference-argument-closure.xsh	0
 tests/xsh/full-inference-bodies.xsh	1	`?` after this block
 tests/xsh/full-inference-callable-lists.xsh	0
 tests/xsh/full-inference-callable-relays.xsh	3	test: a function used as a value	test: a value conditional with no completing branch	test: calling a local value
-tests/xsh/full-inference-callables.xsh	4	test: `??` on an inferred type	test: `errdefer`	test: an error fallback block on an inferred value	test: guarded access on an inferred value
+tests/xsh/full-inference-callables.xsh	3	test: `??` on an inferred type	test: an error fallback block on an inferred value	test: guarded access on an inferred value
 tests/xsh/full-inference-captured-callables.xsh	0
 tests/xsh/full-inference-closed-callbacks.xsh	0
 tests/xsh/full-inference-collect-expressions.xsh	0

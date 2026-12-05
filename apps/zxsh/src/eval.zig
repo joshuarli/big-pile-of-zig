@@ -991,6 +991,7 @@ const Cleanup = union(enum) {
     resource,
     environment: *SavedEnvironment,
     action: u32,
+    error_action: u32,
     stream: *StreamCursor,
 };
 
@@ -1559,7 +1560,7 @@ const Machine = struct {
             .scope => |label| if (label) |value| self.release(.{ .str = value }),
             .stream => |stream| self.release(.{ .stream = stream }),
             .environment => |saved| self.restoreEnvironment(saved),
-            .action, .resource => {},
+            .action, .error_action, .resource => {},
         }
     }
 
@@ -4040,6 +4041,16 @@ const Machine = struct {
         return true;
     }
 
+    fn exitsWithError(self: *const Machine, job: Unwind) bool {
+        if (job.failure != null) return true;
+        return switch (job.mode) {
+            .scope => false,
+            .returned => |value| value == .result_fail and self.returnsResult(self.frames.items[job.owner]),
+            .convert, .fatal, .recovered, .retry_failed, .action_failure => true,
+            .halt, .exit => |status| status != 0,
+        };
+    }
+
     fn beginUnwind(self: *Machine, mode: @FieldType(Unwind, "mode"), base: usize) Error!void {
         try self.unwinds.append(self.heap, .{ .owner = self.frames.items.len - 1, .base = base, .mode = mode });
     }
@@ -4336,7 +4347,7 @@ const Machine = struct {
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
                         },
-                        .action => |target| {
+                        .action, .error_action => |target| if (item == .action or self.exitsWithError(job)) {
                             self.unwinds.items[index].active = true;
                             self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
                             self.unwinds.items[index].action_base = self.cleanups.items.len;
@@ -4399,7 +4410,7 @@ const Machine = struct {
                                 try self.addCleanupFailure(action, closed);
                                 continue;
                             }
-                            if (value == .result_fail) {
+                            if (value == .result_fail and (self.returnsResult(frame) or self.p.functions[frame.func].worker_slots != null)) {
                                 try self.host.err.writeAll(failure.secondary);
                                 self.releaseCapturedPayload(failure);
                                 self.returnResult(frame, value);
@@ -5566,7 +5577,7 @@ const Machine = struct {
                     self.cleanups.appendAssumeCapacity(.{ .scope = label });
                 },
                 .scope_leave => return .{ .scope = inst.span },
-                .defer_register => try self.cleanups.append(self.heap, .{ .action = inst.a }),
+                .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = inst.a } else .{ .action = inst.a }),
                 .defer_end => return .{ .action_end = inst.span },
                 .env_enter => try self.enterEnvironment(s[inst.a], inst.span),
                 .resource_enter => {

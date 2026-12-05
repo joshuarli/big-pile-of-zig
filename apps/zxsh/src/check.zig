@@ -3534,7 +3534,7 @@ const Checker = struct {
                 .@"for" => |f| try self.scanAssignments(f.body, calls_proc),
                 .@"with" => |w| try self.scanAssignments(w.body, calls_proc),
                 .env_scope => |scope| try self.scanAssignments(scope.body, calls_proc),
-                .deferred => |body| try self.scanAssignments(body, calls_proc),
+                .deferred => |cleanup| try self.scanAssignments(cleanup.body, calls_proc),
                 .guard => |g| try self.scanAssignments(g.otherwise, calls_proc),
                 .result_match => |m| {
                     try self.scanAssignments(&.{ .span = m.success.span, .stmts = &.{m.success} }, calls_proc);
@@ -3662,7 +3662,7 @@ const Checker = struct {
 
     fn recoveryCallbackCallsProc(self: *Checker, block: *const ast.Block) bool {
         for (block.stmts) |stmt| switch (stmt.kind) {
-            .deferred => |cleanup| for (cleanup.stmts) |action| {
+            .deferred => |cleanup| for (cleanup.body.stmts) |action| {
                 if (action.kind != .command or self.mentionsProcCall(action)) return true;
             },
             .expr => |value| if (self.callsProc(value)) return true,
@@ -6861,7 +6861,8 @@ const Checker = struct {
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
             },
             .command => |cmd| try self.checkCommand(stmt, cmd),
-            .deferred => |block| {
+            .deferred => |cleanup| {
+                const block = cleanup.body;
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
                 if (self.ctx.in_recovery and deferredBlockContainsAssertion(block)) {
                     return self.unsupported(stmt.span, "an assertion in a deferred action inside a try block");
@@ -10120,7 +10121,7 @@ const Checker = struct {
                     }
                 }
                 const descriptor = self.facts.table.desc(value);
-                if (value != .unit and !value.isScalar() and descriptor != .list and descriptor != .set and descriptor != .result and descriptor != .typed_result) {
+                if (value != .unit and value != .any and !value.isScalar() and descriptor != .list and descriptor != .set and descriptor != .result and descriptor != .typed_result and !self.facts.table.view().isOptional(value)) {
                     try self.unsupported(e.span, "this try success type");
                     return .poison;
                 }
