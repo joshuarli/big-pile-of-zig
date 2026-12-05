@@ -57,6 +57,8 @@ pub const Call = enum(u32) {
     float_abs,
     float_floor,
     float_log,
+    process_signal_action,
+    process_set_signal_action,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -313,6 +315,13 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .float_floor = .{ .owner = .float_method, .module = "Float", .name = "floor", .output = .int, .effects = &.{}, .params = &.{} },
     .float_log = .{ .owner = .float_method, .module = "Float", .name = "log", .output = .float, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "base", .arg = .float },
+    } },
+    .process_signal_action = .{ .owner = .module, .module = "process", .name = "signal_action", .output = .str, .effects = process, .params = &.{
+        .{ .name = "signal", .arg = .str },
+    } },
+    .process_set_signal_action = .{ .owner = .module, .module = "process", .name = "set_signal_action", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "signal", .arg = .str },
+        .{ .name = "action", .arg = .str },
     } },
 });
 

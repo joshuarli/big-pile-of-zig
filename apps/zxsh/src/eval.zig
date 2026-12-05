@@ -4516,6 +4516,27 @@ const Machine = struct {
             .io_flush_stderr => return self.flushStderr(span),
             .regex_replace => return self.regexReplace(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, args.get(2).?.str.bytes, span),
             .system_long_double_precision => return .{ .int = std.math.floatFractionalBits(c_longdouble) + 1 },
+            .process_signal_action, .process_set_signal_action => {
+                const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|
+                    return self.failureValue(host_process.signalMessage(err), "invalid-signal", span);
+                if (signal.number == 0) return self.failureValue("signal 0 has no disposition", "invalid-signal", span);
+                const number: std.posix.SIG = @enumFromInt(signal.number);
+                if (call == .process_signal_action) {
+                    var current: std.posix.Sigaction = undefined;
+                    const code = std.c.errno(std.c.sigaction(number, null, &current));
+                    if (code != .SUCCESS) return self.hostFailure("process-signal-action", null, code, span);
+                    const handler = current.handler.handler;
+                    const name = if (handler == std.posix.SIG.IGN) "ignore" else if (handler == std.posix.SIG.DFL or number == .PIPE) "default" else "handler";
+                    return self.successValue(staticText(name));
+                }
+                const action = args.get(1).?.str.bytes;
+                const handler = if (std.mem.eql(u8, action, "ignore")) std.posix.SIG.IGN else if (std.mem.eql(u8, action, "default")) std.posix.SIG.DFL else {
+                    const message = try std.fmt.allocPrint(scratch, "action must be `ignore` or `default`, found `{s}`", .{action});
+                    return self.failureValue(message, "invalid-argument", span);
+                };
+                const disposition: std.posix.Sigaction = .{ .handler = .{ .handler = handler }, .mask = std.posix.sigemptyset(), .flags = 0 };
+                return self.hostUnit(std.c.errno(std.c.sigaction(number, &disposition, null)), "process-set-signal-action", null, span);
+            },
             .float_abs => return .{ .float = @abs(args.get(0).?.float) },
             .float_floor => return self.floatToInt(@floor(args.get(0).?.float), span),
             .float_log => return .{ .float = @log(args.get(0).?.float) / @log(args.get(1).?.float) },

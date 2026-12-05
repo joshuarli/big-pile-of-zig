@@ -18077,6 +18077,10 @@ const Checker = struct {
                 try self.facts.pattern_aliases.put(self.arena, stmt, try self.declare(name, .str, false, span));
             };
             if (position != .statement) {
+                if (diverges(branch.then)) {
+                    try self.checkBlockContents(branch.then, .statement);
+                    break :blk Type.poison;
+                }
                 if (value_type) |ty| {
                     if (view.isOptional(ty)) {
                         const value = try self.blockValue(branch.then, .expression);
@@ -18102,7 +18106,10 @@ const Checker = struct {
             return .unit;
         }
         const fallback_type = if (value_type == null and self.isList(matched) and isEmptyListBlock(other)) matched else value_type;
-        const fallback = try self.blockValueExpected(other, if (position == .proc_completion) .proc_completion else .expression, fallback_type);
+        const fallback = if (diverges(other)) blk: {
+            try self.checkBlock(other);
+            break :blk Type.poison;
+        } else try self.blockValueExpected(other, if (position == .proc_completion) .proc_completion else .expression, fallback_type);
         if (position == .proc_completion and try self.joinProcResult(stmt, matched, fallback)) return self.ctx.ret;
         return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span);
     }
@@ -19107,25 +19114,48 @@ const Checker = struct {
         return self.solver.substitute(container, &.{}, &.{});
     }
 
-    fn streamSimpleExpr(expr: *const ast.Expr, depth: usize) bool {
+    fn streamSimpleExpr(self: *Checker, expr: *const ast.Expr, depth: usize) bool {
         if (depth > types.max_type_depth) return false;
         std.debug.assert(depth <= types.max_type_depth);
         return switch (expr.kind) {
             .int, .uint, .float, .duration, .string, .path, .bytes, .boolean, .null, .name => true,
-            .paren => |inner| streamSimpleExpr(inner, depth + 1),
-            .unary => |unary| streamSimpleExpr(unary.operand, depth + 1),
-            .binary => |binary| streamSimpleExpr(binary.lhs, depth + 1) and streamSimpleExpr(binary.rhs, depth + 1),
+            .paren => |inner| self.streamSimpleExpr(inner, depth + 1),
+            .unary => |unary| self.streamSimpleExpr(unary.operand, depth + 1),
+            .binary => |binary| self.streamSimpleExpr(binary.lhs, depth + 1) and self.streamSimpleExpr(binary.rhs, depth + 1),
+            .field => |field| field.access == .direct and self.streamSimpleExpr(field.target, depth + 1),
+            .if_expr => |branch| self.streamSimpleExpr(branch.cond, depth + 1) and
+                self.streamValueArm(branch.then, depth + 1) and self.streamValueArm(branch.otherwise, depth + 1),
+            .call => |call| blk: {
+                const target = self.facts.calls[expr.id];
+                if (target == no_call or self.facts.funcs[target].decl.kind != .pure) break :blk false;
+                break :blk self.streamValueArgs(call.args, call.named, depth + 1);
+            },
+            .method => |method| switch (self.facts.builtins[expr.id]) {
+                .str_byte_len, .str_is_empty, .str_parse_int => self.streamSimpleExpr(method.receiver, depth + 1) and
+                    self.streamValueArgs(method.args, method.named, depth + 1),
+                else => false,
+            },
             .list => |items| for (items) |item| {
-                if (!streamSimpleExpr(item, depth + 1)) break false;
+                if (!self.streamSimpleExpr(item, depth + 1)) break false;
             } else true,
             .fstring => |parts| for (parts) |part| {
-                if (part == .expr and !streamSimpleExpr(part.expr, depth + 1)) break false;
+                if (part == .expr and !self.streamSimpleExpr(part.expr, depth + 1)) break false;
             } else true,
             .record => |fields| for (fields) |field| {
-                if (!streamSimpleExpr(field.value, depth + 1)) break false;
+                if (!self.streamSimpleExpr(field.value, depth + 1)) break false;
             } else true,
             else => false,
         };
+    }
+
+    fn streamValueArm(self: *Checker, block: *const ast.Block, depth: usize) bool {
+        return block.stmts.len == 1 and block.stmts[0].kind == .expr and self.streamSimpleExpr(block.stmts[0].kind.expr, depth);
+    }
+
+    fn streamValueArgs(self: *Checker, args: []const *ast.Expr, named: []const ast.NamedArg, depth: usize) bool {
+        for (args) |arg| if (!self.streamSimpleExpr(arg, depth)) return false;
+        for (named) |arg| if (!self.streamSimpleExpr(arg.value, depth)) return false;
+        return true;
     }
 
     fn runnableStream(self: *Checker, index: u32, chain: *[64]u32, depth: usize, at: Span) error{OutOfMemory}!bool {
@@ -19170,26 +19200,21 @@ const Checker = struct {
                 }
                 if (!yielded.splice and operand.kind == .call and self.facts.calls[operand.id] != no_call) {
                     const call = operand.kind.call;
-                    const simple_args = for (call.args) |argument| {
-                        if (!streamSimpleExpr(argument, 0)) break false;
-                    } else for (call.named) |argument| {
-                        if (!streamSimpleExpr(argument.value, 0)) break false;
-                    } else true;
-                    if (simple_args) continue;
+                    if (self.streamValueArgs(call.args, call.named, 0)) continue;
                 }
-                const propagated = !yielded.splice and operand.kind == .@"try" and streamSimpleExpr(operand.kind.@"try", 0) and
+                const propagated = !yielded.splice and operand.kind == .@"try" and self.streamSimpleExpr(operand.kind.@"try", 0) and
                     self.facts.table.desc(self.facts.types[operand.kind.@"try".id]) == .typed_result;
                 const env_read = !yielded.splice and operand.kind == .@"try" and operand.kind.@"try".kind == .method and
                     (self.facts.builtins[operand.kind.@"try".id] == .env_get or self.facts.builtins[operand.kind.@"try".id] == .env_get_or) and
                     for (operand.kind.@"try".kind.method.args) |argument| {
-                        if (!streamSimpleExpr(argument, 0)) break false;
+                        if (!self.streamSimpleExpr(argument, 0)) break false;
                     } else true;
-                if (!propagated and !env_read and !streamSimpleExpr(yielded.value, 0)) {
+                if (!propagated and !env_read and !self.streamSimpleExpr(yielded.value, 0)) {
                     try self.unsupported(part.span, "this stream yield");
                     return false;
                 }
             },
-            .assign => |assign| if (assign.target != null or !streamSimpleExpr(assign.value, 0)) {
+            .assign => |assign| if (assign.target != null or !self.streamSimpleExpr(assign.value, 0)) {
                 try self.unsupported(part.span, "this stream assignment");
                 return false;
             },
@@ -19197,9 +19222,9 @@ const Checker = struct {
                 const value = unparen(binding.value);
                 const parse = value.kind == .@"try" and value.kind.@"try".kind == .method and
                     self.facts.builtins[value.kind.@"try".id] == .str_parse_int and
-                    streamSimpleExpr(value.kind.@"try".kind.method.receiver, 0);
+                    self.streamSimpleExpr(value.kind.@"try".kind.method.receiver, 0);
                 const clock = self.facts.builtins[value.id] == .time_now;
-                if (!parse and !clock and !streamSimpleExpr(binding.value, 0)) {
+                if (!parse and !clock and !self.streamSimpleExpr(binding.value, 0)) {
                     try self.unsupported(part.span, "this stream binding");
                     return false;
                 }
@@ -19214,7 +19239,7 @@ const Checker = struct {
                     }
                     break :blk false;
                 } else false;
-                const indexed = (self.isList(iterable) or iterable == .str or iterable == .bytes or inferred) and streamSimpleExpr(loop.iterable, 0);
+                const indexed = (self.isList(iterable) or iterable == .str or iterable == .bytes or inferred) and self.streamSimpleExpr(loop.iterable, 0);
                 if (!self.facts.for_ranges.contains(part) and !self.facts.bound_stream_loops.contains(part) and !indexed) {
                     try self.unsupported(part.span, "this stream loop");
                     return false;
@@ -19222,18 +19247,25 @@ const Checker = struct {
                 if (!try self.runnableStreamBlock(loop.body, chain, stream_depth, block_depth + 1)) return false;
             },
             .@"if" => |branch| {
-                if (!streamSimpleExpr(branch.cond, 0)) {
+                if (!self.streamSimpleExpr(branch.cond, 0)) {
                     try self.unsupported(branch.cond.span, "this stream condition");
                     return false;
                 }
                 if (!try self.runnableStreamBlock(branch.then, chain, stream_depth, block_depth + 1)) return false;
-                if (branch.otherwise) |alternative| {
-                    if (alternative != .block) {
-                        try self.unsupported(alternative.@"if".span, "an else-if in a stream producer");
-                        return false;
-                    }
-                    if (!try self.runnableStreamBlock(alternative.block, chain, stream_depth, block_depth + 1)) return false;
+                if (branch.otherwise) |alternative| switch (alternative) {
+                    .block => |body| if (!try self.runnableStreamBlock(body, chain, stream_depth, block_depth + 1)) return false,
+                    .@"if" => |nested| {
+                        const body: ast.Block = .{ .span = nested.span, .stmts = &.{nested} };
+                        if (!try self.runnableStreamBlock(&body, chain, stream_depth, block_depth + 1)) return false;
+                    },
+                };
+            },
+            .@"while" => |loop| {
+                if (!self.streamSimpleExpr(loop.cond, 0)) {
+                    try self.unsupported(loop.cond.span, "this stream condition");
+                    return false;
                 }
+                if (!try self.runnableStreamBlock(loop.body, chain, stream_depth, block_depth + 1)) return false;
             },
             .command => |command| if (command.kind == .run) {
                 try self.unsupported(part.span, "this stream command");
@@ -24945,7 +24977,10 @@ fn isValueIf(stmt: *const ast.Stmt) bool {
     if (stmt.kind == .if_let) {
         const branch = stmt.kind.if_let;
         if (branch.continuation) return false;
-        return endsInValue(branch.then) and endsInValue(branch.otherwise orelse return false);
+        const other = branch.otherwise orelse return false;
+        const then_value = endsInValue(branch.then);
+        const else_value = endsInValue(other);
+        return (then_value and (else_value or diverges(other))) or (else_value and diverges(branch.then));
     }
     const i = switch (stmt.kind) {
         .@"if" => |i| i,
