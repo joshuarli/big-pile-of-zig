@@ -219,15 +219,6 @@ Next: 168
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-123 · P3 · zxsht test reports an invalid test file as a rejected file, not a failed case
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/main_xsht.zig runFile; target crates/xsht/src/xsht/test.rs discover_native_test_entry
-- **Problem:** When a test file fails to parse, check, or pass check.test-top-level, XSH's test runner reports one failed case whose id is the file path, prints the diagnostics under `failures:`, and exits 1. zxsht emits a file_rejected event, prints the diagnostics to stderr and exits 2. No native test file at the target is invalid, so the native comparison does not see it, but any script driving `xsht test` on a broken file does.
-- **Recommendation:** Report an invalid test file (not one refused as zxsh.unsupported) as XSH does: one case_finished event with outcome failed and the file path as case id, the same output layout and exit 1. Witness with an authored paired case for a test-top-level and a type error file.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-126 · P3 · Z2: own the frontier labels no other ticket covers
 
 - **Area:** XSH campaign Z2
@@ -271,15 +262,6 @@ Next: 168
 - **Problem:** Unproven. promoteStreamCleanup moves a stream's cleanup to the frame base, shifting entries under a try block's saved absolute cleanup_base. Hand-written IR with result_ok(stream) inside a try could make recovery run an outer cleanup early. The checker only emits Ok(stream) in return or tail position, so source programs cannot reach it, but the verifier is meant to reject malformed IR on its own.
 - **Recommendation:** Write a hand-IR verifier test with result_ok(stream) inside a try; if it verifies and misorders cleanup, restrict the rule to return or tail position.
 - **Fix with:** none
-- **Effort:** S
-
-### BPOZ-163 · P3 · Confirm and file suspected Rust XSH defects found during Z2 lanes
-
-- **Area:** XSH campaign Z2
-- **Where:** laputa-systems/xsh at the default-branch tip (oracle pin 389b6ab57)
-- **Problem:** Unconfirmed at the XSH tip and unfiled. (1) `let opts = cli.applet(["-a", "x", "-b"], {a: {form: "-a V", repeated: true}, b: {form: "-b", default: false, conflicts: "a"}})?` then `let values: List[Str] = opts.a` exits 3 with `expected List[Str], found Null`. (2) `type Box[T] = {value: T}`, `const n = 3`, `const a = Box(value: n)` is rejected with check.const. (3) Less certain: `type Marker[T] = {name: Str}` with `proc f(m: Marker[Int] = Marker(name: "d"))` is rejected with check.constructor-inference. (4) Printing an Any value reports check.dynamic-boundary in Rust where zxsh reports check.display-conversion; decide which is intended. (5) A Unit proc that calls itself and later returns a value, `proc descend(depth: Int) { return when depth == 0; descend(depth - 1); return Ok(depth) when depth == 3 }`, also reports check.local-inference `selected declaration has no settled Stream return provenance` at the self-call, though no stream is involved; zxsh reports only the check.type-mismatch.
-- **Recommendation:** Reproduce each at the XSH default-branch tip; file the ones that still fail in laputa-systems/xsh with the bug-report skill and record the issue numbers in the roadmap.
-- **Fix with:** bug-report
 - **Effort:** S
 
 ### BPOZ-164 · P3 · Value block under a list annotation is checked without the annotation context
