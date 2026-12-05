@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 175
+Next: 176
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -182,4 +182,13 @@ Next: 175
 - **Recommendation:** Record the reviewed tree ID, input manifest identities and candidate binary digests together, or require a clean-checkpoint gate run for milestone qualification. Add controls that distinguish a stale or different source tree.
 - **Fix with:** none
 - **Effort:** S
+
+### BPOZ-175 · P3 · Match the pinned generic argument materialization work bound
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/check.zig generic call arguments; Rust src/runtime/eval/indexed/full/verify_schemes.rs SchemeInstantiationBudget
+- **Problem:** At XSH 2c92eebef, Rust refuses a generic call argument whose traced literal shape branches exponentially, before any nesting limit: with pure wrap(x) { [x] }, let v0 = 0 and let vN = [vN-1, vN-1], wrap(v17) exits 2 with compact.indexed-build: generic call type materialization exceeds its work bound; v16 passes. The same holds for if true { [vN-1] } else { [vN-1] } layers at 16 (passes at 14). zxsh accepts both. BPOZ-169 matched only the separate depth limit (depth > 128).
+- **Recommendation:** Derive the charged units from SchemeInstantiationBudget (charge per traced instruction, block body length, and type clones), find the boundary with paired controls for list fan-out and if branches, and refuse at the same point without narrowing the depth rule.
+- **Fix with:** reference-parity
+- **Effort:** M
 

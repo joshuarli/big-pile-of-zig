@@ -724,6 +724,7 @@ The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires u
 | --- | --- | --- |
 | BPOZ-168 symlinked import identity | paired enum and error-family fixtures | Z2 |
 | BPOZ-169 generic argument nesting | pinned boundary probes | BPOZ-168 |
+| BPOZ-175 generic argument work bound | pinned fan-out probes | BPOZ-169 |
 | BPOZ-170 receipt provenance | clean-checkpoint and stale-source controls | BPOZ-169 |
 | BPOZ-136 Unit as data | `sugar-conditionals.xsh` | BPOZ-168 |
 | BPOZ-103 capture and process policy | bounded capture, timeout, and launch-policy witnesses | BPOZ-170 |

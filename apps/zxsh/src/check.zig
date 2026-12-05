@@ -1060,6 +1060,10 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     if (c.collection_method_without_contract and !c.producer_contracts_required and !diags.has()) {
         try c.compactGroundFailure();
     }
+    if (c.generic_argument_too_deep) |span| if (!diags.has()) {
+        const message = "indexed IR could not encode `full_ir_verification`: generic call argument nesting is too deep";
+        try c.err("compact.indexed-build", message, span, message);
+    };
     return c.facts;
 }
 
@@ -1100,6 +1104,9 @@ const Binding = struct {
     unknown: bool = false,
     schema_context: ?*const SchemaContext = null,
     literal_data: bool = false,
+    /// How deeply Rust XSH's IR verifier nests when it traces a generic call
+    /// argument through this immutable binding's initializer.
+    argument_nesting: u32 = 0,
 };
 
 /// A written type annotation together with the scope its names resolve in.
@@ -1386,6 +1393,11 @@ const Checker = struct {
     erased_record_literal_depth: u32 = 0,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     collection_method_without_contract: bool = false,
+    /// A generic call argument nests deeper than Rust XSH's IR verifier
+    /// traces; reported when the program has no other error, as Rust
+    /// reaches that verifier only after checking succeeds.
+    /// Where Rust reports it: the enclosing function, or the script start.
+    generic_argument_too_deep: ?Span = null,
     excluded_calls: std.ArrayList(ExcludedCall) = .empty,
     unsolved_retry_calls: std.ArrayList(@FieldType(EffectSite, "call")) = .empty,
     producer_contracts_required: bool = false,
@@ -4448,7 +4460,7 @@ const Checker = struct {
         };
     }
 
-    fn noteBindingContext(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+    fn noteBindingContext(self: *Checker, stmt: *const ast.Stmt, nesting: u32) error{OutOfMemory}!void {
         const l = stmt.kind.let;
         const context = if (l.ty) |annotation| try self.annotationContext(annotation, self.module) else if (!l.mutable) try self.declaredContext(l.value, 0) else null;
         const scope = self.scopes.items[self.scopes.items.len - 1].items;
@@ -4456,6 +4468,7 @@ const Checker = struct {
             const binding = lastNamed(scope, name) orelse return;
             binding.schema_context = context;
             binding.literal_data = l.ty == null and literalData(l.value, 0);
+            if (!l.mutable) binding.argument_nesting = nesting;
         }
         const fields = l.fields orelse return;
         const known = context orelse return;
@@ -6449,8 +6462,9 @@ const Checker = struct {
             .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
             else => return self.unsupported(stmt.span, "this statement in a try block"),
         };
+        const nesting = if (stmt.kind == .let) self.argumentNesting(stmt.kind.let.value) else 0;
         try self.checkStmtInner(stmt);
-        if (stmt.kind == .let) try self.noteBindingContext(stmt);
+        if (stmt.kind == .let) try self.noteBindingContext(stmt, nesting);
         _ = try self.refuseDepth(stmt.span);
     }
 
@@ -19100,6 +19114,43 @@ const Checker = struct {
         }
     }
 
+    /// Rust XSH's IR verifier refuses a generic call argument it traces
+    /// deeper than this through immutable aliases and literal constructors.
+    const generic_argument_nesting_limit = 128;
+
+    /// The depth at which that verifier reaches the deepest value of `e`:
+    /// a list item, a value block's tail and an `if` branch each add a
+    /// level; an immutable alias adds none.
+    fn argumentNesting(self: *Checker, e: *const ast.Expr) u32 {
+        return switch (e.kind) {
+            .paren => |inner| self.argumentNesting(inner),
+            .name => |name| if (self.bindingInScope(name)) |binding| (if (binding.mutable) 0 else binding.argument_nesting) else 0,
+            .list => |items| blk: {
+                var deepest: u32 = 0;
+                for (items) |item| deepest = @max(deepest, self.argumentNesting(if (item.kind == .spread) item.kind.spread else item));
+                break :blk deepest +| 1;
+            },
+            .block => |block| self.blockNesting(block),
+            .if_expr => |branches| @max(self.blockNesting(branches.then), self.blockNesting(branches.otherwise)) +| 1,
+            else => 0,
+        };
+    }
+
+    fn blockNesting(self: *Checker, block: *const ast.Block) u32 {
+        if (block.stmts.len == 0) return 0;
+        const tail = block.stmts[block.stmts.len - 1];
+        return if (tail.kind == .expr) self.argumentNesting(tail.kind.expr) +| 1 else 0;
+    }
+
+    /// A list literal or value block argument is typed from its literal
+    /// context, so the verifier does not trace it.
+    fn noteGenericArgumentNesting(self: *Checker, arg: *const ast.Expr) void {
+        const value = unparen(if (arg.kind == .spread) arg.kind.spread else arg);
+        if (value.kind == .list or value.kind == .block) return;
+        if (self.generic_argument_too_deep != null or self.argumentNesting(value) <= generic_argument_nesting_limit) return;
+        self.generic_argument_too_deep = if (self.ctx.func) |function| self.facts.funcs[function].decl.span else .{ .start = 0, .end = 1 };
+    }
+
     fn isTextFailureResult(self: *const Checker, value: Type) bool {
         const descriptor = self.facts.table.desc(value);
         return descriptor == .typed_result and descriptor.typed_result.failure == .str;
@@ -19264,6 +19315,8 @@ const Checker = struct {
             return .poison;
         }
         if (info.scheme != null) {
+            for (args) |arg| self.noteGenericArgumentNesting(arg);
+            for (named) |arg| self.noteGenericArgumentNesting(arg.value);
             for (args) |arg| if (self.mutableNonemptyArgument(arg)) {
                 try self.unsupported(arg.span, "a mutable NonEmpty value passed to an inferred callable");
                 return .poison;
