@@ -60,6 +60,30 @@ fn findAllFirst(re: *const regex.Regex, cache: *regex.Cache, haystack: []const u
     return .{ .count = count, .first = first };
 }
 
+test "regex-lite scalar classes retain ASCII shorthands and folding" {
+    const samples = [_]struct { pattern: []const u8, text: []const u8, matched: bool }{
+        .{ .pattern = "[\\x00-\\x7f☀-♮]", .text = "♩", .matched = true },
+        .{ .pattern = "[^\\x00-\\x7f🌀-🏺]", .text = "🌀", .matched = false },
+        .{ .pattern = "[^\\x00-\\x7f🌀-🏺]", .text = "é", .matched = true },
+        .{ .pattern = "\\xFF", .text = "ÿ", .matched = true },
+        .{ .pattern = "(?-u)[☀-♮]", .text = "♩", .matched = true },
+        .{ .pattern = "(?u)\\w", .text = "é", .matched = false },
+        .{ .pattern = "(?u)\\ba", .text = "éa", .matched = true },
+        .{ .pattern = "\\S", .text = " ", .matched = true },
+        .{ .pattern = "(?i)[^aé]", .text = "A", .matched = false },
+        .{ .pattern = "(?i)[^aé]", .text = "É", .matched = true },
+    };
+    for (samples) |sample| {
+        var re = try regex.Regex.compile(testing.allocator, sample.pattern, .{});
+        defer re.deinit();
+        var cache = try re.cache(testing.allocator);
+        defer cache.deinit();
+        try testing.expectEqual(sample.matched, try re.isMatch(&cache, sample.text));
+    }
+    try testing.expectError(error.Invalid, regex.Regex.compile(testing.allocator, "[[☀-♮]]", .{}));
+    try testing.expectError(error.Invalid, regex.Regex.compile(testing.allocator, "[a&&b]", .{}));
+}
+
 test "ported XSH case regex/module-basics matches the recorded observation" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -296,10 +320,38 @@ test "regex-lite syntax gaps and invalid patterns fail to compile" {
     defer arena.deinit();
     const a = arena.allocator();
     try testing.expectError(error.Unsupported, regex.Regex.compile(a, "\\p{L}", .{}));
+    try testing.expectError(error.Unsupported, regex.Regex.compile(a, "\\pL", .{}));
     try testing.expectError(error.Unsupported, regex.Regex.compile(a, "(?=a)a", .{}));
     try testing.expectError(error.Invalid, regex.Regex.compile(a, "(", .{}));
     var literal_backslash_p = try regex.Regex.compile(a, "\\\\p", .{});
     defer literal_backslash_p.deinit();
+}
+
+test "scoped Unicode flags keep scalar matching and ASCII character properties" {
+    const a = testing.allocator;
+    const cases = [_]struct {
+        pattern: []const u8,
+        input: []const u8,
+        replacement: []const u8,
+        expected: []const u8,
+    }{
+        .{ .pattern = "(?-u:^\\W+$)", .input = "é", .replacement = "nonword", .expected = "nonword" },
+        .{ .pattern = "(?iu:k)", .input = "KK", .replacement = "X", .expected = "XK" },
+    };
+    for (cases) |case| {
+        var compiled = try regex.Regex.compile(a, case.pattern, .{});
+        defer compiled.deinit();
+
+        var cache = try compiled.cache(a);
+        defer cache.deinit();
+
+        var output: std.Io.Writer.Allocating = .init(a);
+        defer output.deinit();
+
+        var groups: [1]?Span = undefined;
+        _ = try compiled.replace(&cache, &output.writer, case.input, case.replacement, &groups, null);
+        try testing.expectEqualStrings(case.expected, output.written());
+    }
 }
 
 test "dot matches one scalar value outside bracket classes" {

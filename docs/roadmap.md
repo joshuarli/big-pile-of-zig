@@ -353,13 +353,22 @@ standards select --base <base>
 ```
 
 `zxsh-parity` runs the negative controls, the selection, the sweep and
-the [progress ratchet](#progress-ratchet): about three and a half minutes
-on native macOS, and `gate-z0` about two. A
+the [progress ratchet](#progress-ratchet). Its runtime includes any native
+watchdog retries. On native macOS, `gate-z0` takes about two minutes. A
 `zxsh`-only change has no `test-unit -Dmodule` lane; a library repair it
 carries runs that library's. A script that exits 2 hit a setup error (a
 missing binary, a reference that did not build): fix the environment and
 rerun. Never record a baseline from such a run. Exit 1 is a disagreement:
 a regression to fix, or progress to record.
+
+The native runner gives each file 120 seconds and kills the test session,
+including nested process groups, if the watchdog fires. It then times the
+pinned Rust `xsht test` on the same staged file with a 15-minute watchdog.
+If Rust completes in at least 60 seconds, the runner retries the candidate
+once with a limit of three times Rust's measured wall time. Files that use
+the scaled limit are marked slow in the reference, with both wall times in
+the per-file output and receipt. A second candidate timeout, a fast Rust
+run, or an incomplete Rust run leaves the file rejected.
 
 ### Progress ratchet
 

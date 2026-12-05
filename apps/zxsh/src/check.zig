@@ -1367,6 +1367,7 @@ const Context = struct {
     inferred_ret: bool = false,
     bare_unit_return_seen: bool = false,
     inferred_pure: bool = false,
+    pure_exit: bool = false,
     inferred_proc: bool = false,
     inferred_type: ?Type = null,
     inferred_failure: ?InferredFailure = null,
@@ -1765,6 +1766,7 @@ const Checker = struct {
         }
         if (!self.diags.has()) try self.checkPureHandleContracts();
         try self.settleFunctionHandles();
+        try @import("check_resource.zig").run(&self.facts, self.diags, modules);
         if (!self.diags.has()) try self.closeInstances();
         const script = modules[0].program.stmts;
         _ = try self.refuseInvalidTypes(if (script.len != 0) script[0].span else .{ .start = 0, .end = 0 });
@@ -5487,6 +5489,11 @@ const Checker = struct {
         }
         try self.checkBody(func.body, info.ret);
         if (self.ctx.inferred_pure) {
+            if (self.ctx.pure_exit and !self.ctx.return_reachable and self.ctx.inferred_type == null and !self.ctx.inferred_poison) {
+                const message = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{func.name});
+                try self.err("check.infer-return", message, func.span, message);
+                self.ctx.inferred_poison = true;
+            }
             try self.validateInferredPureReturns(func);
             const inferred = self.solver.resolve(self.ctx.inferred_type orelse .unit);
             if (inferred != .poison) for (self.ctx.inferred_pure_propagations.items) |propagation| {
@@ -7876,8 +7883,16 @@ const Checker = struct {
                 try self.assume(a.cond, true);
             },
             .exit => |e| {
-                if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "`exit` in a pure function");
-                if (self.ctx.func) |index| if (self.facts.funcs[index].decl.signal != null) try self.requireEffect(.process, stmt.span, "`exit` requires the `process` effect");
+                if (self.ctx.kind == .pure) {
+                    const message = "`exit` forms are not allowed in pure functions";
+                    try self.err("check.pure-run", message, stmt.span, message);
+                    self.ctx.pure_exit = true;
+                } else {
+                    const message = "`exit` requires the `process` effect";
+                    const denied = if (self.ctx.func) |index| if (self.facts.funcs[index].declared) |effects| !allows(effects, .process) else false else false;
+                    if (denied) try self.err("check.effect-violation", message, stmt.span, message);
+                    try self.recordEffect(.{ .effect = .process, .span = stmt.span, .message = message, .reported = denied, .check_exclusions = true });
+                }
                 try self.mismatch(e.span, .int, try self.checkExpr(e));
             },
             .guard => |g| {
@@ -12913,6 +12928,12 @@ const Checker = struct {
             const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
             const iterable = try self.checkExpr(if (leading) |take| take.source else input);
             if (iterable == .poison) return .poison;
+            if (leading == null and self.facts.host_calls.get(unparen(input).id) == .fs_files) {
+                const cursor = self.facts.table.desc(iterable).result;
+                const item = self.facts.table.desc(cursor).stream;
+                try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
+                break :blk item;
+            }
             if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             if (leading) |take| try self.checkArgAs(take.limit, .int);
             break :blk self.itemOf(iterable);
@@ -15112,6 +15133,7 @@ const Checker = struct {
             }
         }
         if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
+        if (receiver == .process_status) if (host.find(.status_method, "ProcessStatus", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .process_status and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "shell_code")) {
             self.facts.builtins[e.id] = .process_shell_code;
             return self.facts.table.result(self.arena, .int);
@@ -15414,12 +15436,15 @@ const Checker = struct {
     }
 
     fn rejectUnknownStrMethod(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
+        const length = std.mem.eql(u8, name, "len") or std.mem.eql(u8, name, "length");
         var methods = ApiNames.init("method.Str.");
         var suggestions: std.ArrayList([]const u8) = .empty;
-        while (methods.next()) |method| {
-            if (std.mem.eql(u8, method, name)) return false;
-            if (try nearbyDistance(self.arena, name, method) != null) {
-                try suggestions.append(self.arena, try self.diags.fmt("`{s}()`", .{method}));
+        if (!length) {
+            while (methods.next()) |method| {
+                if (std.mem.eql(u8, method, name)) return false;
+                if (try nearbyDistance(self.arena, name, method) != null) {
+                    try suggestions.append(self.arena, try self.diags.fmt("`{s}()`", .{method}));
+                }
             }
         }
         try self.diags.add(.{
@@ -15427,7 +15452,9 @@ const Checker = struct {
             .message = try self.diags.fmt("unknown method `{s}` on Str", .{name}),
             .span = span,
             .label = try self.diags.fmt("`{s}` is not defined for Str", .{name}),
-            .note = if (suggestions.items.len != 0)
+            .note = if (length)
+                "available methods include: `byte_len()`, `count_chars()`"
+            else if (suggestions.items.len != 0)
                 try self.diags.fmt("available methods include: {s}", .{try std.mem.join(self.arena, ", ", suggestions.items)})
             else
                 null,
@@ -16624,6 +16651,9 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "write")) {
+            return self.rejectRemovedFsWrite(e, m.args, m.named, propagated);
+        }
         const removed_test_membership = std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "contains") or std.mem.eql(u8, m.name, "not_contains"));
         if (removed_test_membership or (std.mem.eql(u8, module, "set") and std.mem.eql(u8, m.name, "has"))) {
             const message = "standard membership API was removed; use `in` or `not in`";
@@ -17068,6 +17098,11 @@ const Checker = struct {
     }
 
     fn rejectUnknownFsApi(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
+        for ([_][]const u8{ "chmod", "copy", "exists", "metadata", "mkdir", "read_text", "remove", "rename", "write_atomic" }) |removed| {
+            if (!std.mem.eql(u8, removed, name)) continue;
+            try self.unsupported(span, try self.diags.fmt("the migration diagnostic for `fs.{s}`", .{name}));
+            return true;
+        }
         var APIs = ApiNames.init("module.fs.");
         var nearest: NearestName = .{ .unknown = name };
         while (APIs.next()) |api| {
@@ -17082,6 +17117,60 @@ const Checker = struct {
             .note = if (nearest.name) |api| try self.diags.fmt("did you mean `fs.{s}`?", .{api}) else null,
         });
         return true;
+    }
+
+    fn rejectRemovedFsWrite(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg, propagated: bool) error{OutOfMemory}!Type {
+        if (args.len != 2 or named.len != 0 or args[0].kind == .spread or args[1].kind == .spread) {
+            return self.unsupportedTypeExpr(e, "the migration diagnostic for these `fs.write` arguments");
+        }
+        const path = args[0];
+        const path_type = try self.checkExprExpected(path, .path);
+        const data_type = try self.checkExpr(args[1]);
+        if (path_type != .path and path_type != .rel_path and path_type != .str and path_type != .poison) {
+            try self.mismatch(path.span, .path, path_type);
+        }
+        if (data_type != .str and data_type != .bytes and data_type != .poison) {
+            try self.mismatch(args[1].span, .str, data_type);
+        }
+        try self.diags.add(.{
+            .code = "check.removed-fs-function",
+            .message = "`fs.write` was removed; call the `Path` method `write`",
+            .span = e.span,
+            .label = "`fs.write` is no longer a function",
+            .note = if (path_type == .str and path.kind != .string)
+                "`write` is a method of `Path`, and this argument is a `Str`; convert it first with `Path(text)`"
+            else
+                null,
+            .help = try self.removedFsWriteHelp(e.span, path, path_type),
+        });
+        return if (propagated) .unit else self.facts.table.result(self.arena, .unit);
+    }
+
+    fn removedFsWriteHelp(self: *Checker, call: Span, receiver: *const ast.Expr, ty: Type) error{OutOfMemory}!?[]const u8 {
+        const open = std.mem.trimStart(u8, self.source.text[call.start..receiver.span.start], " \t");
+        const gap = if (std.mem.startsWith(u8, open, "fs.write(")) open["fs.write(".len..] else return null;
+        if (std.mem.trim(u8, gap, " \t\r\n").len != 0) return null;
+        const rest = self.source.text[receiver.span.end..call.end];
+        if (rest.len == 0 or rest[0] != ',') return null;
+        const next = std.mem.trimStart(u8, rest[1..], " \t\r\n");
+        if (next.len == 0 or next[0] == '#') return null;
+        const written = self.source.slice(receiver.span);
+        const shown = switch (receiver.kind) {
+            .string => blk: {
+                if (!std.mem.startsWith(u8, written, "\"") or std.mem.startsWith(u8, written, "\"\"\"") or
+                    std.mem.indexOfAny(u8, written, "$\n") != null) return null;
+                break :blk try self.diags.fmt("p{s}", .{written});
+            },
+            .path => blk: {
+                if (std.mem.startsWith(u8, written, "p\"")) break :blk written;
+                if (!std.mem.eql(u8, receiver.kind.path, written) or std.mem.indexOfAny(u8, written, "\"\\\n") != null) return null;
+                break :blk try self.diags.fmt("p\"{s}\"", .{written});
+            },
+            .fpath, .name, .field, .index, .call, .method, .@"try", .paren => if (ty == .path or ty == .rel_path) written else return null,
+            else => if (ty == .path or ty == .rel_path) try self.diags.fmt("({s})", .{written}) else return null,
+        };
+        const help = try self.diags.fmt("call the `Path` method `write` -> {s}.write({s}", .{ shown, gap });
+        return help;
     }
 
     fn rewrappedFailure(self: *Checker, argument: *const ast.Expr) bool {
@@ -17607,6 +17696,12 @@ const Checker = struct {
         if (self.ctx.retry_attempt == null and (operand.kind == .call or operand.kind == .method)) try self.facts.eager_result_uses.put(self.arena, operand.id, {});
         if (inner.kind == .method) {
             const method = inner.kind.method;
+            if (std.mem.eql(u8, method.name, "context")) {
+                const context = if (expected) |item| try self.facts.table.result(self.arena, item) else null;
+                const ty = try self.checkExprExpected(inner, context);
+                if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
+                return self.checkPropagationType(ty, e.span);
+            }
             if (method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "test") and self.lookup("test") == null and
                 (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne") or std.mem.eql(u8, method.name, "ok") or std.mem.eql(u8, method.name, "fail")))
             {
