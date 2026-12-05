@@ -1377,7 +1377,13 @@ const Lowerer = struct {
         const result = try self.temp(self.typeOf(expression));
         try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
         const iteration = try self.beginKeyIteration(input, null, layout.single_worker, where);
-        try self.appendPipelineItem(result, try self.blockValue(stage.callback.body));
+        {
+            try self.emit(.{ .op = .scope_enter, .a = iteration.index.?, .b = 1, .span = stage_span });
+            self.cleanup_depth += 1;
+            defer self.cleanup_depth -= 1;
+            try self.appendPipelineItem(result, try self.blockValue(stage.callback.body));
+            try self.emit(.{ .op = .scope_leave, .span = stage_span });
+        }
         try self.endKeyIteration(iteration);
         return result;
     }
@@ -2460,6 +2466,7 @@ const Lowerer = struct {
             }
         }
         var value = try self.dataExpr(rhs);
+        if (ref == .global) try self.emit(.{ .op = .check_global_write, .a = ref.global, .span = try self.spanAssignment(statement.span) });
         var current = try self.read(ref, cursor.span);
         remaining = steps.items.len;
         while (remaining > 0) {
@@ -2679,6 +2686,10 @@ const Lowerer = struct {
                     try self.write(ref, value);
                 }
             },
+            .env_assign => |a| {
+                const value = try self.envValue(try self.expr(a.value));
+                try self.emit(.{ .op = .env_set, .a = value, .b = try self.constStr(a.name), .span = try self.spanAssignment(s.span) });
+            },
             .assign => |a| {
                 const ref = self.facts.bindings.get(s).?;
                 if (self.facts.stream_bindings.get(s)) |stream| {
@@ -2692,6 +2703,7 @@ const Lowerer = struct {
                 }
                 if (a.target) |target| return self.assignPlace(s, target, a.op, a.value, ref);
                 const value = try self.dataExpr(a.value);
+                if (ref == .global) try self.emit(.{ .op = .check_global_write, .a = ref.global, .span = try self.spanAssignment(s.span) });
                 const target_type = switch (ref) {
                     .local => |slot| self.slots.items[slot],
                     .global => |g| irType(self.facts.globals.items[g]),
@@ -5712,6 +5724,17 @@ const Lowerer = struct {
 
     const Tempdir = struct { at: u32, binding: check.Ref };
 
+    fn envValue(self: *Lowerer, value: u32) Error!u32 {
+        switch (self.slots.items[value]) {
+            .int, .uint, .bool, .duration => {
+                const text = try self.temp(.str);
+                try self.emit(.{ .op = .display, .a = text, .b = value });
+                return text;
+            },
+            else => return value,
+        }
+    }
+
     fn envOverlay(self: *Lowerer, s: *const ast.Stmt) Error!EnvOverlay {
         const scope = s.kind.env_scope;
         switch (scope.kind) {
@@ -5750,13 +5773,8 @@ const Lowerer = struct {
                     value = payload;
                 }
             }
-            if (ty == .int or ty == .uint or ty == .bool or ty == .duration) {
-                const text = try self.temp(.str);
-                try self.emit(.{ .op = .display, .a = text, .b = value });
-                value = text;
-            }
             keys[count] = key;
-            values[count] = value;
+            values[count] = try self.envValue(value);
             count += 1;
         }
         return .{ .keys = keys[0..count], .values = values[0..count] };

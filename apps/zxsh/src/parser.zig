@@ -467,6 +467,15 @@ const Parser = struct {
             } });
         }
         if (assignmentOp(self.tok.tag)) |assign_op| {
+            if (value.kind == .env_string) {
+                self.advance();
+                const rhs = try self.parseExpr();
+                return self.parseStatementModifier(try self.newStmt(value.span.join(rhs.span), .{ .env_assign = .{
+                    .name = value.kind.env_string,
+                    .op = assign_op,
+                    .value = rhs,
+                } }));
+            }
             var root = value;
             while (true) {
                 root = switch (root.kind) {

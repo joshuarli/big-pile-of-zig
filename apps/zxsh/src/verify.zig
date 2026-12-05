@@ -169,12 +169,12 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             },
             .resource_enter, .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
             .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback,
-            .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_path_change, .env_get, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
+            .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
             .path_write_atomic,
-            .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
+            .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .main_arity,
-            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture, .run_stream, .tempdir_enter, .scope_entered => return false,
+            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture, .run_stream, .tempdir_enter => return false,
             else => {},
         };
     }
@@ -740,6 +740,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         .scope_enter, .scope_leave, .defer_end => {
             if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span";
             if (inst.op == .scope_enter and inst.d != ir.none and !s.is(inst.d, .str)) return "bad context label";
+            if (inst.op == .scope_enter and (inst.b > 1 or (inst.b != 0 and (inst.d != ir.none or !s.is(inst.a, .int))))) return "bad par-map item scope";
             if (inst.op == .scope_leave) {
                 if (inst.c != 0 and inst.c != ir.scope_transfer) return "bad scope exit";
                 if (inst.d != ir.none and (inst.c != 0 or s.table().desc(s.typeOf(inst.d) orelse return "bad scope result") != .result)) return "bad scope result";
@@ -764,12 +765,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             const ty = s.typeOf(inst.a) orelse return "bad resource entry";
             if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .fs_root and ty != .fs_lock)) return "bad resource entry";
         },
-        .env_enter => {
+        .env_enter, .env_set => {
             const value = s.typeOf(inst.a) orelse return "bad environment scope";
             if (!s.is(inst.b, .str) or (inst.d != ir.none and inst.d != 1)) return "bad environment scope";
             const listed = s.list(inst.a) and (s.item(inst.a) == .path or s.item(inst.a) == .rel_path);
-            if (pure or (!listed and value != .str and value != .path and value != .rel_path)) return "bad environment scope";
-            if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad environment scope span";
+            if (pure or (!listed and value != .str and value != .path and value != .rel_path and !(inst.op == .env_set and value == .bytes))) return "bad environment value";
+            if (inst.span == ir.none or (inst.op == .env_enter and (p.spans.len < 2 or inst.span > p.spans.len - 2))) return "bad environment span";
         },
         .cwd_enter => {
             const target = s.typeOf(inst.a) orelse return "bad directory scope";
@@ -1386,6 +1387,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (pure) return "a pure function writes a global";
             if (inst.a >= p.global_types.len or !s.flows(inst.b, p.global_types[inst.a])) return "bad store_global";
             if (!captured(p, f, inst.a)) return "a function accesses a global it does not capture";
+        },
+        .check_global_write => {
+            if (pure or inst.span == ir.none or inst.a >= p.global_types.len or !captured(p, f, inst.a)) return "bad global assignment guard";
         },
         .add, .sub, .mul, .div, .rem => {
             const t = s.typeOf(inst.a) orelse return "bad arithmetic destination";
@@ -2172,7 +2176,12 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
     return switch (inst.op) {
         .path_resolve => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
-        .scope_enter => if (inst.d == ir.none) &.{} else blk: { buffer[0] = inst.d; break :blk buffer[0..1]; },
+        .scope_enter => blk: {
+            if (inst.b == 0 and inst.d == ir.none) break :blk &.{};
+            buffer[0] = if (inst.b != 0) inst.a else inst.d;
+            break :blk buffer[0..1];
+        },
+        .check_global_write => &.{},
         .cli_call => blk: {
             var len: usize = 0;
             for (operands(p, inst.b).?) |slot| if (slot != ir.none) {
@@ -2202,7 +2211,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
         },
         .pure_call, .closed_call => operands(p, inst.b).?,
         .match_no_arm, .const_pure_handle, .const_closed_callable, .recovery_begin, .recovery_end, .empty_stream, .set_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .defer_register, .defer_end, .io_stdin_bytes, .env_path_value, .fs_cwd, .process_script_path, .time_now => &.{},
-        .env_enter => blk: {
+        .env_enter, .env_set => blk: {
             buffer[0] = inst.a;
             buffer[1] = inst.b;
             break :blk buffer[0..2];

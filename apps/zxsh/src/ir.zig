@@ -143,6 +143,7 @@ pub const Op = enum(u16) {
     env_path_value,
     env_path_change,
     env_get,
+    env_set,
     fs_cwd,
     fs_open_root,
     fs_lock_field,
@@ -175,6 +176,7 @@ pub const Op = enum(u16) {
     load_global,
     /// a = global, b = src
     store_global,
+    check_global_write,
     /// a = dst, b = lhs, c = rhs; all Int; fails on overflow
     add,
     sub,

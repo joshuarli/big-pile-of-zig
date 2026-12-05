@@ -1349,6 +1349,7 @@ const Context = struct {
     in_default_return: bool = false,
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
+    parallel_env_scope: ?usize = null,
     pure_callback_scope: ?usize = null,
     within_scope: ?usize = null,
     parallel_worker: bool = false,
@@ -3798,6 +3799,7 @@ const Checker = struct {
             .expr => |e| &.{e},
             .let => |l| &.{l.value},
             .assign => |a| &.{ a.target, a.value },
+            .env_assign => |a| &.{a.value},
             .@"if" => |i| &.{i.cond},
             .if_let => |i| &.{i.value},
             .@"while" => |w| &.{w.cond},
@@ -3931,6 +3933,7 @@ const Checker = struct {
             .expr => |value| if (self.callsProc(value)) return true,
             .let => |binding| if (self.callsProc(binding.value)) return true,
             .assign => |assignment| if ((assignment.target != null and self.callsProc(assignment.target.?)) or self.callsProc(assignment.value)) return true,
+            .env_assign => |assignment| if (self.callsProc(assignment.value)) return true,
             .yield => |item| if (self.callsProc(item.value)) return true,
             .@"for" => |loop| if ((!allow_sources and self.callsProc(loop.iterable)) or self.recoveryBlockCallsProcDepth(loop.body, depth + 1, allow_sources)) return true,
             else => return true,
@@ -6772,7 +6775,7 @@ const Checker = struct {
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
-            .let, .assign, .assert, .expr, .env_scope => {},
+            .let, .assign, .env_assign, .assert, .expr, .env_scope => {},
             .@"if", .@"while", .result_match, .@"break", .break_value, .@"continue" => {},
             .deferred => {},
             .command => |command| if (!self.ctx.in_defer and self.ctx.within_scope == null and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
@@ -7129,6 +7132,32 @@ const Checker = struct {
                         binding.proofs = try proofs.toOwnedSlice(self.arena);
                         binding.false_proofs = try false_proofs.toOwnedSlice(self.arena);
                     }
+                }
+            },
+            .env_assign => |a| {
+                const at = self.terminatedStatementSpan(stmt.span);
+                try self.requireEffect(.env, at, "environment assignment requires the `env` effect");
+                if (self.ctx.parallel_scope != null and self.ctx.parallel_scope != self.ctx.parallel_env_scope) {
+                    const message = "a par-map callback cannot write its caller's environment";
+                    try self.err("check.par-map-captured-write", message, at, message);
+                }
+                if (self.ctx.kind == .pure) {
+                    const message = "environment assignment is not allowed in pure functions";
+                    try self.err("check.pure-effect", message, at, message);
+                }
+                if (a.op != .set) {
+                    const message = "an environment variable is set only with `=`";
+                    try self.err("check.assign-target", message, at, message);
+                }
+                const ty = try self.checkExpr(a.value);
+                if (ty == .any) {
+                    const message = "unchecked Any used as a command word must be validated; validate with `.require(Type)` or use a checked type pattern";
+                    try self.err("check.dynamic-boundary", message, a.value.span, message);
+                } else if (ty != .bytes and !literalIsEnvAbsence(a.value) and self.envValueClass(ty) == .unsupported) {
+                    try self.unsupported(a.value.span, "this environment assignment value");
+                } else if (literalIsEnvAbsence(a.value) or (ty != .bytes and self.envValueClass(ty) == .invalid)) {
+                    const message = try self.diags.fmt("environment value of type `{s}` cannot convert to one value", .{try self.typeName(ty)});
+                    try self.err("check.env-value", message, a.value.span, message);
                 }
             },
             .assign => |a| {
@@ -7985,6 +8014,8 @@ const Checker = struct {
 
     fn checkEnvScope(self: *Checker, stmt: *const ast.Stmt, overlay: ?*const ast.Expr, body: *const ast.Block, propagated: bool) error{OutOfMemory}!void {
         if (!try self.checkEnvScopeHead(stmt, overlay, if (propagated) .propagate else .statement)) return;
+        const previous_env = self.enterParallelEnvironment(stmt);
+        defer self.ctx.parallel_env_scope = previous_env;
         try self.pushScope();
         defer self.popScope();
         try self.declareTempdir(stmt);
@@ -7994,6 +8025,8 @@ const Checker = struct {
     fn checkEnvScopeValue(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
         const scope = stmt.kind.env_scope;
         if (!try self.checkEnvScopeHead(stmt, scope.overlay, if (scope.propagated) .propagate else .statement)) return .poison;
+        const previous_env = self.enterParallelEnvironment(stmt);
+        defer self.ctx.parallel_env_scope = previous_env;
         try self.facts.value_env_scopes.put(self.arena, stmt, {});
         try self.pushScope();
         defer self.popScope();
@@ -8004,6 +8037,8 @@ const Checker = struct {
     fn checkEnvScopeResult(self: *Checker, stmt: *const ast.Stmt, expected: ?Type) error{OutOfMemory}!Type {
         const scope = stmt.kind.env_scope;
         if (!try self.checkEnvScopeHead(stmt, scope.overlay, .result)) return .poison;
+        const previous_env = self.enterParallelEnvironment(stmt);
+        defer self.ctx.parallel_env_scope = previous_env;
         try self.pushScope();
         defer self.popScope();
         try self.declareTempdir(stmt);
@@ -8015,6 +8050,12 @@ const Checker = struct {
         const result = try self.facts.table.result(self.arena, item);
         try self.facts.result_env_scopes.put(self.arena, stmt, result);
         return result;
+    }
+
+    fn enterParallelEnvironment(self: *Checker, stmt: *const ast.Stmt) ?usize {
+        const previous = self.ctx.parallel_env_scope;
+        if (stmt.kind.env_scope.kind == .env) self.ctx.parallel_env_scope = self.ctx.parallel_scope;
+        return previous;
     }
 
     fn declareTempdir(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
@@ -8030,7 +8071,7 @@ const Checker = struct {
         const kind = stmt.kind.env_scope.kind;
         const cwd = kind == .cwd;
         const streaming = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
-        if (streaming or self.ctx.parallel_worker or self.ctx.in_defer) {
+        if (streaming or (self.ctx.parallel_worker and kind != .env) or self.ctx.in_defer) {
             try self.unsupported(stmt.span, contextScopeMessage(kind, "in a stream, worker or defer"));
             return false;
         }
@@ -12642,8 +12683,8 @@ const Checker = struct {
         const callback = stage.callback;
         if (!parallelValueCallback(callback.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const statements = callback.body.stmts;
-        const tail = statements[statements.len - 1].kind.expr;
-        const identity = statements.len == 1 and tail.kind == .name and std.mem.eql(u8, tail.kind.name, callback.binding);
+        const tail = statements[statements.len - 1];
+        const identity = statements.len == 1 and tail.kind == .expr and tail.kind.expr.kind == .name and std.mem.eql(u8, tail.kind.expr.kind.name, callback.binding);
         const jobs = if (stage.jobs) |value| unparen(value) else null;
         const workers = !identity and (jobs == null or jobs.?.kind != .int or jobs.?.kind.int != 1);
         const list = if (self.namedStreamProducer(stage.source)) |index| blk: {
@@ -23974,9 +24015,11 @@ fn isNonpositiveIntLiteral(expression: *const ast.Expr) bool {
 
 fn parallelValueCallback(body: *const ast.Block) bool {
     const stmts = body.stmts;
-    if (stmts.len == 0 or stmts[stmts.len - 1].kind != .expr) return false;
+    if (stmts.len == 0) return false;
+    const tail = stmts[stmts.len - 1];
+    if (tail.kind != .expr and !(isValueEnvScope(tail) and tail.kind.env_scope.kind == .env)) return false;
     for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
-        .let, .assign, .expr, .command, .@"if", .@"return" => {},
+        .let, .assign, .env_assign, .expr, .command, .@"if", .@"return" => {},
         else => return false,
     };
     return true;

@@ -111,6 +111,7 @@ pub const ModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded) error{ O
 const Environment = struct {
     base: *const std.process.Environ.Map,
     current: ?std.process.Environ.Map = null,
+    parallel_depth: usize = 0,
 
     fn get(self: *const Environment) *const std.process.Environ.Map {
         return if (self.current) |*map| map else self.base;
@@ -1161,7 +1162,7 @@ const Frame = struct {
     recovery: ?Recovery = null,
 };
 
-const SavedEnvironment = struct { previous: ?std.process.Environ.Map };
+const SavedEnvironment = struct { previous: ?std.process.Environ.Map, parallel_depth: usize };
 
 const SavedCwd = struct { previous: []const u8 };
 
@@ -1195,6 +1196,7 @@ const Within = struct {
 const Cleanup = union(enum) {
     within,
     scope: ?Str,
+    parallel_item: ?usize,
     resource: struct { value: Slot, span: u32 },
     environment: *SavedEnvironment,
     cwd: *SavedCwd,
@@ -1700,11 +1702,14 @@ const ParallelWorker = struct {
     propagated: bool = false,
     control: ?Slot = null,
 
+    environment: Environment,
+
     fn run(worker: *ParallelWorker) void {
         const stage = worker.stage;
         const machine = &worker.machine;
         machine.arena = worker.arena.allocator();
         machine.parallel_worker = worker;
+        machine.host.environment = &worker.environment;
         var threaded: std.Io.Threaded = .init_single_threaded;
         machine.host.io = threaded.io();
         machine.host.gpa = machine.heap;
@@ -1787,6 +1792,7 @@ const Machine = struct {
     temp_paths: u32 = 0,
     children: std.ArrayList(*ChildModule) = .empty,
     parallel_worker: ?*ParallelWorker = null,
+    parallel_depth: usize = 0,
     deadlines: std.ArrayList(Deadline) = .empty,
     inherited_deadline: ?std.Io.Clock.Timestamp = null,
     test_cancel_delivered: bool = false,
@@ -1862,6 +1868,7 @@ const Machine = struct {
     fn releaseCleanup(self: *Machine, cleanup: Cleanup) void {
         switch (cleanup) {
             .scope => |label| if (label) |value| self.release(.{ .str = value }),
+            .parallel_item => self.parallel_depth -= 1,
             .stream => |stream| self.release(.{ .stream = stream }),
             .environment => |saved| self.restoreEnvironment(saved),
             .cwd => |saved| self.restoreCwd(saved),
@@ -2464,13 +2471,15 @@ const Machine = struct {
         for (workers) |*worker| worker.* = .{
             .stage = &stage,
             .arena = .init(heap),
-            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null },
+            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1 },
+            .environment = .{ .base = self.activeEnv(), .parallel_depth = if (self.host.environment) |env| env.parallel_depth else 0 },
         };
         defer {
             for (output) |value| workers[0].machine.release(value);
             for (workers) |*worker| {
                 if (worker.control) |value| worker.machine.release(value);
                 worker.machine.deinit();
+                worker.environment.deinit();
                 worker.arena.deinit();
             }
         }
@@ -6038,17 +6047,38 @@ const Machine = struct {
         unreachable;
     }
 
-    fn enterEnvironment(self: *Machine, value: Slot, key: []const u8, span: u32) (Error || error{Failed})!void {
-        if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "an `env` scope in a parallel worker is not supported by zxsh yet", .span = span } });
-        const state = self.host.environment.?;
-        var joined: std.ArrayList(u8) = .empty;
-        defer joined.deinit(self.heap);
+    fn capturedWrite(self: *Machine, message: []const u8, span: u32) (Error || error{Failed}) {
+        const detail = if (self.parallel_worker == null) blk: {
+            for (self.cleanups.items) |item| if (item == .parallel_item) {
+                if (item.parallel_item) |index| break :blk try std.fmt.allocPrint(self.arena, "stream stage `par-map` item {d} failed: {s}", .{ index, message });
+                break;
+            };
+            break :blk message;
+        } else message;
+        return self.fail(.{ .runtime_error = .{ .kind = "par-map-captured-write", .message = detail, .span = span } });
+    }
+
+    fn checkGlobalWrite(self: *Machine, global: u32, span: u32) (Error || error{Failed})!void {
+        if (self.parallel_depth == 0) return;
+        const message = try std.fmt.allocPrint(self.arena, "a par-map callback cannot assign to captured binding `{s}`", .{self.p.global_names[global]});
+        return self.capturedWrite(message, span);
+    }
+
+    fn checkEnvironmentWrite(self: *Machine, span: u32) (Error || error{Failed})!void {
+        if (self.parallel_depth > self.host.environment.?.parallel_depth) return self.capturedWrite("a par-map callback cannot write its caller's environment", span);
+    }
+
+    fn environmentBytes(self: *Machine, value: Slot, joined: *std.ArrayList(u8), span: u32, assigning: bool) (Error || error{Failed})![]const u8 {
         const text = switch (value) {
-            .str => |v| v.bytes,
+            .str, .bytes => |v| v.bytes,
             .path => |v| v.bytes,
             .list => |list| blk: {
                 for (list.items.items, 0..) |entry, i| {
-                    if (std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) return self.propagateOrdinary(.env_value, try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i}), span);
+                    if (std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) {
+                        const message = try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i});
+                        if (assigning) return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = message, .span = span } });
+                        return self.propagateOrdinary(.env_value, message, span);
+                    }
                     if (i != 0) try joined.append(self.heap, ':');
                     try joined.appendSlice(self.heap, entry.path.bytes);
                 }
@@ -6056,15 +6086,28 @@ const Machine = struct {
             },
             else => unreachable,
         };
-        if (std.mem.indexOfScalar(u8, text, 0) != null) return self.propagateOrdinary(.nul_argv, "argv items cannot contain NUL bytes", span);
+        if (std.mem.indexOfScalar(u8, text, 0) != null) {
+            const message = "argv items cannot contain NUL bytes";
+            if (assigning) return self.fail(.{ .runtime_error = .{ .kind = "nul-argv", .message = message, .span = span } });
+            return self.propagateOrdinary(.nul_argv, message, span);
+        }
+        return text;
+    }
+
+    fn enterEnvironment(self: *Machine, value: Slot, key: []const u8, span: u32) (Error || error{Failed})!void {
+        const state = self.host.environment.?;
+        var joined: std.ArrayList(u8) = .empty;
+        defer joined.deinit(self.heap);
+        const text = try self.environmentBytes(value, &joined, span, false);
         if (!validEnvName(key)) return self.propagateOrdinary(.env_name, "environment names must be identifiers", span);
         try self.cleanups.ensureUnusedCapacity(self.heap, 1);
         var next = try state.get().clone(self.heap);
         errdefer next.deinit();
         try next.put(key, text);
         const saved = try self.heap.create(SavedEnvironment);
-        saved.* = .{ .previous = state.current };
+        saved.* = .{ .previous = state.current, .parallel_depth = state.parallel_depth };
         state.current = next;
+        state.parallel_depth = self.parallel_depth;
         self.cleanups.appendAssumeCapacity(.{ .environment = saved });
     }
 
@@ -6271,6 +6314,7 @@ const Machine = struct {
         const state = self.host.environment.?;
         if (state.current) |*map| map.deinit();
         state.current = saved.previous;
+        state.parallel_depth = saved.parallel_depth;
         self.heap.destroy(saved);
     }
 
@@ -6303,6 +6347,7 @@ const Machine = struct {
             next = if (inst.d == 0) try std.mem.concat(self.heap, u8, &.{ arg, ":", current }) else try std.mem.concat(self.heap, u8, &.{ current, ":", arg });
         }
         defer self.heap.free(next);
+        try self.checkEnvironmentWrite(inst.span);
         try (try state.mutable(self.heap)).put("PATH", next);
         const value = popped orelse Slot.unit;
         popped = null;
@@ -6492,6 +6537,7 @@ const Machine = struct {
                             if (result == .result_fail) try self.recordReleaseFailure(index, result.result_fail, resource.span);
                         },
                         .environment => |saved| self.restoreEnvironment(saved),
+                        .parallel_item => self.releaseCleanup(item),
                         .cwd => |saved| self.restoreCwd(saved),
                         .tempdir => |scoped| {
                             const span = scoped.span;
@@ -7663,9 +7709,11 @@ const Machine = struct {
                     self.store(&s[inst.a], if (self.parallel_worker != null) try self.transferSlot(value, inst.span) else share(value));
                 },
                 .store_global => {
+                    if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
                     self.store(&self.globals[inst.a], share(s[inst.b]));
                     self.initialized[inst.a] = true;
                 },
+                .check_global_write => try self.checkGlobalWrite(inst.a, inst.span),
                 .add, .sub, .mul, .div, .rem => {
                     if (s[inst.b] == .duration or s[inst.c] == .duration) {
                         const lhs = s[inst.b];
@@ -7895,14 +7943,26 @@ const Machine = struct {
                     self.cleanups.appendAssumeCapacity(.within);
                 },
                 .scope_enter => {
-                    try self.cleanups.ensureUnusedCapacity(self.heap, 1);
+                    try self.cleanups.ensureUnusedCapacity(self.heap, 1 + @as(usize, inst.b));
                     const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
                     self.cleanups.appendAssumeCapacity(.{ .scope = label });
+                    if (inst.b != 0) {
+                        self.parallel_depth += 1;
+                        self.cleanups.appendAssumeCapacity(.{ .parallel_item = @intCast(s[inst.a].int) });
+                    }
                 },
                 .scope_leave => return .{ .scope = .{ .result = inst.d, .transfer = inst.c == ir.scope_transfer } },
                 .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = inst.a } else .{ .action = inst.a }),
                 .defer_end => return .{ .action_end = inst.span },
                 .env_enter => self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
+                .env_set => {
+                    var joined: std.ArrayList(u8) = .empty;
+                    defer joined.deinit(self.heap);
+                    const value = try self.environmentBytes(s[inst.a], &joined, inst.span, true);
+                    try self.checkEnvironmentWrite(inst.span);
+                    const state = self.host.environment.?;
+                    try (try state.mutable(self.heap)).put(s[inst.b].str.bytes, value);
+                },
                 .cwd_enter => self.enterCwd(s[inst.a], inst.span) catch |err| try self.captureScopeFailure(err, inst),
                 .tempdir_enter => self.enterTempdir(s, inst) catch |err| try self.captureScopeFailure(err, inst),
                 .scope_entered => {
@@ -9049,6 +9109,7 @@ const Machine = struct {
                     try self.groupAppend(&s[inst.a], fields, s[inst.b], s[inst.c]);
                 },
                 .list_extend_global => {
+                    if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
                     if (!self.initialized[inst.a]) return self.fail(.{ .uninitialized = .{ .global = inst.a, .span = frame.call_span } });
                     const other = s[inst.b].list;
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
