@@ -7325,7 +7325,12 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .tag, .database, .fs_root, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .stream, .list, .set, .map, .record => unreachable,
+                        .tag => |tag| blk: {
+                            const view: ir.types.View = .{ .descs = self.p.types };
+                            const wire = view.desc(tag.declaration).enumeration.wire_values.?;
+                            break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
+                        },
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .fs_root, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .stream, .list, .set, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },

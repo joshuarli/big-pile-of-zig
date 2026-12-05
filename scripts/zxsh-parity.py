@@ -62,6 +62,7 @@ example: python3 -I scripts/zxsh-parity.py --candidate apps/zxsh/zig-out/bin/zxs
 import argparse
 import contextlib
 import datetime
+import errno
 import hashlib
 import io
 import json
@@ -275,7 +276,7 @@ XSHT_OPTION_VALUES = frozenset({
     b'--json', b'--folded', b'--threshold',
 })
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
-CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir\}/')
+CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
 
 
 @contextlib.contextmanager
@@ -408,7 +409,10 @@ class TargetTree:
                 literal = posixpath.normpath(posixpath.join(test_dir, literal[len(parent):]))
             from_core = CORE_DIR.match(literal)
             if from_core:
-                literal = posixpath.normpath(posixpath.join(posixpath.dirname(test_dir), literal[from_core.end():]))
+                base = posixpath.dirname(test_dir)
+                if from_core.group(1):
+                    base = posixpath.dirname(base)
+                literal = posixpath.normpath(posixpath.join(base, literal[from_core.end():]))
             prefix = literal.split('{', 1)[0]
             if from_core and literal != prefix:
                 pattern = '[^/]*'.join(re.escape(part) for part in re.split(r'\{[^{}]*\}', literal))
@@ -1130,6 +1134,19 @@ def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], b
     return verdicts, spurious, spent
 
 
+def native_tools(tool: Path, directory: Path) -> dict[str, Path]:
+    directory.mkdir()
+    tools = {'xsht': directory / 'xsht', 'xsh': directory / 'zxsh'}
+    for source, dest in [(tool, tools['xsht']), (tool.parent / 'zxsh', tools['xsh'])]:
+        try:
+            os.link(source.resolve(), dest)
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+            shutil.copy2(source, dest)
+    return tools
+
+
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
            milestone: str | None, drop: frozenset[str] = frozenset()) -> int:
     """Runs every native test file of the inventory through `zxsht test`
@@ -1148,7 +1165,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     counts = {'files': len(paths), 'tests': 0, 'passed': 0, 'skipped': 0, 'unsupported': 0, 'differ': 0,
               'rejected': 0, 'missing': 0, 'extra': 0, 'spurious': 0}
     as_recorded: set[str] = set()
-    runner = tool
+    tools = native_tools(tool, run_dir / 'tools')
+    runner = tools['xsht']
     reference = Path(receipt.data['reference']['path'])
     reference_time = 0.0
     for path in paths:
@@ -1159,7 +1177,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         events = base / 'events.jsonl'
         case = Case(f'native/{path}', f'xsh:{path}', [])
         observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
-                                   tools={'xsht': runner, 'xsh': runner.parent / 'zxsh'})
+                                   tools=tools)
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         reference_time += spent
         for verdict in verdicts.values():
@@ -1798,8 +1816,17 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     tree = TargetTree.at(target)
     fixture = tree.native_files('tests/xsh/full-inference-callables.xsh')
     basename = tree.native_files('core/tests/test-bb-basename.xsh')
+    archive = tree.native_files('dev/tests/test-archive-discovery.xsh')
     nested_imports = tree.closure('tests/xsh/typing-imported-pure.xsh')
+    bin_dir = directory / 'bin'
+    bin_dir.mkdir()
+    fake(bin_dir, 'zxsh', 'exit 0\n')
+    runner = fake(bin_dir, 'zxsht', 'test -x "${0%/*}/zxsh" && test -x "${0%/*}/xsht"\n')
+    installed = native_tools(runner, directory / 'tools')
+    sibling_tools = subprocess.run([str(installed['xsht'])], check=False, timeout=DEFAULT_TIMEOUT)
     table = {
+        'native-sibling-tools': (sibling_tools.returncode, 0),
+        'fixture-core-dir-parent': ('xsht-config.ini' in archive and archive['xsht-config.ini'] == tree.read('xsht-config.ini'), True),
         'fixture-imported-launcher': ({'core/basename.xsh', 'core/aliases.json', 'core/tests/support/uu-launch.xsh'} <= basename.keys(), True),
         'fixture-imported-directory': ('core/tests/data/uutils/cp/hello_dir/hello.txt' in tree.native_files('core/tests/test-uu-cp-4.xsh'), True),
         'fixture-scene-core-dir': ('core/tests/data/busybox/bunzip2/foo.bz2' in tree.native_files('core/tests/test-bb-bunzip2.xsh'), True),
