@@ -18,6 +18,7 @@ const sqlite = @import("sqlite");
 const rootfs = @import("rootfs");
 const Root = rootfs.Root;
 const fs_root_contract = @import("fs_root_contract.zig");
+const host_api = @import("host.zig");
 const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
@@ -3310,6 +3311,657 @@ const Machine = struct {
         return self.rootObservationRecord(result_type, &values.values);
     }
 
+    const HostOperands = struct {
+        slots: []Slot,
+        indexes: []const u32,
+
+        fn get(arguments: HostOperands, index: usize) ?Slot {
+            const operand = arguments.indexes[index];
+            return if (operand == ir.none) null else arguments.slots[operand];
+        }
+
+        fn path(arguments: HostOperands, index: usize) []const u8 {
+            return arguments.get(index).?.path.bytes;
+        }
+
+        fn int(arguments: HostOperands, index: usize) i64 {
+            return arguments.get(index).?.int;
+        }
+
+        fn flag(arguments: HostOperands, index: usize, default: bool) bool {
+            return if (arguments.get(index)) |value| value.boolean else default;
+        }
+    };
+
+    const HostStat = struct {
+        mode: u32,
+        size: i64,
+        blocks: i64,
+        blksize: i64,
+        uid: u32,
+        gid: u32,
+        nlink: i64,
+        dev: i64,
+        ino: i64,
+        rdev: i64,
+        atime: i64,
+        mtime: i64,
+        atime_ns: i64,
+        mtime_ns: i64,
+        ctime_ns: i64,
+        birth_ns: ?i64,
+    };
+
+    const HostStatResult = union(enum) { stat: HostStat, errno: std.posix.E };
+
+    const host_unsupported: std.posix.E = if (@hasField(std.posix.E, "NOTSUP")) .NOTSUP else .OPNOTSUPP;
+
+    fn hostTime(seconds: i64, nanos: i64) i64 {
+        return seconds *| std.time.ns_per_s +| nanos;
+    }
+
+    fn linuxDevice(major: u32, minor: u32) u64 {
+        const high: u64 = major;
+        const low: u64 = minor;
+        return ((high & 0xfffff000) << 32) | ((high & 0xfff) << 8) | ((low & 0xffffff00) << 12) | (low & 0xff);
+    }
+
+    /// Stats `path` relative to the working directory, or the open
+    /// descriptor `fd` when `path` is null.
+    fn hostStat(fd: std.posix.fd_t, path: ?[*:0]const u8, follow: bool) HostStatResult {
+        if (builtin.os.tag == .linux) {
+            const linux = std.os.linux;
+            var st: linux.Statx = undefined;
+            const mask: linux.STATX = .{ .TYPE = true, .MODE = true, .NLINK = true, .UID = true, .GID = true, .ATIME = true, .MTIME = true, .CTIME = true, .INO = true, .SIZE = true, .BLOCKS = true, .BTIME = true };
+            const flags: u32 = if (path == null) 0x1000 else if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW;
+            const code = std.posix.errno(std.c.statx(if (path == null) fd else std.c.AT.FDCWD, path orelse "", flags, mask, &st));
+            if (code != .SUCCESS) return .{ .errno = code };
+            return .{ .stat = .{
+                .mode = st.mode,
+                .size = @bitCast(st.size),
+                .blocks = @bitCast(st.blocks),
+                .blksize = st.blksize,
+                .uid = st.uid,
+                .gid = st.gid,
+                .nlink = st.nlink,
+                .dev = @bitCast(linuxDevice(st.dev_major, st.dev_minor)),
+                .ino = @bitCast(st.ino),
+                .rdev = @bitCast(linuxDevice(st.rdev_major, st.rdev_minor)),
+                .atime = st.atime.sec,
+                .mtime = st.mtime.sec,
+                .atime_ns = hostTime(st.atime.sec, st.atime.nsec),
+                .mtime_ns = hostTime(st.mtime.sec, st.mtime.nsec),
+                .ctime_ns = hostTime(st.ctime.sec, st.ctime.nsec),
+                .birth_ns = if (st.mask.BTIME and st.btime.sec >= 0) hostTime(st.btime.sec, st.btime.nsec) else null,
+            } };
+        }
+        var st: std.c.Stat = undefined;
+        const rc = if (path) |name| std.c.fstatat(std.c.AT.FDCWD, name, &st, @as(u32, if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW)) else std.c.fstat(fd, &st);
+        const code = std.posix.errno(rc);
+        if (code != .SUCCESS) return .{ .errno = code };
+        const birth: ?i64 = if (@hasField(std.c.Stat, "birthtimespec") and st.birthtimespec.sec >= 0) hostTime(st.birthtimespec.sec, st.birthtimespec.nsec) else null;
+        return .{ .stat = .{
+            .mode = st.mode,
+            .size = st.size,
+            .blocks = st.blocks,
+            .blksize = st.blksize,
+            .uid = st.uid,
+            .gid = st.gid,
+            .nlink = st.nlink,
+            .dev = st.dev,
+            .ino = @bitCast(st.ino),
+            .rdev = st.rdev,
+            .atime = st.atimespec.sec,
+            .mtime = st.mtimespec.sec,
+            .atime_ns = hostTime(st.atimespec.sec, st.atimespec.nsec),
+            .mtime_ns = hostTime(st.mtimespec.sec, st.mtimespec.nsec),
+            .ctime_ns = hostTime(st.ctimespec.sec, st.ctimespec.nsec),
+            .birth_ns = birth,
+        } };
+    }
+
+    fn hostKind(mode: u32, detailed: bool) []const u8 {
+        return switch (mode & std.posix.S.IFMT) {
+            std.posix.S.IFDIR => "dir",
+            std.posix.S.IFREG => "file",
+            std.posix.S.IFLNK => "symlink",
+            std.posix.S.IFIFO => if (detailed) "fifo" else "other",
+            std.posix.S.IFSOCK => if (detailed) "socket" else "other",
+            std.posix.S.IFBLK => if (detailed) "block" else "other",
+            std.posix.S.IFCHR => if (detailed) "char" else "other",
+            else => "other",
+        };
+    }
+
+    /// XSH joins a relative path onto its working directory without
+    /// normalizing it.
+    fn hostPath(self: *const Machine, scratch: std.mem.Allocator, path: []const u8) Error![:0]const u8 {
+        if (std.fs.path.isAbsolute(path)) return scratch.dupeSentinel(u8, path, 0);
+        const separator: []const u8 = if (std.mem.endsWith(u8, self.cwd, "/")) "" else "/";
+        return std.mem.concatWithSentinel(scratch, u8, &.{ self.cwd, separator, path }, 0);
+    }
+
+    /// An `Err` whose message names `shown` unless it already does.
+    fn hostRefusal(self: *Machine, kind: []const u8, shown: ?[]const u8, message: []const u8, span: u32) Error!Slot {
+        const name = shown orelse return self.failureValue(message, kind, span);
+        if (std.mem.indexOf(u8, message, name) != null) return self.failureValue(message, kind, span);
+        const text = try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ name, message });
+        defer self.heap.free(text);
+        return self.failureValue(text, kind, span);
+    }
+
+    fn hostFailure(self: *Machine, kind: []const u8, shown: ?[]const u8, code: std.posix.E, span: u32) Error!Slot {
+        const message = try osErrorMessage(self.heap, code);
+        defer self.heap.free(message);
+        const failure = try self.hostRefusal(kind, shown, message, span);
+        failure.result_fail.errno = @intFromEnum(code);
+        return failure;
+    }
+
+    fn hostBytes(self: *Machine, data: []const u8) Error!Slot {
+        const value = try self.ownStr(try self.heap.dupe(u8, data));
+        return self.successValue(.{ .bytes = value.str });
+    }
+
+    fn hostUnit(self: *Machine, code: std.posix.E, kind: []const u8, shown: ?[]const u8, span: u32) Error!Slot {
+        if (code != .SUCCESS) return self.hostFailure(kind, shown, code, span);
+        return self.successValue(.unit);
+    }
+
+    const HostLink = union(enum) { target: []u8, errno: std.posix.E };
+
+    fn hostReadlink(scratch: std.mem.Allocator, path: [*:0]const u8) Error!HostLink {
+        var size: usize = 256;
+        while (true) : (size *= 2) {
+            const buffer = try scratch.alloc(u8, size);
+            const count = std.c.readlink(path, buffer.ptr, buffer.len);
+            const code = std.posix.errno(count);
+            if (code != .SUCCESS) return .{ .errno = code };
+            const length: usize = @intCast(count);
+            if (length < buffer.len) return .{ .target = buffer[0..length] };
+        }
+    }
+
+    fn hostOpen(path: [*:0]const u8, flags: std.c.O, mode: std.c.mode_t) HostOpened {
+        while (true) {
+            const fd = std.c.open(path, flags, @as(c_uint, mode));
+            const code = std.posix.errno(fd);
+            if (code == .INTR) continue;
+            return if (code == .SUCCESS) .{ .fd = fd } else .{ .errno = code };
+        }
+    }
+
+    const open_flag_names = [_][]const u8{ "direct", "noatime", "nofollow", "directory", "dsync", "sync", "append", "nonblock", "noctty" };
+
+    /// The open(2) bits of a `unix.open_fd` flag name, or null for a name
+    /// this platform does not offer.
+    fn openFlagBits(name: []const u8) ?u32 {
+        const linux = builtin.os.tag == .linux;
+        const flags: std.c.O = if (std.mem.eql(u8, name, "nofollow")) .{ .NOFOLLOW = true }
+            else if (std.mem.eql(u8, name, "directory")) .{ .DIRECTORY = true }
+            else if (std.mem.eql(u8, name, "dsync")) .{ .DSYNC = true }
+            else if (std.mem.eql(u8, name, "sync")) (if (linux) .{ .SYNC = true, .DSYNC = true } else .{ .SYNC = true })
+            else if (std.mem.eql(u8, name, "append")) .{ .APPEND = true }
+            else if (std.mem.eql(u8, name, "nonblock")) .{ .NONBLOCK = true }
+            else if (std.mem.eql(u8, name, "noctty")) .{ .NOCTTY = true }
+            else if (linux and std.mem.eql(u8, name, "direct")) (if (linux) .{ .DIRECT = true } else unreachable)
+            else if (linux and std.mem.eql(u8, name, "noatime")) (if (linux) .{ .NOATIME = true } else unreachable)
+            else return null;
+        return @bitCast(flags);
+    }
+
+    /// A descriptor argument XSH checks against the standard streams that
+    /// were absent at startup.
+    fn hostDescriptor(self: *Machine, fd: i64, range_kind: []const u8, range_message: []const u8, startup_kind: []const u8, span: u32) Error!union(enum) { fd: std.posix.fd_t, failure: Slot } {
+        if (fd < 0 or fd > std.math.maxInt(c_int)) return .{ .failure = try self.failureValue(range_message, range_kind, span) };
+        if (fd == 0 and self.host.stdin_closed) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
+        return .{ .fd = @intCast(fd) };
+    }
+
+    fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        var buffer = std.heap.ArenaAllocator.init(self.heap);
+        defer buffer.deinit();
+        const scratch = buffer.allocator();
+        switch (call) {
+            .fs_stat => {
+                const raw = args.path(0);
+                const stat = switch (hostStat(-1, try scratch.dupeSentinel(u8, raw, 0), args.flag(1, false))) {
+                    .stat => |value| value,
+                    .errno => |code| return self.hostFailure("fs-stat", try lossyUtf8(scratch, raw), code, span),
+                };
+                const values = [_]Slot{
+                    .{ .int = stat.atime_ns },
+                    if (stat.birth_ns) |birth| .{ .int = birth } else .none,
+                    .{ .int = stat.blksize },
+                    .{ .int = stat.blocks },
+                    .{ .int = stat.ctime_ns },
+                    .{ .int = stat.dev },
+                    .{ .int = stat.gid },
+                    .{ .int = stat.ino },
+                    staticText(hostKind(stat.mode, true)),
+                    .{ .int = stat.mode },
+                    .{ .int = stat.mtime_ns },
+                    .{ .int = stat.nlink },
+                    .{ .int = stat.rdev },
+                    .{ .int = stat.size },
+                    .{ .int = stat.uid },
+                };
+                return self.rootObservationRecord(result_type, &values);
+            },
+            .fs_link => {
+                const source = try self.hostPath(scratch, args.path(0));
+                const dest = try self.hostPath(scratch, args.path(1));
+                const flags: c_uint = if (args.flag(2, false)) std.c.AT.SYMLINK_FOLLOW else 0;
+                return self.hostUnit(std.posix.errno(std.c.linkat(std.c.AT.FDCWD, source, std.c.AT.FDCWD, dest, flags)), "fs-hardlink", null, span);
+            },
+            .fs_mkfifo => {
+                const mode = args.int(1);
+                if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", "fs-mkfifo", span);
+                const path = try self.hostPath(scratch, args.path(0));
+                return self.hostUnit(std.posix.errno(mkfifo(path, @intCast(mode))), "fs-mkfifo", null, span);
+            },
+            .path_parse_bytes => {
+                const data = args.get(0).?.bytes.bytes;
+                if (std.mem.indexOfScalar(u8, data, 0) != null) return self.failureValue("paths cannot contain NUL bytes", "nul-path", span);
+                return self.successValue(try self.ownPath(try self.heap.dupe(u8, data)));
+            },
+            .path_metadata, .path_is_file, .path_is_symlink => {
+                const path = try self.hostPath(scratch, args.path(0));
+                const stat = switch (hostStat(-1, path, false)) {
+                    .stat => |value| value,
+                    .errno => |code| return self.hostFailure("fs-metadata", try lossyUtf8(scratch, path), code, span),
+                };
+                const format = stat.mode & std.posix.S.IFMT;
+                if (call == .path_is_file) return self.successValue(.{ .boolean = format == std.posix.S.IFREG });
+                if (call == .path_is_symlink) return self.successValue(.{ .boolean = format == std.posix.S.IFLNK });
+                const leaf = if (rootLeaf(path)) |entry| entry.name else "";
+                const name = try self.ownStr(try lossyUtf8(self.heap, leaf));
+                defer self.release(name);
+                const dot = std.mem.lastIndexOfScalar(u8, leaf, '.') orelse 0;
+                const ext = try self.ownStr(try lossyUtf8(self.heap, if (dot == 0) "" else leaf[dot + 1 ..]));
+                defer self.release(ext);
+                const shown = try self.ownPath(try self.heap.dupe(u8, path));
+                defer self.release(shown);
+                const mode = stat.mode;
+                const values = std.enums.EnumArray(fs_root_contract.MetadataField, Slot).init(.{
+                    .accessed = .{ .int = stat.atime },
+                    .blocks_512 = .{ .int = stat.blocks },
+                    .executable = .{ .boolean = mode & 0o111 != 0 },
+                    .ext = ext,
+                    .gid = .{ .int = stat.gid },
+                    .group_executable = .{ .boolean = mode & 0o010 != 0 },
+                    .kind = staticText(hostKind(mode, false)),
+                    .mode = .{ .int = mode },
+                    .modified = .{ .int = stat.mtime },
+                    .name = name,
+                    .other_executable = .{ .boolean = mode & 0o001 != 0 },
+                    .owner_executable = .{ .boolean = mode & 0o100 != 0 },
+                    .path = shown,
+                    .setgid = .{ .boolean = mode & 0o2000 != 0 },
+                    .setuid = .{ .boolean = mode & 0o4000 != 0 },
+                    .size = .{ .int = stat.size },
+                    .sticky = .{ .boolean = mode & 0o1000 != 0 },
+                    .uid = .{ .int = stat.uid },
+                    .world_writable = .{ .boolean = mode & 0o002 != 0 },
+                });
+                return self.rootObservationRecord(result_type, &values.values);
+            },
+            .path_readlink => {
+                const path = try self.hostPath(scratch, args.path(0));
+                return switch (try hostReadlink(scratch, path)) {
+                    .target => |target| self.successValue(try self.ownPath(try self.heap.dupe(u8, target))),
+                    .errno => |code| self.hostFailure("fs-readlink", try lossyUtf8(scratch, path), code, span),
+                };
+            },
+            .path_symlink => {
+                const link = try self.hostPath(scratch, args.path(0));
+                const target = try scratch.dupeSentinel(u8, args.path(1), 0);
+                return self.hostUnit(std.posix.errno(std.c.symlink(target, link)), "fs-symlink", null, span);
+            },
+            .path_chmod => {
+                const mode = args.int(1);
+                if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", "fs-chmod", span);
+                const path = try self.hostPath(scratch, args.path(0));
+                const rc = if (args.flag(2, true)) std.c.chmod(path, @intCast(mode)) else std.c.fchmodat(std.c.AT.FDCWD, path, @intCast(mode), std.c.AT.SYMLINK_NOFOLLOW);
+                return self.hostUnit(std.posix.errno(rc), "fs-chmod", try lossyUtf8(scratch, path), span);
+            },
+            .path_remove => {
+                const path = try self.hostPath(scratch, args.path(0));
+                const shown = try lossyUtf8(scratch, path);
+                const stat = switch (hostStat(-1, path, false)) {
+                    .stat => |value| value,
+                    .errno => |code| return if (code == .NOENT and args.flag(1, true)) self.successValue(.unit) else self.hostFailure("fs-remove", shown, code, span),
+                };
+                if (stat.mode & std.posix.S.IFMT != std.posix.S.IFDIR) return self.hostUnit(std.posix.errno(std.c.unlink(path)), "fs-remove", shown, span);
+                std.Io.Dir.cwd().deleteTree(self.host.io, path) catch |problem| {
+                    const err: anyerror = problem;
+                    if (err == error.Canceled) return error.Canceled;
+                    const detail = try fileErrorDetail(scratch, err);
+                    const failure = try self.hostRefusal("fs-remove", shown, detail.message, span);
+                    failure.result_fail.errno = detail.errno;
+                    return failure;
+                };
+                return self.successValue(.unit);
+            },
+            .path_rename => {
+                const source = try self.hostPath(scratch, args.path(0));
+                const dest = try self.hostPath(scratch, args.path(1));
+                const shown = try std.fmt.allocPrint(scratch, "{s} -> {s}", .{ try lossyUtf8(scratch, source), try lossyUtf8(scratch, dest) });
+                switch (hostStat(-1, dest, false)) {
+                    .stat => if (!args.flag(2, false)) return self.hostRefusal("fs-rename", shown, "destination exists", span),
+                    .errno => |code| if (code != .NOENT) return self.hostFailure("fs-rename", shown, code, span),
+                }
+                return self.hostUnit(std.posix.errno(std.c.rename(source, dest)), "fs-rename", shown, span);
+            },
+            .path_truncate => {
+                const path = try self.hostPath(scratch, args.path(0));
+                const shown = try lossyUtf8(scratch, path);
+                const size = args.int(1);
+                if (size < 0) return self.hostRefusal("fs-truncate", shown, "size cannot be negative", span);
+                const fd = switch (hostOpen(path, .{ .ACCMODE = .WRONLY, .NONBLOCK = true, .CLOEXEC = true }, 0)) {
+                    .fd => |fd| fd,
+                    .errno => |code| return self.hostFailure("fs-truncate", shown, code, span),
+                };
+                defer _ = std.c.close(fd);
+                while (true) {
+                    const code = std.posix.errno(std.c.ftruncate(fd, size));
+                    if (code != .INTR) return self.hostUnit(code, "fs-truncate", shown, span);
+                }
+            },
+            .path_copy => {
+                const source = try self.hostPath(scratch, args.path(0));
+                const dest = try self.hostPath(scratch, args.path(1));
+                const overwrite = args.flag(2, false);
+                const shown = try std.fmt.allocPrint(scratch, "{s} -> {s}", .{ try lossyUtf8(scratch, source), try lossyUtf8(scratch, dest) });
+                switch (hostStat(-1, source, false)) {
+                    .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return self.hostRefusal("fs-copy", shown, "source is not a regular file", span),
+                    .errno => |code| return self.hostFailure("fs-copy", shown, code, span),
+                }
+                switch (hostStat(-1, dest, false)) {
+                    .stat => |stat| {
+                        if (stat.mode & std.posix.S.IFMT == std.posix.S.IFLNK) return self.hostRefusal("fs-copy", shown, "destination is a symlink", span);
+                        if (!overwrite) return self.hostRefusal("fs-copy", shown, "destination exists", span);
+                    },
+                    .errno => {},
+                }
+                const input = switch (hostOpen(source, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
+                    .fd => |fd| fd,
+                    .errno => |code| return self.hostFailure("fs-copy", shown, code, span),
+                };
+                defer _ = std.c.close(input);
+                const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = true, .CLOEXEC = true, .TRUNC = overwrite, .EXCL = !overwrite }, 0o666)) {
+                    .fd => |fd| fd,
+                    .errno => |code| return self.hostFailure("fs-copy", shown, code, span),
+                };
+                defer _ = std.c.close(output);
+                var chunk: [65536]u8 = undefined;
+                while (true) {
+                    const count = std.c.read(input, &chunk, chunk.len);
+                    const code = std.posix.errno(count);
+                    if (code == .INTR) continue;
+                    if (code != .SUCCESS) return self.hostFailure("fs-copy", shown, code, span);
+                    if (count == 0) break;
+                    var written: usize = 0;
+                    const length: usize = @intCast(count);
+                    while (written < length) {
+                        const sent = std.c.write(output, chunk[written..].ptr, length - written);
+                        const problem = std.posix.errno(sent);
+                        if (problem == .INTR) continue;
+                        if (problem != .SUCCESS) return self.hostFailure("fs-copy", shown, problem, span);
+                        written += @intCast(sent);
+                    }
+                }
+                return self.successValue(.unit);
+            },
+            .unix_open_fd => {
+                var flags: u32 = @bitCast(std.c.O{ .ACCMODE = if (args.flag(1, false)) .RDWR else .RDONLY, .NONBLOCK = args.flag(2, true), .NOCTTY = true, .CLOEXEC = true });
+                if (args.get(3)) |names| for (names.list.items.items) |item| {
+                    flags |= openFlagBits(item.str.bytes) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "open flag must be one of direct, noatime, nofollow, directory, dsync, sync, append, nonblock or noctty on this platform, found `{s}`", .{item.str.bytes}), "invalid-argument", span);
+                };
+                const path = try self.hostPath(scratch, args.path(0));
+                const fd = std.c.open(path, @bitCast(flags), @as(c_uint, 0));
+                const code = std.posix.errno(fd);
+                if (code != .SUCCESS) return self.hostFailure("unix-open-fd", try lossyUtf8(scratch, path), code, span);
+                return self.successValue(.{ .int = fd });
+            },
+            .unix_close_fd, .unix_fd_info => {
+                const fd = switch (try self.hostDescriptor(args.int(0), "invalid-argument", "fd must be a non-negative descriptor number", "unix-fd", span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                if (call == .unix_close_fd) {
+                    if (fd <= 2) return self.failureValue("refusing to close a standard stream", "invalid-argument", span);
+                    const code = std.posix.errno(std.c.fcntl(fd, std.c.F.GETFD));
+                    if (code != .SUCCESS) return self.hostFailure("unix-close-fd", null, code, span);
+                    _ = std.c.close(fd);
+                    return self.successValue(.unit);
+                }
+                const status = std.c.fcntl(fd, std.c.F.GETFL);
+                if (std.posix.errno(status) != .SUCCESS) return self.hostFailure("unix-fd-info", null, std.posix.errno(status), span);
+                const stat = switch (hostStat(fd, null, false)) {
+                    .stat => |value| value,
+                    .errno => |code| return self.hostFailure("unix-fd-info", null, code, span),
+                };
+                const bits: u32 = @bitCast(status);
+                const access = bits & 3;
+                const names = try self.newList(&.{}, open_flag_names.len);
+                defer self.release(.{ .list = names });
+                for (open_flag_names) |name| if (openFlagBits(name)) |flag| {
+                    if (bits & flag == flag) names.items.appendAssumeCapacity(staticText(name));
+                };
+                const values = [_]Slot{
+                    staticText(if (access == @as(u32, @bitCast(std.c.O{ .ACCMODE = .WRONLY }))) "write" else if (access == @as(u32, @bitCast(std.c.O{ .ACCMODE = .RDWR }))) "read_write" else "read"),
+                    .{ .int = stat.dev },
+                    .{ .list = names },
+                    .{ .int = stat.ino },
+                };
+                return self.rootObservationRecord(result_type, &values);
+            },
+            .unix_read_fd, .unix_write_fd, .unix_seek_fd => {
+                const kind: []const u8 = switch (call) {
+                    .unix_read_fd => "unix-read-fd",
+                    .unix_write_fd => "unix-write-fd",
+                    else => "unix-seek-fd",
+                };
+                const fd = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                switch (call) {
+                    .unix_read_fd => {
+                        const limit = args.int(1);
+                        if (limit <= 0) return self.failureValue("max_bytes must be positive", kind, span);
+                        const data = try scratch.alloc(u8, @intCast(limit));
+                        while (true) {
+                            const count = std.c.read(fd, data.ptr, data.len);
+                            const code = std.posix.errno(count);
+                            if (code == .INTR) continue;
+                            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                            return self.hostBytes(data[0..@intCast(count)]);
+                        }
+                    },
+                    .unix_write_fd => {
+                        const data = args.get(1).?.bytes.bytes;
+                        const length = @min(data.len, std.math.maxInt(isize));
+                        while (true) {
+                            const count = std.c.write(fd, data.ptr, length);
+                            const code = std.posix.errno(count);
+                            if (code == .INTR) continue;
+                            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                            return self.successValue(.{ .int = count });
+                        }
+                    },
+                    else => {
+                        const offset = args.int(1);
+                        const whence_name = if (args.get(2)) |value| value.str.bytes else "start";
+                        const whence: c_int = if (std.mem.eql(u8, whence_name, "start")) blk: {
+                            if (offset < 0) return self.failureValue("offset must be non-negative", kind, span);
+                            break :blk std.c.SEEK.SET;
+                        } else if (std.mem.eql(u8, whence_name, "current")) std.c.SEEK.CUR
+                        else if (std.mem.eql(u8, whence_name, "end")) std.c.SEEK.END
+                        else return self.failureValue("whence must be start, current, or end", kind, span);
+                        while (true) {
+                            const position = std.c.lseek(fd, offset, whence);
+                            const code = std.posix.errno(position);
+                            if (code == .INTR) continue;
+                            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                            return self.successValue(.{ .int = position });
+                        }
+                    },
+                }
+            },
+            .unix_redirect_fd => return self.redirectDescriptor(scratch, args, span),
+            .bytes_read_at => {
+                const kind = "bytes-read-at";
+                const offset = args.int(1);
+                const length = args.int(2);
+                if (offset < 0) return self.failureValue("offset cannot be negative", kind, span);
+                if (length < 0) return self.failureValue("length must fit a non-negative byte count", kind, span);
+                const regular = args.flag(3, false);
+                const fd = switch (hostOpen(try self.hostPath(scratch, args.path(0)), .{ .ACCMODE = .RDONLY, .NONBLOCK = regular, .CLOEXEC = true }, 0)) {
+                    .fd => |fd| fd,
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                defer _ = std.c.close(fd);
+                if (regular) switch (hostStat(fd, null, false)) {
+                    .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return self.hostFailure(kind, null, host_unsupported, span),
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                const sought = std.posix.errno(std.c.lseek(fd, offset, std.c.SEEK.SET));
+                if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
+                const data = try scratch.alloc(u8, @intCast(length));
+                var filled: usize = 0;
+                while (filled < data.len) {
+                    const count = std.c.read(fd, data[filled..].ptr, data.len - filled);
+                    const code = std.posix.errno(count);
+                    if (code == .INTR) continue;
+                    if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                    if (count == 0) return self.failureValue("failed to fill whole buffer", kind, span);
+                    filled += @intCast(count);
+                }
+                return self.hostBytes(data);
+            },
+            .io_stdin_read => {
+                const kind = "io.stdin_read";
+                const limit = args.int(0);
+                if (limit <= 0) return self.failureValue("max_bytes must be positive", "io-stdin-read", span);
+                const data = try scratch.alloc(u8, @intCast(limit));
+                if (self.host.stdin_closed) return self.hostFailure(kind, null, .BADF, span);
+                const stdin: std.posix.fd_t = 0;
+                var fds = [_]std.posix.pollfd{.{ .fd = stdin, .events = std.posix.POLL.IN, .revents = 0 }};
+                while (true) {
+                    try self.checkTestDeadline();
+                    const ready = std.c.poll(&fds, fds.len, 10);
+                    const polled = std.posix.errno(ready);
+                    if (polled == .INTR or ready == 0) continue;
+                    if (polled != .SUCCESS) return self.hostFailure(kind, null, polled, span);
+                    const count = std.c.read(stdin, data.ptr, data.len);
+                    const code = std.posix.errno(count);
+                    if (code == .INTR) continue;
+                    if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                    return self.hostBytes(data[0..@intCast(count)]);
+                }
+            },
+            .env_entries => {
+                const env = self.activeEnv();
+                const sorted = try scratch.alloc(usize, env.keys().len);
+                for (sorted, 0..) |*slot, index| slot.* = index;
+                const keys = env.keys();
+                std.mem.sortUnstable(usize, sorted, keys, struct {
+                    fn lessThan(names: [][]const u8, a: usize, b: usize) bool {
+                        return std.mem.lessThan(u8, names[a], names[b]);
+                    }
+                }.lessThan);
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+                const entries = try self.newList(&.{}, sorted.len);
+                errdefer self.release(.{ .list = entries });
+                for (sorted) |index| {
+                    const name = try self.ownStr(try self.heap.dupe(u8, keys[index]));
+                    defer self.release(name);
+                    const value = try self.ownStr(try self.heap.dupe(u8, env.values()[index]));
+                    defer self.release(value);
+                    entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &[_]Slot{ .{ .bytes = name.str }, .{ .bytes = value.str } }) });
+                }
+                return self.successValue(.{ .list = entries });
+            },
+            .applet_current_exe => {
+                if (builtin.os.tag.isDarwin()) {
+                    var size: u32 = 1024;
+                    while (true) {
+                        const path = try scratch.alloc(u8, size);
+                        if (std.c._NSGetExecutablePath(path.ptr, &size) == 0) return self.successValue(try self.ownPath(try self.heap.dupe(u8, std.mem.sliceTo(path, 0))));
+                    }
+                }
+                return switch (try hostReadlink(scratch, "/proc/self/exe")) {
+                    .target => |target| self.successValue(try self.ownPath(try self.heap.dupe(u8, target))),
+                    .errno => |code| self.hostFailure("applet.current_exe", null, code, span),
+                };
+            },
+        }
+    }
+
+    fn redirectDescriptor(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "unix-redirect-fd";
+        const target_number = args.int(0);
+        if (target_number < 0 or target_number > std.math.maxInt(c_int)) return self.failureValue("fd must be between 0 and 2147483647", kind, span);
+        const target: std.posix.fd_t = @intCast(target_number);
+        const write = args.flag(2, false);
+        const append = args.flag(3, false);
+        const mode = if (args.get(4)) |value| value.int else 438;
+        const exact = args.flag(5, false);
+        if (exact and !write) return self.failureValue("exact_create_mode requires write: true", kind, span);
+        if (append and !write) return self.failureValue("append requires write: true", kind, span);
+        if (mode < 0 or mode > 4095) return self.failureValue("mode must be between 0 and 4095", kind, span);
+        const path = try self.hostPath(scratch, args.path(1));
+        const shown = try lossyUtf8(scratch, path);
+        const permissions: std.c.mode_t = @intCast(mode);
+        const opened = if (!write)
+            hostOpen(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, permissions)
+        else if (!exact)
+            hostOpen(path, .{ .ACCMODE = .WRONLY, .CREAT = true, .APPEND = append, .TRUNC = !append, .CLOEXEC = true }, permissions)
+        else switch (hostOpen(path, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .APPEND = append, .CLOEXEC = true }, permissions)) {
+            .fd => |fd| created: {
+                const code = std.posix.errno(std.c.fchmod(fd, permissions));
+                if (code == .SUCCESS) break :created HostOpened{ .fd = fd };
+                _ = std.c.close(fd);
+                break :created HostOpened{ .errno = code };
+            },
+            .errno => |code| if (code == .EXIST) hostOpen(path, .{ .ACCMODE = .WRONLY, .APPEND = append, .TRUNC = !append, .CLOEXEC = true }, permissions) else HostOpened{ .errno = code },
+        };
+        const source = switch (opened) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, shown, code, span),
+        };
+        const code = duplicateDescriptor(source, target);
+        if (source != target or code != .SUCCESS) _ = std.c.close(source);
+        if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        if (target == 0) self.host.stdin_closed = false;
+        return self.successValue(.unit);
+    }
+
+    const HostOpened = union(enum) { fd: std.posix.fd_t, errno: std.posix.E };
+
+    /// Makes `target` refer to `source`'s open file and survive exec.
+    fn duplicateDescriptor(source: std.posix.fd_t, target: std.posix.fd_t) std.posix.E {
+        const flags = std.c.fcntl(source, std.c.F.GETFD);
+        if (std.posix.errno(flags) != .SUCCESS) return std.posix.errno(flags);
+        if (source == target) return std.posix.errno(std.c.fcntl(source, std.c.F.SETFD, flags & ~@as(c_int, std.c.FD_CLOEXEC)));
+        const probe = std.c.fcntl(target, std.c.F.GETFD);
+        if (probe != -1) return std.posix.errno(std.c.dup2(source, target));
+        const missing = std.posix.errno(probe);
+        if (missing != .BADF) return missing;
+        const duplicated = std.c.fcntl(source, std.c.F.DUPFD_CLOEXEC, target);
+        if (std.posix.errno(duplicated) != .SUCCESS) return std.posix.errno(duplicated);
+        if (duplicated != target) {
+            _ = std.c.close(duplicated);
+            return .BUSY;
+        }
+        const cleared = std.posix.errno(std.c.fcntl(duplicated, std.c.F.SETFD, @as(c_int, 0)));
+        if (cleared != .SUCCESS) _ = std.c.close(duplicated);
+        return cleared;
+    }
+
     fn openDatabase(self: *Machine, slots: []Slot, inst: ir.Inst) Error!void {
         const operation: []const u8 = if (inst.b == ir.none) "memory" else "open";
         var diagnostic: sqlite.Diagnostic = .{};
@@ -5714,6 +6366,35 @@ const Machine = struct {
                     const text = try self.ownStr(try self.heap.dupe(u8, trimmed));
                     self.store(&s[inst.a], if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
                 },
+                .str_pad => {
+                    const shown = s[inst.b].str.bytes;
+                    const width: usize = @intCast(self.p.ints[inst.c]);
+                    const length = std.unicode.utf8CountCodepoints(shown) catch shown.len;
+                    if (length >= width) {
+                        self.store(&s[inst.a], share(s[inst.b]));
+                        continue;
+                    }
+                    const fill = width - length;
+                    const kind: @FieldType(@import("ast.zig").Pad, "kind") = @enumFromInt(inst.d);
+                    const padded = try self.heap.alloc(u8, shown.len + fill);
+                    switch (kind) {
+                        .right => {
+                            @memset(padded[0..fill], ' ');
+                            @memcpy(padded[fill..], shown);
+                        },
+                        .left => {
+                            @memcpy(padded[0..shown.len], shown);
+                            @memset(padded[shown.len..], ' ');
+                        },
+                        .zero => {
+                            const sign: usize = @intFromBool(shown.len != 0 and shown[0] == '-');
+                            @memcpy(padded[0..sign], shown[0..sign]);
+                            @memset(padded[sign..][0..fill], '0');
+                            @memcpy(padded[sign + fill ..], shown[sign..]);
+                        },
+                    }
+                    self.store(&s[inst.a], try self.ownStr(padded));
+                },
                 .str_upper => {
                     const bytes = unicode_text.xsh.upper(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
                         error.OutOfMemory => return error.OutOfMemory,
@@ -6129,6 +6810,11 @@ const Machine = struct {
                     const max_bytes = if (inst.d == ir.none) fs_root_contract.default_read_limit else s[inst.d].int;
                     const result_type = self.p.slot_types[f.slots.start + inst.a];
                     self.store(&s[inst.a], try self.rootedRead(s[inst.b].fs_root, s[inst.c].path.bytes, max_bytes, result_type, inst.span));
+                },
+                .host_call => {
+                    const result_type = self.p.slot_types[f.slots.start + inst.a];
+                    const result = try self.hostCall(@enumFromInt(inst.c), .{ .slots = s, .indexes = self.operands(inst.b) }, result_type, inst.span);
+                    self.store(&s[inst.a], result);
                 },
                 .fs_root_metadata, .fs_root_readlink => {
                     const result_type = self.p.slot_types[f.slots.start + inst.a];
@@ -6984,7 +7670,7 @@ const Machine = struct {
                         if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.propagate("nul-argv", "argv items cannot contain NUL bytes", inst.span);
                     }
                     const plan = try self.newList(&.{}, args.len);
-                    for (args) |operand| plan.items.appendAssumeCapacity(share(s[operand]));
+                    for (args) |operand| plan.items.appendAssumeCapacity(if (operand == ir.none) @as(Slot, .none) else share(s[operand]));
                     self.store(&s[inst.a], .{ .command = plan });
                 },
                 .process_run => try self.runCommandPlan(s, inst),
@@ -7683,8 +8369,7 @@ const Machine = struct {
         for (words[1..]) |word| try argv.append(self.heap, switch (word) { .path => |v| v.bytes, .str => |v| v.bytes, else => unreachable });
         var environment = try self.activeEnv().clone(self.heap);
         defer environment.deinit();
-        const overlay = values[3].record;
-        for (overlay.names, overlay.values) |field, value| {
+        if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) {
                 self.store(&s[inst.a], try self.failureValue("invalid environment name", "env-value", inst.span));
                 return;
@@ -7717,7 +8402,7 @@ const Machine = struct {
                 return;
             }
             try environment.put(field.name, text);
-        }
+        };
         const observation: ?std.Io.File = if (self.host.scripts) |host| observation: {
             if (host.records == null) break :observation null;
             if (!std.mem.eql(u8, target, host.xsh_bin) or argv.items.len < 2) break :observation null;
@@ -7742,26 +8427,32 @@ const Machine = struct {
             break :observation file;
         } else null;
         defer if (observation) |file| file.close(self.host.io);
-        const output = std.Io.Dir.cwd().createFile(self.host.io, values[5].path.bytes, .{}) catch {
-            self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
-            return;
-        };
-        defer output.close(self.host.io);
-        const errors: ?std.Io.File = if (std.mem.eql(u8, values[5].path.bytes, values[6].path.bytes)) null else std.Io.Dir.cwd().createFile(self.host.io, values[6].path.bytes, .{}) catch {
-            self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
-            return;
-        };
+        var input: ?std.Io.File = null;
+        defer if (input) |file| file.close(self.host.io);
+        if (values[4] == .path) input = try self.openRedirection(s, inst, values[4].path.bytes, .{ .ACCMODE = .RDONLY }) orelse return;
+        const stdout_append = values[7] == .boolean and values[7].boolean;
+        const stderr_append = values[8] == .boolean and values[8].boolean;
+        var output: ?std.Io.File = null;
+        defer if (output) |file| file.close(self.host.io);
+        if (values[5] == .path) output = try self.openRedirection(s, inst, values[5].path.bytes, redirectionFlags(stdout_append)) orelse return;
+        const shared = output != null and values[6] == .path and stdout_append == stderr_append and std.mem.eql(u8, values[5].path.bytes, values[6].path.bytes);
+        var errors: ?std.Io.File = null;
         defer if (errors) |file| file.close(self.host.io);
+        if (values[6] == .path and !shared) errors = try self.openRedirection(s, inst, values[6].path.bytes, redirectionFlags(stderr_append)) orelse return;
+        if (output == null or (errors == null and !shared)) {
+            try self.host.out.flush();
+            try self.host.err.flush();
+        }
         const clock = if (self.host.scripts) |host| host.clock else null;
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv.items,
-            .cwd = values[2].path.bytes,
+            .cwd = if (values[2] == .path) values[2].path.bytes else null,
             .environ_map = &environment,
             .inherited_file = observation,
-            .stdin = .pipe,
-            .stdout = .{ .file = output },
-            .stderr = .{ .file = errors orelse output },
+            .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else .inherit,
+            .stdout = if (output) |file| .{ .file = file } else .inherit,
+            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else .inherit,
         }) catch |err| {
             if (clock) |active| active.cancelChildLaunch();
             if (err == error.OutOfMemory) return error.OutOfMemory;
@@ -7776,13 +8467,31 @@ const Machine = struct {
             child.deinit(self.host.io);
             if (clock) |active| active.finishChild();
         }
-        const timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
-        var result = child.exchange(self.host.gpa, self.host.io, values[4].bytes.bytes, .{ .timeout = timeout }) catch |err| {
+        const limit: std.Io.Timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
+        var timeout = limit.toDeadline(self.host.io);
+        var plan_bounded = false;
+        if (values[9] == .duration) {
+            const end = std.Io.Clock.Timestamp.now(self.host.io, .awake).addDuration(.{ .raw = .fromNanoseconds(@as(i96, values[9].duration) * std.time.ns_per_ms), .clock = .awake });
+            plan_bounded = switch (timeout) {
+                .deadline => |deadline| end.compare(.lt, deadline),
+                else => true,
+            };
+            if (plan_bounded) timeout = .{ .deadline = end };
+        }
+        var result = child.exchange(self.host.gpa, self.host.io, if (values[4] == .bytes) values[4].bytes.bytes else "", .{ .timeout = timeout }) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-wait", inst.span));
             return;
         };
         defer result.deinit(self.host.gpa);
+        if (result.timed_out and plan_bounded) {
+            _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch {
+                self.store(&s[inst.a], try self.failureValue("timed out process could not be stopped", "timeout", inst.span));
+                return;
+            };
+            self.store(&s[inst.a], try self.failureValue("process timed out", "timeout", inst.span));
+            return;
+        }
         if (result.timed_out) {
             if (clock) |active| active.expired.store(true, .release);
             _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch {
@@ -7809,6 +8518,29 @@ const Machine = struct {
             }
         };
         self.store(&s[inst.a], try self.successValue(.{ .process_status = status }));
+    }
+
+    /// Opens a command plan's file redirection in the parent before the child
+    /// exists, as Rust XSH does; a failure becomes the run's `redirection` error.
+    fn openRedirection(self: *Machine, s: []Slot, inst: ir.Inst, path: []const u8, flags: std.c.O) Error!?std.Io.File {
+        const name = try self.heap.dupeSentinel(u8, path, 0);
+        defer self.heap.free(name);
+        var options = flags;
+        options.NOCTTY = true;
+        options.CLOEXEC = true;
+        switch (hostOpen(name, options, 0o666)) {
+            .fd => |fd| return .{ .handle = fd, .flags = .{ .nonblocking = false } },
+            .errno => |code| {
+                const message = try osErrorMessage(self.heap, code);
+                defer self.heap.free(message);
+                self.store(&s[inst.a], try self.failureValue(message, "redirection", inst.span));
+                return null;
+            },
+        }
+    }
+
+    fn redirectionFlags(append: bool) std.c.O {
+        return .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = !append, .APPEND = append };
     }
 
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
@@ -9337,6 +10069,7 @@ fn trimBytes(bytes: []const u8) []const u8 {
 }
 
 extern "c" fn strerror(c_int) [*:0]const u8;
+extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
 
 fn osErrorMessage(allocator: std.mem.Allocator, errno: std.posix.E) std.mem.Allocator.Error![]const u8 {
     const number = @intFromEnum(errno);

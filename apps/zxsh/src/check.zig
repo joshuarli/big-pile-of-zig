@@ -9,6 +9,7 @@ const ast = @import("ast.zig");
 const types = @import("types.zig");
 const infer = @import("infer.zig");
 const ir = @import("ir.zig");
+const host = @import("host.zig");
 
 const loader = @import("loader.zig");
 const diag = @import("diag.zig");
@@ -142,6 +143,9 @@ const phase_purity = 3;
 const phase_deferred_call = 6;
 
 /// Where a parameter's or field's value comes from at a call.
+/// Rust XSH's `process.command_argv` parameters in positional order.
+pub const command_argv_slots = [_][]const u8{ "target", "argv", "cwd", "env", "stdin", "stdout", "stderr", "stdout_append", "stderr_append", "timeout", "detach", "new_session", "ignore_hup", "cpu_max", "accept", "same_group" };
+
 pub const ArgSource = union(enum) {
     positional: u32,
     named: u32,
@@ -253,6 +257,7 @@ pub const Builtin = enum {
     path_stream_bytes,
     path_exists,
     path_is_dir,
+    host_call,
     path_write,
     path_write_atomic,
     path_mkdir,
@@ -842,6 +847,7 @@ pub const Facts = struct {
     expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
     main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
     eager_result_uses: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    host_calls: std.AutoHashMapUnmanaged(u32, host.Call) = .empty,
     /// Conditions of type `Result[Bool]`, which propagate their failure as `?` does.
     result_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     implicit_unit_results: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -3734,7 +3740,7 @@ const Checker = struct {
             .is_result => |x| self.callsProc(x.value),
             .fstring, .fpath => |parts| for (parts) |part| switch (part) {
                 .expr => |inner| if (self.callsProc(inner)) break true,
-                .text, .dollar_name => {},
+                .text, .dollar_name, .pad => {},
             } else false,
             .if_expr => |branch| self.callsProc(branch.cond) or self.recoveryBlockCallsProc(branch.then) or self.recoveryBlockCallsProc(branch.otherwise),
             .collect => |body| self.recoveryBlockCallsProc(body),
@@ -10306,7 +10312,7 @@ const Checker = struct {
             .boolean => return .bool,
             .fstring, .fpath => |parts| {
                 for (parts) |part| switch (part) {
-                    .text => {},
+                    .text, .pad => {},
                     .dollar_name => |d| if (self.lookup(d.name) != null) {
                         try self.diags.add(.{
                             .code = "check.fmt-dollar-name",
@@ -13434,6 +13440,7 @@ const Checker = struct {
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
+            if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
             if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
             if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
@@ -13592,6 +13599,7 @@ const Checker = struct {
         try self.redundantParens(m.receiver, .postfix);
         var receiver = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
         if (receiver == .fs_root) return self.checkRootMethod(e, m);
+        if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (!propagated and self.facts.table.desc(receiver) == .map and !self.facts.table.isOpen(receiver)) {
             const map = self.facts.table.desc(receiver).map;
             if (m.args.len == 1 and std.mem.eql(u8, m.name, "remove")) {
@@ -14880,6 +14888,124 @@ const Checker = struct {
         try fields.append(arena, field);
     }
 
+    fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const signature = call.signature();
+        const written = @min(args.len, signature.params.len);
+        for (signature.params[0..written], args[0..written]) |param, argument| {
+            if (!param.labeled) continue;
+            for (args) |arg| _ = try self.checkExpr(arg);
+            for (named) |arg| _ = try self.checkExpr(arg.value);
+            try self.diags.add(.{
+                .code = "check.named-arg",
+                .message = try self.diags.fmt("this argument is passed by position; it takes the label `{s}`", .{param.name}),
+                .span = argument.span,
+                .label = try self.diags.fmt("write `{s}: ...`", .{param.name}),
+                .note = try self.diags.fmt("`{s}:` says which operand this is, so two operands of one type cannot be swapped unnoticed", .{param.name}),
+                .help = try self.diags.fmt("pass `{s}` by name -> {s}:", .{ param.name, param.name }),
+            });
+            return self.facts.table.result(self.arena, try host.outputType(signature.output, &self.facts.table, self.arena));
+        }
+        var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
+        const params = try self.arena.alloc(ast.Param, signature.params.len);
+        const wanted = try self.arena.alloc(Type, signature.params.len);
+        for (signature.params, params, wanted) |param, *syntax, *want| {
+            syntax.* = .{ .name = param.name, .span = e.span, .ty = null, .default = if (param.optional) &omitted else null };
+            want.* = param.arg.scalar() orelse try self.facts.table.list(self.arena, .str);
+        }
+        const method = signature.owner == .path_method;
+        const result = try self.facts.table.result(self.arena, try host.outputType(signature.output, &self.facts.table, self.arena));
+        const before = self.diags.items.items.len;
+        _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
+        self.finishTextArguments(before, args, named, params);
+        for (self.diags.items.items[before..]) |*diagnostic| {
+            const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
+            const missing = method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
+            if (duplicate or missing) diagnostic.code = "check.named-arg";
+        }
+        if (self.diags.items.items.len != before) return result;
+        if (signature.effects.len != 0 and self.ctx.kind == .pure) {
+            const message = if (method) "effectful method is not allowed in pure functions" else "effectful module API is not allowed in pure functions";
+            try self.diags.add(.{ .phase = phase_purity, .code = "check.pure-effect", .message = message, .span = e.span, .label = message });
+        }
+        for (signature.effects) |effect| {
+            const message = if (method)
+                try self.diags.fmt("method `{s}` requires the `{s}` effect", .{ signature.name, @tagName(effect) })
+            else
+                try self.diags.fmt("`{s}.{s}` requires the `{s}` effect", .{ signature.module, signature.name, @tagName(effect) });
+            try self.requireEffect(effect, e.span, message);
+        }
+        self.facts.builtins[e.id] = .host_call;
+        try self.facts.host_calls.put(self.arena, e.id, call);
+        return result;
+    }
+
+    /// Binds `process.command_argv` arguments to Rust XSH's slots: positional
+    /// arguments fill slots in order and named ones fill their own.
+    fn checkCommandArgv(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const Bound = struct { value: *const ast.Expr, span: Span, source: ArgSource };
+        var slots: [command_argv_slots.len]?Bound = @splat(null);
+        const arity_reported = args.len + named.len < 2 or args.len + named.len > slots.len;
+        if (arity_reported) try self.err("check.arity", "incorrect standard API arity", e.span, "incorrect standard API arity");
+        var next: usize = 0;
+        for (args, 0..) |arg, i| {
+            if (arg.kind == .spread or arg.kind == .named_spread) {
+                try self.err("check.splice-target", "invalid argument splice", arg.span, "invalid argument splice");
+                continue;
+            }
+            if (next == slots.len) {
+                try self.err("check.arity", "unexpected positional argument", arg.span, "unexpected positional argument");
+                continue;
+            }
+            slots[next] = .{ .value = arg, .span = arg.span, .source = .{ .positional = @intCast(i) } };
+            next += 1;
+        }
+        for (named, 0..) |arg, i| {
+            const index = for (command_argv_slots, 0..) |name, k| {
+                if (std.mem.eql(u8, name, arg.name)) break k;
+            } else {
+                try self.err("check.named-arg", "unexpected named parameter", arg.span, "unexpected named parameter");
+                continue;
+            };
+            if (slots[index] != null) try self.err("check.named-arg", "duplicate named parameter", arg.span, "duplicate named parameter");
+            slots[index] = .{ .value = arg.value, .span = arg.span, .source = .{ .named = @intCast(i) } };
+        }
+        if (!arity_reported and (slots[0] == null or slots[1] == null)) try self.err("check.arity", "incorrect standard API arity", e.span, "incorrect standard API arity");
+        if (slots[0]) |target| {
+            const ty = try self.checkExpr(target.value);
+            if (ty != .path and ty != .str and ty != .poison) try self.err("check.type-mismatch", "expected Str or Path", target.span, "expected Str or Path");
+        }
+        if (slots[1]) |argv| {
+            const ty = try self.checkExpr(argv.value);
+            if (ty != .poison and (!self.isList(ty) or (self.itemOf(ty) != .str and self.itemOf(ty) != .path))) return self.unsupportedTypeExpr(e, "these command argv items");
+        }
+        if (slots[2]) |cwd| try self.checkArgAsAt(cwd.value, .path, cwd.span);
+        if (slots[3]) |environment| {
+            const ty = try self.checkExpr(environment.value);
+            if (ty != .erased_record and ty != .poison) {
+                if (!self.facts.table.view().isRecord(ty)) return self.unsupportedTypeExpr(e, "this command environment");
+                for (self.facts.table.desc(ty).record) |field| {
+                    if (field.ty == .str or field.ty == .path) continue;
+                    if (self.isList(field.ty) and self.itemOf(field.ty) == .path) continue;
+                    return self.unsupportedTypeExpr(e, "this command environment value");
+                }
+            }
+        }
+        if (slots[4]) |input| {
+            const ty = try self.checkExpr(input.value);
+            if (ty != .bytes and ty != .path and ty != .poison) try self.err("check.type-mismatch", "expected Bytes or Path", input.span, "expected Bytes or Path");
+        }
+        const expected = [_]struct { usize, Type }{ .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration } };
+        for (expected) |entry| if (slots[entry[0]]) |slot| try self.checkArgAsAt(slot.value, entry[1], slot.span);
+        for (slots[ir.process_command_operands..], command_argv_slots[ir.process_command_operands..]) |slot, name| if (slot) |option| {
+            try self.unsupported(option.span, try std.fmt.allocPrint(self.arena, "the `{s}` option of `process.command_argv`", .{name}));
+        };
+        const plan = try self.arena.alloc(ArgSource, ir.process_command_operands);
+        for (plan, slots[0..ir.process_command_operands]) |*source, slot| source.* = if (slot) |bound| bound.source else .callee_default;
+        try self.facts.call_plans.put(self.arena, e.id, plan);
+        self.facts.builtins[e.id] = .process_command;
+        return .command;
+    }
+
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
         const removed_test_membership = std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "contains") or std.mem.eql(u8, m.name, "not_contains"));
@@ -14891,29 +15017,8 @@ const Checker = struct {
             if (!removed_test_membership) return .bool;
             return self.facts.table.typedResult(self.arena, .unit, try self.facts.table.assertionError(self.arena));
         }
-        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv") and m.args.len == 7 and m.named.len == 0) {
-            const target = try self.checkExpr(m.args[0]);
-            if (target != .path and target != .str and target != .poison) try self.mismatch(m.args[0].span, .path, target);
-            const argv = try self.checkExpr(m.args[1]);
-            if (!self.isList(argv) or (self.itemOf(argv) != .str and self.itemOf(argv) != .path)) return self.unsupportedTypeExpr(e, "these command argv items");
-            try self.checkArgAs(m.args[2], .path);
-            const environment = try self.checkExpr(m.args[3]);
-            if (environment != .erased_record) {
-                if (!self.facts.table.view().isRecord(environment)) return self.unsupportedTypeExpr(e, "this command environment");
-                for (self.facts.table.desc(environment).record) |field| {
-                    if (field.ty == .str or field.ty == .path) continue;
-                    if (self.isList(field.ty) and self.itemOf(field.ty) == .path) continue;
-                    return self.unsupportedTypeExpr(e, "this command environment value");
-                }
-            }
-            const input = try self.checkExpr(m.args[4]);
-            if (input == .path) return self.unsupportedTypeExpr(e, "file-backed standard input in a command plan");
-            try self.mismatch(m.args[4].span, .bytes, input);
-            try self.checkArgAs(m.args[5], .path);
-            try self.checkArgAs(m.args[6], .path);
-            self.facts.builtins[e.id] = .process_command;
-            return .command;
-        }
+        if (host.find(if (std.mem.eql(u8, module, "Path")) .path_type else .module, module, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named);
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "run") and m.args.len == 1 and m.named.len == 0) {
             try self.checkArgAs(m.args[0], .command);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
@@ -19056,6 +19161,7 @@ const Checker = struct {
         for (parts, 0..) |part, i| switch (part) {
             .text => |bytes| try written.appendSlice(self.arena, bytes),
             .dollar_name => |name| try written.appendSlice(self.arena, self.source.slice(name.span)),
+            .pad => unreachable,
             .expr => |value| {
                 const ty = self.facts.types[value.id];
                 if (ty == .poison) return false;

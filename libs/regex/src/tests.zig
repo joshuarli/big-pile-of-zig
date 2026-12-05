@@ -302,6 +302,37 @@ test "regex-lite syntax gaps and invalid patterns fail to compile" {
     defer literal_backslash_p.deinit();
 }
 
+test "dot matches one scalar value outside bracket classes" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var split = try regex.Regex.compile(a, "^([0-9]*)(.*)$", .{});
+    defer split.deinit();
+    var cache = try split.cache(a);
+    defer cache.deinit();
+    var groups: [3]?regex.Span = undefined;
+    try testing.expect(try split.captures(&cache, "12éb", &groups));
+    try testing.expectEqual(@as(usize, 0), groups[1].?.start);
+    try testing.expectEqual(@as(usize, 2), groups[1].?.end);
+    try testing.expectEqual(@as(usize, 2), groups[2].?.start);
+    try testing.expectEqual(@as(usize, 5), groups[2].?.end);
+
+    var single = try regex.Regex.compile(a, "^a.b$", .{});
+    defer single.deinit();
+    var single_cache = try single.cache(a);
+    defer single_cache.deinit();
+    try testing.expect(try single.isMatch(&single_cache, "aéb"));
+    try testing.expect(!(try single.isMatch(&single_cache, "a\nb")));
+    try testing.expect(!(try single.isMatch(&single_cache, "aéeb")));
+
+    var literal = try regex.Regex.compile(a, "([.])(\\.)", .{});
+    defer literal.deinit();
+    var literal_cache = try literal.cache(a);
+    defer literal_cache.deinit();
+    try testing.expect(try literal.isMatch(&literal_cache, "x.."));
+    try testing.expect(!(try literal.isMatch(&literal_cache, "x.x")));
+}
+
 test "compile reports allocation failure" {
     var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = 0 });
     try testing.expectError(error.OutOfMemory, regex.Regex.compile(failing.allocator(), "a+", .{}));

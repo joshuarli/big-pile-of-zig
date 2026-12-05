@@ -1,0 +1,6 @@
+let unknown = fs.stat(p"a", follow_symlinks: true, bogus: 1)
+let missing = unix.read_fd(1)
+let twice = fs.stat(p"a", path: p"b")
+let extra = unix.close_fd(3, 4)
+let mistyped = unix.open_fd(p"a", flags: "append")
+let labeled = p"l".symlink(p"a")

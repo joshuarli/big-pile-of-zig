@@ -32,7 +32,9 @@ pub const Regex = struct {
     /// syntax fails here rather than being silently given Rust's meaning.
     pub fn compile(gpa: std.mem.Allocator, pattern: []const u8, options: Options) CompileError!Regex {
         if (!Supported.check(pattern)) return error.Unsupported;
-        return .{ .inner = try spectra.Regex.compile(gpa, .init(pattern), .{
+        const scalar_dots = try ScalarDot.rewrite(gpa, pattern);
+        defer if (scalar_dots) |owned| gpa.free(owned);
+        return .{ .inner = try spectra.Regex.compile(gpa, .init(scalar_dots orelse pattern), .{
             .syntax = .{
                 .dialect = .rust,
                 .case_insensitive = options.case_insensitive,
@@ -104,6 +106,67 @@ const Supported = struct {
             std.mem.indexOf(u8, pattern, "(?<=") == null and
             std.mem.indexOf(u8, pattern, "(?<!") == null;
     }
+};
+
+/// regex-lite's `.` matches one Unicode scalar value. With Unicode classes
+/// disabled the engine's `.` matches one byte, which a UTF-8 search refuses,
+/// so each `.` outside a bracket class is compiled as `(?u:.)`.
+const ScalarDot = struct {
+    const replacement = "(?u:.)";
+
+    fn rewrite(gpa: std.mem.Allocator, pattern: []const u8) std.mem.Allocator.Error!?[]u8 {
+        var dots: usize = 0;
+        var scan: Scan = .{};
+        for (pattern, 0..) |c, i| {
+            if (scan.dot(pattern, i, c)) dots += 1;
+        }
+        if (dots == 0) return null;
+        const out = try gpa.alloc(u8, pattern.len + dots * (replacement.len - 1));
+        var at: usize = 0;
+        scan = .{};
+        for (pattern, 0..) |c, i| {
+            if (scan.dot(pattern, i, c)) {
+                @memcpy(out[at..][0..replacement.len], replacement);
+                at += replacement.len;
+            } else {
+                out[at] = c;
+                at += 1;
+            }
+        }
+        return out;
+    }
+
+    const Scan = struct {
+        escaped: bool = false,
+        class_depth: usize = 0,
+        class_start: ?usize = null,
+
+        fn dot(scan: *Scan, pattern: []const u8, i: usize, c: u8) bool {
+            if (scan.escaped) {
+                scan.escaped = false;
+                return false;
+            }
+            switch (c) {
+                '\\' => scan.escaped = true,
+                '[' => {
+                    scan.class_depth += 1;
+                    scan.class_start = i;
+                },
+                ']' => if (scan.class_depth != 0 and !scan.opensClass(pattern, i)) {
+                    scan.class_depth -= 1;
+                },
+                '.' => return scan.class_depth == 0,
+                else => {},
+            }
+            return false;
+        }
+
+        fn opensClass(scan: *const Scan, pattern: []const u8, i: usize) bool {
+            const start = scan.class_start orelse return false;
+            if (i == start + 1) return true;
+            return i == start + 2 and pattern[start + 1] == '^';
+        }
+    };
 };
 
 test {

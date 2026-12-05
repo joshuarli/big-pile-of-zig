@@ -28,6 +28,9 @@ pub const recovery_exit: u32 = 1;
 pub const defer_on_error: u32 = 1;
 /// Result propagation that fails the program even where the enclosing pure function returns no Result.
 pub const fatal_propagation: u32 = 3;
+/// A `process_command` operand list: target, argv, cwd, env, stdin, stdout,
+/// stderr, stdout_append, stderr_append and timeout; `none` marks an omitted one.
+pub const process_command_operands = 10;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 
@@ -103,6 +106,8 @@ pub const Op = enum(u16) {
     str_starts_with,
     str_replace,
     str_trim,
+    /// a = dst Str, b = displayed Str, c = int pool index of the width, d = `ast.Pad` kind
+    str_pad,
     str_upper,
     str_lower,
     const_unit,
@@ -141,6 +146,8 @@ pub const Op = enum(u16) {
     fs_root_read,
     fs_root_metadata,
     fs_root_readlink,
+    /// a = dst Result, b = operand list of the receiver and arguments (`host.operandCount`), c = `host.Call`
+    host_call,
     path_read_text,
     path_read_bytes,
     path_read_lines,
