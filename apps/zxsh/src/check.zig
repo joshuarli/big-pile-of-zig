@@ -6569,7 +6569,7 @@ const Checker = struct {
             }
         }
         const builtin = self.facts.builtins[unparen(e).id];
-        if (ty != .poison and (builtin == .test_eq or builtin == .test_ne or builtin == .test_ok)) {
+        if (ty != .poison and (builtin == .test_eq or builtin == .test_ne or builtin == .test_ok or builtin == .test_fail)) {
             if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and (self.ctx.in_test or self.facts.table.desc(self.ctx.ret) == .result)) {
                 try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
             } else if (!self.ctx.in_recovery) {
@@ -16247,6 +16247,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, module, "test")) {
             if (std.mem.eql(u8, m.name, "error_kind")) return self.testAssertionType(e, m, .test_error_kind);
+            if (std.mem.eql(u8, m.name, "fail")) return self.testAssertionType(e, m, .test_fail);
             if (std.mem.eql(u8, m.name, "eq")) return self.testAssertionType(e, m, .test_eq);
             if (std.mem.eql(u8, m.name, "ne")) return self.testAssertionType(e, m, .test_ne);
             if (std.mem.eql(u8, m.name, "ok")) return self.testAssertionType(e, m, .test_ok);
@@ -16326,14 +16327,10 @@ const Checker = struct {
             try self.err("check.unresolved-name", message, m.receiver.span, "unresolved name");
             return .poison;
         }
-        if (std.mem.eql(u8, module, "test") and self.ctx.in_test and m.args.len <= 1 and
-            (std.mem.eql(u8, m.name, "skip") or std.mem.eql(u8, m.name, "fail")))
-        {
-            // `test.skip(message)` and `test.fail(message)` end the test;
-            // as statements their Result propagates, as it does under `?`.
+        if (std.mem.eql(u8, module, "test") and self.ctx.in_test and m.args.len <= 1 and std.mem.eql(u8, m.name, "skip")) {
             if (m.args.len == 1) try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
-            self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "skip")) .test_skip else .test_fail;
+            self.facts.builtins[e.id] = .test_skip;
             return .unit;
         }
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "script_path") and m.args.len == 0) {
@@ -16385,9 +16382,14 @@ const Checker = struct {
     }
 
     fn testAssertionType(self: *Checker, e: *const ast.Expr, m: anytype, builtin: Builtin) error{OutOfMemory}!Type {
-        const names_storage: [3][]const u8 = if (builtin == .test_error_kind) .{ "value", "kind", "message" } else if (builtin == .test_ok) .{ "condition", "message", "" } else .{ "left", "right", "message" };
-        const names: []const []const u8 = if (builtin == .test_ok) names_storage[0..2] else names_storage[0..3];
-        const required: usize = if (builtin == .test_ok) 1 else 2;
+        const names: []const []const u8 = switch (builtin) {
+            .test_fail => &.{"message"},
+            .test_ok => &.{ "condition", "message" },
+            .test_error_kind => &.{ "value", "kind", "message" },
+            .test_eq, .test_ne => &.{ "left", "right", "message" },
+            else => unreachable,
+        };
+        const required = names.len - 1;
         var values: [3]?*const ast.Expr = @splat(null);
         var pi: usize = 0;
         var ni: usize = 0;
@@ -16421,7 +16423,7 @@ const Checker = struct {
                     _ = try self.checkExprExpected(arg, try self.facts.table.result(self.arena, .unit));
                 } else if (index == 0 and builtin == .test_ok) {
                     try self.checkArgAs(arg, .bool);
-                } else if (builtin != .test_ok and (index == 0 or (index == 1 and builtin != .test_error_kind))) _ = try self.checkExpr(arg) else try self.checkArgAs(arg, .str);
+                } else if (builtin != .test_ok and builtin != .test_fail and (index == 0 or (index == 1 and builtin != .test_error_kind))) _ = try self.checkExpr(arg) else try self.checkArgAs(arg, .str);
             }
             if (positional) pi += 1 else ni += 1;
         }
@@ -16875,7 +16877,7 @@ const Checker = struct {
         if (inner.kind == .method) {
             const method = inner.kind.method;
             if (method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "test") and self.lookup("test") == null and
-                (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne") or std.mem.eql(u8, method.name, "ok")))
+                (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne") or std.mem.eql(u8, method.name, "ok") or std.mem.eql(u8, method.name, "fail")))
             {
                 const ty = try self.checkExpr(inner);
                 if (ty == .poison) return .poison;
