@@ -484,6 +484,7 @@ pub const ErrorFieldPattern = struct {
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
+    excess_parameter: ?Span = null,
     comprehension: bool = false,
     excluded_effects: []const Effect = &.{},
     exclusion_head: ?Span = null,

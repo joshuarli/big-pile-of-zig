@@ -11634,7 +11634,11 @@ const Checker = struct {
         return previous;
     }
 
-    fn pipelineCallbackValue(self: *Checker, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
+    fn pipelineCallbackValue(self: *Checker, body: *const ast.Block, expected: ?Type, max_parameters: u8) error{OutOfMemory}!Type {
+        if (body.excess_parameter) |span| {
+            const message = if (max_parameters == 2) "fold/reduce blocks accept at most two parameters (accumulator, item)" else "stream stage blocks accept at most one parameter";
+            try self.err("check.stream-block-params", message, span, message);
+        }
         const previous = self.enterPureCallback();
         defer self.ctx.pure_callback_scope = previous;
         const outer_loops = self.ctx.loops;
@@ -11691,7 +11695,7 @@ const Checker = struct {
         const previous = self.ctx.in_pipeline;
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = previous;
-        const updated = try self.pipelineCallbackValue(fold.body, if (result_match) initial else null);
+        const updated = try self.pipelineCallbackValue(fold.body, if (result_match) initial else null, 2);
         if (updated == .poison) return .poison;
         if (self.facts.table.isOpen(initial) or self.facts.table.isOpen(updated)) {
             try self.unifyTypes(initial, updated, fold.stage);
@@ -11801,7 +11805,7 @@ const Checker = struct {
         const previous = self.ctx.in_pipeline;
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = previous;
-        const projected = self.solver.resolve(try self.pipelineCallbackValue(reduce.body, null));
+        const projected = self.solver.resolve(try self.pipelineCallbackValue(reduce.body, null, 1));
         if (projected == .poison) return .poison;
         const key = (try self.reduceField(projected, "key", reduce.stage)) orelse return .poison;
         const value = (try self.reduceField(projected, "value", reduce.stage)) orelse return .poison;
@@ -11916,7 +11920,7 @@ const Checker = struct {
                 if (stmt.kind == .expr) self.ctx.statement_expr = unparen(stmt.kind.expr).id;
             };
             defer self.ctx.statement_expr = saved_statement;
-            break :blk .{ .local = binding.local, .item_type = try self.pipelineCallbackValue(pipeline.body, null) };
+            break :blk .{ .local = binding.local, .item_type = try self.pipelineCallbackValue(pipeline.body, null, 1) };
         };
         if (mapped.item_type == .poison) return .poison;
         const result = switch (pipeline.stage) {
@@ -12156,7 +12160,7 @@ const Checker = struct {
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = previous;
         const binding = try self.declare(callback.binding, item, false, callback.binding_span);
-        return .{ .local = binding.local, .ty = try self.pipelineCallbackValue(callback.body, null) };
+        return .{ .local = binding.local, .ty = try self.pipelineCallbackValue(callback.body, null, 1) };
     }
 
     fn requirePipelineKey(self: *Checker, domain: PipelineKeyDomain, ty: Type, at: Span) error{OutOfMemory}!bool {

@@ -106,6 +106,7 @@ const Parser = struct {
     /// Where the next block stores a leading `|name|` parameter, when it
     /// may have one.
     block_param: ?*?Span = null,
+    stream_header: bool = false,
     key_item: ?[]const u8 = null,
     explicit_item: ?[]const u8 = null,
     item_used: ?*bool = null,
@@ -1698,6 +1699,7 @@ const Parser = struct {
                 self.advance();
             }
         }
+        var excess_parameter: ?Span = null;
         if (empty_params) |span| {
             const message = "a block parameter list needs one name or `_` between the pipes";
             try self.diags.add(.{ .code = "parse.block-params", .message = message, .span = span, .label = message });
@@ -1707,6 +1709,11 @@ const Parser = struct {
             pair[0] = (try self.expect(.ident, "accumulator parameter")).span;
             _ = try self.expect(.comma, "`,`");
             pair[1] = (try self.expect(.ident, "item parameter")).span;
+            while (self.tok.tag == .comma) {
+                self.advance();
+                const extra = try self.expect(.ident, "block parameter name");
+                if (excess_parameter == null) excess_parameter = extra.span;
+            }
             _ = try self.expect(.pipe, "`|`");
         } else if (self.block_param) |slot| {
             self.block_param = null;
@@ -1715,9 +1722,17 @@ const Parser = struct {
                 if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected block parameter name", self.tok.span, "expected block parameter name");
                 slot.* = self.tok.span;
                 self.advance();
+                if (self.stream_header) while (self.tok.tag == .comma) {
+                    self.advance();
+                    const extra = try self.expect(.ident, "block parameter name");
+                    if (excess_parameter == null) excess_parameter = extra.span;
+                };
                 _ = try self.expect(.pipe, "`|`");
             }
         }
+        const saved_stream_header = self.stream_header;
+        self.stream_header = false;
+        defer self.stream_header = saved_stream_header;
         var stmts: std.ArrayList(*ast.Stmt) = .empty;
         self.block_depth += 1;
         defer self.block_depth -= 1;
@@ -1751,7 +1766,7 @@ const Parser = struct {
         const close = self.tok.span;
         self.advance();
         const block = try self.arena.create(ast.Block);
-        block.* = .{ .span = open.span.join(close), .stmts = try stmts.toOwnedSlice(self.arena) };
+        block.* = .{ .span = open.span.join(close), .stmts = try stmts.toOwnedSlice(self.arena), .excess_parameter = excess_parameter };
         return block;
     }
 
@@ -3146,7 +3161,8 @@ const Parser = struct {
             return self.unsupported(pipe, "the `|>` operator");
         var probe = self.lex;
         const pair = self.tok.tag == .lbrace and probe.next().tag == .pipe and probe.next().tag == .ident and
-            probe.next().tag == .comma and probe.next().tag == .ident and probe.next().tag == .pipe;
+            probe.next().tag == .comma and probe.next().tag == .ident and
+            blk: { const end = probe.next().tag; break :blk end == .pipe or end == .comma; };
         if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
         const saved_fold = self.fold_item;
         const saved_item = self.key_item;
@@ -3515,6 +3531,8 @@ const Parser = struct {
                     const saved_explicit = self.explicit_item;
                     const saved_used = self.item_used;
                     const saved_fold = self.fold_item;
+                    const saved_header = self.stream_header;
+                    self.stream_header = true;
                     const explicit = probe.next().tag == .pipe;
                     self.key_item = if (explicit) null else "\x00stage-item";
                     self.explicit_item = if (explicit) self.text(probe.next().span) else null;
@@ -3525,6 +3543,7 @@ const Parser = struct {
                         self.explicit_item = saved_explicit;
                         self.item_used = saved_used;
                         self.fold_item = saved_fold;
+                        self.stream_header = saved_header;
                     }
                     break :blk try self.parseBlock();
                 };
