@@ -764,9 +764,11 @@ test "contextual module read failures retain path and cause through worker trans
 
 test "discarded sqlite failures retain bounded runtime storage" {
     const testing = std.testing;
+    var heap = @import("test_heap.zig").init();
+    defer _ = heap.deinit();
     var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
     defer runtime.deinit();
-    var counted: Counting = .{ .child = testing.allocator };
+    var counted: Counting = .{ .child = heap.allocator() };
     var machine: Machine = .{ .arena = runtime.allocator(), .heap = counted.allocator(), .p = undefined, .host = undefined };
     var capacity: usize = 0;
     var live_bytes: u64 = 0;
@@ -801,10 +803,12 @@ test "sqlite failure allocation cleans up on error" {
 
 test "discarded module failures retain bounded runtime storage" {
     const testing = std.testing;
+    var heap = @import("test_heap.zig").init();
+    defer _ = heap.deinit();
     var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
     defer runtime.deinit();
     const arena = runtime.allocator();
-    var counted: Counting = .{ .child = testing.allocator };
+    var counted: Counting = .{ .child = heap.allocator() };
     const source = try Source.init(arena, "test.xsh", "load?\n");
     var output: std.Io.Writer.Allocating = .init(arena);
     const env: std.process.Environ.Map = .init(arena);
