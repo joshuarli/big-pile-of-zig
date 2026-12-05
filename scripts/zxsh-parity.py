@@ -52,7 +52,7 @@ verdict is known in advance. Each must produce it, and the reference compared
 with itself must match. With --native it also verifies which nested checks
 the supplied zxsht reports as preparation refusals.
 
-Ctrl-C or SIGTERM kills the running case's process group, removes the run
+Ctrl-C or SIGTERM kills the running case's session, removes the run
 directory and exits by that signal. Exit status: 0 when every case matched, 1 when any did not,
 2 for a usage or setup error.
 
@@ -63,6 +63,7 @@ import argparse
 import contextlib
 import datetime
 import errno
+import fcntl
 import hashlib
 import io
 import json
@@ -174,6 +175,8 @@ class Observation:
     stderr: bytes
     effects: dict[str, str]
     problems: list[str] = field(default_factory=list)
+    wall_seconds: float = 0.0
+    watchdog_only: bool = False
 
     def exited(self, status: int) -> bool:
         return self.termination == Termination('exit', status)
@@ -644,18 +647,66 @@ def kill_group(pgid: int) -> None:
         pass
 
 
-def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> tuple[int | None, bytes, bytes]:
+def session_groups(session: int) -> set[int]:
+    try:
+        processes = subprocess.run(['/bin/ps', '-A', '-o', 'pid,stat'], capture_output=True,
+                                   env={'LC_ALL': 'C'}, text=True, check=True, timeout=SETTLE)
+    except subprocess.SubprocessError as error:
+        raise ValueError(f'cannot inspect process session {session}: {error}') from error
+    groups = set()
+    for line in processes.stdout.splitlines()[1:]:
+        pid_text, state = line.split(maxsplit=1)
+        if state.startswith('Z'):
+            continue
+        pid = int(pid_text)
+        try:
+            pgid = os.getpgid(pid)
+            if os.getsid(pid) == session:
+                groups.add(pgid)
+        except ProcessLookupError:
+            pass
+    return groups
+
+
+def stop_session(child: subprocess.Popen) -> bool:
+    """Native test runners put nested commands in separate groups within the session."""
+    kill_group(child.pid)
+    deadline = time.monotonic() + SETTLE
+    while groups := session_groups(child.pid):
+        for group in groups:
+            kill_group(group)
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+    try:
+        child.wait(timeout=max(0.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
+@dataclass
+class ProcessOutput:
+    status: int | None
+    stdout: bytes
+    stderr: bytes
+    wall_seconds: float
+    watchdog_only: bool
+
+
+def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> ProcessOutput:
     """Reads both streams while the child runs, stopping it as soon as either
     exceeds OUTPUT_LIMIT or the watchdog fires. Returns its wait status."""
+    assert child.stdout is not None and child.stderr is not None
     buffers = {child.stdout: bytearray(), child.stderr: bytearray()}
     names = {child.stdout: 'stdout', child.stderr: 'stderr'}
     selector = selectors.DefaultSelector()
-    for stream in buffers:
-        os.set_blocking(stream.fileno(), False)
-        selector.register(stream, selectors.EVENT_READ)
-    deadline = time.monotonic() + timeout
+    started = time.monotonic()
+    deadline = started + timeout
     exited_at: float | None = None
-    stopped = False
+    timed_out = False
+    cleanup_verified = False
+    overflow = False
 
     def drain(wait: float) -> None:
         for key, _ in selector.select(wait):
@@ -671,18 +722,21 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> tup
             buffers[stream] += chunk[:max(room, 0)]
 
     try:
+        for stream in buffers:
+            os.set_blocking(stream.fileno(), False)
+            selector.register(stream, selectors.EVENT_READ)
         while True:
             drain(0.02)
-            if not stopped:
-                for stream, data in buffers.items():
-                    if len(data) > OUTPUT_LIMIT:
-                        problems.append(f'{names[stream]} exceeded {OUTPUT_LIMIT} bytes while running')
-                        kill_group(child.pid)
-                        stopped = True
-                        break
+            for stream, data in buffers.items():
+                if len(data) > OUTPUT_LIMIT:
+                    problems.append(f'{names[stream]} exceeded {OUTPUT_LIMIT} bytes while running')
+                    overflow = True
+                    break
             now = time.monotonic()
             if child.poll() is not None and exited_at is None:
                 exited_at = now
+            if overflow:
+                break
             if not selector.get_map():
                 if exited_at is not None:
                     break
@@ -690,30 +744,38 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> tup
                 break
             if exited_at is None and now > deadline:
                 problems.append(f'timed out after {timeout:g}s')
-                kill_group(child.pid)
-                stopped = True
-                child.wait()
-                exited_at = time.monotonic()
-        settled = time.monotonic() + SETTLE
-        while group_alive(child.pid) and time.monotonic() < settled:
-            drain(0.02)
-        if group_alive(child.pid):
-            problems.append('left processes running after exit')
-            kill_group(child.pid)
-        # Every writer is gone now; whatever is still buffered is bounded.
+                timed_out = True
+                break
+        if timed_out or overflow:
+            cleanup_verified = stop_session(child)
+            if not cleanup_verified:
+                problems.append('left processes running after forced cleanup')
+        else:
+            settled = time.monotonic() + SETTLE
+            while group_alive(child.pid) and time.monotonic() < settled:
+                drain(0.02)
+            if group_alive(child.pid):
+                problems.append('left processes running after exit')
+                stop_session(child)
         end = time.monotonic() + SETTLE
         while selector.get_map() and time.monotonic() < end:
             drain(0.02)
-    except BaseException:
-        kill_group(child.pid)
-        child.wait()
+    except BaseException as error:
+        try:
+            if not stop_session(child):
+                error.add_note('processes survived forced cleanup')
+        except (OSError, ValueError, subprocess.SubprocessError) as cleanup_error:
+            error.add_note(f'could not verify process cleanup: {cleanup_error}')
         raise
     finally:
         selector.close()
         for stream in buffers:
             stream.close()
-    status = child.wait()
-    return status, bytes(buffers[child.stdout][:OUTPUT_LIMIT]), bytes(buffers[child.stderr][:OUTPUT_LIMIT])
+    status = child.poll()
+    ended_at = exited_at if exited_at is not None else now
+    return ProcessOutput(status, bytes(buffers[child.stdout][:OUTPUT_LIMIT]),
+                         bytes(buffers[child.stderr][:OUTPUT_LIMIT]), ended_at - started,
+                         timed_out and cleanup_verified)
 
 
 def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], workdir: Path, timeout: float) -> Observation:
@@ -745,7 +807,8 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
         start_new_session=True,
         restore_signals=True,
     )
-    status, stdout, stderr = collect(child, timeout, problems)
+    result = collect(child, timeout, problems)
+    status, stdout, stderr = result.status, result.stdout, result.stderr
     if wire_log.exists():
         problems.append('invoked an interpreter through PATH: ' + wire_log.read_text(encoding='utf-8').strip())
     termination = None
@@ -924,7 +987,7 @@ class Receipt:
             'cases': [],
         }
 
-    def record(self, case_id: str, outcome: Outcome) -> None:
+    def record(self, case_id: str, outcome: Outcome) -> dict:
         entry: dict = {'id': case_id, 'verdict': outcome.verdict}
         if outcome.verdict not in ('match', 'unsupported'):
             directory = self.evidence / case_id.replace('/', '__')
@@ -942,6 +1005,7 @@ class Receipt:
                 }, indent=1) + '\n', encoding='utf-8')
             entry['evidence'] = str(directory)
         self.data['cases'].append(entry)
+        return entry
 
     def write(self, counts: dict) -> Path:
         self.data['counts'] = counts
@@ -1039,6 +1103,7 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
 
 TESTS = APP / 'compat' / 'inventory' / 'tests.tsv'
 NATIVE_TIMEOUT = 120.0
+NATIVE_REFERENCE_TIMEOUT = 15 * 60.0
 
 
 def primary_diagnostics(stderr: bytes, root: Path) -> set[tuple[str, str, int, int]]:
@@ -1096,7 +1161,8 @@ def captured_differences(reference: Path, captures: list[tuple[Path, dict]]) -> 
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      start_new_session=True, restore_signals=True)
             problems: list[str] = []
-            status, _, stderr = collect(child, DEFAULT_TIMEOUT, problems)
+            result = collect(child, DEFAULT_TIMEOUT, problems)
+            status, stderr = result.status, result.stderr
             elapsed += time.monotonic() - started
             if status is None or problems:
                 raise ValueError(f'{case["case_id"]}: diagnostic replay failed: {problems}')
@@ -1188,6 +1254,55 @@ def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], b
     return verdicts, spurious, spent
 
 
+@dataclass
+class NativeFileRun:
+    candidate: Observation
+    reference: Observation | None = None
+    scaled_timeout: float | None = None
+    reference_tests: dict[str, str] = field(default_factory=dict)
+
+
+def observe_native_file(reference: Path, path: str, files: dict[str, Staged], base: Path,
+                        tools: dict[str, Path], timeout: float,
+                        reference_timeout: float = NATIVE_REFERENCE_TIMEOUT) -> NativeFileRun:
+    case = Case(f'native/{path}', f'xsh:{path}', [])
+    extra_tools = {'python3': Path(sys.executable)} if path == REPOSITORY_CONTRACTS else {}
+    events = base / 'events.jsonl'
+
+    def run_candidate(limit: float) -> Observation:
+        return observe_tool(tools['xsht'], ['test', '--keep-temp', '--stop-on-unsupported',
+                            '--events-jsonl', str(events), path], case, files, base / 'work',
+                            limit, tools={**tools, **extra_tools})
+
+    initial = run_candidate(timeout)
+    if not initial.watchdog_only:
+        return NativeFileRun(initial)
+
+    xsht = reference.with_name('xsht')
+    if not xsht.is_file():
+        initial.problems.append(f'cannot time the reference without {xsht}')
+        return NativeFileRun(initial)
+    shutil.rmtree(base)
+    observed = observe_tool(xsht, ['test', '--events-jsonl', str(events), path], case, files,
+                            base / 'work', reference_timeout, tools={'xsht': xsht, 'xsh': reference, **extra_tools})
+    result = NativeFileRun(initial, observed)
+    if reference_invalid(observed) or not (observed.exited(0) or observed.exited(1)):
+        return result
+    if not events.exists():
+        return result
+    for line in events.read_text(encoding='utf-8').splitlines():
+        event = json.loads(line)
+        if event['event'] == 'case_finished':
+            result.reference_tests[event['case_id']] = event['outcome']
+        elif event['event'] == 'run_finished':
+            if event['reason'] is None and result.reference_tests and observed.wall_seconds >= timeout / 2:
+                result.scaled_timeout = 3 * observed.wall_seconds
+                shutil.rmtree(base)
+                result.candidate = run_candidate(result.scaled_timeout)
+            return result
+    return result
+
+
 def native_tools(tool: Path, directory: Path) -> dict[str, Path]:
     directory.mkdir()
     tools = {'xsht': directory / 'xsht', 'xsh': directory / 'zxsh'}
@@ -1220,7 +1335,6 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
               'rejected': 0, 'missing': 0, 'extra': 0, 'spurious': 0}
     as_recorded: set[str] = set()
     tools = native_tools(tool, run_dir / 'tools')
-    runner = tools['xsht']
     reference = Path(receipt.data['reference']['path'])
     reference_time = 0.0
     for path in paths:
@@ -1228,11 +1342,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         counts['tests'] += len(expected)
         base = run_dir / path.replace('/', '__')
         files = tree.native_files(path)
-        events = base / 'events.jsonl'
-        case = Case(f'native/{path}', f'xsh:{path}', [])
-        case_tools = {**tools, 'python3': Path(sys.executable)} if path == REPOSITORY_CONTRACTS else tools
-        observation = observe_tool(runner, ['test', '--keep-temp', '--stop-on-unsupported', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
-                                   tools=case_tools)
+        run = observe_native_file(reference, path, files, base, tools, NATIVE_TIMEOUT)
+        observation = run.candidate
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         reference_time += spent
         for verdict in verdicts.values():
@@ -1245,16 +1356,33 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                           + [f'{case_id}: {detail}' for case_id, details in sorted(spurious.items())
                              if verdicts.get(case_id) == 'spurious' for detail in details]
                           + observation.problems,
-                          None, observation)
+                          run.reference, observation)
         if bad:
             print_outcome(path, outcome)
-        receipt.record(case.case_id, outcome)
+        entry = receipt.record(f'native/{path}', outcome)
+        entry['tests'] = verdicts
+        entry['candidate_wall_seconds'] = observation.wall_seconds
+        if run.reference is not None:
+            if 'native_reference_tool' not in receipt.data:
+                xsht = reference.with_name('xsht')
+                receipt.data['native_reference_tool'] = {'path': str(xsht), 'sha256': digest(xsht)}
+            entry['reference_wall_seconds'] = run.reference.wall_seconds
+            entry['reference_tests'] = run.reference_tests
+            if run.scaled_timeout is not None:
+                entry['slow_in_reference'] = True
+                entry['scaled_limit_seconds'] = run.scaled_timeout
+                print(f'zxsh-parity: {path}: slow in the reference ({run.reference.wall_seconds:.2f}s); '
+                      f'candidate {observation.wall_seconds:.2f}s, scaled limit {run.scaled_timeout:.2f}s')
         shutil.rmtree(base, ignore_errors=True)
     print(f'zxsh-parity: native tests at {target}, against recorded macOS outcomes: {counts["tests"]} tests in '
           f'{counts["files"]} files: {counts["passed"]} passed as recorded, {counts["skipped"]} skipped as recorded, '
           f'{counts["unsupported"]} unsupported, {counts["differ"]} differ, {counts["rejected"]} '
           f'in rejected files, {counts["missing"]} missing, {counts["extra"]} extra, {counts["spurious"]} spurious')
     print(f'zxsh-parity: nested reference runs: {reference_time:.2f}s wall time')
+    slow_files = [case['id'].removeprefix('native/') for case in receipt.data['cases'] if case.get('slow_in_reference')]
+    counts['slow_in_reference'] = len(slow_files)
+    slow_paths = ' (' + ', '.join(slow_files) + ')' if slow_files else ''
+    print(f'zxsh-parity: native files slow in the reference: {len(slow_files)}{slow_paths}')
     disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] or counts['spurious'])
     ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed, drop=drop)
     closing = closing_report(recorded, as_recorded, milestone)
@@ -1356,9 +1484,12 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list
     child = subprocess.Popen([str(tool), 'test', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, restore_signals=True)
     problems: list[str] = []
-    status, stdout, _ = collect(child, TEST_TIMEOUT, problems)
+    output = collect(child, TEST_TIMEOUT, problems)
+    status, stdout = output.status, output.stdout
     if problems:
         return [], [f'CRASH {problems[0]}'], False
+    if status is None:
+        return [], ['CRASH no wait status'], False
     if status < 0:
         return [], [f'CRASH signal {-status}'], False
     result = subprocess.CompletedProcess(child.args, status, stdout, b'')
@@ -1481,13 +1612,16 @@ def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, Sta
     problems: list[str] = []
     child = subprocess.Popen([str(binary), *argv], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, restore_signals=True)
-    status, stdout, stderr = collect(child, timeout, problems)
+    output = collect(child, timeout, problems)
     if wire_log.exists():
         problems.append('invoked an interpreter through PATH: ' + wire_log.read_text(encoding='utf-8').strip())
-    termination = None if status is None else Termination('signal', -status) if status < 0 else Termination('exit', status)
-    if termination is not None and termination.kind == 'signal':
-        problems.append(f'killed by signal {termination.value}')
-    return Observation(termination, stdout, stderr, {}, problems)
+    watchdog_only = output.watchdog_only and not wire_log.exists()
+    termination = None
+    if output.status is not None:
+        termination = Termination('signal', -output.status) if output.status < 0 else Termination('exit', output.status)
+        if termination.kind == 'signal':
+            problems.append(f'killed by signal {termination.value}')
+    return Observation(termination, output.stdout, output.stderr, {}, problems, output.wall_seconds, watchdog_only)
 
 
 def sweep_paths(target: str) -> list[str]:
@@ -1499,7 +1633,7 @@ def sweep_paths(target: str) -> list[str]:
             and not path.startswith('core/tests/data/')]
 
 
-def reference_binary(target: str, *, build_trace: bool) -> Path:
+def reference_binary(target: str, *, build_xsht: bool) -> Path:
     """Rust XSH built in a dedicated worktree at the compatibility target."""
     worktree = ROOT / '.work' / 'tmp' / 'xsh-oracle' / f'rev-{target}'
     if not (worktree / '.git').exists():
@@ -1515,7 +1649,7 @@ def reference_binary(target: str, *, build_trace: bool) -> Path:
     host = next(line.split(': ', 1)[1] for line in rustc.splitlines() if line.startswith('host: '))
     # The verification profile is the one XSH's own native suite runs.
     command = ['cargo', 'build', '--locked', '--profile', 'verification', '--target', host, '-p', 'xsh', '--bin', 'xsh']
-    if build_trace:
+    if build_xsht:
         command.extend(('-p', 'xsht', '--bin', 'xsht'))
     subprocess.run(command, cwd=worktree, check=True, stdout=subprocess.DEVNULL)
     return worktree / 'target' / host / 'verification' / 'xsh'
@@ -1682,6 +1816,82 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     print(f'{"ok  " if ok else "FAIL"} control native-case-timeout: {verdicts}')
     failures += not ok
     return len(cases) + 5 + len(preparation_cases) + len(binary_detail_cases), failures
+
+
+def native_watchdog_controls(directory: Path) -> tuple[int, int]:
+    directory.mkdir()
+    path = 'control.xsh'
+    case_id = f'{path}::test'
+    files = {path: b'fixture\n'}
+    expected = {case_id: 'passed'}
+    finished = json.dumps({'event': 'case_finished', 'case_id': case_id, 'outcome': 'passed'})
+    summary = json.dumps({'event': 'run_finished', 'reason': None})
+    failures = 0
+    cases = [('slow-reference', '1', '1', 'passed', True),
+             ('scaled-timeout', '1', '600', 'rejected', True),
+             ('fast-reference', '0', '600', 'rejected', False),
+             ('reference-timeout', '600', '600', 'rejected', False)]
+    for label, reference_sleep, candidate_sleep, verdict, scaled in cases:
+        base = directory / label
+        base.mkdir()
+        attempts = base / 'attempts'
+        xsh = fake(base, 'xsh', 'exit 0\n')
+        fresh = 'test -d "$TMPDIR" && test "$HOME" = "$PWD" && test ! -e leftover && touch leftover || exit 2\n'
+        fake(base, 'xsht', 'test -f "$4" || exit 2\n' + fresh + f'sleep {reference_sleep}\n'
+             f'printf "%s\\n" {shlex.quote(finished)} {shlex.quote(summary)} > "$3"\n')
+        candidate = fake(base, 'zxsht', 'test -f "$6" || exit 2\n' + fresh
+                         + f'echo run >> {shlex.quote(str(attempts))}\nsleep {candidate_sleep}\n'
+                         f'printf "%s\\n" {shlex.quote(finished)} > "$5"\n')
+        run_base = base / 'run'
+        run = observe_native_file(xsh, path, files, run_base, {'xsht': candidate, 'xsh': xsh}, 0.6, 2.5)
+        verdicts, _, _ = native_file_verdicts(xsh, path, expected, run_base, run.candidate)
+        ok = (verdicts == {case_id: verdict} and run.reference is not None and attempts.exists()
+              and len(attempts.read_text(encoding='utf-8').splitlines()) == (2 if scaled else 1))
+        if run.scaled_timeout is not None:
+            ok = ok and scaled and run.reference is not None and run.scaled_timeout == 3 * run.reference.wall_seconds
+        else:
+            ok = ok and not scaled
+        if verdict == 'rejected':
+            ok = ok and run.candidate.watchdog_only
+        if label == 'reference-timeout':
+            ok = ok and run.reference is not None and run.reference.watchdog_only
+        print(f'{"ok  " if ok else "FAIL"} control native-{label}: {verdicts[case_id]}, '
+              f'{"scaled" if run.scaled_timeout is not None else "initial"} limit')
+        failures += not ok
+
+    pidfile = directory / 'grandchild.pid'
+    spawn = ('import fcntl, os, pathlib, time\n'
+             'if os.fork() == 0:\n'
+             '    os.setpgid(0, 0)\n'
+             f'    with pathlib.Path({str(pidfile)!r}).open("w") as lock:\n'
+             '        fcntl.flock(lock, fcntl.LOCK_EX)\n'
+             '        print(os.getpid(), file=lock, flush=True)\n'
+             '        time.sleep(600)\n'
+             'time.sleep(600)\n')
+    leaker = fake(directory, 'leaker', shlex.join([sys.executable, '-I', '-c', spawn]) + '\n')
+    grandchild_gone = False
+    pid = None
+    try:
+        observation = observe_tool(leaker, ['test', path], Case('control/watchdog', f'xsh:{path}', []),
+                                   files, directory / 'leaker-run' / 'work', 1.0)
+        if pidfile.exists():
+            with pidfile.open() as lock:
+                if published := lock.read().strip():
+                    pid = int(published)
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        pass
+                    else:
+                        grandchild_gone = True
+        ok = observation.watchdog_only and grandchild_gone
+        print(f'{"ok  " if ok else "FAIL"} control native-watchdog-grandchild: '
+              f'{"gone" if grandchild_gone else "still live or unobserved"}')
+        failures += not ok
+    finally:
+        if pid is not None and not grandchild_gone:
+            kill_group(pid)
+    return len(cases) + 1, failures
 
 
 def fixture_controls(target: str, directory: Path) -> tuple[int, int]:
@@ -1883,13 +2093,15 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += ratchet_failures
     captures, capture_failures = capture_controls(run_dir / 'capture-controls')
     failures += capture_failures
+    watchdogs, watchdog_failures = native_watchdog_controls(run_dir / 'watchdog-controls')
+    failures += watchdog_failures
     selections, selection_failures = selection_controls(run_dir / 'selection-controls')
     failures += selection_failures
     provenances, provenance_failures = provenance_controls(run_dir / 'provenance-controls', target)
     failures += provenance_failures
     fixtures, fixture_failures = fixture_controls(target, run_dir)
     failures += fixture_failures
-    count = len(table) + ratchets + captures + selections + provenances + fixtures
+    count = len(table) + ratchets + captures + watchdogs + selections + provenances + fixtures
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations
@@ -2081,7 +2293,7 @@ def main() -> int:
         cases = [case for case in cases if case.case_id in wanted]
     if options.reference is None:
         build_trace = not options.self_test and not options.sweep and any(case.mode == 'xsht-trace' for case in cases)
-        reference = reference_binary(target, build_trace=build_trace).resolve()
+        reference = reference_binary(target, build_xsht=native_only or build_trace).resolve()
         provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
     else:
         reference = options.reference.resolve()
