@@ -1692,7 +1692,7 @@ def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple
     files = {path: (APP / 'parity' / source).read_bytes()}
     events = base / 'events.jsonl'
     observation = observe_tool(tool, ['test', '--keep-temp', '--events-jsonl', str(events), path],
-                               case, files, base / 'work', DEFAULT_TIMEOUT, tools={'xsht': tool})
+                               case, files, base / 'work', DEFAULT_TIMEOUT, tools={'xsht': tool, 'xsh': tool.with_name('zxsh')})
     controls = {
         'dns_net': 'unsupported',
         'dns_io': 'unsupported',
@@ -1702,6 +1702,8 @@ def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple
         'ordinary_error': 'passed',
         'mixed_diagnostics': 'passed',
         'mixed_files': 'passed',
+        'command_plan_refusal_via_path': 'unsupported',
+        'command_plan_exit_two_via_path': 'passed',
     }
     expected = {f'{path}::{name}': 'passed' for name in controls}
     verdicts, _, _ = native_file_verdicts(reference, path, expected, base, observation)

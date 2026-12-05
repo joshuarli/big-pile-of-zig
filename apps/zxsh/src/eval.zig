@@ -4463,8 +4463,12 @@ const Machine = struct {
     }
 
     fn isSelfExecutable(self: *const Machine, scratch: std.mem.Allocator, path: [:0]const u8) Error!bool {
-        if (std.mem.eql(u8, self.host.executable, path)) return true;
-        const own_path = try scratch.dupeSentinel(u8, self.host.executable, 0);
+        return sameExecutable(scratch, self.host.executable, path);
+    }
+
+    fn sameExecutable(scratch: std.mem.Allocator, reference: []const u8, path: [:0]const u8) Error!bool {
+        if (std.mem.eql(u8, reference, path)) return true;
+        const own_path = try scratch.dupeSentinel(u8, reference, 0);
         const own = hostStat(std.c.AT.FDCWD, own_path, true);
         const target = hostStat(std.c.AT.FDCWD, path, true);
         return own == .stat and target == .stat and own.stat.dev == target.stat.dev and own.stat.ino == target.stat.ino;
@@ -9503,11 +9507,6 @@ const Machine = struct {
             }
             try environment.put(field.name, text);
         };
-        const observation = if (self.host.scripts) |host|
-            if (std.mem.eql(u8, target, host.xsh_bin) and argv.items.len >= 2) try self.runObservation(&environment, inst.span) else null
-        else
-            null;
-        defer if (observation) |file| file.close(self.host.io);
         var input: ?std.Io.File = null;
         defer if (input) |file| file.close(self.host.io);
         if (values[4] == .path) input = try self.openCommandPlanFile(s, inst, values[4].path.bytes, .{ .ACCMODE = .RDONLY }) orelse return;
@@ -9528,6 +9527,16 @@ const Machine = struct {
         defer if (explicit_cwd) |path| path.deinit(self.heap);
         const cwd = if (explicit_cwd) |path| path.bytes else self.childCwd();
         const clock = if (self.host.scripts) |host| host.clock else null;
+        const observation = observe: {
+            const host = self.host.scripts orelse break :observe null;
+            if (host.records == null or argv.items.len < 2) break :observe null;
+            var scratch = std.heap.ArenaAllocator.init(self.heap);
+            defer scratch.deinit();
+            const resolved = try resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
+            if (resolved != .path or !try sameExecutable(scratch.allocator(), host.xsh_bin, resolved.path)) break :observe null;
+            break :observe try self.runObservation(&environment, inst.span);
+        };
+        defer if (observation) |file| file.close(self.host.io);
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv.items,
