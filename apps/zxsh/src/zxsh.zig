@@ -11,7 +11,8 @@ pub const lower = @import("lower.zig");
 pub const loader = @import("loader.zig");
 pub const parser = @import("parser.zig");
 pub const verify = @import("verify.zig");
-pub const Source = @import("source.zig").Source;
+const source_mod = @import("source.zig");
+pub const Source = source_mod.Source;
 
 pub const max_source_bytes = 64 * 1024 * 1024;
 
@@ -77,21 +78,40 @@ pub fn prepareModule(arena: std.mem.Allocator, loaded: loader.Loaded) error{ Out
 /// Prepares a script and the modules `loader.load` found for it, as one
 /// program.
 pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
-    const inputs = try arena.alloc(@import("source.zig").Input, loaded.files.len);
-    for (loaded.files, inputs) |file, *input| input.* = .{ .path = file.display, .text = file.text };
+    const inputs = try arena.alloc(source_mod.Input, loaded.files.len);
+    for (loaded.files, inputs) |file, *input| input.* = .{
+        .path = file.display,
+        .text = if (file.invalid_utf8_offset != null) try source_mod.lossyUtf8(arena, file.text) else file.text,
+    };
     const source = try Source.initFiles(arena, inputs);
     var diags: diag.List = .{ .arena = arena };
     const modules = try arena.alloc(check.Module, loaded.files.len);
     var next_id: u32 = 0;
     for (loaded.files, source.files, modules, 0..) |file, range, *module, i| {
+        if (file.invalid_utf8_offset) |offset| {
+            const start = range.start + offset;
+            try diags.add(.{ .phase = 0, .code = "source.invalid-utf8", .message = "source file is not valid UTF-8", .span = .{ .start = start, .end = start }, .label = "invalid UTF-8 starts here" });
+            continue;
+        }
         const program = try parser.parseFile(arena, source, range, next_id, &diags);
         next_id = program.expr_count;
+        var next_import: usize = 0;
+        for (program.stmts) |stmt| {
+            if (stmt.kind != .use) continue;
+            if (next_import == file.imports.len) break;
+            const target = file.imports[next_import];
+            next_import += 1;
+            if (target == .read_error) try diags.add(.{ .phase = 0, .code = "parse.module-read", .message = "failed to read module", .span = stmt.span, .label = target.read_error });
+        }
         module.* = .{ .program = program, .file = file, .entry = i == 0 };
     }
     if (diags.has()) {
-        for (modules) |module| for (module.program.place_assignments) |span| {
-            try diags.add(.{ .code = "zxsh.unsupported", .message = "assignment whose target type could not be checked is not supported by zxsh yet", .span = span, .label = "unsupported" });
-        };
+        for (loaded.files, modules) |file, *module| {
+            if (file.invalid_utf8_offset != null) continue;
+            for (module.program.place_assignments) |span| {
+                try diags.add(.{ .code = "zxsh.unsupported", .message = "assignment whose target type could not be checked is not supported by zxsh yet", .span = span, .label = "unsupported" });
+            }
+        }
         return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
     if (purpose == .tests) {
@@ -199,11 +219,6 @@ pub fn runScript(options: Options) !u8 {
         try w.flush();
         return 2;
     };
-    if (!std.unicode.utf8ValidateSlice(text)) {
-        try w.print("err: script {s} is not valid UTF-8\n", .{options.path});
-        try w.flush();
-        return 2;
-    }
     const prepared = prepareScript(options.arena, options.io, options.env, options.path, text, .run) catch |err| switch (err) {
         error.VerificationFailed => {
             try w.writeAll("err: zxsh internal error: the indexed program failed verification\n");

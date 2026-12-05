@@ -15,7 +15,8 @@ pub const Target = union(enum) {
     module: u32,
     /// A standard module, always available; `use` of one binds nothing.
     standard,
-    missing: []const u8,
+    missing: []const []const u8,
+    read_error: []const u8,
     /// The import closes a cycle.
     cycle,
 };
@@ -23,12 +24,15 @@ pub const Target = union(enum) {
 pub const File = struct {
     /// As diagnostics print it.
     display: []const u8,
+    /// The entry operand or the candidate that supplied an imported file.
+    import_path: []const u8,
     /// Canonical, with symbolic links resolved, as Rust XSH keys a module;
     /// absolute and normalized when the path cannot be canonicalized. A
     /// module's identity, and the prefix of its callables' names in a call
     /// path.
     absolute: []const u8,
     text: []const u8,
+    invalid_utf8_offset: ?u32 = null,
     /// One per top-level `use`, in source order.
     imports: []Target,
 };
@@ -58,9 +62,15 @@ pub fn fingerprint(loaded: Loaded) [32]u8 {
                 hash.update(std.mem.asBytes(&index));
             },
             .standard => hash.update("s"),
-            .missing => |name| {
+            .missing => |paths| {
                 hash.update("x");
-                hashField(&hash, name);
+                const count: u64 = @intCast(paths.len);
+                hash.update(std.mem.asBytes(&count));
+                for (paths) |path| hashField(&hash, path);
+            },
+            .read_error => |message| {
+                hash.update("r");
+                hashField(&hash, message);
             },
             .cycle => hash.update("c"),
         };
@@ -93,20 +103,18 @@ fn isStandard(name: []const u8) bool {
 /// names a standard module or is missing.
 pub fn alone(arena: std.mem.Allocator, path: []const u8, text: []const u8) Error!Loaded {
     const files = try arena.alloc(File, 1);
-    files[0] = .{ .display = path, .absolute = path, .text = text, .imports = &.{} };
-    const uses = try discoverUses(arena, files[0]);
+    files[0] = .{ .display = path, .import_path = path, .absolute = path, .text = text, .imports = &.{} };
+    const uses = try discoverUses(arena, &files[0]);
     const imports = try arena.alloc(Target, uses.len);
     for (uses, imports) |segments, *target| {
-        const relative = try std.mem.concat(arena, u8, &.{ try std.mem.join(arena, "/", segments), ".xsh" });
-        target.* = if (segments.len == 1 and isStandard(segments[0])) .standard else .{ .missing = relative };
+        target.* = if (segments.len == 1 and isStandard(segments[0])) .standard else .{ .missing = &.{} };
     }
     files[0].imports = imports;
     return .{ .files = files, .order = &.{0} };
 }
 
 /// Loads the closure of `entry`. `cwd` makes paths absolute; `module_path`
-/// is `XSH_MODULE_PATH`, or null when unset. A file that cannot be read or
-/// is not UTF-8 is not found.
+/// is `XSH_MODULE_PATH`, or null when unset.
 pub fn load(
     arena: std.mem.Allocator,
     io: std.Io,
@@ -117,7 +125,7 @@ pub fn load(
 ) Error!Loaded {
     var files: std.ArrayList(File) = .empty;
     const entry_abs = try absolute(arena, cwd, entry_path);
-    try files.append(arena, .{ .display = try diagnosticPath(arena, cwd, entry_path), .absolute = try identity(arena, io, entry_abs), .text = entry_text, .imports = &.{} });
+    try files.append(arena, .{ .display = try diagnosticPath(arena, cwd, entry_path), .import_path = entry_path, .absolute = try identity(arena, io, entry_abs), .text = entry_text, .imports = &.{} });
 
     var search: std.ArrayList([]const u8) = .empty;
     if (module_path) |list| {
@@ -128,7 +136,7 @@ pub fn load(
 
     var next: usize = 0;
     while (next < files.items.len) : (next += 1) {
-        const uses = try discoverUses(arena, files.items[next]);
+        const uses = try discoverUses(arena, &files.items[next]);
         const imports = try arena.alloc(Target, uses.len);
         for (uses, imports) |segments, *target| {
             target.* = try resolve(arena, io, cwd, &files, next, segments, search.items);
@@ -163,7 +171,11 @@ fn visit(arena: std.mem.Allocator, files: []File, state: anytype, order: *std.Ar
 /// The module paths of a file's top-level `use` statements. The file is
 /// parsed on its own; its syntax errors are reported when it is parsed
 /// again as part of the program.
-fn discoverUses(arena: std.mem.Allocator, file: File) Error![]const []const []const u8 {
+fn discoverUses(arena: std.mem.Allocator, file: *File) Error![]const []const []const u8 {
+    if (!std.unicode.utf8ValidateSlice(file.text)) {
+        file.invalid_utf8_offset = @intCast(source_mod.invalidUtf8Offset(file.text));
+        return &.{};
+    }
     const single = try source_mod.Source.init(arena, file.display, file.text);
     var scratch: diag.List = .{ .arena = arena };
     const program = try parser.parse(arena, single, &scratch);
@@ -184,14 +196,18 @@ fn resolve(
     segments: []const []const u8,
     search: []const []const u8,
 ) Error!Target {
+    if (segments.len == 1 and isStandard(segments[0])) return .standard;
     const relative = try std.mem.concat(arena, u8, &.{ try std.mem.join(arena, "/", segments), ".xsh" });
     const importer_file = files.items[importer];
-    const beside = std.fs.path.dirname(importer_file.display) orelse "";
+    const beside = std.fs.path.dirname(importer_file.import_path) orelse "";
     var candidates: std.ArrayList([]const u8) = .empty;
-    try candidates.append(arena, beside);
-    try candidates.appendSlice(arena, search);
-    for (candidates.items) |dir| {
+    for (0..search.len + 1) |i| {
+        const dir = if (i == 0) beside else search[i - 1];
         const candidate = try std.fs.path.join(arena, &.{ dir, relative });
+        if (for (candidates.items) |previous| {
+            if (std.mem.eql(u8, previous, candidate)) break true;
+        } else false) continue;
+        try candidates.append(arena, candidate);
         const path = try absolute(arena, cwd, candidate);
         const key = try identity(arena, io, path);
         for (files.items, 0..) |existing, index| {
@@ -199,16 +215,15 @@ fn resolve(
         }
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            else => continue,
+            error.FileNotFound, error.NotDir => continue,
+            else => return .{ .read_error = try std.fmt.allocPrint(arena, "`{s}`: {s}", .{ candidate, @errorName(err) }) },
         };
-        if (!std.unicode.utf8ValidateSlice(text)) continue;
         const display = try diagnosticPath(arena, cwd, candidate);
         const index: u32 = @intCast(files.items.len);
-        try files.append(arena, .{ .display = display, .absolute = key, .text = text, .imports = &.{} });
+        try files.append(arena, .{ .display = display, .import_path = candidate, .absolute = key, .text = text, .imports = &.{} });
         return .{ .module = index };
     }
-    if (segments.len == 1 and isStandard(segments[0])) return .standard;
-    return .{ .missing = relative };
+    return .{ .missing = candidates.items };
 }
 
 /// `path` with symbolic links resolved, allocated in `arena`, or `path`

@@ -27,7 +27,10 @@ const ir = @import("ir.zig");
 const loader = @import("loader.zig");
 const cli = @import("cli.zig");
 const cli_schema = @import("cli_schema.zig");
-const Source = @import("source.zig").Source;
+const source_mod = @import("source.zig");
+const Source = source_mod.Source;
+const invalidUtf8Offset = source_mod.invalidUtf8Offset;
+const lossyUtf8 = source_mod.lossyUtf8;
 
 // Rust XSH caps its Vec at a signed pointer offset divided by the 56-byte Value size.
 const max_shape_items = std.math.maxInt(isize) / 56;
@@ -6027,17 +6030,6 @@ const Machine = struct {
         return self.successValue(.{ .bytes = value.str });
     }
 
-    fn invalidUtf8Offset(data: []const u8) usize {
-        var index: usize = 0;
-        while (index < data.len) {
-            const length = std.unicode.utf8ByteSequenceLength(data[index]) catch return index;
-            if (length > data.len - index) return index;
-            _ = std.unicode.utf8Decode(data[index..][0..length]) catch return index;
-            index += length;
-        }
-        unreachable;
-    }
-
     fn enterEnvironment(self: *Machine, value: Slot, key: []const u8, span: u32) (Error || error{Failed})!void {
         if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "an `env` scope in a parallel worker is not supported by zxsh yet", .span = span } });
         const state = self.host.environment.?;
@@ -11146,31 +11138,6 @@ fn pathBasename(path: []const u8) []const u8 {
     var start = end;
     while (start > 0 and path[start - 1] != '/') start -= 1;
     return path[start..end];
-}
-
-fn lossyUtf8(allocator: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}![]u8 {
-    var output: std.ArrayList(u8) = .empty;
-    errdefer output.deinit(allocator);
-    var i: usize = 0;
-    while (i < bytes.len) {
-        const length = std.unicode.utf8ByteSequenceLength(bytes[i]) catch 1;
-        const available = @min(length, bytes.len - i);
-        if ((bytes[i] < 0x80 or (bytes[i] >= 0xc2 and bytes[i] <= 0xf4)) and
-            available == length and (std.unicode.utf8Decode(bytes[i..][0..length]) catch null) != null) {
-            try output.appendSlice(allocator, bytes[i..][0..length]);
-            i += length;
-            continue;
-        }
-        var consumed: usize = 1;
-        while (bytes[i] >= 0xc2 and bytes[i] <= 0xf4 and consumed < available) : (consumed += 1) {
-            const next = bytes[i + consumed];
-            if (next < 0x80 or next > 0xbf) break;
-            if (consumed == 1 and ((bytes[i] == 0xe0 and next < 0xa0) or (bytes[i] == 0xed and next >= 0xa0) or (bytes[i] == 0xf0 and next < 0x90) or (bytes[i] == 0xf4 and next >= 0x90))) break;
-        }
-        try output.appendSlice(allocator, "\xef\xbf\xbd");
-        i += consumed;
-    }
-    return output.toOwnedSlice(allocator);
 }
 
 fn pathName(path: []const u8) []const u8 {

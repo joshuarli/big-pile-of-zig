@@ -3486,3 +3486,6 @@ local/bpoz206-format-trailing	local:cases/bpoz206/format-trailing.xsh	[]
 local/bpoz206-format-record-space	local:cases/bpoz206/format-record-space.xsh	[]
 local/bpoz206-format-grouped-record	local:cases/bpoz206/format-grouped-record.xsh	[]
 local/bpoz172-with-assertion-cleanup	local:cases/bpoz172-with-assertion-cleanup.xsh	[]
+local/bpoz209-invalid-import	local:cases/bpoz209/invalid-source/entry.xsh	[]
+local/bpoz209-unreadable-import	local:cases/bpoz209/blocked-import/entry.xsh	[]
+local/bpoz209-missing-module-search	local:cases/bpoz209/missing-root/entry.xsh	[]	{}	missing-module

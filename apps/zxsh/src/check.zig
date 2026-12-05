@@ -2622,10 +2622,16 @@ const Checker = struct {
             next += 1;
             switch (target) {
                 .standard => {},
-                .missing => {
-                    try self.err("check.unknown-module", "only standard modules can be imported", stmt.span, "unknown module");
+                .missing => |paths| {
+                    const secondary = if (paths.len == 0) &.{} else blk: {
+                        const quoted = try self.arena.alloc([]const u8, paths.len);
+                        for (paths, quoted) |path, *out| out.* = try self.diags.fmt("`{s}`", .{path});
+                        const label = try self.diags.fmt("module search tried {s}", .{try std.mem.join(self.arena, ", ", quoted)});
+                        break :blk try self.arena.dupe(diag.Secondary, &.{.{ .span = stmt.span, .label = label }});
+                    };
+                    try self.diags.add(.{ .code = "check.unknown-module", .message = "only standard modules can be imported", .span = stmt.span, .label = "unknown module", .secondary = secondary });
                 },
-                .cycle => unreachable,
+                .cycle, .read_error => unreachable,
                 .module => |t| {
                     if (std.mem.indexOfScalar(u8, u.alias, '-') != null) {
                         const suggested = try self.arena.dupe(u8, u.alias);
