@@ -276,6 +276,7 @@ pub const Expr = struct {
     id: u32,
     span: Span,
     kind: Kind,
+    propagation_span: ?Span = null,
 
     pub fn isEmptyListMembership(self: *const Expr) bool {
         if (self.kind != .binary) return false;

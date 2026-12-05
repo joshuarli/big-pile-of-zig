@@ -3648,7 +3648,12 @@ const Parser = struct {
                             const member = probe.next();
                             const after = probe.next();
                             if (member.tag == .ident and after.tag == .lparen and after.span.start == member.span.end) {
+                                const receiver_span = e.span;
                                 e = try self.newExpr(e.span.join(mark), .{ .@"try" = e });
+                                const name = self.text(member.span);
+                                if (!std.mem.eql(u8, name, "require") and !std.mem.eql(u8, name, "require_exact") and !std.mem.eql(u8, name, "require_stripped")) {
+                                    e.propagation_span = receiver_span;
+                                }
                                 continue;
                             }
                             const dot = self.tok.span;

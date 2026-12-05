@@ -2551,7 +2551,6 @@ const Machine = struct {
     fn jsonEncodeFailure(self: *Machine, message: []const u8, kind: ResultFailureKind, span: u32) Error!Slot {
         const value = try self.failureValue(message, null, span);
         value.result_fail.kind = kind;
-        value.result_fail.payload_span = null;
         return value;
     }
 
@@ -2610,9 +2609,7 @@ const Machine = struct {
     }
 
     fn jsonDecodeFailure(self: *Machine, message: []const u8, kind: json_codec.Kind, span: u32) Error!Slot {
-        const failure = try self.failureValue(message, jsonFailureKind(kind), span);
-        failure.result_fail.payload_span = null;
-        return failure;
+        return self.failureValue(message, jsonFailureKind(kind), span);
     }
 
     fn parseJsonLines(self: *Machine, input: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -4501,7 +4498,7 @@ const Machine = struct {
             error.OutOfMemory, error.WriteFailed, error.Canceled => |other| return other,
             error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "{s} is not supported by zxsh yet", .{reader.problem.message}), .span = inst.span } }),
             error.Rejected => {
-                const failure = try self.failureValue(reader.problem.message, reader.problem.kind.label(), null);
+                const failure = try self.failureValue(reader.problem.message, reader.problem.kind.label(), inst.span);
                 failure.result_fail.cli_stop = if (reader.problem.kind == .help) .help else if (reader.problem.usage_status) |status| .{ .usage = status } else null;
                 self.store(&slots[inst.a], failure);
                 return;
@@ -5363,6 +5360,12 @@ const Machine = struct {
         return null;
     }
 
+    fn handlesCliStop(self: *const Machine) bool {
+        if (self.resultFailureCallSpan() == null) return true;
+        const first_call_span = self.frames.items[1].call_span;
+        return first_call_span != ir.none and self.p.spans[first_call_span].end == 0;
+    }
+
     fn captureWorkerFault(self: *Machine, worker: *const ParallelWorker, primary: Failure, identity: []const u8) error{OutOfMemory}!Failure {
         const fault = try self.arena.create(WorkerFault);
         fault.* = .{
@@ -5454,7 +5457,7 @@ const Machine = struct {
         var captured: CleanupFailure = .{
             .failure = if (worker) |active_worker|
                 try self.captureWorkerFault(active_worker, primary, identity)
-            else if (primary == .result_failure and primary.result_failure.cli_stop != null)
+            else if (primary == .result_failure and primary.result_failure.cli_stop != null and self.handlesCliStop())
                 .{ .cli_stop = try CliStop.of(self.arena, primary.result_failure.cli_stop.?, primary.result_failure, rendered.?) }
             else if (primary == .result_failure)
                 .{ .rendered = rendered.? }
@@ -6536,7 +6539,6 @@ const Machine = struct {
                         for (bytes[start..][0..count]) |byte| number = (number << 8) | byte;
                         break :unpack try self.successValue(.{ .int = @bitCast(number) });
                     };
-                    if (value == .result_fail) value.result_fail.payload_span = null;
                     self.store(&s[inst.a], value);
                 },
                 .bytes_utf8 => {
@@ -6679,7 +6681,6 @@ const Machine = struct {
                     const args = self.operands(inst.c);
                     const precision: i64 = if (args[1] == ir.none) 6 else s[args[1]].int;
                     const value = try self.formatNumber(s[inst.b].float, textBytes(s[args[0]]), precision, inst.span);
-                    if (value == .result_fail) value.result_fail.payload_span = null;
                     self.store(&s[inst.a], value);
                 },
                 .str_transform => {
@@ -7056,7 +7057,7 @@ const Machine = struct {
                         var scratch = std.heap.ArenaAllocator.init(self.heap);
                         defer scratch.deinit();
                         const detail = try fileErrorDetail(scratch.allocator(), err);
-                        const failure = try self.failureValue(detail.message, "path-resolve", null);
+                        const failure = try self.failureValue(detail.message, "path-resolve", inst.span);
                         failure.result_fail.errno = detail.errno;
                         self.store(&s[inst.a], failure);
                         continue;
@@ -7285,7 +7286,7 @@ const Machine = struct {
                     const value = if (self.host.script_path) |path|
                         try self.successValue(.{ .path = .{ .bytes = path, .obj = null } })
                     else
-                        try self.failureValue("this process was not started from a script", "script-path", null);
+                        try self.failureValue("this process was not started from a script", "script-path", inst.span);
                     self.store(&s[inst.a], value);
                 },
                 .env_path_value => self.store(&s[inst.a], try self.envPathSnapshot()),
@@ -7294,14 +7295,14 @@ const Machine = struct {
                     const name = s[inst.b].str.bytes;
                     const fallback: ?[]const u8 = if (inst.c == ir.none) null else s[inst.c].str.bytes;
                     const result = if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
-                        try self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", null)
+                        try self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", inst.span)
                     else if (self.activeEnv().get(name)) |value| blk: {
-                        if (!std.unicode.utf8ValidateSlice(value)) break :blk try self.failureValue("environment value is not valid UTF-8", "invalid-utf8", null);
+                        if (!std.unicode.utf8ValidateSlice(value)) break :blk try self.failureValue("environment value is not valid UTF-8", "invalid-utf8", inst.span);
                         break :blk try self.successValue(try self.ownStr(try self.heap.dupe(u8, value)));
                     } else if (fallback) |value|
                         try self.successValue(try self.ownStr(try self.heap.dupe(u8, value)))
                     else
-                        try self.failureValue("environment value is unset", "env-missing", null);
+                        try self.failureValue("environment value is unset", "env-missing", inst.span);
                     self.store(&s[inst.a], result);
                 },
                 .fs_cwd => self.store(&s[inst.a], try self.successValue(.{ .path = .{ .bytes = self.cwd, .obj = null } })),
@@ -8176,12 +8177,27 @@ const Machine = struct {
                 .process_command => {
                     const args = self.operands(inst.b);
                     const target = switch (s[args[0]]) { .str => |v| v.bytes, .path => |v| v.bytes, else => unreachable };
-                    if (std.mem.indexOfScalar(u8, target, 0) != null) return self.propagate("nul-argv", "command target cannot contain NUL bytes", inst.span);
+                    if (std.mem.indexOfScalar(u8, target, 0) != null) return self.fail(.{ .runtime_error = .{ .kind = "nul-target", .message = "run target cannot contain NUL", .span = inst.span } });
                     const argv = s[args[1]].list.items.items;
-                    if (argv.len == 0) return self.propagate("argv-empty", "argv must include argv[0]", inst.span);
+                    if (argv.len == 0) return self.fail(.{ .runtime_error = .{ .kind = "argv-empty", .message = "argv must include argv[0], the child program name", .span = inst.span } });
                     for (argv) |word| {
                         const bytes = switch (word) { .str => |v| v.bytes, .path => |v| v.bytes, else => unreachable };
-                        if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.propagate("nul-argv", "argv items cannot contain NUL bytes", inst.span);
+                        if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.fail(.{ .runtime_error = .{ .kind = "nul-argv", .message = "argv items cannot contain NUL bytes", .span = inst.span } });
+                    }
+                    if (args[3] != ir.none and s[args[3]] == .record) {
+                        for (s[args[3]].record.values) |value| {
+                            if (value != .list) continue;
+                            for (value.list.items.items, 0..) |entry, index| {
+                                if (entry != .path) {
+                                    const message = try std.fmt.allocPrint(self.arena, "an environment list value must be a List[Path], found an item of type {s}", .{slotTypeName(entry)});
+                                    return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = message, .span = inst.span } });
+                                }
+                                if (std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) {
+                                    const message = try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{index});
+                                    return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = message, .span = inst.span } });
+                                }
+                            }
+                        }
                     }
                     const plan = try self.newList(&.{}, args.len);
                     for (args) |operand| plan.items.appendAssumeCapacity(if (operand == ir.none) @as(Slot, .none) else share(s[operand]));
@@ -8191,7 +8207,7 @@ const Machine = struct {
                 .process_exit_code => {
                     switch (s[inst.b].process_status) {
                         .exited => |status| self.store(&s[inst.a], try self.successValue(.{ .int = status })),
-                        .signal, .exec => self.store(&s[inst.a], try self.failureValue("status was not an exit", "process-status", inst.span)),
+                        .signal, .exec => self.store(&s[inst.a], try self.failureValue("status was not an exit", "status-kind", null)),
                     }
                 },
                 .list_new => {
@@ -8885,8 +8901,7 @@ const Machine = struct {
         defer environment.deinit();
         if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) {
-                self.store(&s[inst.a], try self.failureValue("invalid environment name", "env-value", inst.span));
-                return;
+                return self.fail(.{ .runtime_error = .{ .kind = "env-name", .message = "environment names cannot be empty or contain NUL or `=`", .span = inst.span } });
             }
             var joined: ?[]u8 = null;
             defer if (joined) |owned| self.heap.free(owned);
@@ -8896,13 +8911,7 @@ const Machine = struct {
                 .list => |paths| blk: {
                     var entries: std.ArrayList([]const u8) = .empty;
                     defer entries.deinit(self.heap);
-                    for (paths.items.items) |entry| {
-                        if (entry != .path or std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) {
-                            self.store(&s[inst.a], try self.failureValue("environment path list contains an invalid entry", "env-value", inst.span));
-                            return;
-                        }
-                        try entries.append(self.heap, entry.path.bytes);
-                    }
+                    for (paths.items.items) |entry| try entries.append(self.heap, entry.path.bytes);
                     joined = try std.mem.join(self.heap, ":", entries.items);
                     break :blk joined.?;
                 },
@@ -8912,8 +8921,7 @@ const Machine = struct {
                 },
             };
             if (std.mem.indexOfScalar(u8, text, 0) != null) {
-                self.store(&s[inst.a], try self.failureValue("environment value contains NUL", "env-value", inst.span));
-                return;
+                return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values cannot contain NUL", .span = inst.span } });
             }
             try environment.put(field.name, text);
         };
