@@ -73,7 +73,7 @@ fn notePreparationRefusal(io: std.Io, environ: *const std.process.Environ.Map) v
     if (!std.mem.startsWith(u8, value, "fd:")) return;
     const fd = std.fmt.parseInt(std.posix.fd_t, value[3..], 10) catch return;
     const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
-    if (zxsh.eval.preparationFileSize(io, file) == null) return;
+    if (zxsh.eval.readPreparationHeader(io, file) == null) return;
     zxsh.eval.markPreparationRefusal(io, file, "child xsht preparation is not supported by zxsh yet") catch return;
 }
 

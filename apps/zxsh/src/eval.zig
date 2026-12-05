@@ -156,9 +156,19 @@ pub const preparation_observation_prefix = "zxsh-test-preparation-v1\n";
 pub const preparation_observation_env_limit = 65535;
 
 const refusal_marker = "unsupported\n";
+const brief_preparation_prefix = "zxsh-test-preparation-b1\n";
+
+pub const PreparationHeader = struct {
+    size: usize,
+    brief: bool,
+
+    fn prefix(brief: bool) *const [preparation_observation_prefix.len]u8 {
+        return if (brief) brief_preparation_prefix else preparation_observation_prefix;
+    }
+};
 
 /// Observation descriptors remain identifiable after a launcher replaces its environment.
-pub fn preparationFileSize(io: std.Io, file: std.Io.File) ?usize {
+pub fn readPreparationHeader(io: std.Io, file: std.Io.File) ?PreparationHeader {
     if (file.handle < 3) return null;
     const flags = std.c.fcntl(file.handle, std.c.F.GETFL);
     if (flags < 0) return null;
@@ -169,8 +179,10 @@ pub fn preparationFileSize(io: std.Io, file: std.Io.File) ?usize {
         info.size > preparation_observation_prefix.len + 1 + preparation_observation_env_limit) return null;
     var header: [preparation_observation_prefix.len]u8 = undefined;
     const count = file.readPositionalAll(io, &header, 0) catch return null;
-    if (count != header.len or !std.mem.eql(u8, &header, preparation_observation_prefix)) return null;
-    return @intCast(info.size);
+    if (count != header.len) return null;
+    const brief = std.mem.eql(u8, &header, brief_preparation_prefix);
+    if (!brief and !std.mem.eql(u8, &header, preparation_observation_prefix)) return null;
+    return .{ .size = @intCast(info.size), .brief = brief };
 }
 
 pub fn markPreparationRefusal(io: std.Io, file: std.Io.File, reason: []const u8) !void {
@@ -4375,9 +4387,9 @@ const Machine = struct {
             const file = self.host.preparation_observation orelse break :observation null;
             const value = observation_value orelse "";
             if (value.len > preparation_observation_env_limit or !try self.isSelfExecutable(scratch, executable)) break :observation null;
-            if (preparationFileSize(self.host.io, file) == null) break :observation null;
+            const header = readPreparationHeader(self.host.io, file) orelse break :observation null;
             const saved = try std.mem.concat(scratch, u8, &.{
-                preparation_observation_prefix,
+                PreparationHeader.prefix(header.brief),
                 if (observation_value != null) "1" else "0",
                 value,
             });
@@ -10230,7 +10242,7 @@ const Machine = struct {
         const flags = std.c.fcntl(file.handle, std.c.F.GETFL);
         const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
         if (file.handle < 3 or flags < 0 or std.c.fcntl(file.handle, std.c.F.SETFL, flags | nonblocking) < 0) return self.propagate("test-observation", "failed to configure preparation observation", span);
-        file.writeStreamingAll(self.host.io, preparation_observation_prefix) catch return self.propagate("test-observation", "failed to write preparation observation", span);
+        file.writeStreamingAll(self.host.io, PreparationHeader.prefix(host.stop_on_refusal)) catch return self.propagate("test-observation", "failed to write preparation observation", span);
         if (original) |value| {
             file.writeStreamingAll(self.host.io, "1") catch return self.propagate("test-observation", "failed to write preparation observation", span);
             file.writeStreamingAll(self.host.io, value) catch return self.propagate("test-observation", "failed to write preparation observation", span);

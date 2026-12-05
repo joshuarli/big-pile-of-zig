@@ -1716,6 +1716,34 @@ def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple
     return len(controls), failures
 
 
+def preparation_output_control(reference: Path, tool: Path, base: Path) -> bool:
+    path = 'tests/preparation-output.xsh'
+    case = Case('control/preparation-output', f'xsh:{path}', [])
+    files: dict[str, Staged] = {
+        path: b'test refused {\n'
+              b'  let status = run.status xsh refused.xsh\n'
+              b'  assert status.exited_with(0)\n'
+              b'}\n'
+              b'test invalid {\n'
+              b'  let status = run.status xsh invalid.xsh\n'
+              b'  assert status.exited_with(2)\n'
+              b'}\n',
+        'refused.xsh': b'proc lookup() [net, error] { let _ = dns.lookup("g.com")? }\n',
+        'invalid.xsh': b'let n: Int = "bad"\n',
+    }
+    events = base / 'events.jsonl'
+    observation = observe_tool(tool, ['test', '--keep-temp', '--stop-on-unsupported', '--events-jsonl', str(events), path],
+                               case, files, base / 'work', DEFAULT_TIMEOUT, tools={'xsh': tool.with_name('zxsh')})
+    expected = {f'{path}::refused': 'passed', f'{path}::invalid': 'passed'}
+    verdicts, _, _ = native_file_verdicts(reference, path, expected, base, observation)
+    ok = (verdicts == {f'{path}::refused': 'unsupported', f'{path}::invalid': 'passed'}
+          and b'err[zxsh.unsupported]' not in observation.stderr
+          and b'err[zxsh.unsupported]' in observation.stdout
+          and b'err[check.type-mismatch]' in observation.stderr)
+    print(f'{"ok  " if ok else "FAIL"} control preparation-output: {verdicts}')
+    return ok
+
+
 def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, native_tool: Path | None) -> int:
     """Each control must produce its expected verdict; any other outcome
     means the runner can no longer tell a wrong candidate from a right one."""
@@ -1813,6 +1841,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations
         failures += preparation_failures
+        failures += not preparation_output_control(reference, native_tool, run_dir / 'preparation-output')
+        count += 1
     receipt.write({'controls': count, 'failed': failures})
     if failures:
         print(f'zxsh-parity: {failures} control(s) did not produce their expected verdict', file=sys.stderr)
