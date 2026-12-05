@@ -4846,6 +4846,37 @@ const Machine = struct {
                     const destination_desc = view.desc(wanted);
                     const returns_result = destination_desc == .result;
                     const schema_type = if (returns_result) destination_desc.result else wanted;
+                    if (view.desc(schema_type) == .enumeration) {
+                        const declaration = view.desc(schema_type).enumeration;
+                        const found: ?Slot = switch (s[inst.b]) {
+                            .tag => |tag| if (tag.declaration == schema_type) share(s[inst.b]) else null,
+                            .str => |text| if (declaration.wire_values) |values| for (values, 0..) |wire, ordinal| {
+                                if (std.mem.eql(u8, wire, text.bytes)) break Slot{ .tag = .{ .declaration = schema_type, .ordinal = @intCast(ordinal) } };
+                            } else null else null,
+                            else => null,
+                        };
+                        const enum_value = found orelse {
+                            var text: std.Io.Writer.Allocating = .init(self.arena);
+                            try text.writer.writeAll("schema check failed at $: ");
+                            if (s[inst.b] == .str and declaration.wire_values != null) {
+                                try text.writer.print("unknown wire string ", .{});
+                                try writeDebugString(&text.writer, s[inst.b].str.bytes);
+                                try text.writer.print(" for {s}", .{declaration.name});
+                            } else try text.writer.print("expected {s}, found {s}", .{ declaration.name, slotTypeName(s[inst.b]) });
+                            if (returns_result) {
+                                self.store(&s[inst.a], try self.failureValue(text.written(), "schema", inst.span));
+                                return .next;
+                            }
+                            return self.propagateOrdinary(.schema, text.written(), inst.span);
+                        };
+                        if (returns_result) {
+                            const success = try self.heap.create(ResultSuccess);
+                            errdefer self.heap.destroy(success);
+                            success.* = .{ .refs = 1, .value = enum_value };
+                            self.store(&s[inst.a], .{ .result_ok = success });
+                        } else self.store(&s[inst.a], enum_value);
+                        return .next;
+                    }
                     if (view.isRecord(schema_type) or view.desc(schema_type) == .nonempty or view.desc(schema_type) == .list or view.desc(schema_type) == .map or view.desc(schema_type) == .optional or view.desc(schema_type) == .result or view.desc(schema_type) == .typed_result) {
                         var path: SchemaPath = .{};
                         if (try self.valueSchemaFailure(s[inst.b], schema_type, &path, 0)) |failure| {

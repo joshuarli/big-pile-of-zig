@@ -13331,7 +13331,7 @@ const Checker = struct {
             const wanted = if (m.args.len == 1) (try self.schemaArgument(m.args[0])) orelse return self.unsupportedTypeExpr(m.args[0], "this schema argument") else if (m.args.len == 0 and propagated and expected != null) expected.? else return self.unsupportedTypeExpr(e, "this method");
             if (wanted == .poison) return .poison;
             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
-            if (wanted != .null and !self.facts.table.view().isRecord(wanted) and self.facts.table.desc(wanted) != .list and !wanted.isScalar()) {
+            if (wanted != .null and !self.facts.table.view().isRecord(wanted) and self.facts.table.desc(wanted) != .list and self.facts.table.desc(wanted) != .enumeration and !wanted.isScalar()) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }
