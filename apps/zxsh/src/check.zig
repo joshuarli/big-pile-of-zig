@@ -6668,6 +6668,7 @@ const Checker = struct {
                     break :blk present == .pure_handle or self.facts.table.desc(present) == .callable;
                 } else false;
                 const result_context = unparen(l.value).kind == .method and std.mem.eql(u8, unparen(l.value).kind.method.name, "context");
+                const arithmetic_context = l.ty != null and initializer.kind == .binary and isArithmeticOperator(initializer.kind.binary.op);
                 const record_literal = unparen(l.value).kind == .record or unparen(l.value).kind == .record_spread;
                 const record_literal_context = if (l.ty != null and record_literal) blk: {
                     const wanted = resolved_annotation orelse try self.resolveType(l.ty.?);
@@ -6675,7 +6676,7 @@ const Checker = struct {
                     break :blk opaqueRecordLiteralMessage(wanted) != null or (unparen(l.value).kind == .record_spread and
                         (self.facts.table.view().isRecord(wanted) or self.facts.table.desc(wanted) == .map));
                 } else false;
-                const context_value = pure_context or context_call or result_context or record_literal_context or l.value.kind == .if_expr or l.value.kind == .block or unparen(l.value).kind == .if_let_expr or
+                const context_value = pure_context or context_call or result_context or arithmetic_context or record_literal_context or l.value.kind == .if_expr or l.value.kind == .block or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
                 var empty_set = false;
                 var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
@@ -17511,6 +17512,51 @@ const Checker = struct {
             return .poison;
         }
         const view = self.facts.table.view();
+        const lhs_span = unparen(b.lhs).span;
+        const rhs_span = unparen(b.rhs).span;
+        const arithmetic = isArithmeticOperator(b.op);
+        if (arithmetic) {
+            if (lhs == .any or rhs == .any) {
+                var result: Type = .any;
+                const operands = [_]struct { ty: Type, other: Type, expression: *const ast.Expr }{
+                    .{ .ty = lhs, .other = rhs, .expression = b.lhs },
+                    .{ .ty = rhs, .other = lhs, .expression = b.rhs },
+                };
+                for (operands) |operand| {
+                    if (operand.ty != .any) continue;
+                    const expression = unparen(operand.expression);
+                    const homogeneous = switch (operand.other) {
+                        .int, .uint => true,
+                        .float => b.op != .rem,
+                        .str => b.op == .add,
+                        else => false,
+                    };
+                    if (homogeneous) {
+                        result = operand.other;
+                        const shown = try self.typeName(result);
+                        const message = try self.diags.fmt("unchecked Any used as an arithmetic operand must be validated as {s}; validate with `.require({s})` or use a checked type pattern", .{ shown, shown });
+                        const context = returned orelse result_expected orelse .poison;
+                        const wanted = switch (view.desc(context)) {
+                            .result => |item| item,
+                            .typed_result => |typed| typed.item,
+                            else => context,
+                        };
+                        const spelling = if (operand.expression == b.rhs and wanted == result) "" else shown;
+                        try self.diags.add(.{
+                            .code = "check.dynamic-boundary", .message = message, .span = expression.span, .label = message,
+                            .help = try self.arithmeticValidationHelp(expression, shown, spelling),
+                        });
+                    } else {
+                        const message = "unchecked Any used as an arithmetic operand must be validated; validate with `.require(Type)` or use a checked type pattern";
+                        try self.err("check.dynamic-boundary", message, expression.span, message);
+                    }
+                }
+                return result;
+            }
+            if (lhs != .duration and rhs != .duration) {
+                if (try self.rejectArithmeticDomain(b.op, lhs, lhs_span)) return .poison;
+            }
+        }
         const fallback_payload = view.fallbackPayload(lhs);
         const typed_fallback = b.op == .fallback and (fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
         const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
@@ -17527,33 +17573,14 @@ const Checker = struct {
             try self.unsupported(e.span, "an operator on a typed error or Result");
             return .poison;
         }
-        if (b.op == .add and view.desc(lhs) == .map) {
-            const shown = try self.typeName(lhs);
-            try self.err("check.operator-type", try self.diags.fmt("`+` is not defined for {s}", .{shown}), b.lhs.span, try self.diags.fmt("this operand is {s}", .{shown}));
-            return .poison;
-        }
-        if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean() and !b.op.isMembership()) {
+        if (b.op.isOrdering()) {
             for ([_]struct { *const ast.Expr, Type }{ .{ b.lhs, lhs }, .{ b.rhs, rhs } }) |operand| {
                 if (!view.isOptional(operand[1]) and operand[1] != .null) continue;
-                if (b.op.isOrdering()) {
-                    const message = "comparison requires Int, Float, Str, or Duration";
-                    try self.err("check.operator-type", message, operand[0].span, message);
-                    return .poison;
-                }
-                const shown = try self.typeName(operand[1]);
-                try self.diags.add(.{
-                    .code = "check.operator-type",
-                    .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ b.op.text(), shown }),
-                    .span = operand[0].span,
-                    .label = try self.diags.fmt("this operand is {s}", .{shown}),
-                    .note = "handle `null` with `??` or a null test before using the value",
-                });
+                const message = "comparison requires Int, Float, Str, or Duration";
+                try self.err("check.operator-type", message, operand[0].span, message);
                 return .poison;
             }
         }
-        // XSH locates an operand's type error inside its parentheses.
-        const lhs_span = unparen(b.lhs).span;
-        const rhs_span = unparen(b.rhs).span;
         if ((lhs == .duration or rhs == .duration) and !b.op.isMembership()) {
             if (b.op.isEquality()) {
                 try self.mismatch(rhs_span, lhs, rhs);
@@ -17682,21 +17709,67 @@ const Checker = struct {
                     try self.mismatch(b.rhs.span, lhs, rhs);
                     return lhs;
                 }
-                if (lhs != .int and lhs != .uint and lhs != .float and lhs != .str and lhs != .poison) {
-                    try self.mismatch(b.lhs.span, .int, lhs);
-                    return .poison;
-                }
-                try self.mismatch(b.rhs.span, lhs, rhs);
-                return lhs;
+                const want: Type = if (lhs == .float or lhs == .str or lhs == .uint) lhs else .int;
+                try self.mismatch(lhs_span, want, lhs);
+                try self.mismatch(rhs_span, want, rhs);
+                return want;
             },
             .set_union, .set_intersect => unreachable,
             .sub, .mul, .div, .rem => {
                 const want: Type = if (b.op != .rem and lhs == .float) .float else if (lhs == .uint) .uint else .int;
                 try self.mismatch(b.lhs.span, want, lhs);
-                if (lhs == want or lhs == .poison or (b.op == .rem and lhs == .float)) try self.mismatch(b.rhs.span, want, rhs);
+                try self.mismatch(rhs_span, want, rhs);
                 return want;
             },
         }
+    }
+
+    fn isArithmeticOperator(op: ast.BinaryOp) bool {
+        return switch (op) {
+            .add, .sub, .mul, .div, .rem => true,
+            else => false,
+        };
+    }
+
+    fn arithmeticValidationHelp(self: *Checker, expression: *const ast.Expr, shown: []const u8, spelling: []const u8) error{OutOfMemory}!?[]const u8 {
+        if (expression.kind == .name and expression.span.end - expression.span.start != expression.kind.name.len) return null;
+        if (self.ctx.retry_attempt == null) {
+            if (self.ctx.func) |index| {
+                const info = self.facts.funcs[index];
+                const returns = self.facts.table.desc(self.ctx.ret);
+                if (returns == .typed_result and self.facts.table.desc(returns.typed_result.failure) != .failure) return null;
+                if (info.declared) |effects| {
+                    if (!allows(effects, .@"error")) return null;
+                } else if (!self.isResultType(self.ctx.ret) and !self.ctx.inferred_pure and !self.ctx.inferred_proc) return null;
+            }
+        }
+        const help = if (parensRequired(expression, .postfix))
+            try self.diags.fmt("validate the dynamic value as {s} -> (\nhelp: validate the dynamic value as {s} -> ).require({s})?", .{ shown, shown, spelling })
+        else
+            try self.diags.fmt("validate the dynamic value as {s} -> .require({s})?", .{ shown, spelling });
+        return help;
+    }
+
+    fn rejectArithmeticDomain(self: *Checker, op: ast.BinaryOp, left: Type, span: Span) error{OutOfMemory}!bool {
+        const desc = self.facts.table.desc(left);
+        const domain_note: ?[]const u8 = switch (desc) {
+            .result, .typed_result => "unwrap the Result with `?` or `??` before using its value",
+            .optional => "handle `null` with `??` or a null test before using the value",
+            else => if (left == .path or left == .rel_path) "operators never join paths; build the path with an `fp\"...\"` literal" else null,
+        };
+        const invalid = domain_note != null or left == .bool or left == .bytes or left == .process_status or left == .erased_record or
+            (left == .str and op != .add) or (self.isList(left) and op != .add) or
+            desc == .set or desc == .map or desc == .record;
+        if (!invalid) return false;
+        const shown = try self.typeName(left);
+        try self.diags.add(.{
+            .code = "check.operator-type",
+            .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ op.text(), shown }),
+            .span = span,
+            .label = try self.diags.fmt("this operand is {s}", .{shown}),
+            .note = domain_note,
+        });
+        return true;
     }
 
     fn refuseEarlyFixConflict(self: *Checker, span: Span) error{OutOfMemory}!void {
