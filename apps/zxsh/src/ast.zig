@@ -579,7 +579,7 @@ pub const While = struct {
     }
 };
 
-pub const ContextScope = enum { env, cwd };
+pub const ContextScope = enum { env, cwd, tempdir };
 
 pub const Stmt = struct {
     span: Span,
@@ -617,7 +617,7 @@ pub const Stmt = struct {
         @"while": While,
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: bool = false },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
-        env_scope: struct { overlay: *Expr, body: *Block, propagated: bool, kind: ContextScope = .env },
+        env_scope: struct { overlay: ?*Expr, body: *Block, propagated: bool, kind: ContextScope = .env, name: []const u8 = "" },
         @"return": ?*Expr,
         @"fail": *Expr,
         yield: struct { value: *Expr, splice: bool },

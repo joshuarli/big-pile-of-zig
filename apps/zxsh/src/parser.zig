@@ -345,6 +345,7 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
             if (std.mem.eql(u8, word, "env") and self.nextIsParen()) return self.parseEnvScope(.env);
             if (std.mem.eql(u8, word, "cd") and self.nextIsParen()) return self.parseEnvScope(.cwd);
+            if (std.mem.eql(u8, word, "tempdir") and self.startsTempdirScope()) return self.parseEnvScope(.tempdir);
             if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try") and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
@@ -496,6 +497,13 @@ const Parser = struct {
     fn nextIsIdent(self: *Parser) bool {
         var probe = self.lex;
         return probe.next().tag == .ident;
+    }
+
+    fn startsTempdirScope(self: *Parser) bool {
+        var probe = self.lex;
+        if (probe.next().tag != .ident) return false;
+        const head = probe.next();
+        return head.tag == .lbrace or (head.tag == .ident and std.mem.eql(u8, self.text(head.span), "at"));
     }
 
     fn nextIsFunctionHead(self: *Parser) bool {
@@ -2016,12 +2024,17 @@ const Parser = struct {
         const scope = try self.parseEnvScopeBody(kind);
         switch (self.tok.tag) {
             .newline, .semicolon, .rbrace, .eof => {},
-            else => return self.unsupported(self.tok.span, if (kind == .env) "an `env` scope used as a value" else "a `cd` scope used as a value"),
+            else => return self.unsupported(self.tok.span, switch (kind) {
+                .env => "an `env` scope used as a value",
+                .cwd => "a `cd` scope used as a value",
+                .tempdir => "a `tempdir` scope used as a value",
+            }),
         }
         return scope;
     }
 
     fn parseEnvScopeBody(self: *Parser, kind: ast.ContextScope) Error!*ast.Stmt {
+        if (kind == .tempdir) return self.parseTempdirScopeBody();
         const start = self.tok.span;
         self.advance();
         const overlay = try self.parseExpr();
@@ -2034,6 +2047,29 @@ const Parser = struct {
             self.advance();
         }
         return self.newStmt(start.join(end), .{ .env_scope = .{ .overlay = overlay, .body = body, .propagated = propagated, .kind = kind } });
+    }
+
+    fn parseTempdirScopeBody(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const name = self.text(self.tok.span);
+        self.advance();
+        const at: ?*ast.Expr = if (self.isIdent("at")) blk: {
+            self.advance();
+            const previous = self.field_before_block;
+            self.field_before_block = true;
+            defer self.field_before_block = previous;
+            break :blk try self.parseExpr();
+        } else null;
+        if (self.tok.tag != .lbrace) return self.unsupported(start, "this `tempdir` form");
+        const body = try self.parseBlock();
+        var end = body.span;
+        const propagated = self.tok.tag == .question;
+        if (propagated) {
+            end = self.tok.span;
+            self.advance();
+        }
+        return self.newStmt(start.join(end), .{ .env_scope = .{ .overlay = at, .body = body, .propagated = propagated, .kind = .tempdir, .name = name } });
     }
 
     fn parseWith(self: *Parser) Error!*ast.Stmt {
@@ -4329,6 +4365,10 @@ const Parser = struct {
                     const next = probe.next().tag;
                     if (next == .lparen and (std.mem.eql(u8, word, "env") or std.mem.eql(u8, word, "cd"))) {
                         const scope = try self.parseEnvScopeBody(if (word[0] == 'c') .cwd else .env);
+                        return self.newExpr(scope.span, .{ .scope = scope });
+                    }
+                    if (std.mem.eql(u8, word, "tempdir") and self.startsTempdirScope()) {
+                        const scope = try self.parseEnvScopeBody(.tempdir);
                         return self.newExpr(scope.span, .{ .scope = scope });
                     }
                     if (next == .lparen or next == .lbrace) {

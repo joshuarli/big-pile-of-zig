@@ -836,6 +836,11 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .ret, .a = slot, .span = completion_span });
                 break;
             }
+            if (last and self.facts.result_env_scopes.get(s) != null) {
+                const slot = try self.envScopeResult(s);
+                try self.emit(.{ .op = .ret, .a = try self.unitData(slot) });
+                break;
+            }
             if (last and self.current_return != .unit and self.facts.value_env_scopes.contains(s)) {
                 var slot = try self.envScopeValue(s);
                 if (return_item != null and !self.canReturnAs(slot, ret)) {
@@ -2749,7 +2754,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .scope_enter, .span = try self.span(s.span) });
                 self.cleanup_depth += 1;
                 defer self.cleanup_depth -= 1;
-                try self.enterEnvOverlay(overlay, if (scope.propagated) try self.spanPair(s.span, s.span) else try self.scopeStatementSpan(s.span));
+                try self.enterEnvOverlay(overlay, if (scope.propagated) try self.spanPair(s.span, s.span) else try self.scopeStatementSpan(s.span), null);
                 try self.block(scope.body);
                 if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
             },
@@ -5039,7 +5044,7 @@ const Lowerer = struct {
                 return rows;
             },
             .if_let_expr => |branch| return self.ifValue(branch),
-            .scope => |scope| return self.envScopeValue(scope),
+            .scope => |scope| return if (self.facts.result_env_scopes.get(scope) != null) self.envScopeResult(scope) else self.envScopeValue(scope),
             .map_collect => |rows| {
                 const values = try self.expr(rows);
                 const result = try self.temp(self.typeOf(e));
@@ -5493,12 +5498,21 @@ const Lowerer = struct {
         return self.blockValueWithLabel(b, ir.none);
     }
 
-    const EnvOverlay = struct { keys: []const u32, values: []const u32, cwd: u32 = ir.none };
+    const EnvOverlay = struct { keys: []const u32, values: []const u32, cwd: u32 = ir.none, tempdir: ?Tempdir = null };
+
+    const Tempdir = struct { at: u32, binding: check.Ref };
 
     fn envOverlay(self: *Lowerer, s: *const ast.Stmt) Error!EnvOverlay {
         const scope = s.kind.env_scope;
-        if (scope.kind == .cwd) return .{ .keys = &.{}, .values = &.{}, .cwd = try self.expr(scope.overlay) };
-        var record = scope.overlay;
+        switch (scope.kind) {
+            .cwd => return .{ .keys = &.{}, .values = &.{}, .cwd = try self.expr(scope.overlay.?) },
+            .tempdir => return .{ .keys = &.{}, .values = &.{}, .tempdir = .{
+                .at = if (scope.overlay) |at| try self.expr(at) else ir.none,
+                .binding = self.facts.bindings.get(s).?,
+            } },
+            .env => {},
+        }
+        var record = scope.overlay.?;
         while (record.kind == .paren) record = record.kind.paren;
         const entries = switch (record.kind) {
             .record => |fields| fields.len,
@@ -5538,11 +5552,61 @@ const Lowerer = struct {
         return .{ .keys = keys[0..count], .values = values[0..count] };
     }
 
-    fn enterEnvOverlay(self: *Lowerer, overlay: EnvOverlay, at: u32) Error!void {
-        if (overlay.cwd != ir.none) try self.emit(.{ .op = .cwd_enter, .a = overlay.cwd, .span = at });
-        for (overlay.keys, overlay.values) |key, value| {
-            try self.emit(.{ .op = .env_enter, .a = value, .b = key, .span = at });
+    const ScopeCapture = struct { result: u32, failed: *std.ArrayList(u32) };
+
+    fn enterEnvOverlay(self: *Lowerer, overlay: EnvOverlay, at: u32, capture: ?ScopeCapture) Error!void {
+        const captured: u32 = if (capture != null) 1 else ir.none;
+        if (overlay.cwd != ir.none) {
+            try self.emit(.{ .op = .cwd_enter, .a = overlay.cwd, .d = captured, .span = at });
+            try self.checkScopeEntry(capture);
         }
+        if (overlay.tempdir) |tempdir| {
+            const path = try self.temp(.path);
+            try self.emit(.{ .op = .tempdir_enter, .a = path, .b = tempdir.at, .d = captured, .span = at });
+            try self.checkScopeEntry(capture);
+            try self.write(tempdir.binding, path);
+        }
+        for (overlay.keys, overlay.values) |key, value| {
+            try self.emit(.{ .op = .env_enter, .a = value, .b = key, .d = captured, .span = at });
+            try self.checkScopeEntry(capture);
+        }
+    }
+
+    fn checkScopeEntry(self: *Lowerer, capture: ?ScopeCapture) Error!void {
+        const target = capture orelse return;
+        try self.emit(.{ .op = .scope_entered, .a = target.result });
+        const failed = try self.temp(.bool);
+        try self.emit(.{ .op = .is_result_fail, .a = failed, .b = target.result });
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = failed, .c = branch + 1 });
+        try target.failed.append(self.arena, branch);
+    }
+
+    fn envScopeResult(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
+        const scope = s.kind.env_scope;
+        const result = try self.temp(self.facts.result_env_scopes.get(s).?);
+        const overlay = try self.envOverlay(s);
+        try self.emit(.{ .op = .scope_enter, .span = try self.span(s.span) });
+        var failed: std.ArrayList(u32) = .empty;
+        {
+            self.cleanup_depth += 1;
+            defer self.cleanup_depth -= 1;
+            try self.enterEnvOverlay(overlay, try self.spanPair(s.span, s.span), .{ .result = result, .failed = &failed });
+            if (check.endsInValue(scope.body)) {
+                const value = try self.blockValue(scope.body);
+                try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+            } else {
+                try self.block(scope.body);
+                if (!blockReturns(scope.body)) try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
+            }
+            if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+        }
+        const done = self.here();
+        try self.emit(.{ .op = .jump });
+        for (failed.items) |at| self.body.items[at].b = self.here();
+        try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+        self.patchTarget(done, self.here());
+        return result;
     }
 
     /// A statement scope's failure location runs through its terminator.
@@ -5561,7 +5625,7 @@ const Lowerer = struct {
         try self.emit(.{ .op = .scope_enter, .span = try self.span(s.span) });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
-        try self.enterEnvOverlay(overlay, try self.spanPair(s.span, s.span));
+        try self.enterEnvOverlay(overlay, try self.spanPair(s.span, s.span), null);
         const value = try self.blockValue(scope.body);
         try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
         return value;

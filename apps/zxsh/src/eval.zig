@@ -393,6 +393,9 @@ const ResultFailureKind = enum {
     env_name,
     cwd,
     cwd_not_directory,
+    fs_temp_dir,
+    fs_remove,
+    fs_mkdir,
     assertion_failed,
     parse_int,
     parse_uint,
@@ -416,6 +419,9 @@ const ResultFailureKind = enum {
             .env_name => "env-name",
             .cwd => "cwd",
             .cwd_not_directory => "cwd-not-directory",
+            .fs_temp_dir => "fs-temp-dir",
+            .fs_remove => "fs-remove",
+            .fs_mkdir => "fs-mkdir",
             .missing_field => "missing-field",
             .validation => "validation",
             .module_load => "module-load",
@@ -1004,6 +1010,10 @@ const SavedEnvironment = struct { previous: ?std.process.Environ.Map };
 
 const SavedCwd = struct { previous: []const u8 };
 
+const ScopedTempdir = struct { path: []u8, span: u32 };
+
+const ScopeFailure = struct { kind: ResultFailureKind, message: []const u8 };
+
 const HostPath = struct {
     bytes: []const u8,
     owned: ?[]u8 = null,
@@ -1018,6 +1028,7 @@ const Cleanup = union(enum) {
     resource,
     environment: *SavedEnvironment,
     cwd: *SavedCwd,
+    tempdir: *ScopedTempdir,
     action: u32,
     error_action: u32,
     stream: *StreamCursor,
@@ -1538,6 +1549,7 @@ const ParallelWorker = struct {
 const Machine = struct {
     cwd: []const u8 = ".",
     process_cwd: []const u8 = ".",
+    scope_failure: ?ScopeFailure = null,
     arena: std.mem.Allocator,
     heap: std.mem.Allocator,
     host: Host,
@@ -1631,6 +1643,7 @@ const Machine = struct {
             .stream => |stream| self.release(.{ .stream = stream }),
             .environment => |saved| self.restoreEnvironment(saved),
             .cwd => |saved| self.restoreCwd(saved),
+            .tempdir => |scoped| self.removeTempdir(scoped),
             .action, .error_action, .resource => {},
         }
     }
@@ -4688,6 +4701,89 @@ const Machine = struct {
         self.cleanups.appendAssumeCapacity(.{ .cwd = saved });
     }
 
+    fn enterTempdir(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "a `tempdir` scope in a parallel worker is not supported by zxsh yet", .span = inst.span } });
+        try self.cleanups.ensureUnusedCapacity(self.heap, 1);
+        const io = self.host.io;
+        const named: []const u8, const host: []u8 = if (inst.b == ir.none) fresh: {
+            const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+            var suffix: [6]u8 = undefined;
+            io.random(&suffix);
+            for (&suffix) |*byte| byte.* = alphabet[byte.* % alphabet.len];
+            const parent = self.host.env.get("TMPDIR") orelse "/tmp";
+            const name = try std.fmt.allocPrint(self.arena, ".tmp{s}", .{&suffix});
+            const path = try joinCwd(self.heap, parent, name);
+            errdefer self.heap.free(path);
+            std.Io.Dir.cwd().createDir(io, path, .fromMode(0o700)) catch |err| {
+                if (err == error.Canceled) return error.Canceled;
+                const detail = try fileErrorDetail(self.arena, err);
+                return self.propagateOrdinary(.fs_temp_dir, try std.fmt.allocPrint(self.arena, "{s} at path \"{s}\"", .{ detail.message, path }), inst.span);
+            };
+            break :fresh .{ path, path };
+        } else at: {
+            const path = switch (s[inst.b]) {
+                .str, .path => |value| value.bytes,
+                else => unreachable,
+            };
+            const resolved = try self.hostPath(path);
+            const host = if (resolved.owned) |owned| owned else try self.heap.dupe(u8, resolved.bytes);
+            errdefer self.heap.free(host);
+            const existing = std.Io.Dir.cwd().statFile(io, host, .{ .follow_symlinks = false }) catch |err| switch (err) {
+                error.FileNotFound => null,
+                else => return self.tempdirPathFailure(.fs_remove, err, path, inst.span),
+            };
+            if (existing) |stat| {
+                const removed = if (stat.kind == .directory) std.Io.Dir.cwd().deleteTree(io, host) else std.Io.Dir.cwd().deleteFile(io, host);
+                removed catch |err| return self.tempdirPathFailure(.fs_remove, err, path, inst.span);
+            }
+            std.Io.Dir.cwd().createDirPath(io, host) catch |err| return self.tempdirPathFailure(.fs_mkdir, err, path, inst.span);
+            break :at .{ path, host };
+        };
+        const scoped = try self.heap.create(ScopedTempdir);
+        scoped.* = .{ .path = host, .span = inst.span };
+        self.cleanups.appendAssumeCapacity(.{ .tempdir = scoped });
+        self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, named)));
+    }
+
+    fn captureScopeFailure(self: *Machine, err: (Error || error{Failed}), inst: ir.Inst) (Error || error{Failed})!void {
+        if (err != error.Failed or inst.d != 1) return err;
+        const failure = self.failure.?;
+        if (failure != .propagated or failure.propagated.kind != .ordinary) return err;
+        self.scope_failure = .{ .kind = failure.propagated.kind.ordinary, .message = failure.propagated.message };
+        self.failure = null;
+    }
+
+    fn scopeFailureValue(self: *Machine, entry: ScopeFailure) Error!Slot {
+        const message = try self.ownStr(try self.heap.dupe(u8, entry.message));
+        errdefer self.release(message);
+        const failure = try self.heap.create(ResultFailure);
+        failure.* = .{ .detail = .{ .text = message.str }, .kind_label = entry.kind.name(), .refs = 1 };
+        return .{ .result_fail = failure };
+    }
+
+    fn tempdirPathFailure(self: *Machine, kind: ResultFailureKind, err: anyerror, path: []const u8, span: u32) (Error || error{Failed}) {
+        if (err == error.Canceled) return error.Canceled;
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
+        const detail = try fileErrorDetail(self.arena, err);
+        return self.propagateOrdinary(kind, try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ shown, detail.message }), span);
+    }
+
+    fn removeTempdir(self: *Machine, scoped: *ScopedTempdir) void {
+        defer {
+            self.heap.free(scoped.path);
+            self.heap.destroy(scoped);
+        }
+        std.Io.Dir.cwd().deleteTree(self.host.io, scoped.path) catch |err| self.reportTempdirRemoval(scoped, err);
+    }
+
+    fn reportTempdirRemoval(self: *Machine, scoped: *const ScopedTempdir, err: anyerror) void {
+        const detail = fileErrorDetail(self.arena, err) catch return;
+        const message = std.fmt.allocPrint(self.arena, "{s}: {s}", .{ scoped.path, detail.message }) catch return;
+        const line = self.cleanupDiagnostic(null, "fs-remove", message, scoped.span) catch return;
+        self.host.err.writeAll(line) catch return;
+    }
+
     fn restoreCwd(self: *Machine, saved: *SavedCwd) void {
         self.heap.free(self.cwd);
         self.cwd = saved.previous;
@@ -4920,6 +5016,7 @@ const Machine = struct {
                         .resource => self.closeResource(),
                         .environment => |saved| self.restoreEnvironment(saved),
                         .cwd => |saved| self.restoreCwd(saved),
+                        .tempdir => |scoped| self.removeTempdir(scoped),
                         .scope => {
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
@@ -6175,8 +6272,14 @@ const Machine = struct {
                 .scope_leave => return .{ .scope = inst.span },
                 .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = inst.a } else .{ .action = inst.a }),
                 .defer_end => return .{ .action_end = inst.span },
-                .env_enter => try self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span),
-                .cwd_enter => try self.enterCwd(s[inst.a], inst.span),
+                .env_enter => self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
+                .cwd_enter => self.enterCwd(s[inst.a], inst.span) catch |err| try self.captureScopeFailure(err, inst),
+                .tempdir_enter => self.enterTempdir(s, inst) catch |err| try self.captureScopeFailure(err, inst),
+                .scope_entered => {
+                    const failure = self.scope_failure;
+                    self.scope_failure = null;
+                    self.store(&s[inst.a], if (failure) |entry| try self.scopeFailureValue(entry) else .{ .result_ok = null });
+                },
                 .resource_enter => {
                     const db = s[inst.a].database;
                     try self.resources.append(self.heap, db);

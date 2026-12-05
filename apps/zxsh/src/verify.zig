@@ -169,7 +169,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .run, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .retry_sleep, .main_arity,
-            .table_print, .par_map, .pure_call, .closed_call, .path_resolve => return false,
+            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .tempdir_enter, .scope_entered => return false,
             else => {},
         };
     }
@@ -336,7 +336,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
         const inst = code[at];
         var depth = depths[at].?;
         if (inst.op == .scope_enter) depth += 1;
-        if ((inst.op == .stream_open or inst.op == .stream_own or inst.op == .path_lines_open or inst.op == .env_enter or inst.op == .cwd_enter) and depth == 0) return at;
+        if ((inst.op == .stream_open or inst.op == .stream_own or inst.op == .path_lines_open or inst.op == .env_enter or inst.op == .cwd_enter or inst.op == .tempdir_enter) and depth == 0) return at;
         if (inst.op == .scope_leave) {
             if (depth == 0) return at;
             depth -= 1;
@@ -659,7 +659,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         };
     }
     if (f.kind == .stream) switch (inst.op) {
-        .resource_enter, .resource_leave, .env_enter, .cwd_enter => return "unsupported stream control flow",
+        .resource_enter, .resource_leave, .env_enter, .cwd_enter, .tempdir_enter => return "unsupported stream control flow",
         else => {},
     };
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
@@ -695,15 +695,27 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",
         .env_enter => {
             const value = s.typeOf(inst.a) orelse return "bad environment scope";
-            if (!s.is(inst.b, .str)) return "bad environment scope";
+            if (!s.is(inst.b, .str) or (inst.d != ir.none and inst.d != 1)) return "bad environment scope";
             const listed = s.list(inst.a) and (s.item(inst.a) == .path or s.item(inst.a) == .rel_path);
             if (pure or (!listed and value != .str and value != .path and value != .rel_path)) return "bad environment scope";
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad environment scope span";
         },
         .cwd_enter => {
             const target = s.typeOf(inst.a) orelse return "bad directory scope";
-            if (pure or (target != .str and target != .path and target != .rel_path)) return "bad directory scope";
+            if (pure or (target != .str and target != .path and target != .rel_path) or (inst.d != ir.none and inst.d != 1)) return "bad directory scope";
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad directory scope span";
+        },
+        .tempdir_enter => {
+            if (pure or !s.is(inst.a, .path) or (inst.d != ir.none and inst.d != 1)) return "bad temporary directory scope";
+            if (inst.b != ir.none) {
+                const target = s.typeOf(inst.b) orelse return "bad temporary directory scope";
+                if (target != .str and target != .path and target != .rel_path) return "bad temporary directory scope";
+            }
+            if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad temporary directory scope span";
+        },
+        .scope_entered => {
+            const t = s.typeOf(inst.a) orelse return "bad scope entry result";
+            if (pure or s.table().desc(t) != .result) return "bad scope entry result";
         },
         .resource_leave => if (pure or inst.span == ir.none or inst.span >= p.spans.len) return "bad resource exit",
         .random_bytes => {
@@ -2031,6 +2043,12 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
+        .tempdir_enter => blk: {
+            if (inst.b == ir.none) break :blk &.{};
+            buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
+        .scope_entered => &.{},
         .sqlite_open => blk: {
             if (inst.b == ir.none) break :blk &.{};
             buffer[0] = inst.b;
@@ -2275,7 +2293,7 @@ fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .path_mkdir, .path_write, .path_write_atomic => inst.a,
         .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
-        .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset => inst.a,
+        .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
         .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_strip_prefix, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant => inst.a,

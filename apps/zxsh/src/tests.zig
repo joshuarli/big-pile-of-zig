@@ -1230,10 +1230,15 @@ test "an invalid env PATH value fails before the scope body" {
     }) |source| try expectFirstCode(state.allocator(), source, "check.env-value");
     try expectFirstCode(state.allocator(), "proc f() [error] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.effect-violation");
     try expectFirstCode(state.allocator(), "pure f() -> Result[Unit] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.pure-effect");
-    for ([_][]const u8{
-        "let r: Result[Unit] = env ({PATH: \"/a\"}) {\n}\n",
-        "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n",
-    }) |source| try expectRefusedSource(state.allocator(), source);
+    try expectRefusedSource(state.allocator(), "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n");
+    const captured = try runCounted(state.allocator(),
+        \\let r: Result[Unit] = env ({PATH: [p"/b:c"]}) {
+        \\}
+        \\match r { Ok(_) => print "ok"; Err(error) => print $error.message }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), captured.status);
+    try testing.expectEqualStrings("environment path list entry 0 contains the separator `:`\n", captured.stdout);
 }
 
 test "a child process sees the scoped PATH" {
