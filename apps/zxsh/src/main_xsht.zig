@@ -114,6 +114,11 @@ pub fn main(init: std.process.Init) !u8 {
 
     const argv = try init.minimal.args.toSlice(arena);
     if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) return check(arena, io, init.environ_map, &err.interface, argv[2..]);
+    if (argv.len == 2 and std.mem.eql(u8, argv[1], "check")) {
+        notePreparationRefusal(io, init.environ_map);
+        try err.interface.writeAll("err[zxsh.unsupported]: project discovery by `xsht check` is not supported by zxsh yet\n");
+        return 2;
+    }
     if (argv.len >= 2 and unsupportedCommand(argv[1])) {
         notePreparationRefusal(io, init.environ_map);
         try err.interface.print("err[zxsh.unsupported]: `xsht {s}` is not supported by zxsh yet\n", .{argv[1]});
@@ -241,21 +246,25 @@ pub fn main(init: std.process.Init) !u8 {
 /// check, 2 otherwise.
 fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const [:0]const u8) !u8 {
     var status: u8 = 0;
+    var only_unsupported = true;
     for (paths) |path| {
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |e| {
             try err.print("zxsht: cannot read {s}: {s}\n", .{ path, @errorName(e) });
             status = 2;
+            only_unsupported = false;
             continue;
         };
         if (!std.unicode.utf8ValidateSlice(text)) {
             try err.print("zxsht: {s} is not valid UTF-8\n", .{path});
             status = 2;
+            only_unsupported = false;
             continue;
         }
         switch (zxsh.prepareScript(arena, io, env, path, text, .run) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
+                only_unsupported = false;
                 continue;
             },
             else => |other| return other,
@@ -263,10 +272,18 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             .rejected => |r| {
                 try zxsh.diag.renderAll(err, r.source, r.diagnostics);
                 status = 2;
+                if (r.diagnostics.len == 0) only_unsupported = false;
+                for (r.diagnostics) |diagnostic| {
+                    if (!std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) {
+                        only_unsupported = false;
+                        break;
+                    }
+                }
             },
             .program => {},
         }
     }
+    if (status == 2 and only_unsupported) notePreparationRefusal(io, env);
     return status;
 }
 

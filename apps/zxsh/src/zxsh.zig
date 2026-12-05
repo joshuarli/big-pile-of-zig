@@ -170,6 +170,11 @@ fn testTopLevelAllowed(stmt: *const ast.Stmt) bool {
 
 pub fn runScript(options: Options) !u8 {
     defer if (options.preparation_observation) |file| file.close(options.io);
+    if (options.preparation_observation) |file| {
+        if (std.c.fcntl(file.handle, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0) {
+            return error.PreparationObservationDescriptor;
+        }
+    }
     const w = options.err;
     const text = std.Io.Dir.cwd().readFileAlloc(options.io, options.path, options.arena, .limited(max_source_bytes)) catch |err| {
         try w.print("err: cannot read script {s}: {s}\n", .{ options.path, @errorName(err) });
