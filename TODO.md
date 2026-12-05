@@ -138,15 +138,6 @@ Next: 168
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-125 · P2 · Z2 stream composition, laziness and cleanup
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/{check,lower,eval,verify}.zig; XSH docs/SPEC.md streams; tests/xsh/yield-delegation.xsh
-- **Problem:** Implemented: lazy named producers, delegation with child-first cleanup, collection, inferred positional producer arguments, and early close for supported aggregate and pipeline consumers. Remaining: rest and default producer arguments, streams in callable signatures, general cursor bindings, and additional pipeline compositions in the closing set.
-- **Recommendation:** Acceptance: no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with authored paired cases for definition, yield, delegation and early exit matching through the paired runner.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-135 · P2 · Z2: parameter inference increments after BPOZ-132
 
 - **Area:** XSH campaign Z2
