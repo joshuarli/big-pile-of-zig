@@ -455,6 +455,7 @@ pub const Function = struct {
     /// The first `params` slots hold the arguments.
     params: u32,
     ret: Type,
+    explicit_plain_return: bool = false,
     slots: Range,
     code: Range,
     /// Into `Program.captures`: the globals the function may access, each

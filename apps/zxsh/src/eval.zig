@@ -771,6 +771,7 @@ const ResultFailure = struct {
     kind_label: ?[]const u8 = null,
     errno: ?i64 = null,
     origin: ?u32 = null,
+    payload_span: ?u32 = null,
     calls: []const ResultCall = &.{},
     traced_completion: bool = false,
     typed: ?*TypedError = null,
@@ -1099,6 +1100,7 @@ const Propagation = struct {
     kind: union(enum) { ordinary: ResultFailureKind, runtime: []const u8 },
     message: []const u8,
     span: u32,
+    result_call_span: ?u32 = null,
 
     fn kindName(self: Propagation) []const u8 {
         return switch (self.kind) {
@@ -1267,6 +1269,7 @@ const RecoverableError = struct {
     kind: ResultFailureKind = .validation,
     label: ?[]const u8 = null,
     origin: ?u32 = null,
+    payload_span: ?u32 = null,
     cleanup_rendered: ?[]const u8 = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
 };
@@ -1925,12 +1928,12 @@ const Machine = struct {
         return .{ .result_fail = failure };
     }
 
-    fn failureValue(self: *Machine, message: []const u8, kind: ?[]const u8, span: u32) Error!Slot {
+    fn failureValue(self: *Machine, message: []const u8, kind: ?[]const u8, payload_span: ?u32) Error!Slot {
         const owned_message = try self.ownStr(try self.heap.dupe(u8, message));
         errdefer self.release(owned_message);
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
-        failure.* = .{ .detail = .{ .text = owned_message.str }, .kind_label = kind, .origin = span + 1, .refs = 1 };
+        failure.* = .{ .detail = .{ .text = owned_message.str }, .kind_label = kind, .payload_span = payload_span, .refs = 1 };
         return .{ .result_fail = failure };
     }
 
@@ -1984,7 +1987,7 @@ const Machine = struct {
         if (annotations) |value| value.refs += 1;
         const path = if (prior.owned_module_path) |value| share(.{ .str = value }).str else null;
         const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
-        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .traced_completion = prior.traced_completion, .refs = 1 };
+        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .refs = 1 };
         return failure;
     }
 
@@ -2471,9 +2474,7 @@ const Machine = struct {
     fn jsonEncodeFailure(self: *Machine, message: []const u8, kind: ResultFailureKind, span: u32) Error!Slot {
         const value = try self.failureValue(message, null, span);
         value.result_fail.kind = kind;
-        // Encoding returns an error value. Rust locates the error at the
-        // expression that propagates it, not at the encoder call.
-        value.result_fail.origin = null;
+        value.result_fail.payload_span = null;
         return value;
     }
 
@@ -2533,7 +2534,7 @@ const Machine = struct {
 
     fn jsonDecodeFailure(self: *Machine, message: []const u8, kind: json_codec.Kind, span: u32) Error!Slot {
         const failure = try self.failureValue(message, jsonFailureKind(kind), span);
-        failure.result_fail.origin = null;
+        failure.result_fail.payload_span = null;
         return failure;
     }
 
@@ -4145,9 +4146,8 @@ const Machine = struct {
             error.OutOfMemory, error.WriteFailed, error.Canceled => |other| return other,
             error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "{s} is not supported by zxsh yet", .{reader.problem.message}), .span = inst.span } }),
             error.Rejected => {
-                const failure = try self.failureValue(reader.problem.message, reader.problem.kind.label(), inst.span);
+                const failure = try self.failureValue(reader.problem.message, reader.problem.kind.label(), null);
                 failure.result_fail.cli_stop = if (reader.problem.kind == .help) .help else if (reader.problem.usage) .usage else null;
-                failure.result_fail.origin = null;
                 self.store(&slots[inst.a], failure);
                 return;
             },
@@ -4984,17 +4984,22 @@ const Machine = struct {
     }
 
     fn crossedFailureCall(self: *const Machine) bool {
-        return self.crossedCallSpan() != null;
-    }
-
-    fn crossedCallSpan(self: *const Machine) ?u32 {
-        var span: ?u32 = null;
         const view: ir.types.View = .{ .descs = self.p.types };
         for (self.frames.items[@min(1, self.frames.items.len)..]) |frame| {
             const f = self.p.functions[frame.func];
-            if (frame.ret_slot != ir.none and !view.observesFailure(f.ret)) span = frame.call_span;
+            if (frame.ret_slot != ir.none and !view.observesFailure(f.ret)) return true;
         }
-        return span;
+        return false;
+    }
+
+    fn resultFailureCallSpan(self: *const Machine) ?u32 {
+        var frames = std.mem.reverseIterator(self.frames.items[@min(1, self.frames.items.len)..]);
+        while (frames.next()) |frame| {
+            if (frame.call_span == ir.none) continue;
+            const f = self.p.functions[frame.func];
+            if (f.kind == .proc and !self.returnsResult(frame) and (f.ret != .unit or f.explicit_plain_return)) return frame.call_span;
+        }
+        return null;
     }
 
     fn captureWorkerFault(self: *Machine, worker: *const ParallelWorker, primary: Failure, identity: []const u8) error{OutOfMemory}!Failure {
@@ -5061,6 +5066,7 @@ const Machine = struct {
                 .kind = failure.kind,
                 .label = failure.kind_label,
                 .origin = if (failure.typed != null) null else failure.origin,
+                .payload_span = failure.payload_span,
                 .cleanup_rendered = failure.cleanup_rendered,
             },
             else => null,
@@ -5150,6 +5156,7 @@ const Machine = struct {
             .kind = captured.kind,
             .kind_label = captured.label,
             .origin = captured.origin,
+            .payload_span = captured.payload_span,
             .cleanup_rendered = captured.cleanup_rendered,
             .refs = 1,
         };
@@ -5162,7 +5169,7 @@ const Machine = struct {
             null,
             result.kindName(),
             message,
-            if (call_span != ir.none) call_span else result.origin orelse 0,
+            if (call_span != ir.none) call_span else result.origin orelse result.payload_span orelse 0,
         );
         const identity = try std.fmt.allocPrint(self.arena, "{s}:{s}", .{ result.kindName(), message });
         if (self.parallel_worker) |worker| {
@@ -6092,8 +6099,7 @@ const Machine = struct {
                         for (bytes[start..][0..count]) |byte| number = (number << 8) | byte;
                         break :unpack try self.successValue(.{ .int = @bitCast(number) });
                     };
-                    // XSH locates an unpack failure at the `?` that propagates it.
-                    if (value == .result_fail) value.result_fail.origin = null;
+                    if (value == .result_fail) value.result_fail.payload_span = null;
                     self.store(&s[inst.a], value);
                 },
                 .bytes_utf8 => {
@@ -6236,7 +6242,7 @@ const Machine = struct {
                     const args = self.operands(inst.c);
                     const precision: i64 = if (args[1] == ir.none) 6 else s[args[1]].int;
                     const value = try self.formatNumber(s[inst.b].float, textBytes(s[args[0]]), precision, inst.span);
-                    if (value == .result_fail) value.result_fail.origin = null;
+                    if (value == .result_fail) value.result_fail.payload_span = null;
                     self.store(&s[inst.a], value);
                 },
                 .str_transform => {
@@ -6538,8 +6544,7 @@ const Machine = struct {
                         "remainder climbs above the prefix"
                     else
                         "path does not start with prefix";
-                    const failure = try self.failureValue(message, "path-prefix", inst.span);
-                    failure.result_fail.origin = null;
+                    const failure = try self.failureValue(message, "path-prefix", null);
                     self.store(&s[inst.a], failure);
                 },
                 .path_parent => {
@@ -6614,9 +6619,7 @@ const Machine = struct {
                         var scratch = std.heap.ArenaAllocator.init(self.heap);
                         defer scratch.deinit();
                         const detail = try fileErrorDetail(scratch.allocator(), err);
-                        const failure = try self.failureValue(detail.message, "path-resolve", inst.span);
-                        // An observed Result has no failure site until propagated.
-                        failure.result_fail.origin = null;
+                        const failure = try self.failureValue(detail.message, "path-resolve", null);
                         failure.result_fail.errno = detail.errno;
                         self.store(&s[inst.a], failure);
                         continue;
@@ -6845,8 +6848,7 @@ const Machine = struct {
                     const value = if (self.host.script_path) |path|
                         try self.successValue(.{ .path = .{ .bytes = path, .obj = null } })
                     else
-                        try self.failureValue("this process was not started from a script", "script-path", inst.span);
-                    if (value == .result_fail) value.result_fail.origin = null;
+                        try self.failureValue("this process was not started from a script", "script-path", null);
                     self.store(&s[inst.a], value);
                 },
                 .env_path_value => self.store(&s[inst.a], try self.envPathSnapshot()),
@@ -6855,15 +6857,14 @@ const Machine = struct {
                     const name = s[inst.b].str.bytes;
                     const fallback: ?[]const u8 = if (inst.c == ir.none) null else s[inst.c].str.bytes;
                     const result = if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
-                        try self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", inst.span)
+                        try self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", null)
                     else if (self.activeEnv().get(name)) |value| blk: {
-                        if (!std.unicode.utf8ValidateSlice(value)) break :blk try self.failureValue("environment value is not valid UTF-8", "invalid-utf8", inst.span);
+                        if (!std.unicode.utf8ValidateSlice(value)) break :blk try self.failureValue("environment value is not valid UTF-8", "invalid-utf8", null);
                         break :blk try self.successValue(try self.ownStr(try self.heap.dupe(u8, value)));
                     } else if (fallback) |value|
                         try self.successValue(try self.ownStr(try self.heap.dupe(u8, value)))
                     else
-                        try self.failureValue("environment value is unset", "env-missing", inst.span);
-                    if (result == .result_fail) result.result_fail.origin = null;
+                        try self.failureValue("environment value is unset", "env-missing", null);
                     self.store(&s[inst.a], result);
                 },
                 .fs_cwd => self.store(&s[inst.a], try self.successValue(.{ .path = .{ .bytes = self.cwd, .obj = null } })),
@@ -7142,8 +7143,7 @@ const Machine = struct {
                     } else {
                         const custom = if (inst.d == ir.none) "" else s[inst.d].str.bytes;
                         const message = if (custom.len != 0) custom else try std.fmt.allocPrint(self.arena, "expected error kind `{s}`, found `{s}`", .{ expected, actual orelse "none" });
-                        const failure = try self.failureValue(message, "AssertionError.Failed", inst.span);
-                        failure.result_fail.origin = null;
+                        const failure = try self.failureValue(message, "AssertionError.Failed", null);
                         self.store(&s[inst.a], failure);
                     }
                 },
@@ -7588,7 +7588,12 @@ const Machine = struct {
                     if (index < 0 or index >= items.len) {
                         if (inst.op == .list_get) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
                         const message = try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{index});
-                        return self.propagate("index-out-of-bounds", message, inst.span);
+                        return self.fail(.{ .propagated = .{
+                            .kind = .{ .runtime = "index-out-of-bounds" },
+                            .message = message,
+                            .span = inst.span,
+                            .result_call_span = self.resultFailureCallSpan(),
+                        } });
                     }
                     self.store(&s[inst.a], share(items[@intCast(index)]));
                 },
@@ -7599,7 +7604,7 @@ const Machine = struct {
                         const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "list index {d} is out of bounds", .{index}));
                         errdefer self.release(message);
                         const failure = try self.heap.create(ResultFailure);
-                        failure.* = .{ .detail = .{ .text = message.str }, .kind = .index_out_of_bounds, .origin = inst.span + 1, .refs = 1 };
+                        failure.* = .{ .detail = .{ .text = message.str }, .kind = .index_out_of_bounds, .refs = 1 };
                         self.store(&s[inst.a], .{ .result_fail = failure });
                     } else self.store(&s[inst.a], try self.successValue(share(items[@intCast(index)])));
                 },
@@ -9516,9 +9521,11 @@ const Machine = struct {
                 }
                 const message = try self.contextMessage(detail, 0);
                 const last_frame = self.frames.items.len - 1;
-                if (crossed) {
+                const call_site = self.resultFailureCallSpan();
+                if (call_site != null or crossed) {
+                    const header_span = e.payload_span orelse call_site orelse e.origin.?;
                     try w.print("err[runtime.error]: {s}\n", .{message});
-                    try diag.excerpt(w, source, self.p.spans[if (e.typed != null) self.crossedCallSpan().? else e.origin.?], "");
+                    try diag.excerpt(w, source, self.p.spans[header_span], "");
                 }
                 if (e.annotations) |annotations| {
                     try w.writeAll("err: ");
@@ -9567,9 +9574,9 @@ const Machine = struct {
                     try self.reportRuntimeError(w, worker, e.kindName(), e.message, span);
                 } else {
                     const message = try self.contextMessage(e.message, 0);
-                    if (crossed) {
+                    if (e.result_call_span orelse (if (crossed) e.span else null)) |header_span| {
                         try w.print("err[runtime.error]: {s}\n", .{message});
-                        try diag.excerpt(w, source, self.p.spans[e.span], "");
+                        try diag.excerpt(w, source, self.p.spans[header_span], "");
                     }
                     try w.print("err: {s}: {s}\n", .{ e.kindName(), message });
                     span = e.span + 1;

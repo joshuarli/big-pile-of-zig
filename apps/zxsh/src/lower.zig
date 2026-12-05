@@ -888,6 +888,8 @@ const Lowerer = struct {
         };
         try self.finish(info.name, kind, @intCast(instance.params.len), ret);
         const function = &self.functions.items[self.functions.items.len - 1];
+        const return_type = self.facts.table.desc(ret);
+        function.explicit_plain_return = kind == .proc and info.decl.ret != null and return_type != .result and return_type != .typed_result;
         function.stream_defaults = stream_defaults;
         const names = try self.arena.alloc([]const u8, info.decl.params.len);
         for (info.decl.params, names) |param, *name| name.* = param.name;
