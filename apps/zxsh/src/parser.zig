@@ -467,7 +467,7 @@ const Parser = struct {
                 const value = try self.parseExpr();
                 return self.parseStatementModifier(try self.newStmt(start.join(value.span), .{ .exit = value }));
             }
-            if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
+            if (std.mem.eql(u8, word, "repeat") and self.startsRepeatStatement()) return self.parseRepeat();
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
             if (std.mem.eql(u8, word, "env") and !self.nextIsDot()) {
                 if (self.nextIsParen()) return self.parseEnvScope(.env);
@@ -2893,6 +2893,33 @@ const Parser = struct {
         return self.newStmt(start.join(otherwise.span), .{ .guard = .{ .cond = cond, .otherwise = otherwise } });
     }
 
+    fn startsRepeatStatement(self: *Parser) bool {
+        var probe = self.lex;
+        var token = probe.next();
+        if (token.span.start == self.tok.span.end) return false;
+        var depth: usize = 0;
+        var previous: ?Tag = null;
+        while (true) {
+            switch (token.tag) {
+                .newline, .eof => return false,
+                .semicolon => if (depth == 0) return false,
+                .lparen, .lbracket, .lbrace => depth += 1,
+                .rparen, .rbracket, .rbrace => if (depth == 0) return false else {
+                    depth -= 1;
+                },
+                .ident => if (depth == 0 and previous != null and previous != .dot and
+                    std.mem.eql(u8, self.text(token.span), "times"))
+                {
+                    var after = probe;
+                    if (after.next().tag == .lbrace) return true;
+                },
+                else => {},
+            }
+            previous = token.tag;
+            token = probe.next();
+        }
+    }
+
     fn parseRepeat(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         var probe = self.lex;
@@ -4457,7 +4484,7 @@ const Parser = struct {
             if (self.isIdent("as") and min_level <= ast.BinaryOp.mul.level() + 1) {
                 const operator = self.tok.span;
                 self.advance();
-                const parse_method: ?[]const u8 = if (self.isIdent("Int")) "parse_int" else if (self.isIdent("UInt")) "parse_uint" else null;
+                const parse_method: ?[]const u8 = if (self.isIdent("Int")) "parse_int" else if (self.isIdent("UInt")) "parse_uint" else if (self.isIdent("Float")) "parse_float" else null;
                 if (parse_method) |name| {
                     const end = self.tok.span;
                     self.advance();
