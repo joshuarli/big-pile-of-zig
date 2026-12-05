@@ -7481,7 +7481,7 @@ test "native test deadline kills and reaps a command process group" {
     const source = try std.fmt.allocPrint(arena,
         \\test child {{ |ctx|
         \\  test.timeout(ctx, 500ms)
-        \\  run sh -c "sleep 30 & echo $! > '{s}'; wait"
+        \\  run PATH=/bin:/usr/bin:/usr/sbin:/sbin sh -c "sleep 30 & echo $! > '{s}'; wait"
         \\}}
         \\
     , .{pid_path});
@@ -7762,7 +7762,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\}
         \\test redirection_failure { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let plan = process.command_argv(p"/bin/true", ["x"], dir, {}, b"", p"/does-not-exist/out", fp"{dir}/err")
+        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "exit 0"], dir, {}, b"", p"/does-not-exist/out", fp"{dir}/err")
         \\  if let Err(failure) = process.run(plan) { assert failure.message == "No such file or directory (os error 2)" } else { assert false }
         \\}
         \\test shared_output { |ctx|
@@ -7783,7 +7783,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\}
         \\test missing_cwd { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let plan = process.command_argv(p"/bin/true", ["x"], p"/does-not-exist", {}, b"", fp"{dir}/out", fp"{dir}/err")
+        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "exit 0"], p"/does-not-exist", {}, b"", fp"{dir}/out", fp"{dir}/err")
         \\  let status = process.run(plan)?
         \\  if let Err(failure) = status.exit_code() { assert failure.message == "status was not an exit" } else { assert false }
         \\}

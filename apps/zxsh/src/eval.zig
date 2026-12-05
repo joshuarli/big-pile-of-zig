@@ -1870,6 +1870,7 @@ const ParallelWorker = struct {
 const Machine = struct {
     cwd: []const u8 = ".",
     process_cwd: []const u8 = ".",
+    executable_cache: std.StringHashMapUnmanaged([:0]const u8) = .empty,
     scope_failure: ?ScopeFailure = null,
     arena: std.mem.Allocator,
     heap: std.mem.Allocator,
@@ -3478,7 +3479,7 @@ const Machine = struct {
                 break :label_text "signal";
             },
             .not_found => label_text: {
-                message.writer.print("`{s}` failed to execute: executable not found", .{name}) catch return error.OutOfMemory;
+                message.writer.print("`{s}` failed to execute: {s}", .{ name, try executableNotFound(self.arena, name) }) catch return error.OutOfMemory;
                 break :label_text "not-found";
             },
             .exec_format => label_text: {
@@ -4696,7 +4697,7 @@ const Machine = struct {
             .process_which => {
                 const target = commandWord(args.get(0).?);
                 if (target.len == 0 or std.mem.indexOfScalar(u8, target, 0) != null) return self.failureValue("command name cannot be empty or contain NUL", "process-which", span);
-                const resolution = try resolveExec(scratch, self.cwd, target, self.activeEnv().get("PATH"));
+                const resolution = try self.resolveExec(scratch, self.cwd, target, self.activeEnv().get("PATH"));
                 if (resolution != .path) return self.execResolutionFailure(scratch, resolution, target, span);
                 return self.successValue(try self.ownPath(try self.heap.dupe(u8, resolution.path)));
             },
@@ -4784,7 +4785,7 @@ const Machine = struct {
 
         const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else try scratch.dupeSentinel(u8, self.cwd, 0);
         const target = commandWord(plan[0]);
-        const resolution = try resolveExec(scratch, cwd, target, path);
+        const resolution = try self.resolveExec(scratch, cwd, target, path);
         const executable = if (resolution == .path) resolution.path else return self.execResolutionFailure(scratch, resolution, target, span);
 
         const words = plan[1].list.items.items;
@@ -4841,7 +4842,7 @@ const Machine = struct {
                     return self.failureValue(try osErrorMessage(scratch, code), "redirection", span),
             };
         }
-        const saved_cwd: ?std.posix.fd_t = if (plan[2] == .path) saved: {
+        const saved_cwd: ?std.posix.fd_t = if (plan[2] == .path or self.childCwd() != null) saved: {
             const flags: std.c.O = if (builtin.os.tag == .linux)
                 .{ .PATH = true, .DIRECTORY = true, .CLOEXEC = true }
             else
@@ -4904,38 +4905,48 @@ const Machine = struct {
     const ExecResolution = union(enum) {
         path: [:0]const u8,
         not_found,
-        not_executable: []const u8,
+        not_executable: Failure.NotExecutable,
         errno: std.posix.E,
     };
 
-    fn execResolutionFailure(self: *Machine, scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8, span: u32) Error!Slot {
-        switch (resolution) {
-            .path => unreachable,
-            .not_found => {
-                var message: std.Io.Writer.Allocating = .init(scratch);
-                message.writer.writeAll("executable not found: ") catch return error.OutOfMemory;
-                writeDebugString(&message.writer, try lossyUtf8(scratch, target)) catch return error.OutOfMemory;
-                return self.failureValue(message.written(), "not-found", span);
-            },
-            .not_executable => |message| return self.failureValue(message, "not-executable", span),
-            .errno => |code| switch (code) {
-                .ACCES, .PERM => return self.failureValue("permission denied resolving executable", "permission-denied", span),
-                else => return self.failureValue(try osErrorMessage(scratch, code), "spawn", span),
-            },
-        }
+    fn executableNotFound(scratch: std.mem.Allocator, target: []const u8) error{OutOfMemory}![]const u8 {
+        var message: std.Io.Writer.Allocating = .init(scratch);
+        message.writer.writeAll("executable not found: ") catch return error.OutOfMemory;
+        writeDebugString(&message.writer, try lossyUtf8(scratch, target)) catch return error.OutOfMemory;
+        return message.written();
     }
 
-    fn resolveExec(scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
+    fn execResolutionError(scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8) Error!struct { kind: []const u8, message: []const u8 } {
+        return switch (resolution) {
+            .path => unreachable,
+            .not_found => .{ .kind = "not-found", .message = try executableNotFound(scratch, target) },
+            .not_executable => |reason| .{ .kind = "not-executable", .message = reason.message() },
+            .errno => |code| switch (code) {
+                .ACCES, .PERM => .{ .kind = "permission-denied", .message = "permission denied resolving executable" },
+                else => .{ .kind = "spawn", .message = try osErrorMessage(scratch, code) },
+            },
+        };
+    }
+
+    fn execResolutionFailure(self: *Machine, scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8, span: u32) Error!Slot {
+        const failure = try execResolutionError(scratch, resolution, target);
+        return self.failureValue(failure.message, failure.kind, span);
+    }
+
+    fn resolveExec(self: *Machine, scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
         if (std.mem.indexOfScalar(u8, target, 0) != null) return .not_found;
         if (std.mem.indexOfScalar(u8, target, '/') != null) {
             const executable = try absoluteHostPath(scratch, cwd, target);
             return switch (executableStatus(executable)) {
                 .SUCCESS => .{ .path = executable },
                 .NOENT => .not_found,
-                .NOEXEC => .{ .not_executable = "path is not an executable file" },
+                .NOEXEC => .{ .not_executable = .path },
                 else => |code| .{ .errno = code },
             };
         }
+        // Rust XSH keys successful PATH lookups by PATH and target and reuses them without validating the file again.
+        const key = try std.mem.concat(scratch, u8, &.{ path orelse "", "\x00", target });
+        if (self.executable_cache.get(key)) |executable| return .{ .path = executable };
         var found_unusable = false;
         if (path) |value| {
             var directories = std.mem.splitScalar(u8, value, ':');
@@ -4943,13 +4954,17 @@ const Machine = struct {
                 const base = if (directory.len == 0) cwd else try absoluteHostPath(scratch, cwd, directory);
                 const executable = try absoluteHostPath(scratch, base, target);
                 switch (executableStatus(executable)) {
-                    .SUCCESS => return .{ .path = executable },
+                    .SUCCESS => {
+                        const cached = try self.arena.dupeSentinel(u8, executable, 0);
+                        try self.executable_cache.put(self.arena, try self.arena.dupe(u8, key), cached);
+                        return .{ .path = cached };
+                    },
                     .ACCES, .PERM, .NOEXEC => found_unusable = true,
                     else => {},
                 }
             }
         }
-        return if (found_unusable) .{ .not_executable = "executable was found but is not executable" } else .not_found;
+        return if (found_unusable) .{ .not_executable = .search } else .not_found;
     }
 
     fn executableStatus(path: [:0]const u8) std.posix.E {
@@ -10789,6 +10804,17 @@ const Machine = struct {
             }
             try environment.put(field.name, text);
         };
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
+        const executable = if (inst.op == .process_run) resolved: {
+            const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
+            if (resolution != .path) {
+                self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
+                return;
+            }
+            break :resolved resolution.path;
+        } else null;
         var input: ?std.Io.File = null;
         defer if (input) |file| file.close(self.host.io);
         if (values[4] == .path) input = try self.openCommandPlanFile(s, inst, values[4].path.bytes, .{ .ACCMODE = .RDONLY }) orelse return;
@@ -10805,17 +10831,11 @@ const Machine = struct {
             try self.host.out.flush();
             try self.host.err.flush();
         }
-        const explicit_cwd = if (values[2] == .path) try self.scopedPath(values[2].path.bytes) else null;
-        defer if (explicit_cwd) |path| path.deinit(self.heap);
-        const cwd = if (explicit_cwd) |path| path.bytes else self.childCwd();
         const observation = observe: {
-            if (inst.op == .spawn) break :observe null;
+            const resolved = executable orelse break :observe null;
             const host = self.host.scripts orelse break :observe null;
             if (host.records == null or argv.items.len < 2) break :observe null;
-            var scratch = std.heap.ArenaAllocator.init(self.heap);
-            defer scratch.deinit();
-            const resolved = try resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
-            if (resolved != .path or !try sameExecutable(scratch.allocator(), host.xsh_bin, resolved.path)) break :observe null;
+            if (!try sameExecutable(scratch.allocator(), host.xsh_bin, resolved)) break :observe null;
             break :observe try self.runObservation(&environment, inst.span);
         };
         defer if (observation) |file| file.close(self.host.io);
@@ -10835,7 +10855,10 @@ const Machine = struct {
         const clock = if (self.host.scripts) |host| host.clock else null;
         const inherited = options.process_group == .inherited;
         if (clock) |active| if (!(if (inherited) active.beginWorkerLaunch() else active.beginChildLaunch())) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
-        var child = process.Child.spawn(self.host.gpa, self.host.io, options) catch |err| {
+        argv.items[0] = executable.?;
+        const launched = process.Child.spawn(self.host.gpa, self.host.io, options);
+        argv.items[0] = target;
+        var child = launched catch |err| {
             if (clock) |active| if (inherited) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
             if (err == error.OutOfMemory) return error.OutOfMemory;
             switch (err) {
@@ -10922,8 +10945,6 @@ const Machine = struct {
         self.store(&s[inst.a], try self.successValue(.{ .process_status = status }));
     }
 
-    /// Opens a command plan's file redirection in the parent before the child
-    /// exists, as Rust XSH does; a failure becomes the run's `redirection` error.
     fn openCommandPlanFile(self: *Machine, s: []Slot, inst: ir.Inst, path: []const u8, flags: std.c.O) Error!?std.Io.File {
         switch (try self.openRedirect(path, flags)) {
             .fd => |fd| return .{ .handle = fd, .flags = .{ .nonblocking = false } },
@@ -11213,20 +11234,9 @@ const Machine = struct {
         try self.host.err.flush();
         const unchecked_status = form == .status and accept == null;
         const status_failure_slot = if (unchecked_status) &s[inst.a] else null;
-        const stdin_file: ?std.Io.File = if (flags.stdin != .none) try self.openRunRedirection(s[takeOperand(&trailing)].str.bytes, .none, inst.span, status_failure_slot) orelse return else null;
-        defer if (stdin_file) |file| file.close(io);
+        const stdin_path = if (flags.stdin != .none) s[takeOperand(&trailing)].str.bytes else null;
         const stdout_path = if (flags.stdout != .none) s[takeOperand(&trailing)].str.bytes else null;
         const stderr_path = if (flags.stderr != .none) s[takeOperand(&trailing)].str.bytes else null;
-        const stdout_file = if (stdout_path) |path| try self.openRunRedirection(path, flags.stdout, inst.span, status_failure_slot) orelse return else null;
-        defer if (stdout_file) |file| file.close(io);
-        const shared = stdout_path != null and stderr_path != null and flags.stdout == flags.stderr and std.mem.eql(u8, stdout_path.?, stderr_path.?);
-        const stderr_file = if (stderr_path != null and !shared) try self.openRunRedirection(stderr_path.?, flags.stderr, inst.span, status_failure_slot) orelse return else null;
-        defer if (stderr_file) |file| file.close(io);
-        const captures_stdout = if (form) |kind| kind != .status else false;
-        const captures_stderr = form == .capture_text or form == .capture_bytes;
-        const stdout: process.Stream = if (stdout_file) |file| .{ .file = file } else if (captures_stdout) .pipe else .inherit;
-        const stderr: process.Stream = if (if (shared) stdout_file else stderr_file) |file| .{ .file = file } else if (captures_stderr) .pipe else .inherit;
-        const capturing = stdout == .pipe or stderr == .pipe;
         var environment: ?std.process.Environ.Map = null;
         defer if (environment) |*map| map.deinit();
         const observing = if (self.host.scripts) |host| host.records != null else false;
@@ -11237,7 +11247,36 @@ const Machine = struct {
                 try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
             }
         }
-        if (try self.notExecutable(argv[0], if (environment) |*map| map else self.activeEnv())) |reason| return self.notExecutableFailed(s, inst, form, reason, argv);
+        const env = if (environment) |*map| map else self.activeEnv();
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const target = argv[0];
+        const executable = try self.resolveExec(scratch.allocator(), self.cwd, target, env.get("PATH"));
+        if (executable != .path) {
+            if (unchecked_status) {
+                self.store(&s[inst.a], .{ .process_status = .exec });
+                return;
+            }
+            if (form == null or form == .status) switch (executable) {
+                .not_found => return self.commandFailed(.not_found, argv, inst.span),
+                .not_executable => |reason| return self.commandFailed(.{ .not_executable = reason }, argv, inst.span),
+                else => {},
+            };
+            const failure = try execResolutionError(self.arena, executable, target);
+            return self.fail(.{ .process = .{ .kind = failure.kind, .message = failure.message, .span = inst.span } });
+        }
+        const stdin_file = if (stdin_path) |path| try self.openRunRedirection(path, .none, inst.span, status_failure_slot) orelse return else null;
+        defer if (stdin_file) |file| file.close(io);
+        const stdout_file = if (stdout_path) |path| try self.openRunRedirection(path, flags.stdout, inst.span, status_failure_slot) orelse return else null;
+        defer if (stdout_file) |file| file.close(io);
+        const shared = stdout_path != null and stderr_path != null and flags.stdout == flags.stderr and std.mem.eql(u8, stdout_path.?, stderr_path.?);
+        const stderr_file = if (stderr_path != null and !shared) try self.openRunRedirection(stderr_path.?, flags.stderr, inst.span, status_failure_slot) orelse return else null;
+        defer if (stderr_file) |file| file.close(io);
+        const captures_stdout = if (form) |kind| kind != .status else false;
+        const captures_stderr = form == .capture_text or form == .capture_bytes;
+        const stdout: process.Stream = if (stdout_file) |file| .{ .file = file } else if (captures_stdout) .pipe else .inherit;
+        const stderr: process.Stream = if (if (shared) stdout_file else stderr_file) |file| .{ .file = file } else if (captures_stderr) .pipe else .inherit;
+        const capturing = stdout == .pipe or stderr == .pipe;
         const observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
         defer if (observation) |file| file.close(io);
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
@@ -11249,18 +11288,20 @@ const Machine = struct {
         const own = timeoutDeadline(io, limit);
         const scope = self.nearestWithin();
         const foreground = if (self.parallel_worker == null) foregroundTerminal() else null;
-        var child = process.Child.spawn(self.host.gpa, io, .{
+        argv[0] = executable.path;
+        const launched = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
             .cwd = self.childCwd(),
-            .environ_map = if (environment) |*map| map else self.activeEnv(),
-            .argv0 = .resolved_executable,
+            .environ_map = env,
             .stdin = if (stdin_file) |file| .{ .file = file } else .inherit,
             .stdout = stdout,
             .stderr = stderr,
             .inherited_file = observation,
             .process_group = .new,
             .foreground_tty = foreground,
-        }) catch |err| {
+        });
+        argv[0] = target;
+        var child = launched catch |err| {
             if (worker_clock) |supervisor| supervisor.finishWorkerLaunch(null);
             if (launch_clock) |active| active.cancelChildLaunch();
             return self.launchFailed(s, inst, form, err, argv);
@@ -11511,47 +11552,10 @@ const Machine = struct {
             else => {},
         };
         return switch (err) {
-            error.FileNotFound => self.fail(.{ .process = .{ .kind = "not-found", .message = try std.fmt.allocPrint(self.arena, "executable not found: \"{s}\"", .{argv[0]}), .span = inst.span } }),
+            error.FileNotFound => self.fail(.{ .process = .{ .kind = "not-found", .message = try executableNotFound(self.arena, argv[0]), .span = inst.span } }),
             error.InvalidExe => self.fail(.{ .process = .{ .kind = "exec-format", .message = "executable format error", .span = inst.span } }),
             else => self.commandFailed(.{ .spawn = err }, argv, inst.span),
         };
-    }
-
-    /// XSH resolves the program before spawning it: a path that names no
-    /// executable file, or a PATH search that finds only such files, fails
-    /// as `not-executable`.
-    fn notExecutable(self: *Machine, name: []const u8, environment: *const std.process.Environ.Map) error{OutOfMemory}!?Failure.NotExecutable {
-        const io = self.host.io;
-        if (std.mem.indexOfScalar(u8, name, '/') != null) {
-            const resolved = try self.scopedPath(name);
-            defer resolved.deinit(self.heap);
-            const stat = std.Io.Dir.cwd().statFile(io, resolved.bytes, .{}) catch return null;
-            return if (stat.kind != .file or stat.permissions.toMode() & 0o111 == 0) .path else null;
-        }
-        const search = environment.get("PATH") orelse return null;
-        var found = false;
-        var dirs = std.mem.splitScalar(u8, search, ':');
-        while (dirs.next()) |dir| {
-            const candidate = try std.fs.path.join(self.arena, &.{ if (dir.len == 0) "." else dir, name });
-            const resolved = try self.scopedPath(candidate);
-            defer resolved.deinit(self.heap);
-            const stat = std.Io.Dir.cwd().statFile(io, resolved.bytes, .{}) catch |err| {
-                if (err == error.AccessDenied or err == error.PermissionDenied) found = true;
-                continue;
-            };
-            if (stat.kind == .file and stat.permissions.toMode() & 0o111 != 0) return null;
-            found = true;
-        }
-        return if (found) .search else null;
-    }
-
-    fn notExecutableFailed(self: *Machine, s: []Slot, inst: ir.Inst, form: ?ir.RunForm, reason: Failure.NotExecutable, argv: []const []const u8) (Error || error{Failed})!void {
-        const kind = form orelse return self.commandFailed(.{ .not_executable = reason }, argv, inst.span);
-        if (kind == .status) {
-            self.store(&s[inst.a], .{ .process_status = .exec });
-            return;
-        }
-        return self.fail(.{ .process = .{ .kind = "not-executable", .message = reason.message(), .span = inst.span } });
     }
 
     /// In a native test, a child that is a zxsh refusing its script marks
@@ -12167,7 +12171,7 @@ const Machine = struct {
                     switch (c.kind) {
                         .exited => |code| try w.print("err[runtime.error]: `{s}` exited with status {d}\n", .{ name, code }),
                         .signal => |signal| try w.print("err[runtime.error]: `{s}` was terminated by signal {d}\n", .{ name, signal }),
-                        .not_found => try w.print("err[runtime.error]: `{s}` failed to execute: executable not found\n", .{name}),
+                        .not_found => try w.print("err[runtime.error]: `{s}` failed to execute: {s}\n", .{ name, try executableNotFound(self.arena, name) }),
                         .exec_format => try w.print("err[runtime.error]: `{s}` failed to execute: executable format error\n", .{name}),
                         .not_executable => |reason| try w.print("err[runtime.error]: `{s}` failed to execute: {s}\n", .{ name, reason.message() }),
                         .spawn => |err| try w.print("err[runtime.error]: `{s}` failed to execute: {s}\n", .{ name, @errorName(err) }),
@@ -12178,7 +12182,7 @@ const Machine = struct {
                 switch (c.kind) {
                     .exited => |code| try w.print("err: `{s}` exited {d}\n", .{ name, code }),
                     .signal => |signal| try w.print("err: signal: `{s}` was terminated by signal {d}\n", .{ name, signal }),
-                    .not_found => try w.print("err: not-found: `{s}` failed to execute: executable not found\n", .{name}),
+                    .not_found => try w.print("err: not-found: `{s}` failed to execute: {s}\n", .{ name, try executableNotFound(self.arena, name) }),
                     .exec_format => try w.print("err: exec-format: `{s}` failed to execute: executable format error\n", .{name}),
                     .not_executable => |reason| try w.print("err: not-executable: `{s}` failed to execute: {s}\n", .{ name, reason.message() }),
                     .spawn => |err| try w.print("err: spawn: `{s}` failed to execute: {s}\n", .{ name, @errorName(err) }),
