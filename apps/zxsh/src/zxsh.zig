@@ -11,7 +11,8 @@ pub const lower = @import("lower.zig");
 pub const loader = @import("loader.zig");
 pub const parser = @import("parser.zig");
 pub const verify = @import("verify.zig");
-pub const Source = @import("source.zig").Source;
+const source_mod = @import("source.zig");
+pub const Source = source_mod.Source;
 
 pub const max_source_bytes = 64 * 1024 * 1024;
 
@@ -51,6 +52,11 @@ pub const Prepared = union(enum) {
     },
 };
 
+pub const ScriptPreparation = union(enum) {
+    prepared: Prepared,
+    project_error: []const u8,
+};
+
 /// What a prepared program is for. A test file may only declare at its top
 /// level, as XSH's test runner requires.
 pub const Purpose = enum { run, check, tests, module };
@@ -63,9 +69,12 @@ pub fn prepare(arena: std.mem.Allocator, path: []const u8, text: []const u8, pur
 }
 
 /// Finds the modules `text` imports on the host, then prepares them with it.
-pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
     const cwd = std.process.currentPathAlloc(io, arena) catch ".";
-    return prepareLoaded(arena, try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH")), purpose);
+    return switch (try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH"))) {
+        .loaded => |loaded| .{ .prepared = try prepareLoaded(arena, loaded, purpose) },
+        .project_error => |message| .{ .project_error = message },
+    };
 }
 
 pub fn prepareModule(arena: std.mem.Allocator, loaded: loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!eval.ModulePreparation {
@@ -78,21 +87,40 @@ pub fn prepareModule(arena: std.mem.Allocator, loaded: loader.Loaded) error{ Out
 /// Prepares a script and the modules `loader.load` found for it, as one
 /// program.
 pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
-    const inputs = try arena.alloc(@import("source.zig").Input, loaded.files.len);
-    for (loaded.files, inputs) |file, *input| input.* = .{ .path = file.display, .text = file.text };
+    const inputs = try arena.alloc(source_mod.Input, loaded.files.len);
+    for (loaded.files, inputs) |file, *input| input.* = .{
+        .path = file.display,
+        .text = if (file.invalid_utf8_offset != null) try source_mod.lossyUtf8(arena, file.text) else file.text,
+    };
     const source = try Source.initFiles(arena, inputs);
     var diags: diag.List = .{ .arena = arena };
     const modules = try arena.alloc(check.Module, loaded.files.len);
     var next_id: u32 = 0;
     for (loaded.files, source.files, modules, 0..) |file, range, *module, i| {
+        if (file.invalid_utf8_offset) |offset| {
+            const start = range.start + offset;
+            try diags.add(.{ .phase = 0, .code = "source.invalid-utf8", .message = "source file is not valid UTF-8", .span = .{ .start = start, .end = start }, .label = "invalid UTF-8 starts here" });
+            continue;
+        }
         const program = try parser.parseFile(arena, source, range, next_id, &diags);
         next_id = program.expr_count;
+        var next_import: usize = 0;
+        for (program.stmts) |stmt| {
+            if (stmt.kind != .use) continue;
+            if (next_import == file.imports.len) break;
+            const target = file.imports[next_import];
+            next_import += 1;
+            if (target == .read_error) try diags.add(.{ .phase = 0, .code = "parse.module-read", .message = "failed to read module", .span = stmt.span, .label = target.read_error });
+        }
         module.* = .{ .program = program, .file = file, .entry = i == 0 };
     }
     if (diags.has()) {
-        for (modules) |module| for (module.program.place_assignments) |span| {
-            try diags.add(.{ .code = "zxsh.unsupported", .message = "assignment whose target type could not be checked is not supported by zxsh yet", .span = span, .label = "unsupported" });
-        };
+        for (loaded.files, modules) |file, *module| {
+            if (file.invalid_utf8_offset != null) continue;
+            for (module.program.place_assignments) |span| {
+                try diags.add(.{ .code = "zxsh.unsupported", .message = "assignment whose target type could not be checked is not supported by zxsh yet", .span = span, .label = "unsupported" });
+            }
+        }
         return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
     if (purpose == .tests) {
@@ -117,7 +145,7 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
         for (modules) |module| for (module.program.stmts) |stmt| {
-            if (stmt.kind != .let or literalInitializer(stmt.kind.let.value) or aliasCandidate(stmt.kind.let.value)) continue;
+            if (stmt.kind != .let or literalInitializer(stmt.kind.let.value) or aliasCandidate(stmt.kind.let.value) or scriptPathInitializer(stmt.kind.let.value) != null) continue;
             try unsupportedInitializer(&diags, stmt.kind.let.value);
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
@@ -133,6 +161,10 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
     if (purpose == .module) {
         for (modules) |module| for (module.program.stmts) |stmt| {
             if (stmt.kind != .let or literalInitializer(stmt.kind.let.value)) continue;
+            const value = stmt.kind.let.value;
+            if (scriptPathInitializer(value)) |operand| {
+                if (facts.builtins[value.id] == .path_display and facts.builtins[operand.id] == .process_script_path) continue;
+            }
             const bound = facts.bindings.get(stmt) orelse null;
             if (bound == null or bound.? != .callable) try unsupportedInitializer(&diags, stmt.kind.let.value);
         };
@@ -161,13 +193,22 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
     return .{ .program = .{ .source = source, .ir = lowered, .notes = notes } };
 }
 
-/// A dynamic module runs no initializer code: its bindings are literals or
-/// aliases of functions, which the checker resolves without a slot.
 fn literalInitializer(value: *const ast.Expr) bool {
     return switch (value.kind) {
         .int, .uint, .float, .duration, .regex, .string, .path, .bytes, .boolean, .null => true,
         else => false,
     };
+}
+
+fn scriptPathInitializer(value: *const ast.Expr) ?*const ast.Expr {
+    if (value.kind != .method) return null;
+    const display = value.kind.method;
+    if (!std.mem.eql(u8, display.name, "display") or display.receiver.kind != .@"try") return null;
+    const operand = display.receiver.kind.@"try";
+    if (operand.kind != .method) return null;
+    const method = operand.kind.method;
+    if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "process")) return null;
+    return if (std.mem.eql(u8, method.name, "script_path")) operand else null;
 }
 
 fn aliasCandidate(value: *const ast.Expr) bool {
@@ -200,11 +241,6 @@ pub fn runScript(options: Options) !u8 {
         try w.flush();
         return 2;
     };
-    if (!std.unicode.utf8ValidateSlice(text)) {
-        try w.print("err: script {s} is not valid UTF-8\n", .{options.path});
-        try w.flush();
-        return 2;
-    }
     const prepared = prepareScript(options.arena, options.io, options.env, options.path, text, .run) catch |err| switch (err) {
         error.VerificationFailed => {
             try w.writeAll("err: zxsh internal error: the indexed program failed verification\n");
@@ -213,7 +249,15 @@ pub fn runScript(options: Options) !u8 {
         },
         else => |e| return e,
     };
-    switch (prepared) {
+    const script = switch (prepared) {
+        .project_error => |message| {
+            try w.print("xsh: {s}\n", .{message});
+            try w.flush();
+            return 2;
+        },
+        .prepared => |script| script,
+    };
+    switch (script) {
         .rejected => |r| {
             if (options.preparation_observation) |file| {
                 if (r.unsupportedReason()) |reason| {
