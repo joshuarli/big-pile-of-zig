@@ -165,15 +165,6 @@ Next: 176
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-169 · P3 · Match the pinned generic argument nesting limit
-
-- **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/check.zig:19110–19119, types.zig:188; Rust src/runtime/eval/indexed/full/verify_schemes.rs:5404–5415
-- **Problem:** At XSH 2c92eebef, make v0 = 0, nest list bindings let vN = [vN-1] through v139, then bind v140 = wrap(v139) with pure wrap(x) { [x] } and use v140. Rust exits 2 with compact.indexed-build: generic call argument nesting is too deep; zxsh exits 0. The 119-layer control passes both. The checked-argument walk limit (depth > 128) is distinct from the general type-depth or retired materialization-work witness.
-- **Recommendation:** Find the accepted/rejected boundary with live-result controls, match the pinned refusal, and avoid narrowing the independent general type-depth contract.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-170 · P3 · Bind parity receipts to the exact reviewed source tree
 
 - **Area:** XSH campaign Z3
