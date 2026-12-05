@@ -140,6 +140,8 @@ pub const Op = enum(u16) {
     fs_root_read,
     fs_root_metadata,
     fs_root_readlink,
+    /// a = dst Result, b = operand list of the receiver and arguments (`host.operandCount`), c = `host.Call`
+    host_call,
     path_read_text,
     path_read_bytes,
     path_read_lines,

@@ -9,6 +9,7 @@ const ast = @import("ast.zig");
 const types = @import("types.zig");
 const infer = @import("infer.zig");
 const ir = @import("ir.zig");
+const host = @import("host.zig");
 
 const loader = @import("loader.zig");
 const diag = @import("diag.zig");
@@ -253,6 +254,7 @@ pub const Builtin = enum {
     path_stream_bytes,
     path_exists,
     path_is_dir,
+    host_call,
     path_write,
     path_write_atomic,
     path_mkdir,
@@ -838,6 +840,7 @@ pub const Facts = struct {
     expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
     main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
     eager_result_uses: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    host_calls: std.AutoHashMapUnmanaged(u32, host.Call) = .empty,
     /// Conditions of type `Result[Bool]`, which propagate their failure as `?` does.
     result_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     implicit_unit_results: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -13248,6 +13251,7 @@ const Checker = struct {
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
+            if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
             if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
             if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
@@ -13406,6 +13410,7 @@ const Checker = struct {
         try self.redundantParens(m.receiver, .postfix);
         var receiver = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
         if (receiver == .fs_root) return self.checkRootMethod(e, m);
+        if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (!propagated and self.facts.table.desc(receiver) == .map and !self.facts.table.isOpen(receiver)) {
             const map = self.facts.table.desc(receiver).map;
             if (m.args.len == 1 and std.mem.eql(u8, m.name, "remove")) {
@@ -14703,8 +14708,60 @@ const Checker = struct {
         try fields.append(arena, field);
     }
 
+    fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const signature = call.signature();
+        const written = @min(args.len, signature.params.len);
+        for (signature.params[0..written], args[0..written]) |param, argument| {
+            if (!param.labeled) continue;
+            for (args) |arg| _ = try self.checkExpr(arg);
+            for (named) |arg| _ = try self.checkExpr(arg.value);
+            try self.diags.add(.{
+                .code = "check.named-arg",
+                .message = try self.diags.fmt("this argument is passed by position; it takes the label `{s}`", .{param.name}),
+                .span = argument.span,
+                .label = try self.diags.fmt("write `{s}: ...`", .{param.name}),
+                .note = try self.diags.fmt("`{s}:` says which operand this is, so two operands of one type cannot be swapped unnoticed", .{param.name}),
+                .help = try self.diags.fmt("pass `{s}` by name -> {s}:", .{ param.name, param.name }),
+            });
+            return self.facts.table.result(self.arena, try host.outputType(signature.output, &self.facts.table, self.arena));
+        }
+        var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
+        const params = try self.arena.alloc(ast.Param, signature.params.len);
+        const wanted = try self.arena.alloc(Type, signature.params.len);
+        for (signature.params, params, wanted) |param, *syntax, *want| {
+            syntax.* = .{ .name = param.name, .span = e.span, .ty = null, .default = if (param.optional) &omitted else null };
+            want.* = param.arg.scalar() orelse try self.facts.table.list(self.arena, .str);
+        }
+        const method = signature.owner == .path_method;
+        const result = try self.facts.table.result(self.arena, try host.outputType(signature.output, &self.facts.table, self.arena));
+        const before = self.diags.items.items.len;
+        _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
+        self.finishTextArguments(before, args, named, params);
+        for (self.diags.items.items[before..]) |*diagnostic| {
+            const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
+            const missing = method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
+            if (duplicate or missing) diagnostic.code = "check.named-arg";
+        }
+        if (self.diags.items.items.len != before) return result;
+        if (signature.effects.len != 0 and self.ctx.kind == .pure) {
+            const message = if (method) "effectful method is not allowed in pure functions" else "effectful module API is not allowed in pure functions";
+            try self.diags.add(.{ .phase = phase_purity, .code = "check.pure-effect", .message = message, .span = e.span, .label = message });
+        }
+        for (signature.effects) |effect| {
+            const message = if (method)
+                try self.diags.fmt("method `{s}` requires the `{s}` effect", .{ signature.name, @tagName(effect) })
+            else
+                try self.diags.fmt("`{s}.{s}` requires the `{s}` effect", .{ signature.module, signature.name, @tagName(effect) });
+            try self.requireEffect(effect, e.span, message);
+        }
+        self.facts.builtins[e.id] = .host_call;
+        try self.facts.host_calls.put(self.arena, e.id, call);
+        return result;
+    }
+
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (host.find(if (std.mem.eql(u8, module, "Path")) .path_type else .module, module, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv") and m.args.len == 7 and m.named.len == 0) {
             const target = try self.checkExpr(m.args[0]);
             if (target != .path and target != .str and target != .poison) try self.mismatch(m.args[0].span, .path, target);
