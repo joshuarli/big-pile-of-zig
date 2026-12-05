@@ -3181,3 +3181,8 @@ local/bpoz171-payload-capture-bytes-entry	local:cases/bpoz171/payload-capture-by
 local/bpoz171-payload-capture-bytes-proc	local:cases/bpoz171/payload-capture-bytes-proc.xsh	[]
 local/bpoz171-status-stdin-missing	local:cases/bpoz171/status-stdin-missing.xsh	[]
 local/bpoz171-within-status-explicit-timeout	local:cases/bpoz171/within-status-explicit-timeout.xsh	[]
+local/bpoz197-inner-map-domain	local:cases/bpoz197/inner-map-domain.xsh	[]
+local/bpoz197-inner-list-domain	local:cases/bpoz197/inner-list-domain.xsh	[]
+local/bpoz197-inner-list-filter	local:cases/bpoz197/inner-list-filter.xsh	[]
+local/bpoz197-outer-map-domain	local:cases/bpoz197/outer-map-domain.xsh	[]
+local/bpoz197-inner-map-filter	local:cases/bpoz197/inner-map-filter.xsh	[]

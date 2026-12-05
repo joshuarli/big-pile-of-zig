@@ -7058,7 +7058,10 @@ const Checker = struct {
                 try self.checkBlock(block);
             },
             .@"if" => |i| {
-                try self.condition(i.cond, if (i.comprehension_filter) "check.listcomp-condition" else "check.if-condition");
+                try self.condition(i.cond, if (i.comprehension_filter) |kind| switch (kind) {
+                    .list => "check.listcomp-condition",
+                    .map => "check.mapcomp-condition",
+                } else "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
                 const before = try self.saveProofState();
                 const guard = self.inferredNullComparison(i.cond);
@@ -8576,7 +8579,7 @@ const Checker = struct {
         }
         if (try self.resultCondition(cond, ty)) return;
         if (self.facts.table.desc(ty) == .result) return self.unsupported(cond.span, "a `Result` condition");
-        if (std.mem.eql(u8, code, "check.listcomp-condition")) {
+        if (std.mem.eql(u8, code, "check.listcomp-condition") or std.mem.eql(u8, code, "check.mapcomp-condition")) {
             try self.err(code, "comprehension condition must be Bool or Status", cond.span, "comprehension condition must be Bool or Status");
         } else {
             const label = try self.diags.fmt("found {s}", .{try self.typeName(ty)});
@@ -18080,9 +18083,13 @@ const Checker = struct {
             try self.unsupported(iterable.span, "iterating a fallible iterable value");
         } else if (self.facts.table.desc(ty) == .map or self.facts.table.desc(ty) == .set) {
             try self.unsupported(iterable.span, "iterating this value");
-        } else if (stmt != null and stmt.?.kind.@"for".comprehension and ty != .poison and !self.facts.table.isOpen(ty)) {
+        } else if (stmt != null and stmt.?.kind.@"for".comprehension != null and ty != .poison and !self.facts.table.isOpen(ty)) {
             const message = "comprehension iterates over List, Stream, Set, Map, Str, or Bytes values";
-            try self.err("check.listcomp-iterator", message, iterable.span, message);
+            const code = switch (stmt.?.kind.@"for".comprehension.?) {
+                .list => "check.listcomp-iterator",
+                .map => "check.mapcomp-iterator",
+            };
+            try self.err(code, message, iterable.span, message);
         } else if (self.facts.table.isOpen(ty)) {
             try self.unsupported(iterable.span, "iteration over an inferred type");
         } else if (ty != .poison) try self.unsupported(iterable.span, "iterating this value");
