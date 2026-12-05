@@ -880,7 +880,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (inst.span == ir.none) return "bad typed error projection";
             switch (desc) {
                 .result => if (s.table().desc(output) != .failure and s.table().desc(output) != .error_family) return "bad Error projection",
-                .typed_result => |result| if (output != result.failure) return "bad typed error projection",
+                .typed_result => |result| if (output != result.failure and (s.table().desc(output) != .failure or s.table().desc(result.failure) != .error_family)) return "bad typed error projection",
                 else => return "bad typed error projection",
             }
         },

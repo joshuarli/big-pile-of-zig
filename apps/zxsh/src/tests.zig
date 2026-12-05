@@ -4111,8 +4111,8 @@ test "capitalized patterns on Any are not treated as catch-all bindings" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const source =
-        \\enum E { A, B }
-        \\pure decode(value: Any) -> Bool { match value { A => true, else => false } }
+        \\enum E { A, B(Int) }
+        \\pure decode(value: Any) -> Bool { match value { B => true, else => false } }
         \\assert !decode(3)
         \\
     ;
@@ -4120,6 +4120,17 @@ test "capitalized patterns on Any are not treated as catch-all bindings" {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
     }
+    const ran = try runCounted(state.allocator(),
+        \\enum E { A, B }
+        \\pure decode(value: Any) -> Bool { match value { A => true, else => false } }
+        \\assert !decode(3)
+        \\assert decode(A)
+        \\assert !decode(B)
+        \\print "ok"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
 }
 
 test "target typed enum payloads preserve their arguments" {
@@ -4374,8 +4385,19 @@ test "non-text message payloads do not become error family messages" {
     ;
     switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+        .rejected => |result| try testing.expectEqualStrings("check.type-mismatch", result.diagnostics[0].code),
     }
+    const ran = try runCounted(state.allocator(),
+        \\error F = A(message: Int) | B(message: Int)
+        \\error G = Only(message: Int)
+        \\pure read(value: F) -> Str { value.message }
+        \\pure single(value: G) -> Str { value.message }
+        \\print read(F.B(message: 5))
+        \\print single(G.Only(message: 3))
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("F.B\nG.Only\n", ran.stdout);
 }
 
 test "pattern tests do not introduce bindings" {
@@ -9428,7 +9450,7 @@ test "file line streams release allocations on failure" {
 test "unresolved fresh Result holes are rejected before lowering" {
     for ([_][]const u8{
         "pure keep(value) { value }\nlet item = keep(Err(\"x\"))\nprint \"not reached\"\n",
-        "let item = Err(\"x\")\nprint \"not reached\"\n",
+        "let item = Err(Err(\"x\"))\nprint \"not reached\"\n",
         "pure keep(value) { value }\nlet expected: Result[Any, Str] = Err(\"x\")\nprint \"not reached\"\nassert keep(Err(\"x\")) == expected\n",
         "pure keep(value) { value }\ntype Input = {x: Str?}\nlet input: Input = {x: null}\nlet item = keep(Err(input.x))\nprint \"not reached\"\n",
     }) |source| {

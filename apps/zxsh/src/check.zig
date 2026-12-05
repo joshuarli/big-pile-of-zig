@@ -779,12 +779,14 @@ const GenericCallEntry = struct {
 /// `alternatives` are the calls of targets 1 and on.
 pub const PolyCall = struct { selector: Ref, alternatives: []const GenericCall };
 
-const ScalarPatternBinding = struct { ref: Ref, field: u32 };
+const ScalarPatternBinding = struct { ref: Ref, field: u32, element: ?u32 = null };
 const ScalarErrorFields = struct { variant: u32, bindings: []const BindingField, literals: []const u32 };
 
 pub const Facts = struct {
     types: []Type,
     assertion_error: ?Type = null,
+    outward_error: ?Type = null,
+    outward_unit_result: ?Type = null,
     /// Every compound type the program uses.
     table: types.Table,
     refs: []Ref,
@@ -860,6 +862,7 @@ pub const Facts = struct {
     test_assertion_args: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
     for_map_entries: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
+    range_collections: std.AutoHashMapUnmanaged(u32, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     noncompleting_retries: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -4224,9 +4227,7 @@ const Checker = struct {
                 .values = values,
             };
         } else if (value.variants) |variants| {
-            if (variants.len == 0) {
-                try self.unsupported(value.span, "an empty enum");
-            } else if (value.variant_payloads) |syntax| {
+            if (value.variant_payloads) |syntax| {
                 const payloads = try self.arena.alloc([]const Type, syntax.len);
                 for (syntax, payloads) |fields, *payload| {
                     const items = try self.arena.alloc(Type, fields.len);
@@ -7713,7 +7714,7 @@ const Checker = struct {
                         if (unparen(pattern).kind != .call) return self.unsupportedTypeExpr(pattern, "this dynamic enum pattern");
                         if (self.facts.table.desc(family).enumeration.payloads) |payloads| {
                             for (payloads) |fields| for (fields) |field| {
-                                if (!field.isScalar()) return self.unsupportedTypeExpr(pattern, "dynamic enum patterns with non-scalar payloads");
+                                if (!field.isScalar() and !(self.facts.table.isList(field) and self.facts.table.item(field).isScalar())) return self.unsupportedTypeExpr(pattern, "dynamic enum patterns with non-scalar payloads");
                             };
                         }
                         var pattern_type = family;
@@ -7742,8 +7743,20 @@ const Checker = struct {
                 }
             };
             var enum_variant: ?u32 = null;
-            if (arm.constructor == null) if (arm.binding) |binding| {
-                if (subject == .any and binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) return self.unsupportedTypeExpr(expression, "this dynamic named pattern");
+            if (arm.constructor == null) if (arm.binding) |binding| named: {
+                if (subject == .any and binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) {
+                    const family = (try self.enumVariantFamily(binding.name, binding.span)) orelse return self.unsupportedTypeExpr(expression, "this dynamic named pattern");
+                    const enumeration = self.facts.table.desc(family).enumeration;
+                    const variant = for (enumeration.variants, 0..) |name, index| {
+                        if (!std.mem.eql(u8, name, binding.name)) continue;
+                        if (enumeration.payloads) |payloads| if (payloads[index].len != 0) return self.unsupportedTypeExpr(expression, "this dynamic named pattern");
+                        break index;
+                    } else unreachable;
+                    enum_variant = @intCast(variant);
+                    try self.facts.scalar_dynamic_enums.put(self.arena, arm, family);
+                    try self.facts.scalar_match_variants.put(self.arena, arm, enum_variant.?);
+                    break :named;
+                }
                 if (enum_desc == .enumeration) {
                     for (enum_desc.enumeration.variants, 0..) |name, index| {
                         if (!std.mem.eql(u8, name, binding.name)) continue;
@@ -7904,6 +7917,10 @@ const Checker = struct {
             .name => |name| name,
             else => return null,
         };
+        return self.enumVariantFamily(name, pattern.span);
+    }
+
+    fn enumVariantFamily(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!?Type {
         if (self.lookup(name) != null or self.moduleFuncs().contains(name)) return null;
         var found: ?Type = null;
         var declarations = self.module_types[self.module].iterator();
@@ -7911,7 +7928,7 @@ const Checker = struct {
             const variants = self.type_decls.items[entry.value_ptr.*].stmt.kind.type_decl.value.variants orelse continue;
             for (variants) |variant| {
                 if (!std.mem.eql(u8, variant, name)) continue;
-                const ty = try self.resolveDecl(entry.value_ptr.*, pattern.span);
+                const ty = try self.resolveDecl(entry.value_ptr.*, span);
                 if (ty == .poison) return null;
                 if (found != null and found.? != ty) return null;
                 found = ty;
@@ -8098,6 +8115,23 @@ const Checker = struct {
                         if (arg.kind.name.len != 0 and std.ascii.isUpper(arg.kind.name[0])) return self.unsupported(arg.span, "this enum payload pattern");
                         const ref = try self.declare(arg.kind.name, expected, false, arg.span);
                         try bindings.append(self.arena, .{ .ref = ref, .field = @intCast(index) });
+                        continue;
+                    }
+                    if (arg.kind == .list and self.facts.table.isList(expected)) {
+                        const element = self.facts.table.item(expected);
+                        for (arg.kind.list, 0..) |entry, position| {
+                            if (entry.kind == .name and std.mem.eql(u8, entry.kind.name, "_")) continue;
+                            if (entry.kind == .name) {
+                                if (arm.alternatives.len != 0) return self.unsupported(entry.span, "bindings in alternative enum patterns");
+                                if (entry.kind.name.len != 0 and std.ascii.isUpper(entry.kind.name[0])) return self.unsupported(entry.span, "this enum payload pattern");
+                                const ref = try self.declare(entry.kind.name, element, false, entry.span);
+                                try bindings.append(self.arena, .{ .ref = ref, .field = @intCast(index), .element = @intCast(position) });
+                                continue;
+                            }
+                            if (entry.kind != .int and entry.kind != .string and entry.kind != .boolean) return self.unsupported(entry.span, "this enum payload pattern");
+                            try self.mismatch(entry.span, element, try self.checkExpr(entry));
+                        }
+                        total = false;
                         continue;
                     }
                     if (arg.kind != .int and arg.kind != .string and arg.kind != .boolean) return self.unsupported(arg.span, "this enum payload pattern");
@@ -8318,6 +8352,27 @@ const Checker = struct {
         return self.err("check.dynamic-boundary", message, span, message);
     }
 
+    fn argvConversion(self: *Checker, span: Span, ty: Type, failure: []const u8) error{OutOfMemory}!void {
+        const shown = try self.typeName(ty);
+        if (self.facts.table.view().isUnion(ty)) {
+            const first = try self.typeName(self.facts.table.view().desc(ty).@"union"[0]);
+            return self.diags.add(.{
+                .code = "check.union-narrow",
+                .message = try self.diags.fmt("{s} must be narrowed to one member before this conversion", .{shown}),
+                .span = span,
+                .label = try self.diags.fmt("this value is {s}", .{shown}),
+                .note = try self.diags.fmt("test it (`if value is {s} {{ ... }}`) or match it with one `name is Member` arm per member", .{first}),
+            });
+        }
+        try self.diags.add(.{
+            .code = "check.argv-conversion",
+            .message = try self.diags.fmt("value of type `{s}` {s}", .{ shown, failure }),
+            .span = span,
+            .label = try self.diags.fmt("this value is `{s}`", .{shown}),
+            .note = if (ty == .unit) "this expression produces no value; run it as its own statement" else null,
+        });
+    }
+
     fn displayConversion(self: *Checker, span: Span, ty: Type, place: []const u8) error{OutOfMemory}!void {
         const descriptor = self.facts.table.desc(ty);
         if (descriptor == .enumeration and descriptor.enumeration.wire_values != null) return self.unsupported(span, "displaying a Str-backed enum");
@@ -8504,6 +8559,8 @@ const Checker = struct {
                     if (cmd.kind == .run or word.parts.len != 1) {
                         if (self.dynamicDisplay(ty, "print")) |use| {
                             try self.dynamicDisplayBoundary(e.span, use);
+                        } else if (word.parts.len != 1) {
+                            try self.argvConversion(e.span, ty, if (cmd.kind == .run) "cannot be a command argument" else "cannot convert to one command word");
                         } else try self.unsupported(e.span, "this command argument type");
                         continue;
                     }
@@ -10659,7 +10716,7 @@ const Checker = struct {
                         if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
                     }
                     if (family.variants.len == 1) for (family.variants[0].fields) |field| {
-                        if (std.mem.eql(u8, field.name, f.name)) return field.ty;
+                        if (std.mem.eql(u8, field.name, f.name) and (field.ty == .str or !std.mem.eql(u8, f.name, "message"))) return field.ty;
                     };
                     if (family.variants.len != 0 and std.mem.eql(u8, f.name, "message")) common: {
                         const indexes = try self.arena.alloc(u32, family.variants.len);
@@ -10677,6 +10734,7 @@ const Checker = struct {
                         try self.facts.common_error_fields.put(self.arena, e.id, indexes);
                         return field_type.?;
                     }
+                    if (std.mem.eql(u8, f.name, "message")) return .str;
                     return self.unsupportedTypeExpr(e, "this nominal Error field");
                 }
                 if (view.desc(target) == .failure) {
@@ -12703,6 +12761,14 @@ const Checker = struct {
     }
 
     fn plainMethodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        if (std.mem.eql(u8, m.name, "collect") and m.args.len == 0 and m.named.len == 0) {
+            const receiver = unparen(m.receiver);
+            if (receiver.kind == .call and self.builtinRange(receiver.kind.call.callee)) {
+                try self.redundantParens(m.receiver, .postfix);
+                if (try self.checkRangeBounds(receiver, receiver.kind.call)) |bounds| try self.facts.range_collections.put(self.arena, e.id, bounds);
+                return (try self.listOf(.int)) orelse .poison;
+            }
+        }
         try self.provideReceiverContext(m.receiver, m.name, m.args);
         if (!propagated and freshMapSet(e) and self.lookup("map") == null and !self.module_types[self.module].contains("map") and
             (expected == null or self.facts.table.desc(expected.?) != .map)) {
@@ -15511,6 +15577,11 @@ const Checker = struct {
                 const context = self.facts.table.desc(self.ctx.ret);
                 const stream_failure = in_stream and self.facts.table.desc(result.failure) == .error_family;
                 const entry_failure = self.ctx.kind == .entry and !self.ctx.in_defer and !self.ctx.in_default and self.facts.table.desc(result.failure) == .error_family;
+                const nominal = self.facts.table.desc(result.failure) == .error_family;
+                const untyped_failure = nominal and !in_stream and !self.ctx.in_recovery and !self.ctx.in_defer and !self.ctx.in_default and
+                    (context == .result or (self.ctx.kind == .proc and self.ctx.ret == .unit));
+                if (untyped_failure) self.facts.outward_error = try self.facts.table.errorValue(self.arena);
+                if (untyped_failure and self.ctx.ret == .unit and result.item != .unit) self.facts.outward_unit_result = try self.facts.table.result(self.arena, .unit);
                 if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
                     try self.noteInferredFailure(.string, at);
                 } else if (self.ctx.inferred_proc and !self.ctx.in_default and self.facts.table.desc(result.failure) == .error_family) {
@@ -15519,7 +15590,7 @@ const Checker = struct {
                         if (prior != result.failure) try self.unsupported(at, "inferred mixed Result failure types");
                     } else self.ctx.inferred_nominal_failure = result.failure;
                 } else if (!(self.ctx.inferred_proc and !self.ctx.in_default and self.facts.table.desc(result.failure) == .variable and self.ctx.callback_failure == result.failure) and
-                    !stream_failure and !entry_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
+                    !stream_failure and !entry_failure and !untyped_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
                     try self.unsupported(at, "propagating this typed error");
                     return .poison;
                 }
@@ -15627,6 +15698,12 @@ const Checker = struct {
             }
             try self.unsupported(e.span, "Result propagation in a try block");
             return .poison;
+        }
+        if (inner.kind == .paren and operand.kind == .@"try") {
+            try self.redundantParens(inner, .postfix);
+            const result = try self.checkOperand(operand);
+            self.facts.types[inner.id] = result;
+            return self.checkPropagationType(result, e.span);
         }
         if (inner.kind == .paren and operand.kind == .binary and operand.kind.binary.op == .fallback) {
             try self.redundantParens(inner, .unary);
@@ -17350,9 +17427,7 @@ const Checker = struct {
         }
         if (expression.kind == .call) {
             const call = expression.kind.call;
-            if (std.mem.eql(u8, call.callee, "range") and !self.moduleFuncs().contains(call.callee) and
-                !self.module_types[self.module].contains(call.callee) and self.lookup(call.callee) == null)
-            {
+            if (self.builtinRange(call.callee)) {
                 try self.redundantParens(iterable, .none);
                 if (stmt) |statement| try self.checkForRange(statement, expression, call) else {
                     try self.unsupported(iterable.span, "the `|>` operator");
@@ -17459,7 +17534,16 @@ const Checker = struct {
         return .poison;
     }
 
+    fn builtinRange(self: *Checker, callee: []const u8) bool {
+        return std.mem.eql(u8, callee, "range") and !self.moduleFuncs().contains(callee) and
+            !self.module_types[self.module].contains(callee) and self.lookup(callee) == null;
+    }
+
     fn checkForRange(self: *Checker, stmt: *const ast.Stmt, expression: *const ast.Expr, call: anytype) error{OutOfMemory}!void {
+        if (try self.checkRangeBounds(expression, call)) |bounds| try self.facts.for_ranges.put(self.arena, stmt, bounds);
+    }
+
+    fn checkRangeBounds(self: *Checker, expression: *const ast.Expr, call: anytype) error{OutOfMemory}!?ForRange {
         const count = call.args.len + call.named.len;
         if (count < 1 or count > 2) {
             const message = "range expects one or two integer bounds";
@@ -17477,12 +17561,8 @@ const Checker = struct {
             try self.err("check.named-arg", message, arg.span, message);
             try self.mismatch(arg.span, .int, try self.checkExpr(arg.value));
         }
-        if (call.named.len == 0 and count >= 1 and count <= 2) {
-            try self.facts.for_ranges.put(self.arena, stmt, .{
-                .start = if (count == 2) call.args[0] else null,
-                .end = call.args[count - 1],
-            });
-        }
+        if (call.named.len != 0 or count < 1 or count > 2) return null;
+        return .{ .start = if (count == 2) call.args[0] else null, .end = call.args[count - 1] };
     }
 
     fn rejectResultBranch(self: *Checker, span: Span, join: Span, result: Type, item: Type, failure: Type) error{OutOfMemory}!void {
@@ -17811,6 +17891,15 @@ const Checker = struct {
             }
             self.facts.builtins[e.id] = .result_error;
             return wanted;
+        }
+        if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1 and result_expected == null and wanted_desc != .result) {
+            const failure = try self.checkExpr(call.args[0]);
+            if (failure == .poison) return .poison;
+            const failure_desc = self.facts.table.desc(failure);
+            if (failure != .str and failure_desc != .error_family and failure_desc != .failure) return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
+            self.facts.builtins[e.id] = .result_error;
+            if (failure_desc == .failure) return self.facts.table.result(self.arena, .unit);
+            return self.facts.table.typedResult(self.arena, .unit, failure);
         }
         if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and result_expected != null and wanted_desc == .typed_result) {
             const item = wanted_desc.typed_result.item;
@@ -18594,12 +18683,13 @@ const Checker = struct {
             self.facts.types[arg.id] = want;
             return want;
         }
-        if (arg.kind == .record and view.isRecord(want)) {
+        const record_want: ?Type = if (view.isRecord(want)) want else if (view.isOptional(want) and view.isRecord(view.present(want))) view.present(want) else null;
+        if (arg.kind == .record and record_want != null) {
             const fields = arg.kind.record;
-            const expected = view.desc(want).record;
+            const expected = view.desc(record_want.?).record;
             var matching = fields.len == expected.len;
             for (fields, 0..) |field, i| {
-                if (view.field(want, field.name) == null) matching = false;
+                if (view.field(record_want.?, field.name) == null) matching = false;
                 for (fields[0..i]) |earlier| if (std.mem.eql(u8, field.name, earlier.name)) {
                     matching = false;
                 };
@@ -18635,10 +18725,10 @@ const Checker = struct {
                     try input_fields.append(self.arena, .{ .name = field.name, .ty = input });
                 }
                 const actual = (try self.facts.table.record(self.arena, actual_fields.items)).?;
-                if (site != .inferred_record_store) try self.mismatch(arg.span, want, actual);
+                if (site != .inferred_record_store) try self.mismatch(arg.span, record_want.?, actual);
                 const input = (try self.facts.table.record(self.arena, input_fields.items)).?;
-                if (input != want and self.facts.table.view().recordUintConvertible(input, want)) try self.facts.uint_record_inputs.put(self.arena, arg.id, input);
-                self.facts.types[arg.id] = want;
+                if (input != record_want.? and self.facts.table.view().recordUintConvertible(input, record_want.?)) try self.facts.uint_record_inputs.put(self.arena, arg.id, input);
+                self.facts.types[arg.id] = record_want.?;
                 return actual;
             }
         }
@@ -18657,7 +18747,7 @@ const Checker = struct {
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
         const context = contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or child.kind == .block or
-            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child) or freshListPush(child) or freshMapSet(child);
+            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child) or freshListPush(child) or freshMapSet(child) or emptyMapValue(child);
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);

@@ -3916,11 +3916,16 @@ const Lowerer = struct {
                 }
                 if (target_desc == .error_family and target_desc.error_family.variants.len == 1) {
                     for (target_desc.error_family.variants[0].fields, 0..) |field, index| {
-                        if (!std.mem.eql(u8, field.name, f.name)) continue;
+                        if (!std.mem.eql(u8, field.name, f.name) or (field.ty != .str and std.mem.eql(u8, f.name, "message"))) continue;
                         const dst = try self.temp(field.ty);
                         try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = @intCast(index), .d = 0 });
                         return dst;
                     }
+                }
+                if (target_desc == .error_family and std.mem.eql(u8, f.name, "message")) {
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
+                    return dst;
                 }
                 if (target_desc == .failure) {
                     const ty = self.typeOf(e);
@@ -4002,6 +4007,15 @@ const Lowerer = struct {
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
+                if (self.facts.range_collections.get(e.id)) |bounds| {
+                    const start = try self.temp(.int);
+                    if (bounds.start) |value| try self.copyInto(start, try self.expr(value)) else try self.copyInto(start, try self.constInt(0));
+                    const end = try self.temp(.int);
+                    try self.copyInto(end, try self.expr(bounds.end));
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .list_range, .a = dst, .b = start, .c = end, .span = try self.span(m.receiver.span) });
+                    return dst;
+                }
                 if (self.facts.empty_map_calls.contains(e.id)) {
                     if (self.typeOf(e) == .unit) return ir.none;
                     const dst = try self.temp(self.typeOf(e));
@@ -5183,7 +5197,9 @@ const Lowerer = struct {
         }
         const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
         const typed = self.facts.table.desc(self.slots.items[value]) == .typed_result;
-        if (typed and !in_stream and self.recovery == null and self.facts.table.desc(self.current_return) == .result) {
+        const returns = self.facts.table.desc(self.current_return);
+        const outward: ?ir.Type = if (returns == .result) self.current_return else if (self.current_return == .unit and item != .unit and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .proc) self.facts.outward_unit_result else null;
+        if (typed and !in_stream and self.recovery == null and outward != null) {
             const failure_type = self.facts.table.desc(self.slots.items[value]).typed_result.failure;
             if (failure_type == .str or self.facts.table.desc(failure_type) == .error_family) {
                 const failed = try self.temp(.bool);
@@ -5191,11 +5207,11 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = failed });
                 self.body.items[branch].b = self.here();
-                const failure = try self.temp(failure_type);
+                const failure = try self.temp(if (failure_type == .str) failure_type else self.facts.outward_error orelse failure_type);
                 try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = origin });
-                const converted = try self.temp(self.current_return);
+                const converted = try self.temp(outward.?);
                 try self.emit(.{ .op = .result_fail, .a = converted, .b = failure });
-                const return_item = self.facts.table.desc(self.current_return).result;
+                const return_item = self.facts.table.desc(outward.?).result;
                 if (return_item == .unit) {
                     try self.emit(.{ .op = .result_propagate, .a = converted, .span = origin });
                 } else {
@@ -5798,9 +5814,17 @@ const Lowerer = struct {
                         for (failures[0..count]) |failed| self.body.items[failed].c = self.here();
                         continue;
                     };
-                    if (ordinal != null and shape != null and (shape.?.kind == .call or shape.?.kind == .method)) {
-                        const args = if (shape.?.kind == .call) shape.?.kind.call.args else shape.?.kind.method.args;
-                        const failures = try self.arena.alloc(u32, args.len + 2);
+                    if (ordinal != null and (dynamic_enum != null or (shape != null and (shape.?.kind == .call or shape.?.kind == .method)))) {
+                        const args: []const *ast.Expr = if (shape) |value| switch (value.kind) {
+                            .call => |call| call.args,
+                            .method => |method| method.args,
+                            else => &.{},
+                        } else &.{};
+                        var checks = args.len + 2;
+                        for (args) |arg| if (arg.kind == .list) {
+                            checks += arg.kind.list.len;
+                        };
+                        const failures = try self.arena.alloc(u32, checks);
                         var failure_count: usize = 0;
                         if (dynamic_enum) |ty| {
                             const family_matches = try self.temp(.bool);
@@ -5820,6 +5844,24 @@ const Lowerer = struct {
                             if (arg.kind == .name) continue;
                             const field = try self.temp(enumeration.payloads.?[ordinal.?][field_index]);
                             try self.emit(.{ .op = .enum_field, .a = field, .b = narrowed_subject, .c = ordinal.?, .d = @intCast(field_index) });
+                            if (arg.kind == .list) {
+                                const length = try self.temp(.int);
+                                try self.emit(.{ .op = .list_len, .a = length, .b = field });
+                                const sized = try self.compare(.eq, length, try self.constInt(@intCast(arg.kind.list.len)));
+                                failures[failure_count] = self.here();
+                                failure_count += 1;
+                                try self.emit(.{ .op = .branch, .a = sized, .b = self.here() + 1 });
+                                for (arg.kind.list, 0..) |entry, position| {
+                                    if (entry.kind == .name) continue;
+                                    const element = try self.temp(self.facts.table.item(self.slots.items[field]));
+                                    try self.emit(.{ .op = .list_get, .a = element, .b = field, .c = try self.constInt(@intCast(position)), .span = try self.span(entry.span) });
+                                    const matches = try self.compare(.eq, element, try self.expr(entry));
+                                    failures[failure_count] = self.here();
+                                    failure_count += 1;
+                                    try self.emit(.{ .op = .branch, .a = matches, .b = self.here() + 1 });
+                                }
+                                continue;
+                            }
                             const equal = try self.compare(.eq, field, try self.expr(arg));
                             failures[failure_count] = self.here();
                             failure_count += 1;
@@ -5878,7 +5920,11 @@ const Lowerer = struct {
                 for (bindings) |binding| {
                     const field = try self.temp(enumeration.payloads.?[ordinal][binding.field]);
                     try self.emit(.{ .op = .enum_field, .a = field, .b = narrowed_subject, .c = ordinal, .d = binding.field });
-                    try self.write(binding.ref, field);
+                    if (binding.element) |position| {
+                        const element = try self.temp(self.facts.table.item(self.slots.items[field]));
+                        try self.emit(.{ .op = .list_get, .a = element, .b = field, .c = try self.constInt(position), .span = try self.span(arm.pattern.?.span) });
+                        try self.write(binding.ref, element);
+                    } else try self.write(binding.ref, field);
                 }
             }
             const guard_branch: ?u32 = if (arm.guard) |guard| blk: {
