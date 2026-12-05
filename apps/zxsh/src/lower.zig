@@ -4650,8 +4650,9 @@ const Lowerer = struct {
                 }
                 if (method_builtin == .nonempty_first or method_builtin == .nonempty_last) {
                     const dst = try self.temp(self.typeOf(e));
-                    const index = try self.constInt(if (method_builtin == .nonempty_first) 0 else -1);
-                    try self.emit(.{ .op = .list_index, .a = dst, .b = receiver, .c = index, .span = try self.span(e.span) });
+                    const from_end = method_builtin == .nonempty_last;
+                    const index = try self.constInt(if (from_end) -1 else 0);
+                    try self.emit(.{ .op = .list_index, .a = dst, .b = receiver, .c = index, .d = if (from_end) ir.list_index_from_end else ir.none, .span = try self.span(e.span) });
                     return dst;
                 }
                 if (method_builtin == .str_find) {

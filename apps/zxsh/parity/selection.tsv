@@ -3072,3 +3072,4 @@ local/bpoz198-if-result-constructor-return	local:cases/bpoz198/if-result-constru
 local/bpoz198-if-result-constructor-command	local:cases/bpoz198/if-result-constructor-command.xsh	[]
 local/bpoz198-if-result-constructor-else-if	local:cases/bpoz198/if-result-constructor-else-if.xsh	[]
 local/bpoz198-if-result-constructor-no-else	local:cases/bpoz198/if-result-constructor-no-else.xsh	[]
+local/bpoz198-nonempty-last	local:cases/bpoz198/nonempty-last.xsh	[]
