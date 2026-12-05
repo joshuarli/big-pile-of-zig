@@ -3098,3 +3098,4 @@ local/error-call-span-env-invalid-utf8	local:cases/error-call-span/env-invalid-u
 local/error-call-span-run-timeout	local:cases/error-call-span/run-timeout.xsh	[]
 local/error-call-span-host-stat	local:cases/error-call-span/host-stat.xsh	[]
 local/error-call-span-host-bytes-read-at	local:cases/error-call-span/host-bytes-read-at.xsh	[]
+local/bpoz194-comprehension-bytes	local:cases/bpoz194-comprehension-bytes.xsh	[]

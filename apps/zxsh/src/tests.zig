@@ -10731,3 +10731,24 @@ test "rejected programs report one diagnostic per Rust diagnostic" {
         try testing.expectEqualStrings(case.code, result.rejected.diagnostics[0].code);
     }
 }
+
+test "byte comprehensions and list growth do not allocate a list for each element" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_]bool{ false, true }) |growth| {
+        var allocations: [3]u64 = undefined;
+        for ([_]u32{ 64, 512, 4096 }, &allocations) |size, *count| {
+            const source = if (growth)
+                try std.fmt.allocPrint(arena, "var chunks: List[Bytes] = []\nfor _ in range({d}) {{ chunks += [b\"a\"] }}\nassert bytes.concat(chunks).len() == {d}\n", .{ size, size })
+            else
+                try std.fmt.allocPrint(arena, "let chunks = [b\"a\" for _ in range({d})]\nassert bytes.concat(chunks).len() == {d}\n", .{ size, size });
+            const ran = try runCounted(arena, source, &.{});
+            try testing.expectEqual(@as(u8, 0), ran.status);
+            try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+            count.* = ran.stats.allocations;
+        }
+        try testing.expect(allocations[1] < allocations[0] + 64);
+        try testing.expect(allocations[2] < allocations[1] + 64);
+    }
+}
