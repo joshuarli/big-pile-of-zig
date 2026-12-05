@@ -11282,6 +11282,10 @@ const Checker = struct {
                         .message = message,
                         .span = e.span,
                         .label = "unresolved name",
+                        .note = if (literal == null and resemblesEnvironmentName(name))
+                            try self.diags.fmt("environment variables are not names in XSH; read this one with `env.Str.{s}?`", .{name})
+                        else
+                            null,
                         .help = if (literal) |replacement| try self.diags.fmt("XSH spells it `{s}` -> {s}", .{ replacement, replacement }) else null,
                     });
                     return .poison;
@@ -25262,6 +25266,14 @@ fn divergesWithTargets(block: *const ast.Block, targets: ControlTargets) bool {
 /// A call to one is unsupported rather than unresolved.
 const xsh_names = @embedFile("xsh_names.txt");
 const path_operator_note = "operators never join paths; build the path with an `fp\"...\"` literal";
+
+fn resemblesEnvironmentName(name: []const u8) bool {
+    if (name.len < 2) return false;
+    for (name) |byte| {
+        if (!std.ascii.isUpper(byte) and !std.ascii.isDigit(byte) and byte != '_') return false;
+    }
+    return true;
+}
 
 const ApiNames = struct {
     lines: std.mem.TokenIterator(u8, .scalar),
