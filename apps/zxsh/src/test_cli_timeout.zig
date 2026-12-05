@@ -218,7 +218,7 @@ test "zxsht still rejects a file zxsh refuses as unsupported" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    const output = try runFixture(arena, tmp.dir, "test refused { |ctx|\n  let p = Path.parse_bytes(b\"/tmp\")\n}\n", .{
+    const output = try runFixture(arena, tmp.dir, "test refused { |ctx|\n  let plan = process.command_argv(\"true\", [\"true\"], detach: true)\n}\n", .{
         .watchdog = .fromSeconds(3),
         .status = 2,
     });
