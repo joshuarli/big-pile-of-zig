@@ -237,15 +237,6 @@ Next: 168
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-164 · P3 · Value block under a list annotation is checked without the annotation context
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig let-binding early context (context_value) for value blocks
-- **Problem:** `let braced: List[Int?] = { [86549, null] }` reports check.type-mismatch (expected Int, found Null; expected List[Int?], found List[Int]); Rust XSH 389b6ab57 accepts it. Present on main before the match lane merge; that merge unmasked it in tests/xsh/ground-producer-contracts.xsh test_checked_list_storage_accepts_conditional_arms_with_null_and_empty_lists.
-- **Recommendation:** Pass the binding annotation into the value block tail the way list literals receive it, add the program as a paired parity case, and confirm the native ratchet holds.
-- **Fix with:** root-cause
-- **Effort:** S
-
 ### BPOZ-166 · P3 · Err propagated through a closed callable loses its origin and call path
 
 - **Area:** XSH campaign Z2
