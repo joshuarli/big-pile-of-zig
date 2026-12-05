@@ -27,7 +27,7 @@ for arm in "${arms[@]}"; do
   "${bin[$arm]}" check "${ops[@]}" > "$out/check-$arm.txt"
 done
 {
-  echo "cpu: $(lscpu | sed -n 's/^Model name: *//p'), $(nproc) threads"
+  echo "cpu: $(lscpu | sed -n 's/^Model name: *//p'), $(getconf _NPROCESSORS_ONLN) threads"
   echo "image: ReleaseFast, native; C arms: cc -O3 -march=native; go: GOAMD64=v3"
   echo "buffers: input ${BENCH_IN_OFFSET:-0} bytes past a page, output ${BENCH_OUT_OFFSET:-2048}; ${BENCHTIME_MS} ms a sample, $rounds rounds"
 } | tee "$out/config.txt"
@@ -49,7 +49,7 @@ done | tee "$out/checksums.txt"
     echo
   done
 } | tee "$out/rss.txt"
-core=$(( $(nproc) - 1 ))
+core=$(( $(getconf _NPROCESSORS_ONLN) - 1 ))
 taskset -cp 0 $$ > /dev/null
 declare -A arg_of has iters to from
 while IFS=$'\t' read -r arg row _; do arg_of[$row]=$arg; done < <(grep -v '^#' bench/ops.tsv)

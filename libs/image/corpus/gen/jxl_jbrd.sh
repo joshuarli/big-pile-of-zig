@@ -25,7 +25,7 @@ transcode() {
 }
 
 while IFS= read -r f; do
-  [ "$(stat -c %s "$f")" -le 131072 ] || continue
+  [ "$(wc -c < "$f" | tr -d ' ')" -le 131072 ] || continue
   name=$(basename "${f%.*}")
   [ -e "$out/jxl_jbrd/$name.jxl" ] && name="$(basename "$(dirname "$f")")-$name"
   transcode "$f" "$name"

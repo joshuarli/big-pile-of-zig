@@ -39,6 +39,7 @@ pub fn build(b: *std.Build) !void {
         "tests/post_fork.zig",
         "tests/xsh_replay.zig",
         "tests/exchange_readiness.zig",
+        "tests/launch_policy.zig",
     };
     for (roots) |root| {
         const mod = b.createModule(.{

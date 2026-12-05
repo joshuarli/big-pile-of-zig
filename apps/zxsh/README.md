@@ -264,6 +264,17 @@ and 8,192 items) and nothing is live at the end.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `$call(args)`, `${expr}`, typed arguments `(expr)`,
   `f"..."` and unspaced calls; `run` with the same words, which asserts success.
+  `run --timeout=DURATION WORDS` fails with `timeout` at the deadline. In an
+  expression, `run.bytes WORDS` (also with `--timeout=`) is the child's
+  stdout as `Bytes`; past 16 MiB it fails with `capture-limit`.
+  `run.stream --text WORDS`, with an optional trailing `?`, is a
+  `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
+  line ends at `\n`, one `\r` before it is dropped, and a final unterminated
+  line is still a row. A nonzero exit or signal fails on the pull after the
+  last row, a line that is not UTF-8 fails with `invalid-utf8`, and more
+  than 16 MiB of stdout fails with `capture-limit`. A file the
+  kernel refuses to execute, such as a script without `#!`, fails with
+  `exec-format` and is never run through `/bin/sh`.
 - Environment scopes: `env ({NAME: value, ...}) { ... }?` sets each listed
   name for the body and restores the previous environment on exit, including
   early return and failure. A value is a `Str`, a `Path` or a `List[Path]`,
@@ -402,6 +413,13 @@ and 8,192 items) and nothing is live at the end.
   global `var`s, and a loop ends the facts its body could end.
   An immutable Boolean can carry a non-null field proof into a later
   top-level statement.
+- Process replacement: `unix.exec_env(command, environment, argv0:, block_signals:)`
+  uses a `Map[Str, Str]` or `Map[Str, Bytes]` to replace the entire environment.
+  It resolves bare commands through the replacement `PATH`, applies the
+  command's working directory and redirections, and replaces the process
+  image. The optional `argv0` overrides the first argument and
+  `block_signals` sets which signals are blocked in the new image.
+  Validation, executable lookup and OS failures return an `Err`.
 - Results: private callables can return `Result[T]` or `Result[T, Error]`.
   A `Result` annotation in a public signature or module contract spells out
   its error type. Calls
@@ -414,11 +432,17 @@ and 8,192 items) and nothing is live at the end.
   `error.fail(message)` constructs a failed `Result[Unit]` that can be stored,
   returned, or propagated.
   A `try` block can capture an assertion failure, an explicitly propagated
-  Result failure, or an aggregate producer failure as a Result. It accepts
-  local bindings, assertions and expressions, with a scalar, Unit or Result
-  success value. A called procedure runs its deferred cleanup before an
-  enclosing `try` captures its propagated error. Fatal runtime
-  errors still escape the block.
+  Result failure, a failed `Result[Unit]` statement, a called procedure's
+  implicit error, or an aggregate producer failure as a Result. It accepts
+  local bindings, assignments, assertions, expressions, `if`, `while`, `for`
+  and match statements, and nested `try` blocks, with a scalar, Unit or
+  Result success value. `break` and `continue` leave the block for their
+  loop after running its cleanup. The captured error keeps the error family
+  its failures share and is `Error` when they differ. A called procedure
+  runs its deferred cleanup before an enclosing `try` captures its
+  propagated error. Fatal runtime errors still escape the block. A typed
+  failure cannot yet join a called procedure whose implicit error is
+  inferred later in the file.
   A single-expression `try { proc_call(args)? }` also handles a
   `Result[T, Str]`, with direct positional literal or binding arguments.
   The block handles the call's error effect and retains the string in its
@@ -455,11 +479,13 @@ and 8,192 items) and nothing is live at the end.
   including a Unit success. The subject runs once.
   `retry [delay, ...] { ... }` evaluates its Duration expressions once in
   source order. A nonempty list requires the `time` effect. Each attempt
-  gets its own cleanup scope. Explicit Result propagation fails the attempt,
-  and exhaustion keeps the final error payload and type.
+  gets its own cleanup scope. Explicit Result propagation and a called
+  procedure's implicit error fail the attempt, and exhaustion keeps the final
+  error payload. Failures of one error family keep that type; mixed failures
+  join as `Error`.
   Selection patterns, backoff, nested retry or try, stream attempts,
-  implicit failures, evaluated omitted argument defaults, and control transfers
-  inside attempts remain unsupported.
+  evaluated omitted argument defaults, and control transfers inside attempts
+  remain unsupported.
   Empty schedules support one attempt and preserve outer narrowings for
   read-only use. Mutating an outer narrowed place with an empty schedule is
   unsupported because the pinned verifier can reject that combination. [XSH issue 52](https://github.com/laputa-systems/xsh/issues/52)
@@ -537,10 +563,21 @@ and 8,192 items) and nothing is live at the end.
 - `cli.parse`, `cli.applet`, `cli.parse_full` and `cli.commands` read option
   and command descriptors. A constant descriptor types the result and is
   rejected with `check.cli-descriptor` when it is invalid. Any other
-  descriptor yields an open `Record` and fails at run time. A `?` that carries
-  a usage or help failure out of the script prints it and exits `2` or `0`.
-  GNU mode (`gnu`) and the `exists`, `file` and `dir` constraints are
-  unsupported, as are `cli.usage` and `cli.tokens`.
+  descriptor yields an open `Record` and is validated at run time. In the
+  default mode, a `?` that carries a usage or help failure out of the script
+  prints it and exits `2` or `0`.
+  A top-level `gnu` record on the three parsers selects GNU option scanning.
+  It accepts clustered short options and unambiguous long prefixes. Options
+  may follow operands until `--`, unless `permute: false` or the presence of
+  `POSIXLY_CORRECT` ends scanning at the first operand. A declared stop
+  option returns immediately, before assigning operands. GNU usage errors
+  print the program name and help hint to stderr and exit with `gnu.status`
+  (default `1`). When a conflict can clear a repeated value option with no
+  explicit default, both parsers return `null` for the cleared field.
+  zxsh infers an optional list for that field and requires a presence check
+  before `.len()`. XSH accepts the call and fails at run time if the field
+  was cleared. The `exists`, `file` and `dir` constraints, `cli.usage` and
+  `cli.tokens` are unsupported.
 - `cli main` accepts `Str`, `Path`, `Int`, `UInt` and `Bool` parameters and defaulted
   lists of those types as options, and a final rest list of strings or paths.
   A constant `with` record can set the entry's displayed name and help.
@@ -967,9 +1004,24 @@ A proc exported from the entry module requires parameter annotations.
 - Everything outside the subset above is unsupported.
 - `run` passes the resolved executable path as the child's first argument.
   Its error report retains the command as written.
-- `run` inherits the script's stdin, stdout and stderr and keeps the child
-  in the script's own process group, so a terminal interrupt reaches both;
-  capture, timeouts and pipelines are unsupported.
+- `run` inherits the script's stdin, stdout and stderr. As in XSH, every
+  `run` child leads its own process group, which takes the terminal's
+  foreground while it runs when the script holds it; the capture limit and
+  the deadline kill that group with `SIGKILL`, and capture ends when the
+  child exits. A `run.stream` child also leads its own group; a stream whose
+  consumer stops early, fails, or is dropped unfinished has that group killed
+  with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
+  `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
+  unsupported. Other `run` forms and options, redirections and pipelines
+  are unsupported.
+- As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded,
+  not fatal; an inherited ignored disposition stays ignored. While `run` or
+  `run.bytes` waits, the signal is forwarded to the child's process group,
+  which gets `SIGKILL` 150 ms later, or at once on a second signal; once the
+  child is reaped, the command fails with `canceled` and cleanup runs. With
+  no child running, the script stops at its next instruction with status 3
+  and no diagnostic after running its cleanup. Signal hooks (`on SIGINT`)
+  are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
 - Rust XSH refuses a generic call argument whose traced literal shape fans
   out past a work budget sized from its own compact IR (for example, 17

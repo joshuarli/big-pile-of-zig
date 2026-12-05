@@ -21,10 +21,16 @@ pub const main_rest_arity: u32 = 1 << 30;
 pub const retry_recovery: u32 = 1;
 /// Result propagation to the current retry attempt's result slot.
 pub const retry_propagation: u32 = 2;
+/// A `recovery_end` with this `d` leaves its recovery early. It sits in the
+/// run of scope exits before a loop transfer's jump out of the range.
+pub const recovery_exit: u32 = 1;
 /// A `defer_register` that runs its action only when the scope exits with an error.
 pub const defer_on_error: u32 = 1;
 /// Result propagation that fails the program even where the enclosing pure function returns no Result.
 pub const fatal_propagation: u32 = 3;
+/// A `process_command` operand list: target, argv, cwd, env, stdin, stdout,
+/// stderr, stdout_append, stderr_append and timeout; `none` marks an omitted one.
+pub const process_command_operands = 10;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 
@@ -103,6 +109,8 @@ pub const Op = enum(u16) {
     str_starts_with,
     str_replace,
     str_trim,
+    /// a = dst Str, b = displayed Str, c = int pool index of the width, d = `ast.Pad` kind
+    str_pad,
     str_upper,
     str_lower,
     const_unit,
@@ -138,10 +146,11 @@ pub const Op = enum(u16) {
     env_get,
     fs_cwd,
     fs_open_root,
-    fs_stat,
     fs_root_read,
     fs_root_metadata,
     fs_root_readlink,
+    /// a = dst Result, b = operand list of the receiver and arguments (`host.operandCount`), c = `host.Call`
+    host_call,
     path_read_text,
     path_read_bytes,
     path_read_lines,
@@ -245,8 +254,13 @@ pub const Op = enum(u16) {
     io_write_stdout,
     io_write_stdout_bytes,
     io_flush_stdout,
-    /// a = extra index (count, Str slots): argv
+    /// a = extra index (count, slots): the Str argv, then the Duration
+    /// timeout when b = 1
     run,
+    /// a = dst Bytes, b = extra index laid out as `run`'s, timeout when c = 1
+    run_capture,
+    /// a = dst Stream[Str], b = extra index (count, Str slots): argv
+    run_stream,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
     /// lowering reaches it only on the path where the condition was false.
     assert,
@@ -291,6 +305,7 @@ pub const Op = enum(u16) {
     record_new,
     /// a = dst (field type), b = record, c = field position
     field_get,
+    field_get_result,
     record_get,
     record_read,
     field_set,
@@ -346,6 +361,7 @@ pub const Op = enum(u16) {
     failure_message,
     stream_limit,
     stream_propagate,
+    within_begin,
     /// For retry recovery, d = 1 preserves the attempt origin for an
     /// immediately propagated retry; otherwise d = none.
     recovery_begin,
@@ -383,6 +399,7 @@ pub const Op = enum(u16) {
     path_strip_prefix,
     test_eq,
     test_ne,
+    test_ok,
 };
 
 /// A reduce-by fold. The `dynamic_` operations fold values whose type the
@@ -417,6 +434,7 @@ pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
 pub const Inst = struct {
     op: Op,
+    checkpoint: bool = false,
     a: u32 = 0,
     b: u32 = 0,
     c: u32 = 0,
@@ -443,6 +461,7 @@ pub const Function = struct {
     /// The first `params` slots hold the arguments.
     params: u32,
     ret: Type,
+    explicit_plain_return: bool = false,
     slots: Range,
     code: Range,
     /// Into `Program.captures`: the globals the function may access, each

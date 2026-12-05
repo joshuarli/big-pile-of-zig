@@ -86,6 +86,25 @@ pub const ErrorFamily = struct {
 
 pub const ErrorVariant = struct { name: []const u8, fields: []const Field, facets: []const []const u8 = &.{}, implicit_message: bool = false };
 
+const process_error_variants = [_]struct { name: []const u8, facets: []const []const u8 }{
+    .{ .name = "NotFound", .facets = &.{"NotFound"} },
+    .{ .name = "PermissionDenied", .facets = &.{"PermissionDenied"} },
+    .{ .name = "NonzeroExit", .facets = &.{"NonzeroExit"} },
+    .{ .name = "UnexpectedExit", .facets = &.{"ProcessFailure"} },
+    .{ .name = "Signal", .facets = &.{"Signal"} },
+    .{ .name = "Timeout", .facets = &.{"Timeout"} },
+    .{ .name = "Canceled", .facets = &.{"Canceled"} },
+    .{ .name = "CaptureLimit", .facets = &.{"CaptureLimit"} },
+    .{ .name = "InvalidUtf8", .facets = &.{"InvalidData"} },
+    .{ .name = "PipelineFailure", .facets = &.{"ProcessFailure"} },
+    .{ .name = "ExecFailure", .facets = &.{"ProcessFailure"} },
+    .{ .name = "Spawn", .facets = &.{"ProcessFailure"} },
+    .{ .name = "Io", .facets = &.{"HostIo"} },
+    .{ .name = "Redirection", .facets = &.{"HostIo"} },
+    .{ .name = "InvalidTarget", .facets = &.{"InvalidData"} },
+    .{ .name = "Unknown", .facets = &.{} },
+};
+
 pub fn isAssertionErrorFamily(family: ErrorFamily) bool {
     if (family.module != null or !std.mem.eql(u8, family.name, "AssertionError") or family.variants.len != 1) return false;
     const variant = family.variants[0];
@@ -107,8 +126,10 @@ pub const ErrorFacet = enum {
     missing_export,
     mismatched_export,
     unexpected_export,
+    timeout,
 
     pub fn fromName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "Timeout")) return .timeout;
         if (std.mem.eql(u8, name, "MissingExport")) return .missing_export;
         if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
         if (std.mem.eql(u8, name, "UnexpectedExport")) return .unexpected_export;
@@ -407,6 +428,12 @@ pub const Table = struct {
         return self.errorFamily(arena, .{ .module = null, .name = "AssertionError", .variants = &.{.{ .name = "Failed", .fields = &.{.{ .name = "message", .ty = .str }} }} });
     }
 
+    pub fn processError(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
+        const variants = try arena.alloc(ErrorVariant, process_error_variants.len);
+        for (variants, process_error_variants) |*variant, entry| variant.* = .{ .name = entry.name, .fields = &.{.{ .name = "message", .ty = .str }}, .facets = entry.facets };
+        return self.errorFamily(arena, .{ .module = null, .name = "ProcessError", .variants = variants });
+    }
+
     pub fn errorFamily(self: *Table, arena: std.mem.Allocator, family: ErrorFamily) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .error_family = family });
     }
@@ -679,6 +706,14 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.desc(t) == .optional;
     }
 
+    pub fn observesFailure(self: Self, t: Type) bool {
+        const result = self.desc(t);
+        if (result == .result) return true;
+        if (result != .typed_result) return false;
+        const failure = self.desc(result.typed_result.failure);
+        return failure == .error_family and isAssertionErrorFamily(failure.error_family);
+    }
+
     pub fn isJsonCompatible(self: Self, ty: Type) bool {
         return switch (ty) {
             .any, .null, .bool, .int, .uint, .float, .str, .erased_record, .poison => true,
@@ -901,7 +936,10 @@ fn ViewFor(comptime Descriptor: type) type {
         const target = self.desc(to);
         const wanted = if (target == .optional) self.desc(target.optional) else target;
         if (from == .null and target == .optional) return true;
-        if (source == .result and target == .result and self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
+        if (source == .result and target == .result) {
+            if (self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
+            if (target.result == .erased_record and self.isRecord(source.result) and !self.containsTypedError(source.result)) return true;
+        }
         if (source == .typed_result and target == .typed_result and source.typed_result.failure == target.typed_result.failure and
             self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
         if (source == .callable and wanted == .callable) {

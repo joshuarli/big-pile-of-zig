@@ -114,6 +114,22 @@ pub const Status = struct {
         return self.wait(io, .none);
     }
 
+    /// Sends `SIGKILL` to the process group at once, with no grace period,
+    /// or to the child alone when it leads no group, then reaps the child.
+    /// The group is signalled even after the leader was reaped, because
+    /// descendants can outlive it.
+    pub fn killGroup(self: *Status, io: std.Io) WaitError!Term {
+        self.sendGroupKill();
+        return (try self.wait(io, .none)).?;
+    }
+
+    pub fn sendGroupKill(self: *Status) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        const target: pid_t = if (self.pgid) |pgid| -pgid else if (self.term == null) self.pid else return;
+        _ = c.kill(target, .KILL);
+    }
+
     pub fn cancelGroup(self: *Status, io: std.Io, grace: std.Io.Duration) WaitError!?Term {
         const pgid = self.pgid orelse self.pid;
         const term_signal: posix.SIG = @fromBackingInt(@as(u32, @intFromEnum(posix.SIG.TERM)));

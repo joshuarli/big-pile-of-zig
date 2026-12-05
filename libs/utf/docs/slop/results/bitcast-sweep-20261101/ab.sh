@@ -11,7 +11,7 @@ read -ra arms <<<"${ARMS:?arm names}"
 out=${OUT:?output directory}
 rm -rf "$out" && mkdir -p "$out"
 export BENCHTIME_MS=${BENCHTIME_MS:-20}
-core=$(($(nproc) - 1))
+core=$(($(getconf _NPROCESSORS_ONLN) - 1))
 declare -A to from iters arg_of
 while IFS=$'\t' read -r arg row _; do arg_of[$row]=$arg; done < <(grep -v '^#' bench/ops.tsv)
 "$bin/bench-${arms[0]}" check "$@" >"$out/check.txt"

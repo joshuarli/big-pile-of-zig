@@ -35,6 +35,7 @@ fn interruptNative(signal: std.posix.SIG) callconv(.c) void {
 
 fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
     const signal: std.posix.SIG = @enumFromInt(zxsh.eval.native_interrupt_signal.load(.acquire));
+    if (clock) |active| active.stopWorkerGroups();
     if (clock) |active| while (true) switch (active.claimInterrupt()) {
         .wait => {
             io.sleep(.fromMilliseconds(10), .awake) catch {
@@ -325,7 +326,8 @@ const TestThread = struct {
 /// An evaluator blocked inside an OS operation cannot be joined safely. Once
 /// both cancellation grace periods have elapsed, report the timeout and end
 /// the process without freeing memory still owned by that evaluator.
-fn forceTimedOut(run: Run, totals: Totals, id: []const u8, root: []const u8, clock: *const zxsh.eval.TestClock) noreturn {
+fn forceTimedOut(run: Run, totals: Totals, id: []const u8, root: []const u8, clock: *zxsh.eval.TestClock) noreturn {
+    clock.stopWorkerGroups();
     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
     const arena = scratch.allocator();
     const label = formatLimit(arena, clock.limit().?) catch "unknown";
@@ -380,10 +382,7 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
     };
     switch (prepared) {
         .rejected => |r| {
-            const unsupported = for (r.diagnostics) |d| {
-                if (std.mem.eql(u8, d.code, "zxsh.unsupported")) break true;
-            } else false;
-            if (unsupported) {
+            if (r.hasUnsupported()) {
                 try zxsh.diag.renderAll(run.err, r.source, r.diagnostics);
                 totals.rejected_files += 1;
                 try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "unsupported" });

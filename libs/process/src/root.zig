@@ -80,9 +80,47 @@ pub const SpawnError = Allocator.Error || error{
     ContainsNul,
 };
 
+/// What exceeding `max_bytes` or reaching the deadline does to the child.
+pub const Enforcement = enum {
+    /// Bytes beyond `max_bytes` are read and discarded, and the deadline
+    /// only ends capture: the child stays the caller's to signal.
+    report,
+    /// The first byte beyond `max_bytes` on a captured stream, or the
+    /// deadline, sends `SIGKILL` to the child's process group at once (to
+    /// the child alone when it leads none). Capture stops there and the
+    /// child is reaped, so an unbounded writer cannot hold the caller. This
+    /// is XSH's capture-limit and timeout policy.
+    kill_group,
+    /// Kill the group on overflow. On timeout return control of the child to the caller.
+    kill_on_overflow,
+};
+
+/// When a capture that neither overflowed nor timed out is complete.
+pub const CaptureEnd = enum {
+    /// Every captured stream has reached end of file and the child has
+    /// exited, so a descendant that keeps a stream open holds the capture.
+    end_of_file,
+    /// The child has exited and what its streams held at that moment has
+    /// been read; a descendant that keeps a stream open does not hold the
+    /// capture. The exit is checked every 10 ms while the streams are idle.
+    /// This is XSH's capture.
+    child_exit,
+};
+
 pub const CollectOptions = struct {
     max_bytes: usize = 8 * 1024 * 1024,
     timeout: Io.Timeout = .none,
+    enforcement: Enforcement = .report,
+    end: CaptureEnd = .end_of_file,
+    checkpoint: ?Checkpoint = null,
+};
+
+/// Runs while a child is awaited, at least every 10 ms until it is reaped,
+/// so the caller can signal the child it owns: XSH relays a cancellation
+/// signal to the child's process group from here.
+pub const Checkpoint = struct {
+    context: *anyopaque,
+    run: *const fn (context: *anyopaque, status: *Status) void,
 };
 
 pub const Output = struct {
@@ -319,6 +357,17 @@ pub const Child = struct {
         return self.status.wait(io, timeout);
     }
 
+    /// Like `wait`, running `checkpoint` before each poll of the child.
+    pub fn waitChecking(self: *Child, io: Io, timeout: Io.Timeout, checkpoint: ?Checkpoint) !?Term {
+        const active = checkpoint orelse return self.wait(io, timeout);
+        const deadline = timeout.toDeadline(io);
+        while (true) {
+            active.run(active.context, self.status);
+            if (try self.wait(io, nextWait(io, deadline, exit_poll))) |term| return term;
+            if (expired(io, deadline)) return null;
+        }
+    }
+
     pub fn tryWait(self: *Child) ?Term {
         return self.status.tryWait();
     }
@@ -343,6 +392,10 @@ pub const Child = struct {
         return self.status.cancelGroup(io, grace);
     }
 
+    pub fn killGroup(self: *Child, io: Io) !Term {
+        return self.status.killGroup(io);
+    }
+
     pub fn output(self: *Child, gpa: Allocator, io: Io, options: CollectOptions) !Output {
         return collect(gpa, io, self, options, null);
     }
@@ -364,6 +417,11 @@ const Capture = struct {
     target: [1][]u8 = .{&.{}},
 
     fn arm(self: *Capture, gpa: Allocator, batch: *Io.Batch, index: u32, max_bytes: usize) Allocator.Error!void {
+        try self.prepare(gpa, max_bytes);
+        batch.addAt(index, .{ .file_read_streaming = .{ .file = self.file, .data = &self.target } });
+    }
+
+    fn prepare(self: *Capture, gpa: Allocator, max_bytes: usize) Allocator.Error!void {
         const kept = self.bytes.items.len;
         self.discarding = kept == max_bytes;
         if (self.discarding) {
@@ -376,7 +434,23 @@ const Capture = struct {
             }
             self.target[0] = self.bytes.unusedCapacitySlice()[0..room];
         }
-        batch.addAt(index, .{ .file_read_streaming = .{ .file = self.file, .data = &self.target } });
+    }
+
+    /// Reads what the pipe holds now without waiting for more, stopping at
+    /// the first byte past `max_bytes`.
+    fn drainReady(self: *Capture, gpa: Allocator, max_bytes: usize) !void {
+        while (!self.truncated) {
+            try self.prepare(gpa, max_bytes);
+            const target = self.target[0];
+            const count = c.read(self.file.handle, target.ptr, target.len);
+            if (count < 0) switch (c.errno(count)) {
+                .INTR => continue,
+                .AGAIN => return,
+                else => return error.ReadFailed,
+            };
+            if (count == 0) return;
+            self.record(@intCast(count));
+        }
     }
 
     fn record(self: *Capture, count: usize) void {
@@ -416,6 +490,8 @@ const stdin_slot: u32 = 2;
 /// starts the next wait.
 const wait_horizon: Io.Duration = .fromSeconds(3600);
 
+const exit_poll: Io.Duration = .fromMilliseconds(10);
+
 fn setNonblocking(file: *Io.File) error{SetupFailed}!void {
     const flags = c.fcntl(file.handle, c.F.GETFL);
     const nonblocking: c_int = @bitCast(posix.O{ .NONBLOCK = true });
@@ -427,8 +503,8 @@ fn expired(io: Io, deadline: Io.Timeout) bool {
     return deadline == .deadline and Io.Clock.Timestamp.untilNow(deadline.deadline, io).raw.nanoseconds >= 0;
 }
 
-fn nextWait(io: Io, deadline: Io.Timeout) Io.Timeout {
-    const horizon = (Io.Timeout{ .duration = .{ .raw = wait_horizon, .clock = .awake } }).toDeadline(io);
+fn nextWait(io: Io, deadline: Io.Timeout, horizon_duration: Io.Duration) Io.Timeout {
+    const horizon = (Io.Timeout{ .duration = .{ .raw = horizon_duration, .clock = .awake } }).toDeadline(io);
     if (deadline != .deadline) return horizon;
     if (deadline.deadline.clock != horizon.deadline.clock) return deadline;
     return if (deadline.deadline.raw.nanoseconds < horizon.deadline.raw.nanoseconds) deadline else horizon;
@@ -437,8 +513,8 @@ fn nextWait(io: Io, deadline: Io.Timeout) Io.Timeout {
 /// Drains stdout and stderr and feeds `input` from the calling task through
 /// one `Io.Batch`: every descriptor is serviced on readiness, so neither a
 /// full output pipe nor an unread stdin can stall the others, and no thread
-/// or polling interval is involved. Pending operations are cancelled before
-/// any descriptor is closed, on every return path.
+/// is involved. Pending operations are cancelled before any descriptor is
+/// closed, on every return path.
 fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input: ?[]const u8) !Output {
     var discard: [2][read_chunk / 2]u8 = undefined;
     var captures: [2]?Capture = .{ null, null };
@@ -475,9 +551,16 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
 
     const deadline = options.timeout.toDeadline(io);
     var timed_out = false;
+    var exited = false;
     var write_failure: ?anyerror = null;
-    while (active > 0) {
-        batch.awaitConcurrent(io, nextWait(io, deadline)) catch |err| switch (err) {
+    const horizon = if (options.end == .child_exit) exit_poll else wait_horizon;
+    collecting: while (active > 0) {
+        if (options.checkpoint) |checkpoint| checkpoint.run(checkpoint.context, child.status);
+        if (options.end == .child_exit and child.status.tryWait() != null) {
+            exited = true;
+            break;
+        }
+        batch.awaitConcurrent(io, nextWait(io, deadline, horizon)) catch |err| switch (err) {
             error.Timeout => if (expired(io, deadline)) {
                 timed_out = true;
                 break;
@@ -508,6 +591,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
             const capture = &captures[completion.index].?;
             if (completion.result.file_read_streaming) |count| {
                 capture.record(count);
+                if (capture.truncated and options.enforcement != .report) break :collecting;
             } else |err| switch (err) {
                 error.EndOfStream => {
                     active -= 1;
@@ -523,20 +607,42 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
         // still counted but no longer in the batch was cancelled.
         if (active > 0 and batch.submitted.head == .none and batch.pending.head == .none) return error.Canceled;
     }
+    if (exited) {
+        batch.cancel(io);
+        while (batch.next()) |completion| {
+            if (completion.index == stdin_slot) continue;
+            const capture = &captures[completion.index].?;
+            if (completion.result.file_read_streaming) |count| capture.record(count) else |err| switch (err) {
+                error.EndOfStream, error.WouldBlock => {},
+                else => return error.ReadFailed,
+            }
+        }
+        for (&captures) |*slot| if (slot.*) |*capture| try capture.drainReady(gpa, options.max_bytes);
+    }
+    const overflowed = for (captures) |slot| {
+        if (slot) |capture| if (capture.truncated) break true;
+    } else false;
+    const enforce = (options.enforcement == .kill_group and timed_out) or (options.enforcement != .report and overflowed);
+    if (enforce) child.status.sendGroupKill();
     // Pending reads target capture buffers that `take` shrinks; they must
     // finish or be cancelled first.
     batch.cancel(io);
     if (write_failure) |err| return err;
 
     var term: Term = undefined;
-    if (timed_out) {
+    if (enforce) {
+        term = try child.status.killGroup(io);
+    } else if (timed_out) {
         term = child.status.tryWait() orelse child.status.reapedTerm() orelse Term{ .stopped = 0 };
     } else {
-        if (try child.wait(io, deadline)) |observed| {
+        if (try child.waitChecking(io, deadline, options.checkpoint)) |observed| {
             term = observed;
         } else {
             timed_out = true;
-            term = child.status.reapedTerm() orelse Term{ .stopped = 0 };
+            term = if (options.enforcement == .kill_group)
+                try child.status.killGroup(io)
+            else
+                child.status.reapedTerm() orelse Term{ .stopped = 0 };
         }
     }
     const stdout_bytes: []u8 = if (captures[0]) |*capture| try capture.take(gpa) else &.{};

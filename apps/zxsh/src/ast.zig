@@ -176,6 +176,13 @@ pub const FPart = union(enum) {
     text: []const u8,
     expr: *Expr,
     dollar_name: struct { name: []const u8, span: Span },
+    /// The `:>N`, `:<N` or `:0N` width spec of the `expr` part before it.
+    pad: Pad,
+};
+
+pub const Pad = struct {
+    kind: enum(u32) { right, left, zero },
+    width: u32,
 };
 
 pub const PipelineStage = enum {
@@ -348,6 +355,7 @@ pub const Expr = struct {
             invalid_arity: bool = false,
         },
         recovery: *Block,
+        within_scope: struct { limit: *Expr, body: *Block },
         retry_delays: struct { delays: *Expr, selector: ?Span = null, body: *Block },
         pipeline: struct {
             stage: PipelineStage,
@@ -368,6 +376,10 @@ pub const Expr = struct {
         method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false },
         /// Postfix `?`.
         @"try": *Expr,
+        /// `run.bytes WORDS`: the child's stdout.
+        run_capture: Command,
+        /// `run.stream --text WORDS`: the child's stdout lines.
+        run_stream: Command,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
         slice: struct { target: *Expr, start: ?*Expr, end: ?*Expr, access: SelectorAccess },
         record: []const RecordField,
@@ -502,6 +514,8 @@ pub const Command = struct {
     kind: CommandKind,
     words: []const Word,
     flush: bool = false,
+    /// `run --timeout=EXPR`: evaluated before the words.
+    timeout: ?*Expr = null,
 };
 
 pub const Param = struct {

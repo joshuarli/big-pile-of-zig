@@ -7,7 +7,7 @@ a=$1 b=$2 out=$3 rounds=$4 op=$5 dir=$6 pat=${7:-.}
 mkdir -p "$out"
 : > "$out/a.txt"
 : > "$out/b.txt"
-core=$(( $(nproc) - 1 ))
+core=$(( $(getconf _NPROCESSORS_ONLN) - 1 ))
 export BENCHTIME_MS=${BENCHTIME_MS:-60}
 mapfile -t inputs < <(ls "$dir" | grep -E "$pat")
 for ((r = 0; r < rounds; r++)); do

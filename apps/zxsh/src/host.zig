@@ -1,0 +1,309 @@
+//! Standard-library calls that bind their arguments like a callable and
+//! report every host failure as an `Err` value. One table describes each
+//! call to the checker, the lowering, the verifier and the evaluator.
+const std = @import("std");
+const types = @import("types.zig");
+const ast = @import("ast.zig");
+const fs_root_contract = @import("fs_root_contract.zig");
+
+pub const Call = enum(u32) {
+    fs_stat,
+    fs_link,
+    fs_mkfifo,
+    path_parse_bytes,
+    path_metadata,
+    path_is_file,
+    path_is_symlink,
+    path_readlink,
+    path_symlink,
+    path_chmod,
+    path_remove,
+    path_rename,
+    path_truncate,
+    path_copy,
+    unix_open_fd,
+    unix_close_fd,
+    unix_read_fd,
+    unix_write_fd,
+    unix_seek_fd,
+    unix_fd_info,
+    unix_redirect_fd,
+    bytes_read_at,
+    io_stdin_read,
+    env_entries,
+    applet_current_exe,
+    unix_exec_env,
+
+    pub fn signature(call: Call) Signature {
+        return signatures.get(call);
+    }
+};
+
+pub const Arg = enum {
+    path,
+    int,
+    bool,
+    bytes,
+    str,
+    str_list,
+    command,
+    exec_environment,
+    optional_str,
+
+    pub fn scalar(arg: Arg) ?types.Type {
+        return switch (arg) {
+            .path => .path,
+            .int => .int,
+            .bool => .bool,
+            .bytes => .bytes,
+            .str => .str,
+            .command => .command,
+            .str_list, .exec_environment, .optional_str => null,
+        };
+    }
+
+    pub fn matches(arg: Arg, view: anytype, ty: types.Type) bool {
+        const desc = view.desc(ty);
+        return switch (arg) {
+            .str_list => view.isList(ty) and view.item(ty) == .str,
+            .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
+            .optional_str => ty == .null or view.present(ty) == .str,
+            else => ty == arg.scalar().?,
+        };
+    }
+};
+
+pub const Param = struct {
+    name: []const u8,
+    arg: Arg,
+    optional: bool = false,
+    /// The argument must be written with its name.
+    labeled: bool = false,
+};
+
+pub const Output = enum { unit, int, bool, path, bytes, stat, metadata, fd_status, env_entries };
+
+/// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
+/// method of a Path value, which is then the first operand.
+pub const Owner = enum { module, path_type, path_method };
+
+pub const Signature = struct {
+    owner: Owner,
+    module: []const u8,
+    name: []const u8,
+    params: []const Param,
+    output: Output,
+    effects: []const ast.Effect,
+};
+
+const fs: []const ast.Effect = &.{.fs};
+const process: []const ast.Effect = &.{.process};
+const descriptor_io: []const ast.Effect = &.{ .process, .net };
+
+const signatures = std.EnumArray(Call, Signature).init(.{
+    .fs_stat = .{ .owner = .module, .module = "fs", .name = "stat", .output = .stat, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+    } },
+    .fs_link = .{ .owner = .module, .module = "fs", .name = "link", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+    } },
+    .fs_mkfifo = .{ .owner = .module, .module = "fs", .name = "mkfifo", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "mode", .arg = .int },
+    } },
+    .path_parse_bytes = .{ .owner = .path_type, .module = "Path", .name = "parse_bytes", .output = .path, .effects = &.{}, .params = &.{
+        .{ .name = "bytes", .arg = .bytes },
+    } },
+    .path_metadata = .{ .owner = .path_method, .module = "Path", .name = "metadata", .output = .metadata, .effects = fs, .params = &.{} },
+    .path_is_file = .{ .owner = .path_method, .module = "Path", .name = "is_file", .output = .bool, .effects = fs, .params = &.{} },
+    .path_is_symlink = .{ .owner = .path_method, .module = "Path", .name = "is_symlink", .output = .bool, .effects = fs, .params = &.{} },
+    .path_readlink = .{ .owner = .path_method, .module = "Path", .name = "readlink", .output = .path, .effects = fs, .params = &.{} },
+    .path_symlink = .{ .owner = .path_method, .module = "Path", .name = "symlink", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "to", .arg = .path, .labeled = true },
+    } },
+    .path_chmod = .{ .owner = .path_method, .module = "Path", .name = "chmod", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "mode", .arg = .int },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+    } },
+    .path_remove = .{ .owner = .path_method, .module = "Path", .name = "remove", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "missing_ok", .arg = .bool, .optional = true },
+    } },
+    .path_rename = .{ .owner = .path_method, .module = "Path", .name = "rename", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "to", .arg = .path, .labeled = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .path_truncate = .{ .owner = .path_method, .module = "Path", .name = "truncate", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "size", .arg = .int },
+    } },
+    .path_copy = .{ .owner = .path_method, .module = "Path", .name = "copy", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "to", .arg = .path, .labeled = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "write", .arg = .bool, .optional = true },
+        .{ .name = "nonblock", .arg = .bool, .optional = true },
+        .{ .name = "flags", .arg = .str_list, .optional = true },
+    } },
+    .unix_close_fd = .{ .owner = .module, .module = "unix", .name = "close_fd", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+    } },
+    .unix_read_fd = .{ .owner = .module, .module = "unix", .name = "read_fd", .output = .bytes, .effects = descriptor_io, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "max_bytes", .arg = .int },
+    } },
+    .unix_write_fd = .{ .owner = .module, .module = "unix", .name = "write_fd", .output = .int, .effects = descriptor_io, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .unix_seek_fd = .{ .owner = .module, .module = "unix", .name = "seek_fd", .output = .int, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "offset", .arg = .int },
+        .{ .name = "whence", .arg = .str, .optional = true },
+    } },
+    .unix_fd_info = .{ .owner = .module, .module = "unix", .name = "fd_info", .output = .fd_status, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+    } },
+    .unix_redirect_fd = .{ .owner = .module, .module = "unix", .name = "redirect_fd", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "path", .arg = .path },
+        .{ .name = "write", .arg = .bool, .optional = true },
+        .{ .name = "append", .arg = .bool, .optional = true },
+        .{ .name = "mode", .arg = .int, .optional = true },
+        .{ .name = "exact_create_mode", .arg = .bool, .optional = true },
+    } },
+    .bytes_read_at = .{ .owner = .module, .module = "bytes", .name = "read_at", .output = .bytes, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "offset", .arg = .int },
+        .{ .name = "length", .arg = .int },
+        .{ .name = "regular", .arg = .bool, .optional = true },
+    } },
+    .io_stdin_read = .{ .owner = .module, .module = "io", .name = "stdin_read", .output = .bytes, .effects = &.{.io}, .params = &.{
+        .{ .name = "max_bytes", .arg = .int },
+    } },
+    .env_entries = .{ .owner = .module, .module = "env", .name = "entries", .output = .env_entries, .effects = &.{.env}, .params = &.{} },
+    .applet_current_exe = .{ .owner = .module, .module = "applet", .name = "current_exe", .output = .path, .effects = process, .params = &.{} },
+    .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "environment", .arg = .exec_environment },
+        .{ .name = "argv0", .arg = .optional_str, .optional = true },
+        .{ .name = "block_signals", .arg = .str_list, .optional = true },
+    } },
+});
+
+pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
+    for (std.enums.values(Call)) |call| {
+        const entry = call.signature();
+        if (entry.owner == owner and std.mem.eql(u8, entry.module, module) and std.mem.eql(u8, entry.name, name)) return call;
+    }
+    return null;
+}
+
+/// The operands a lowered call carries: the receiver of a method, then one per
+/// parameter, `ir.none` for an omitted optional one.
+pub fn operandCount(call: Call) usize {
+    const entry = call.signature();
+    return entry.params.len + @intFromBool(entry.owner == .path_method);
+}
+
+pub fn operandArg(call: Call, index: usize) Arg {
+    const entry = call.signature();
+    if (entry.owner == .path_method) return if (index == 0) .path else entry.params[index - 1].arg;
+    return entry.params[index].arg;
+}
+
+pub fn operandOptional(call: Call, index: usize) bool {
+    const entry = call.signature();
+    if (entry.owner == .path_method) return index != 0 and entry.params[index - 1].optional;
+    return entry.params[index].optional;
+}
+
+const Wrap = enum { plain, optional, list };
+
+const ShapeField = struct { name: []const u8, item: types.Type, wrap: Wrap = .plain };
+
+/// `FsStat`, with its fields in record order.
+pub const stat_fields = [_]ShapeField{
+    .{ .name = "atime_ns", .item = .int },
+    .{ .name = "birth_ns", .item = .int, .wrap = .optional },
+    .{ .name = "blksize", .item = .int },
+    .{ .name = "blocks_512", .item = .int },
+    .{ .name = "ctime_ns", .item = .int },
+    .{ .name = "dev", .item = .int },
+    .{ .name = "gid", .item = .int },
+    .{ .name = "ino", .item = .int },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "mode", .item = .int },
+    .{ .name = "mtime_ns", .item = .int },
+    .{ .name = "nlink", .item = .int },
+    .{ .name = "rdev", .item = .int },
+    .{ .name = "size", .item = .int },
+    .{ .name = "uid", .item = .int },
+};
+
+/// `unix.fd_info`'s record, with its fields in record order.
+pub const fd_status_fields = [_]ShapeField{
+    .{ .name = "access", .item = .str },
+    .{ .name = "dev", .item = .int },
+    .{ .name = "flags", .item = .str, .wrap = .list },
+    .{ .name = "ino", .item = .int },
+};
+
+/// `EnvRawEntry`, with its fields in record order.
+pub const env_entry_fields = [_]ShapeField{
+    .{ .name = "name", .item = .bytes },
+    .{ .name = "value", .item = .bytes },
+};
+
+fn shapeType(fields: []const ShapeField, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+    const entries = try arena.alloc(types.Field, fields.len);
+    for (fields, entries) |field, *entry| entry.* = .{ .name = field.name, .ty = switch (field.wrap) {
+        .plain => field.item,
+        .optional => try table.optional(arena, field.item),
+        .list => try table.list(arena, field.item),
+    } };
+    return (try table.record(arena, entries)).?;
+}
+
+fn matchesShape(fields: []const ShapeField, view: types.RuntimeView, ty: types.Type) bool {
+    const record = view.desc(ty);
+    if (record != .record or record.record.len != fields.len) return false;
+    for (fields, record.record) |field, entry| {
+        if (!std.mem.eql(u8, entry.name, field.name)) return false;
+        const matches = switch (field.wrap) {
+            .plain => entry.ty == field.item,
+            .optional => view.isOptional(entry.ty) and view.present(entry.ty) == field.item,
+            .list => view.desc(entry.ty) == .list and view.desc(entry.ty).list == field.item,
+        };
+        if (!matches) return false;
+    }
+    return true;
+}
+
+/// The value an `Ok` result of `output` holds.
+pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+    return switch (output) {
+        .unit => .unit,
+        .int => .int,
+        .bool => .bool,
+        .path => .path,
+        .bytes => .bytes,
+        .stat => shapeType(&stat_fields, table, arena),
+        .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
+        .fd_status => shapeType(&fd_status_fields, table, arena),
+        .env_entries => table.list(arena, try shapeType(&env_entry_fields, table, arena)),
+    };
+}
+
+pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
+    return switch (output) {
+        inline .unit, .int, .bool, .path, .bytes => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        .stat => matchesShape(&stat_fields, view, ty),
+        .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
+        .fd_status => matchesShape(&fd_status_fields, view, ty),
+        .env_entries => view.desc(ty) == .list and matchesShape(&env_entry_fields, view, view.desc(ty).list),
+    };
+}

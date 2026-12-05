@@ -9,7 +9,7 @@ for side in before after; do
   for pin in none avx2 sse; do
     t=$A/utf-$side-$pin; [ -e $A/bin/utf-$side-bd-$pin ] && continue; rm -rf $t; mkdir -p $t
     (cd $src && tar --exclude=.zig-cache --exclude=zig-out --exclude=zig-pkg --exclude=.git --exclude=docs/slop -cf - .) | (cd $t && tar -xf -)
-    if [ $pin != none ]; then sed -i "s/        if (supports(features, t)) return t.isa;/        if (t.isa == .$pin and supports(features, t)) return t.isa;/" $t/src/dispatch.zig; grep -q "t.isa == .$pin" $t/src/dispatch.zig; fi
+    if [ $pin != none ]; then sed "s/        if (supports(features, t)) return t.isa;/        if (t.isa == .$pin and supports(features, t)) return t.isa;/" $t/src/dispatch.zig > $t/src/dispatch.zig.tmp; mv $t/src/dispatch.zig.tmp $t/src/dispatch.zig; grep -q "t.isa == .$pin" $t/src/dispatch.zig; fi
     b=$A/bmpb-$side-$pin; mkdir -p $b; cp /tmp/bmpb/{build.zig,bench.zig,size.zig,enc_codec.zig} $b/
     sed "s|\"../../home/user/workspace/repo\"|\"../utf-$side-$pin\"|" /tmp/bmpb/build.zig.zon > $b/build.zig.zon
     (cd $b && zig build -Dcpu=baseline -p out-bd >/dev/null && cp out-bd/bin/bmpb $A/bin/bmpb-$side-bd-$pin)
