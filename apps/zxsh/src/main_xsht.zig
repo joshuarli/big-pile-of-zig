@@ -114,6 +114,11 @@ pub fn main(init: std.process.Init) !u8 {
 
     const argv = try init.minimal.args.toSlice(arena);
     if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) return check(arena, io, init.environ_map, &err.interface, argv[2..]);
+    if (argv.len == 2 and std.mem.eql(u8, argv[1], "check")) {
+        notePreparationRefusal(io, init.environ_map);
+        try err.interface.writeAll("err[zxsh.unsupported]: project discovery by `xsht check` is not supported by zxsh yet\n");
+        return 2;
+    }
     if (argv.len >= 2 and unsupportedCommand(argv[1])) {
         notePreparationRefusal(io, init.environ_map);
         try err.interface.print("err[zxsh.unsupported]: `xsht {s}` is not supported by zxsh yet\n", .{argv[1]});
