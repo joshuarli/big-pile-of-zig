@@ -1968,6 +1968,39 @@ const Parser = struct {
 
     fn parseCondition(self: *Parser) Error!*ast.Expr {
         if (self.isIdent("let")) return self.unsupported(self.tok.span, "this `if let` pattern");
+        if (self.tok.tag == .lbracket) {
+            var probe = self.lex;
+            var first = probe.next();
+            if (first.tag == .lbracket) first = probe.next();
+            const next = probe.next();
+            const shell_word = first.tag == .dollar or (first.tag == .minus and next.tag == .ident and first.span.end == next.span.start);
+            if (shell_word) {
+                var scan = self.lex;
+                var close: ?Span = null;
+                var previous_dollar = false;
+                var interpolation_depth: usize = 0;
+                while (true) {
+                    const token = scan.next();
+                    if (token.tag == .lbrace) {
+                        if (previous_dollar or interpolation_depth > 0) {
+                            interpolation_depth += 1;
+                        } else break;
+                    } else if (token.tag == .rbrace and interpolation_depth > 0) {
+                        interpolation_depth -= 1;
+                    }
+                    if (token.tag == .rbracket) close = token.span;
+                    if (token.tag == .newline or token.tag == .semicolon or token.tag == .eof) break;
+                    previous_dollar = token.tag == .dollar;
+                }
+                if (close) |end| {
+                    const span = self.tok.span.join(end);
+                    try self.diags.add(.{ .code = "parse.foreign-syntax", .message = "`[ ... ]` is shell test syntax; an XSH condition is a Bool expression", .span = span, .label = "write an expression such as `p\"x\".exists()?` or `count < 3`" });
+                    while (self.tok.span.start <= end.start) self.advance();
+                    if (self.tok.tag != .lbrace) return error.Reported;
+                    return self.newExpr(span, .{ .boolean = true });
+                }
+            }
+        }
         const previous = self.field_before_block;
         self.field_before_block = true;
         defer self.field_before_block = previous;
