@@ -4297,7 +4297,7 @@ const Lowerer = struct {
                     return result;
                 }
                 if (self.facts.builtins[e.id] == .process_command) {
-                    const values = try self.arguments(m.args, m.named, null);
+                    const values = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
                     const dst = try self.temp(.command);
                     try self.emit(.{ .op = .process_command, .a = dst, .b = try self.list(values), .span = try self.span(e.span) });
                     return dst;

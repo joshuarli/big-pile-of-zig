@@ -1714,19 +1714,25 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         },
         .process_command => {
             const args = operands(p, inst.b) orelse return "bad process plan operands";
-            if (!s.is(inst.a, .command) or args.len != 7 or inst.span == ir.none) return "bad process plan";
-            if (!(s.is(args[0], .path) or s.is(args[0], .str)) or !s.is(args[2], .path) or !s.is(args[4], .bytes) or !s.is(args[5], .path) or !s.is(args[6], .path)) return "bad process plan arguments";
+            if (!s.is(inst.a, .command) or args.len != ir.process_command_operands or inst.span == ir.none) return "bad process plan";
+            if (!(s.is(args[0], .path) or s.is(args[0], .str))) return "bad process plan arguments";
+            if (args[4] != ir.none and !s.is(args[4], .bytes) and !s.is(args[4], .path)) return "bad process plan arguments";
+            const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration } };
+            for (optional) |entry| if (args[entry[0]] != ir.none and !s.is(args[entry[0]], entry[1])) return "bad process plan arguments";
             const argv = s.typeOf(args[1]) orelse return "bad process argv";
-            const env = s.typeOf(args[3]) orelse return "bad process environment";
             const list = s.table().desc(argv);
-            const record = s.table().desc(env);
-            if (list != .list or (list.list != .str and list.list != .path) or (record != .record and env != .erased_record)) return "bad process arguments";
-            if (record == .record) for (record.record) |field| {
-                if (field.ty == .str or field.ty == .path) continue;
-                const value = s.table().desc(field.ty);
-                if (value == .list and value.list == .path) continue;
-                return "bad process environment value";
-            };
+            if (list != .list or (list.list != .str and list.list != .path)) return "bad process arguments";
+            if (args[3] != ir.none) {
+                const env = s.typeOf(args[3]) orelse return "bad process environment";
+                const record = s.table().desc(env);
+                if (record != .record and env != .erased_record) return "bad process arguments";
+                if (record == .record) for (record.record) |field| {
+                    if (field.ty == .str or field.ty == .path) continue;
+                    const value = s.table().desc(field.ty);
+                    if (value == .list and value.list == .path) continue;
+                    return "bad process environment value";
+                };
+            }
         },
         .process_run, .process_exit_code => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad process result");
@@ -2010,7 +2016,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 
 /// Slots an instruction reads. `buffer` holds fixed operands; variable
 /// operand lists come from the extra pool.
-fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
+fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
     return switch (inst.op) {
         .path_resolve => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
@@ -2238,8 +2244,8 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .list_new, .process_command, .list_set, .map_set, .map_push, .map_remove, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
-        .test_temp, .test_script, .test_script_io, .reduce_options, .batch_limits, .batch_push, .host_call => blk: {
+        .list_new, .list_set, .map_set, .map_push, .map_remove, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
+        .test_temp, .test_script, .test_script_io, .reduce_options, .batch_limits, .batch_push, .host_call, .process_command => blk: {
             var n: usize = 0;
             if (inst.op == .batch_push) {
                 buffer[0] = inst.a;
@@ -2342,7 +2348,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
         const inst = code[at];
         current.unsetAll();
         current.setUnion(states[at]);
-        var buffer: [9]u32 = undefined;
+        var buffer: [10]u32 = undefined;
         for (reads(p, inst, &buffer)) |slot| {
             if (inst.op == .stream_open and slot == ir.none) continue;
             if (!current.isSet(slot)) return at;

@@ -7590,7 +7590,7 @@ const Machine = struct {
                         if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.propagate("nul-argv", "argv items cannot contain NUL bytes", inst.span);
                     }
                     const plan = try self.newList(&.{}, args.len);
-                    for (args) |operand| plan.items.appendAssumeCapacity(share(s[operand]));
+                    for (args) |operand| plan.items.appendAssumeCapacity(if (operand == ir.none) @as(Slot, .none) else share(s[operand]));
                     self.store(&s[inst.a], .{ .command = plan });
                 },
                 .process_run => try self.runCommandPlan(s, inst),
@@ -8285,8 +8285,7 @@ const Machine = struct {
         for (words[1..]) |word| try argv.append(self.heap, switch (word) { .path => |v| v.bytes, .str => |v| v.bytes, else => unreachable });
         var environment = try self.activeEnv().clone(self.heap);
         defer environment.deinit();
-        const overlay = values[3].record;
-        for (overlay.names, overlay.values) |field, value| {
+        if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) {
                 self.store(&s[inst.a], try self.failureValue("invalid environment name", "env-value", inst.span));
                 return;
@@ -8319,7 +8318,7 @@ const Machine = struct {
                 return;
             }
             try environment.put(field.name, text);
-        }
+        };
         const observation: ?std.Io.File = if (self.host.scripts) |host| observation: {
             if (host.records == null) break :observation null;
             if (!std.mem.eql(u8, target, host.xsh_bin) or argv.items.len < 2) break :observation null;
@@ -8344,26 +8343,32 @@ const Machine = struct {
             break :observation file;
         } else null;
         defer if (observation) |file| file.close(self.host.io);
-        const output = std.Io.Dir.cwd().createFile(self.host.io, values[5].path.bytes, .{}) catch {
-            self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
-            return;
-        };
-        defer output.close(self.host.io);
-        const errors: ?std.Io.File = if (std.mem.eql(u8, values[5].path.bytes, values[6].path.bytes)) null else std.Io.Dir.cwd().createFile(self.host.io, values[6].path.bytes, .{}) catch {
-            self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
-            return;
-        };
+        var input: ?std.Io.File = null;
+        defer if (input) |file| file.close(self.host.io);
+        if (values[4] == .path) input = try self.openRedirection(s, inst, values[4].path.bytes, .{ .ACCMODE = .RDONLY }) orelse return;
+        const stdout_append = values[7] == .boolean and values[7].boolean;
+        const stderr_append = values[8] == .boolean and values[8].boolean;
+        var output: ?std.Io.File = null;
+        defer if (output) |file| file.close(self.host.io);
+        if (values[5] == .path) output = try self.openRedirection(s, inst, values[5].path.bytes, redirectionFlags(stdout_append)) orelse return;
+        const shared = output != null and values[6] == .path and stdout_append == stderr_append and std.mem.eql(u8, values[5].path.bytes, values[6].path.bytes);
+        var errors: ?std.Io.File = null;
         defer if (errors) |file| file.close(self.host.io);
+        if (values[6] == .path and !shared) errors = try self.openRedirection(s, inst, values[6].path.bytes, redirectionFlags(stderr_append)) orelse return;
+        if (output == null or (errors == null and !shared)) {
+            try self.host.out.flush();
+            try self.host.err.flush();
+        }
         const clock = if (self.host.scripts) |host| host.clock else null;
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv.items,
-            .cwd = values[2].path.bytes,
+            .cwd = if (values[2] == .path) values[2].path.bytes else null,
             .environ_map = &environment,
             .inherited_file = observation,
-            .stdin = .pipe,
-            .stdout = .{ .file = output },
-            .stderr = .{ .file = errors orelse output },
+            .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else .inherit,
+            .stdout = if (output) |file| .{ .file = file } else .inherit,
+            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else .inherit,
         }) catch |err| {
             if (clock) |active| active.cancelChildLaunch();
             if (err == error.OutOfMemory) return error.OutOfMemory;
@@ -8378,13 +8383,31 @@ const Machine = struct {
             child.deinit(self.host.io);
             if (clock) |active| active.finishChild();
         }
-        const timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
-        var result = child.exchange(self.host.gpa, self.host.io, values[4].bytes.bytes, .{ .timeout = timeout }) catch |err| {
+        const limit: std.Io.Timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
+        var timeout = limit.toDeadline(self.host.io);
+        var plan_bounded = false;
+        if (values[9] == .duration) {
+            const end = std.Io.Clock.Timestamp.now(self.host.io, .awake).addDuration(.{ .raw = .fromNanoseconds(@as(i96, values[9].duration) * std.time.ns_per_ms), .clock = .awake });
+            plan_bounded = switch (timeout) {
+                .deadline => |deadline| end.compare(.lt, deadline),
+                else => true,
+            };
+            if (plan_bounded) timeout = .{ .deadline = end };
+        }
+        var result = child.exchange(self.host.gpa, self.host.io, if (values[4] == .bytes) values[4].bytes.bytes else "", .{ .timeout = timeout }) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-wait", inst.span));
             return;
         };
         defer result.deinit(self.host.gpa);
+        if (result.timed_out and plan_bounded) {
+            _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch {
+                self.store(&s[inst.a], try self.failureValue("timed out process could not be stopped", "timeout", inst.span));
+                return;
+            };
+            self.store(&s[inst.a], try self.failureValue("process timed out", "timeout", inst.span));
+            return;
+        }
         if (result.timed_out) {
             if (clock) |active| active.expired.store(true, .release);
             _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch {
@@ -8411,6 +8434,29 @@ const Machine = struct {
             }
         };
         self.store(&s[inst.a], try self.successValue(.{ .process_status = status }));
+    }
+
+    /// Opens a command plan's file redirection in the parent before the child
+    /// exists, as Rust XSH does; a failure becomes the run's `redirection` error.
+    fn openRedirection(self: *Machine, s: []Slot, inst: ir.Inst, path: []const u8, flags: std.c.O) Error!?std.Io.File {
+        const name = try self.heap.dupeSentinel(u8, path, 0);
+        defer self.heap.free(name);
+        var options = flags;
+        options.NOCTTY = true;
+        options.CLOEXEC = true;
+        switch (hostOpen(name, options, 0o666)) {
+            .fd => |fd| return .{ .handle = fd, .flags = .{ .nonblocking = false } },
+            .errno => |code| {
+                const message = try osErrorMessage(self.heap, code);
+                defer self.heap.free(message);
+                self.store(&s[inst.a], try self.failureValue(message, "redirection", inst.span));
+                return null;
+            },
+        }
+    }
+
+    fn redirectionFlags(append: bool) std.c.O {
+        return .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = !append, .APPEND = append };
     }
 
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {

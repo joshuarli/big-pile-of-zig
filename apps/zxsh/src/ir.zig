@@ -25,6 +25,9 @@ pub const retry_propagation: u32 = 2;
 pub const defer_on_error: u32 = 1;
 /// Result propagation that fails the program even where the enclosing pure function returns no Result.
 pub const fatal_propagation: u32 = 3;
+/// A `process_command` operand list: target, argv, cwd, env, stdin, stdout,
+/// stderr, stdout_append, stderr_append and timeout; `none` marks an omitted one.
+pub const process_command_operands = 10;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 

@@ -97,12 +97,12 @@ test "a Result[Bool] condition propagates its failure from a proc" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "negated Result conditions, built-in type methods and records with differing empty fields are named as unsupported" {
+test "negated Result conditions, detached command plans and records with differing empty fields are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     for ([_][]const u8{
         "proc ready() [error] -> Result[Bool] { Ok(true) }\nproc check() [error] -> Result[Unit] {\n  if ! ready() { print \"no\" }\n  Ok()\n}\n",
-        "let p = Path.parse_bytes(b\"/tmp\")\n",
+        "let plan = process.command_argv(\"true\", [\"true\"], detach: true)\n",
         "for row in [{vars: {}}, {vars: {P: \"1\"}}] { print \"row\" }\n",
     }) |source| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
