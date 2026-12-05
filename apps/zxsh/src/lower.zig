@@ -2924,7 +2924,7 @@ const Lowerer = struct {
                     }
                     if (value) |v| slot = try self.returnUintAs(slot, target.ret, v.span, target.call_span);
                     if (target.ret != .unit) try self.copyInto(target.result, slot);
-                    for (target.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+                    for (target.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(s.span) });
                     try target.exits.append(self.arena, self.here());
                     try self.emit(.{ .op = .jump });
                     return;
@@ -2947,7 +2947,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .record_new, .a = boxed, .b = try self.list(&.{slot}) });
                         try self.copyInto(recovery.return_value, boxed);
                     }
-                    for (recovery.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+                    for (recovery.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(s.span) });
                     try self.emit(.{ .op = .const_bool, .a = recovery.return_flag, .b = 1 });
                     try recovery.returns.append(self.arena, self.here());
                     try self.emit(.{ .op = .jump });
@@ -3074,11 +3074,11 @@ const Lowerer = struct {
         var scope = self.recovery;
         while (scope != loop.recovery) {
             const recovery = scope.?;
-            while (depth > recovery.cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
+            while (depth > recovery.cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
             try self.emit(.{ .op = .recovery_end, .d = ir.recovery_exit });
             scope = recovery.outer;
         }
-        while (depth > loop.cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
+        while (depth > loop.cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
     }
 
     fn foldedNullGuard(self: *Lowerer, condition: *const ast.Expr) ?bool {
@@ -3166,7 +3166,7 @@ const Lowerer = struct {
         if (self.recovery) |recovery| {
             try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .d = if (recovery.retry) ir.retry_propagation else ir.none, .c = @intFromEnum(self.facts.assertion_error.?), .span = try self.span(at) });
             if (recovery.retry) return;
-            for (recovery.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
+            for (recovery.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
             try recovery.exits.append(self.arena, self.here());
             try self.emit(.{ .op = .jump });
         } else try self.emit(.{ .op = .assert, .b = info, .span = try self.span(at) });
@@ -5328,7 +5328,7 @@ const Lowerer = struct {
                 const failure = try self.temp(failure_type);
                 try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = origin });
                 try self.emit(.{ .op = if (result == .result) .result_fail else .result_error, .a = target.result, .b = failure });
-                for (target.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
+                for (target.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
                 try target.exits.append(self.arena, self.here());
                 try self.emit(.{ .op = .jump });
                 self.body.items[branch].c = self.here();
@@ -5701,12 +5701,12 @@ const Lowerer = struct {
                 try self.block(scope.body);
                 if (!blockReturns(scope.body)) try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
             }
-            if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+            if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .d = result, .span = try self.span(s.span) });
         }
         const done = self.here();
         try self.emit(.{ .op = .jump });
         for (failed.items) |at| self.body.items[at].b = self.here();
-        try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+        try self.emit(.{ .op = .scope_leave, .d = result, .span = try self.span(s.span) });
         self.patchTarget(done, self.here());
         return result;
     }

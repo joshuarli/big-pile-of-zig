@@ -1381,9 +1381,14 @@ const CleanupFailure = struct {
     from_stream_close: bool = false,
 };
 
+const ScopeLeave = struct {
+    result: u32,
+    transfer: bool,
+};
+
 const Step = union(enum) {
     next,
-    scope: u32,
+    scope: ScopeLeave,
     returned: Slot,
     halt: u8,
     exit: struct { status: u8, span: u32 },
@@ -1395,7 +1400,7 @@ const Unwind = struct {
     owner: usize,
     base: usize,
     mode: union(enum) {
-        scope: u32,
+        scope: ScopeLeave,
         returned: Slot,
         convert: struct { failure: CleanupFailure, observed: ?RecoverableError = null },
         fatal: CleanupFailure,
@@ -1806,7 +1811,13 @@ const Machine = struct {
             .stream => |stream| self.release(.{ .stream = stream }),
             .environment => |saved| self.restoreEnvironment(saved),
             .cwd => |saved| self.restoreCwd(saved),
-            .tempdir => |scoped| self.removeTempdir(scoped),
+            .tempdir => |scoped| {
+                const span = scoped.span;
+                if (self.removeTempdir(scoped) catch null) |failure| {
+                    defer self.release(failure);
+                    self.reportReleaseFailure(failure.result_fail, span + 1) catch return;
+                }
+            },
             .action, .error_action, .resource, .within => {},
         }
     }
@@ -5901,19 +5912,37 @@ const Machine = struct {
         return self.propagateOrdinary(kind, try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ shown, detail.message }), span);
     }
 
-    fn removeTempdir(self: *Machine, scoped: *ScopedTempdir) void {
+    fn removeTempdir(self: *Machine, scoped: *ScopedTempdir) Error!?Slot {
         defer {
             self.heap.free(scoped.path);
             self.heap.destroy(scoped);
         }
-        std.Io.Dir.cwd().deleteTree(self.host.io, scoped.path) catch |err| self.reportTempdirRemoval(scoped, err);
+        std.Io.Dir.cwd().deleteTree(self.host.io, scoped.path) catch |err| {
+            if (err == error.Canceled) return error.Canceled;
+            const detail = try fileErrorDetail(self.arena, err);
+            const path = if (std.fs.path.isAbsolute(scoped.path)) scoped.path else try joinCwd(self.arena, self.process_cwd, scoped.path);
+            const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ path, detail.message });
+            const failure = try self.failureValue(message, "fs-remove", null);
+            failure.result_fail.errno = detail.errno;
+            return failure;
+        };
+        return null;
     }
 
-    fn reportTempdirRemoval(self: *Machine, scoped: *const ScopedTempdir, err: anyerror) void {
-        const detail = fileErrorDetail(self.arena, err) catch return;
-        const message = std.fmt.allocPrint(self.arena, "{s}: {s}", .{ scoped.path, detail.message }) catch return;
-        const line = self.cleanupDiagnostic(null, "fs-remove", message, scoped.span) catch return;
-        self.host.err.writeAll(line) catch return;
+    fn reportReleaseFailure(self: *Machine, result: *ResultFailure, span: u32) Error!void {
+        const detail = try result.detail.display(self.arena);
+        try self.host.err.writeAll(try self.cleanupDiagnostic(null, result.kindName(), detail.bytes, span));
+    }
+
+    fn recordReleaseFailure(self: *Machine, index: usize, result: *ResultFailure, span: u32) Error!void {
+        const job = self.unwinds.items[index];
+        if (job.mode != .scope or job.mode.scope.transfer or job.failure != null) return self.reportReleaseFailure(result, span);
+        const rendered = try self.propagatedFailure(result, span - 1, null);
+        self.failure = .{ .result_failure = rendered };
+        var captured = try self.captureFailure();
+        if (captured.recoverable) |*recoverable| recoverable.origin = null;
+        captured.result = share(.{ .result_fail = result }).result_fail;
+        try self.addCleanupFailure(index, captured);
     }
 
     fn restoreCwd(self: *Machine, saved: *SavedCwd) void {
@@ -6149,7 +6178,13 @@ const Machine = struct {
                         .resource => self.closeResource(),
                         .environment => |saved| self.restoreEnvironment(saved),
                         .cwd => |saved| self.restoreCwd(saved),
-                        .tempdir => |scoped| self.removeTempdir(scoped),
+                        .tempdir => |scoped| {
+                            const span = scoped.span;
+                            if (try self.removeTempdir(scoped)) |failure| {
+                                defer self.release(failure);
+                                try self.recordReleaseFailure(index, failure.result_fail, span + 1);
+                            }
+                        },
                         .scope => {
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
@@ -6186,8 +6221,14 @@ const Machine = struct {
                 }
                 _ = self.unwinds.pop();
                 switch (job.mode) {
-                    .scope => {
+                    .scope => |leave| {
                         if (job.failure) |failure| {
+                            if (leave.result != ir.none) if (failure.result) |result| {
+                                const frame = self.frames.items[job.owner];
+                                self.store(&self.slotsOf(frame)[leave.result], share(.{ .result_fail = result }));
+                                self.releaseCapturedPayload(failure);
+                                continue;
+                            };
                             const owner = self.frames.items.len - 1;
                             const inside_action = if (self.activeAction()) |action| self.unwinds.items[action].owner == owner else false;
                             const frame = self.frames.items[owner];
@@ -6379,9 +6420,9 @@ const Machine = struct {
             };
             switch (event) {
                 .next => {},
-                .scope => |span| {
+                .scope => |leave| {
                     const frame = self.frames.items[self.frames.items.len - 1];
-                    try self.beginUnwind(.{ .scope = span }, frame.cleanup_base);
+                    try self.beginUnwind(.{ .scope = leave }, frame.cleanup_base);
                 },
                 .returned => |value| {
                     var owned = true;
@@ -7531,7 +7572,7 @@ const Machine = struct {
                     const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
                     self.cleanups.appendAssumeCapacity(.{ .scope = label });
                 },
-                .scope_leave => return .{ .scope = inst.span },
+                .scope_leave => return .{ .scope = .{ .result = inst.d, .transfer = inst.c == ir.scope_transfer } },
                 .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = inst.a } else .{ .action = inst.a }),
                 .defer_end => return .{ .action_end = inst.span },
                 .env_enter => self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),

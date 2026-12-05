@@ -432,6 +432,8 @@ pub const constraint_caller_span: u32 = 0;
 pub const stream_delegate_pull: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
+pub const scope_transfer = 1;
+
 pub const Inst = struct {
     op: Op,
     checkpoint: bool = false,

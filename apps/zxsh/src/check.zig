@@ -6294,10 +6294,15 @@ const Checker = struct {
                 _ = try self.checkEnvScopeValue(stmt, .expression, item);
                 continue;
             }
-            if (last and stmt.kind == .env_scope and !stmt.kind.env_scope.propagated and !self.ctx.inferred_ret and self.facts.table.desc(ret) == .result and
-                (endsInValue(stmt.kind.env_scope.body) or self.facts.table.desc(ret).result == .unit))
+            if (last and stmt.kind == .env_scope and !stmt.kind.env_scope.propagated and !self.ctx.inferred_ret and
+                (endsInValue(stmt.kind.env_scope.body) or self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit))
             {
-                _ = try self.checkEnvScopeResult(stmt, self.facts.table.desc(ret).result);
+                const expected = switch (self.facts.table.desc(ret)) {
+                    .result => |item| item,
+                    else => null,
+                };
+                const actual = try self.checkEnvScopeResult(stmt, expected);
+                try self.mismatch(stmt.span, ret, actual);
                 continue;
             }
             try self.checkListedStmt(stmt, if (last) .tail else .command);
@@ -7693,10 +7698,6 @@ const Checker = struct {
         const streaming = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
         if (streaming or self.ctx.parallel_worker or self.ctx.in_defer) {
             try self.unsupported(stmt.span, contextScopeMessage(kind, "in a stream, worker or defer"));
-            return false;
-        }
-        if (self.ctx.in_recovery and !self.ctx.recovery_expects_any_failure) {
-            try self.unsupported(stmt.span, contextScopeMessage(kind, "in a try block without a `Result` annotation"));
             return false;
         }
         if (kind == .tempdir) {
