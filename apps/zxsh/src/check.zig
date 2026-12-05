@@ -341,6 +341,7 @@ pub const EffectSet = std.EnumSet(ast.Effect);
 pub const EffectSite = union(enum) {
     direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false, needs_result: bool = false, note: ?[]const u8 = null, guards: []const u32 = &.{}, check_exclusions: bool = true },
     call: struct { callee: u32, span: Span, expression: ?u32 = null, source: ?*const ast.Expr = null, handles_error: bool = false, guards: []const u32 = &.{} },
+    erased_pure_call: Span,
 };
 
 const ComponentRequirements = struct {
@@ -391,6 +392,7 @@ pub const FuncInfo = struct {
     declared: ?EffectSet = null,
     /// What the body requires, callees included once `checkEffects` ran.
     effects: EffectSet = .empty,
+    unknown_effect_chain: []const []const u8 = &.{},
     /// In source order, as violations are reported.
     sites: std.ArrayList(EffectSite) = .empty,
     /// Every local binding the body declares, parameters first.
@@ -1243,7 +1245,7 @@ const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = nul
 const ValueLoop = struct { ty: ?Type = null };
 
 const ExcludedEffect = struct { effect: ast.Effect, head: Span };
-const ExcludedCall = struct { call: ?@FieldType(EffectSite, "call") = null, effects: EffectSet = .empty, name: []const u8 = "", span: Span, bounds: []const ExcludedEffect };
+const ExcludedCall = struct { call: ?@FieldType(EffectSite, "call") = null, caller: ?u32 = null, effects: EffectSet = .empty, name: []const u8 = "", span: Span, bounds: []const ExcludedEffect };
 
 const Context = struct {
     kind: enum { entry, pure, proc },
@@ -2606,7 +2608,13 @@ const Checker = struct {
                     const call = switch (site) {
                         .call => |call| call,
                         .direct => continue,
+                        .erased_pure_call => {
+                            if (try self.updateUnknownEffects(info, "Pure.call", &.{})) changed = true;
+                            continue;
+                        },
                     };
+                    const unknown = self.calleeUnknownEffects(call);
+                    if (unknown.len != 0 and try self.updateUnknownEffects(info, self.calleeLabel(call), unknown)) changed = true;
                     const required = self.callEffects(call);
                     if (!required.subsetOf(info.effects)) {
                         info.effects.setUnion(required);
@@ -2641,7 +2649,20 @@ const Checker = struct {
                     try self.diags.add(.{ .code = "check.effect-violation", .message = d.message, .span = d.span, .label = d.message, .note = d.note });
                     if (d.needs_result) try self.err("check.try-context", "`?` requires a Result-returning context", d.span, "`?` requires a Result-returning context");
                 },
+                .erased_pure_call => |span| {
+                    const message = "callable `Pure.call` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration";
+                    try self.err("check.effect-violation", message, span, message);
+                },
                 .call => |call| {
+                    const unknown = self.calleeUnknownEffects(call);
+                    if (unknown.len != 0) {
+                        const name = self.calleeLabel(call);
+                        const names = try std.mem.concat(self.arena, []const u8, &.{ &.{name}, unknown });
+                        const path = try std.mem.join(self.arena, " -> ", names);
+                        const message = try self.diags.fmt("proc `{s}` has an unknown effect summary: {s}; call a named callable with a checked effect contract instead of an opaque or unrestricted dependency", .{ name, path });
+                        try self.err("check.effect-violation", message, call.span, message);
+                        continue;
+                    }
                     var required = self.callEffects(call).iterator();
                     while (required.next()) |effect| {
                         if (allows(declared, effect)) continue;
@@ -2653,6 +2674,17 @@ const Checker = struct {
             };
         }
         for (self.excluded_calls.items) |item| {
+            if (item.call) |call| {
+                const unknown = self.calleeUnknownEffects(call);
+                if (unknown.len != 0) {
+                    const checked_caller = if (item.caller) |caller| self.facts.funcs[caller].declared != null else false;
+                    if (!checked_caller) {
+                        const bound = item.bounds[item.bounds.len - 1];
+                        try self.reportUnknownExclusion(item.span, bound, self.calleeLabel(call));
+                    }
+                    continue;
+                }
+            }
             var required = (if (item.call) |call| self.callEffects(call) else item.effects).iterator();
             while (required.next()) |effect| {
                 if (self.excludedBy(item.bounds, effect)) |bound| {
@@ -2676,6 +2708,28 @@ const Checker = struct {
         return self.facts.funcs[call.callee].decl.name;
     }
 
+    fn calleeUnknownEffects(self: *const Checker, call: @FieldType(EffectSite, "call")) []const []const u8 {
+        const callee = self.facts.funcs[call.callee];
+        return if (callee.declared == null) callee.unknown_effect_chain else &.{};
+    }
+
+    fn updateUnknownEffects(self: *Checker, info: *FuncInfo, head: []const u8, tail: []const []const u8) error{OutOfMemory}!bool {
+        const old = info.unknown_effect_chain;
+        if (old.len != 0) {
+            if (tail.len + 1 > old.len) return false;
+            if (tail.len + 1 == old.len) {
+                var order = std.mem.order(u8, head, old[0]);
+                for (tail, old[1..]) |new, previous| {
+                    if (order != .eq) break;
+                    order = std.mem.order(u8, new, previous);
+                }
+                if (order != .lt) return false;
+            }
+        }
+        info.unknown_effect_chain = try std.mem.concat(self.arena, []const u8, &.{ &.{head}, tail });
+        return true;
+    }
+
     fn effectChain(self: *Checker, caller: u32, call: @FieldType(EffectSite, "call"), effect: ast.Effect) error{OutOfMemory}![]const u8 {
         var parents = std.AutoHashMap(u32, ?u32).init(self.arena);
         var pending: std.ArrayList(u32) = .empty;
@@ -2691,7 +2745,7 @@ const Checker = struct {
             const entry = incoming.get(index).?;
             const supplies = if (info.declared) |declared| declared.contains(effect) else for (info.sites.items) |site| switch (site) {
                 .direct => |direct| if (direct.effect == effect and self.activeEffectGuards(direct.guards, entry)) { break true; },
-                .call => {},
+                .call, .erased_pure_call => {},
             } else false;
             if (supplies) {
                 found = index;
@@ -2699,7 +2753,7 @@ const Checker = struct {
             }
             if (info.declared != null) continue;
             for (info.sites.items) |site| switch (site) {
-                .direct => {},
+                .direct, .erased_pure_call => {},
                 .call => |edge| {
                     if (effect == .@"error" and edge.handles_error) continue;
                     if (!self.activeEffectGuards(edge.guards, entry)) continue;
@@ -2793,7 +2847,7 @@ const Checker = struct {
         if (callee.declared != null or call.source == null) return self.rawCallEffects(call);
         var inactive = false;
         for (callee.sites.items) |site| {
-            const guards = switch (site) { .direct => |direct| direct.guards, .call => |nested| nested.guards };
+            const guards = switch (site) { .direct => |direct| direct.guards, .call => |nested| nested.guards, .erased_pure_call => continue };
             for (guards) |parameter| if (self.argumentIsNullThrough(chain, parameter)) { inactive = true; break; };
             if (inactive) break;
         }
@@ -2803,11 +2857,12 @@ const Checker = struct {
         if (!inactive) return self.rawCallEffects(call);
         var required: EffectSet = .empty;
         for (callee.sites.items) |site| {
-            const guards = switch (site) { .direct => |direct| direct.guards, .call => |nested| nested.guards };
-            if (!self.activeEffectGuardsThrough(guards, chain)) continue;
             switch (site) {
-                .direct => |direct| required.insert(direct.effect),
-                .call => |nested| required.setUnion(self.callEffectsIn(nested, stack, calls, depth + 1)),
+                .direct => |direct| if (self.activeEffectGuardsThrough(direct.guards, chain)) required.insert(direct.effect),
+                .call => |nested| if (self.activeEffectGuardsThrough(nested.guards, chain)) {
+                    required.setUnion(self.callEffectsIn(nested, stack, calls, depth + 1));
+                },
+                .erased_pure_call => {},
             }
         }
         if (call.expression) |expression| if (self.callback_effects.get(expression)) |application| required.setUnion(self.callbackEffects(application));
@@ -2879,9 +2934,13 @@ const Checker = struct {
             try self.excluded_calls.append(self.arena, .{ .effects = required, .name = name, .span = span, .bounds = self.ctx.excluded });
         } else {
             const bound = self.ctx.excluded[self.ctx.excluded.len - 1];
-            const message = try self.diags.fmt("callable `{s}` has an unknown or unrestricted effect contract, so `without {s}` cannot hold; call a named callable with checked effects", .{ name, @tagName(bound.effect) });
-            try self.reportExclusion(span, bound, message);
+            try self.reportUnknownExclusion(span, bound, name);
         }
+    }
+
+    fn reportUnknownExclusion(self: *Checker, span: Span, bound: ExcludedEffect, name: []const u8) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("callable `{s}` has an unknown or unrestricted effect contract, so `without {s}` cannot hold; call a named callable with checked effects", .{ name, @tagName(bound.effect) });
+        try self.reportExclusion(span, bound, message);
     }
 
     fn recordEffect(self: *Checker, site: @FieldType(EffectSite, "direct")) error{OutOfMemory}!void {
@@ -10133,6 +10192,7 @@ const Checker = struct {
     }
 
     fn dynamicPureCall(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        try self.noteErasedPureCall(e.span);
         for (m.args) |argument| {
             if (argument.kind == .spread) return self.unsupportedTypeExpr(argument, "a splice in a dynamic Pure call");
             const ty = try self.checkExpr(argument);
@@ -10141,6 +10201,15 @@ const Checker = struct {
         }
         self.facts.builtins[e.id] = .pure_call;
         return .any;
+    }
+
+    fn noteErasedPureCall(self: *Checker, span: Span) error{OutOfMemory}!void {
+        if (self.ctx.kind == .proc) {
+            const info = &self.facts.funcs[self.ctx.func.?];
+            try info.sites.append(self.arena, .{ .erased_pure_call = span });
+            if (info.declared != null) return;
+        }
+        try self.excludeCallableEffects(span, "Pure.call", null);
     }
 
     fn checkPureHandleContracts(self: *Checker) error{OutOfMemory}!void {
@@ -13544,6 +13613,7 @@ const Checker = struct {
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
             if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
             if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
+                try self.noteErasedPureCall(e.span);
                 const message = "named arguments require a statically checked callable signature";
                 try self.err("check.named-arg", message, m.named[0].span, message);
                 return .poison;
@@ -16638,6 +16708,7 @@ const Checker = struct {
         for (info.sites.items[start..]) |*site| switch (site.*) {
             .direct => |*direct| direct.guards = try std.mem.concat(self.arena, u32, &.{ direct.guards, &.{binding.ref.local} }),
             .call => |*call| call.guards = try std.mem.concat(self.arena, u32, &.{ call.guards, &.{binding.ref.local} }),
+            .erased_pure_call => {},
         };
     }
 
@@ -20317,7 +20388,7 @@ const Checker = struct {
                 if (allows(declared, .@"error")) self.ctx.recovery_broad = true;
             } else try self.recovery_calls.append(self.arena, call);
         }
-        if (self.ctx.excluded.len != 0) try self.excluded_calls.append(self.arena, .{ .call = call, .span = e.span, .bounds = self.ctx.excluded });
+        if (self.ctx.excluded.len != 0) try self.excluded_calls.append(self.arena, .{ .call = call, .caller = self.ctx.func, .span = e.span, .bounds = self.ctx.excluded });
         if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = call });
     }
 
