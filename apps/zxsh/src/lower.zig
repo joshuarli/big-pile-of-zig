@@ -129,19 +129,26 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         try exports.append(arena, try l.callableExport(info.name, @intCast(index), &captures));
     };
     var pure_values = facts.pure_values.valueIterator();
-    while (pure_values.next()) |value| try l.lowerPureEntrypoints(value.target, &captures);
+    while (pure_values.next()) |value| try l.lowerPureEntrypoints(facts.function_instances[value.target], &captures);
     var function_handles = facts.function_handles.valueIterator();
-    while (function_handles.next()) |target| try l.lowerPureEntrypoints(target.*, &captures);
+    while (function_handles.next()) |target| try l.lowerPureEntrypoints(facts.function_instances[target.*], &captures);
     var worker: usize = 0;
-    while (worker < l.parallel_callbacks.items.len) : (worker += 1) {
-        try l.lowerParallelCallback(l.parallel_callbacks.items[worker], &captures);
-    }
     var frame: usize = 0;
-    while (frame < l.default_frames.items.len) : (frame += 1) {
-        const pending = l.default_frames.items[frame];
-        const function = try l.lowerDefaultFrame(pending.value, pending.ty, pending.owner, &captures);
-        const owner = l.functions.items[pending.parent];
-        l.code.items[owner.code.start + pending.instruction].b = function;
+    var handle: usize = 0;
+    while (true) {
+        if (worker < l.parallel_callbacks.items.len) {
+            try l.lowerParallelCallback(l.parallel_callbacks.items[worker], &captures);
+            worker += 1;
+        } else if (frame < l.default_frames.items.len) {
+            const pending = l.default_frames.items[frame];
+            const function = try l.lowerDefaultFrame(pending.value, pending.ty, pending.owner, &captures);
+            const owner = l.functions.items[pending.parent];
+            l.code.items[owner.code.start + pending.instruction].b = function;
+            frame += 1;
+        } else if (handle < l.closed_pure_instances.count()) {
+            try l.lowerPureEntrypoints(l.closed_pure_instances.keys()[handle], &captures);
+            handle += 1;
+        } else break;
     }
     const program: ir.Program = .{
         .exports = exports.items,
@@ -275,6 +282,7 @@ const Lowerer = struct {
     diags: *diag.List,
     default_depth: u32 = 0,
     default_frames: std.ArrayList(DefaultFrame) = .empty,
+    closed_pure_instances: std.AutoArrayHashMapUnmanaged(u32, void) = .empty,
     functions: std.ArrayList(ir.Function) = .empty,
     code: std.ArrayList(ir.Inst) = .empty,
     slot_types: std.ArrayList(ir.Type) = .empty,
@@ -334,7 +342,6 @@ const Lowerer = struct {
         result: u32,
         outer: ?*Recovery,
         retry: bool = false,
-        exits: std.ArrayList(u32) = .empty,
         returns: std.ArrayList(u32) = .empty,
         return_flag: u32 = ir.none,
         return_value: u32 = ir.none,
@@ -729,15 +736,13 @@ const Lowerer = struct {
         return index;
     }
 
-    fn lowerPureEntrypoints(self: *Lowerer, declaration: u32, captures: *std.ArrayList(u32)) Error!void {
-        const index = self.facts.function_instances[declaration];
+    fn lowerPureEntrypoints(self: *Lowerer, index: u32, captures: *std.ArrayList(u32)) Error!void {
         const function = index + 1;
         if (self.functions.items[function].pure_entrypoints != null) return;
-        const info = self.facts.funcs[declaration];
         const instance = &self.facts.instances.items[index];
-        const first_default = for (info.decl.params, 0..) |parameter, i| {
-            if (parameter.default != null) break i;
-        } else info.decl.params.len;
+        const info = self.facts.funcs[instance.func];
+        var first_default = info.decl.params.len;
+        while (first_default > 0 and info.decl.params[first_default - 1].default != null) first_default -= 1;
         const entrypoints = try self.arena.alloc(u32, info.decl.params.len - first_default + 1);
         for (entrypoints[0 .. entrypoints.len - 1], first_default..) |*entrypoint, arity| {
             self.instance = instance;
@@ -2777,12 +2782,14 @@ const Lowerer = struct {
             },
             .@"for" => |f| {
                 const iterable_span = try self.span(f.iterable.span);
-                var first_stage = f.iterable;
+                const has_loop_body = !f.pipeline and !f.comprehension;
+                const pipeline = if (has_loop_body and f.iterable.kind == .paren) f.iterable.kind.paren else f.iterable;
+                var first_stage = pipeline;
                 while (first_stage.kind == .pipeline) {
                     const stage = first_stage.kind.pipeline;
                     if (stage.suffix != .none or !stage.stage.transformsItems()) break;
-                    if (self.pipelineStream(first_stage.id) != null) {
-                        _ = try self.listPipeline(f.iterable, s);
+                    if ((has_loop_body and self.facts.map_pipelines.get(pipeline.id).?.mode == .produce) or self.pipelineStream(first_stage.id) != null) {
+                        _ = try self.listPipeline(pipeline, s);
                         return;
                     }
                     first_stage = stage.iterable;
@@ -3164,10 +3171,6 @@ const Lowerer = struct {
     fn emitAssertion(self: *Lowerer, info: u32, at: Span) Error!void {
         if (self.recovery) |recovery| {
             try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .d = if (recovery.retry) ir.retry_propagation else ir.none, .c = @intFromEnum(self.facts.assertion_error.?), .span = try self.span(at) });
-            if (recovery.retry) return;
-            for (recovery.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
-            try recovery.exits.append(self.arena, self.here());
-            try self.emit(.{ .op = .jump });
         } else try self.emit(.{ .op = .assert, .b = info, .span = try self.span(at) });
     }
 
@@ -3478,10 +3481,13 @@ const Lowerer = struct {
             return result;
         }
         if (self.facts.closed_values.get(e.id)) |target| {
-            const slot = try self.temp(self.typeOf(e));
+            const ty = self.typeOf(e);
+            const slot = try self.temp(ty);
             const instance = if (self.facts.generic_calls.contains(e.id))
                 if (self.instance) |owner| owner.calls.get(e.id).? else self.facts.entry_instances.get(e.id).?
             else self.facts.function_instances[target];
+            const view = self.facts.table.view();
+            if (view.supportsPureErasure(view.desc(ty).callable)) try self.closed_pure_instances.put(self.arena, instance, {});
             try self.emit(.{ .op = .const_closed_callable, .a = slot, .b = instance + 1 });
             return slot;
         }
@@ -5057,7 +5063,7 @@ const Lowerer = struct {
                 self.recovery = &recovery;
                 defer self.recovery = outer;
                 const recovery_start = self.here();
-                try self.emit(.{ .op = .recovery_begin, .a = result });
+                try self.emit(.{ .op = .recovery_begin, .a = result, .span = try self.span(self.statement_span orelse e.span) });
                 const result_type = self.facts.table.desc(self.typeOf(e));
                 var value = if (self.facts.guarded_recoveries.get(e.id)) |selection| value: {
                     const field = selection.kind.field;
@@ -5076,7 +5082,6 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .result_ok, .a = result, .b = value });
                 const end = self.here();
                 self.body.items[recovery_start].b = end;
-                for (recovery.exits.items) |exit| self.patchTarget(exit, end);
                 try self.emit(.{ .op = .recovery_end });
                 return result;
             },
@@ -5862,16 +5867,16 @@ const Lowerer = struct {
             break :blk at;
         } else null;
         const fallback = self.here();
-        if (pattern.failure_binding) |binding| if (self.facts.guard_failure_bindings.get(stmt_node)) |ref| {
+        if (self.facts.guard_failure_bindings.get(stmt_node)) |ref| {
             const binding_type = switch (ref) {
                 .local => |slot| self.slots.items[slot],
                 .global => |index| self.facts.globals.items[index],
                 else => unreachable,
             };
             const item = try self.temp(binding_type);
-            try self.emit(.{ .op = .result_error_value, .a = item, .b = value, .span = try self.span(binding.span) });
+            try self.emit(.{ .op = .result_error_value, .a = item, .b = value, .span = try self.span(pattern.otherwise.?.parameters[0]) });
             try self.write(ref, item);
-        };
+        }
         if (pattern.otherwise) |other| {
             if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }, tail_ifs) else try self.block(other);
         } else if (tail_ifs) |chain| try self.returnTailIf(chain);
