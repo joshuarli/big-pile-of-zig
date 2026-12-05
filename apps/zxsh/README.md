@@ -1054,7 +1054,11 @@ A proc exported from the entry module requires parameter annotations.
   unsupported. Command pipelines and descriptor redirections are unsupported.
 - `spawn run` and `spawn plan` return `Result[ProcessHandle]`. A plan built
   by `process.command_argv` keeps its working directory, environment and
-  deadline. `process.wait_timeout` waits for a child from a list of handles.
+  deadline. `wait handle` consumes a live handle and returns its `Status` in
+  a `Result`, including a nonzero exit status. `wait handles` consumes a list
+  of handles in order and either returns their statuses or reports the first
+  error. Both forms require the `process` effect and are unavailable in pure
+  code. `process.wait_timeout` waits for a child from a list of handles.
   A handle carried by an error or its cause stays live for the caller.
   A restored context rejects such a transfer, and discarding a secondary
   cleanup failure releases the child it owned.

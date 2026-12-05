@@ -5052,6 +5052,12 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .spawn, .a = dst, .b = operands, .c = @intFromBool(spawned == .plan), .span = try self.span(e.span) });
                 return dst;
             },
+            .wait => |target| {
+                const operand = try self.expr(target);
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .process_call, .a = dst, .b = try self.list(&.{operand}), .c = @intFromEnum(ir.ProcessCall.wait), .span = try self.span(e.span) });
+                return dst;
+            },
             .@"try" => |inner| {
                 const propagation_span = e.propagation_span orelse e.span;
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
@@ -5104,7 +5110,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, propagation_span) });
                     return dst;
                 }
-                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .within_scope or inner.kind == .spawn or inner.kind == .scope or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
+                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .within_scope or inner.kind == .spawn or inner.kind == .wait or inner.kind == .scope or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const saved_retry = self.immediate_retry;

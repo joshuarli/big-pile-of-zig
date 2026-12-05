@@ -1968,8 +1968,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         .process_call => {
             if (pure) return "a pure function calls a process operation";
             const args = operands(p, inst.b) orelse return "process operands out of bounds";
-            if (inst.c > @intFromEnum(ir.ProcessCall.list)) return "bad process call";
-            const call: ir.ProcessCall = @enumFromInt(inst.c);
+            const call = std.enums.fromInt(ir.ProcessCall, inst.c) orelse return "bad process call";
             if (call == .pid) {
                 if (args.len != 1 or !s.is(args[0], .process_handle) or !s.is(inst.a, .int)) return "bad process handle pid";
                 return null;
@@ -1987,6 +1986,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 .signal => args.len == 1 and s.is(args[0], .str) and s.table().desc(result.result) == .record,
                 .wait_timeout => args.len == 2 and s.is(args[1], .duration) and s.table().desc(result.result) == .optional,
                 .list => args.len == 0 and s.table().isList(result.result),
+                .wait => args.len == 1 and (if (s.is(args[0], .process_handle))
+                    result.result == .process_status
+                else
+                    s.list(args[0]) and s.item(args[0]) == .process_handle and s.table().isList(result.result) and s.table().item(result.result) == .process_status),
             };
             if (!valid) return "bad process call operands";
         },
