@@ -376,8 +376,8 @@ pub const Expr = struct {
         method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false },
         /// Postfix `?`.
         @"try": *Expr,
-        /// `run.bytes WORDS`: the child's stdout.
-        run_capture: Command,
+        /// `run.FORM WORDS`, or `run WORDS` in value position.
+        run_capture: RunCapture,
         /// `run.stream --text WORDS`: the child's stdout lines.
         run_stream: Command,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
@@ -516,7 +516,29 @@ pub const Command = struct {
     flush: bool = false,
     /// `run --timeout=EXPR`: evaluated before the words.
     timeout: ?*Expr = null,
+    /// `run --accept=EXPR`: the exit codes that complete the run.
+    accept: ?*Expr = null,
+    /// `run --cpumax=EXPR`: a positive CPU percentage.
+    cpumax: ?*Expr = null,
+    /// `run NAME=WORD ...`: environment entries for the child only.
+    overlays: []const Overlay = &.{},
+    redirects: []const Redirect = &.{},
 };
+
+pub const Overlay = struct { name: []const u8, value: Word };
+
+pub const Redirect = struct {
+    stream: Stream,
+    append: bool = false,
+    target: Word,
+
+    pub const Stream = enum { stdin, stdout, stderr };
+};
+
+/// What a value-position run produces.
+pub const RunForm = enum { status, text, bytes, capture_text, capture_bytes };
+
+pub const RunCapture = struct { form: RunForm, command: Command };
 
 pub const Param = struct {
     name: []const u8,

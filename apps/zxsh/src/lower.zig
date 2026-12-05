@@ -3206,22 +3206,46 @@ const Lowerer = struct {
         switch (cmd.kind) {
             .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush) }),
             .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush) }),
-            .run => try self.emit(.{ .op = .run, .a = operands, .b = @intFromBool(cmd.timeout != null), .span = try self.span(s.span) }),
+            .run => try self.emit(.{ .op = .run, .a = operands, .b = runFlags(cmd), .span = try self.span(s.span) }),
         }
     }
 
-    fn runCapture(self: *Lowerer, e: *const ast.Expr, cmd: ast.Command) Error!u32 {
-        const operands = try self.commandOperands(cmd);
-        const dst = try self.temp(.bytes);
-        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @intFromBool(cmd.timeout != null), .span = try self.span(e.span) });
+    fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
+        const operands = try self.commandOperands(capture.command);
+        const dst = try self.temp(self.typeOf(e));
+        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = runFlags(capture.command), .d = @intFromEnum(runForm(capture.form)), .span = try self.span(e.span) });
         return dst;
+    }
+
+    fn runFlags(cmd: ast.Command) u32 {
+        var flags: ir.RunFlags = .{ .timeout = cmd.timeout != null, .accept = cmd.accept != null, .cpumax = cmd.cpumax != null, .overlays = @intCast(cmd.overlays.len) };
+        for (cmd.redirects) |redirect| {
+            const mode: ir.RunFlags.Redirect = if (redirect.append) .append else .file;
+            switch (redirect.stream) {
+                .stdin => flags.stdin = mode,
+                .stdout => flags.stdout = mode,
+                .stderr => flags.stderr = mode,
+            }
+        }
+        return @bitCast(flags);
     }
 
     fn commandOperands(self: *Lowerer, cmd: ast.Command) Error!u32 {
         const timeout = if (cmd.timeout) |limit| try self.expr(limit) else null;
+        const accept = if (cmd.accept) |codes| try self.expr(codes) else null;
+        const cpumax = if (cmd.cpumax) |limit| try self.expr(limit) else null;
         var args: std.ArrayList(u32) = .empty;
         for (cmd.words) |word| try args.append(self.arena, try self.wordText(word));
         if (timeout) |slot| try args.append(self.arena, slot);
+        if (accept) |slot| try args.append(self.arena, slot);
+        if (cpumax) |slot| try args.append(self.arena, slot);
+        for ([_]ast.Redirect.Stream{ .stdin, .stdout, .stderr }) |stream| {
+            for (cmd.redirects) |redirect| if (redirect.stream == stream) try args.append(self.arena, try self.wordText(redirect.target));
+        }
+        for (cmd.overlays) |overlay| {
+            try args.append(self.arena, try self.constStr(overlay.name));
+            try args.append(self.arena, try self.wordText(overlay.value));
+        }
         return self.list(args.items);
     }
 
@@ -3322,6 +3346,11 @@ const Lowerer = struct {
     }
 
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.status_conditions.contains(e.id)) {
+            const dst = try self.temp(.bool);
+            try self.emit(.{ .op = .status_test, .a = dst, .b = try self.exprValue(e), .c = @intFromEnum(ir.StatusTest.condition), .span = try self.span(e.span) });
+            return dst;
+        }
         if (!self.facts.result_conditions.contains(e.id)) return self.exprValue(e);
         const value = try self.exprValue(e);
         return self.propagateResult(value, .bool, try self.spanPair(e.span, e.span), e.span);
@@ -3947,6 +3976,11 @@ const Lowerer = struct {
                 return dst;
             },
             .field => |f| {
+                if (self.facts.builtins[e.id] == .status_ok) {
+                    const dst = try self.temp(.bool);
+                    try self.emit(.{ .op = .status_test, .a = dst, .b = try self.expr(f.target), .c = @intFromEnum(ir.StatusTest.ok), .span = try self.span(e.span) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .env_path_value) {
                     const dst = try self.temp(.env_path_list);
                     try self.emit(.{ .op = .env_path_value, .a = dst });
@@ -4731,6 +4765,12 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .display, .a = dst, .b = if (guard) |selection| selection.present else receiver });
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
+                if (statusTest(method_builtin)) |query| {
+                    const dst = try self.temp(.bool);
+                    const code = if (query == .exited_with) try self.expr(m.args[0]) else ir.none;
+                    try self.emit(.{ .op = .status_test, .a = dst, .b = receiver, .c = @intFromEnum(query), .d = code, .span = try self.span(e.span) });
+                    return dst;
+                }
                 if (method_builtin == .process_exit_code) {
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .process_exit_code, .a = dst, .b = receiver, .span = try self.span(e.span) });
@@ -4786,7 +4826,7 @@ const Lowerer = struct {
                 }
                 return dst;
             },
-            .run_capture => |cmd| return self.runCapture(e, cmd),
+            .run_capture => |capture| return self.runCapture(e, capture),
             .run_stream => |cmd| {
                 const dst = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .span = try self.span(e.span) });
@@ -4795,6 +4835,7 @@ const Lowerer = struct {
             .@"try" => |inner| {
                 const propagation_span = e.propagation_span orelse e.span;
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
+                if (runCaptureOperand(inner)) return self.expr(inner);
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);
                 if (self.facts.cli_calls.contains(inner.id)) {
                     const value = try self.expr(inner);
@@ -4924,7 +4965,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
@@ -6396,3 +6437,28 @@ const Lowerer = struct {
         return slot;
     }
 };
+
+fn runForm(form: ast.RunForm) ir.RunForm {
+    return switch (form) {
+        .status => .status,
+        .text => .text,
+        .bytes => .bytes,
+        .capture_text => .capture_text,
+        .capture_bytes => .capture_bytes,
+    };
+}
+
+fn runCaptureOperand(e: *const ast.Expr) bool {
+    var operand = e;
+    while (operand.kind == .paren) operand = operand.kind.paren;
+    return operand.kind == .run_capture;
+}
+
+fn statusTest(builtin: check.Builtin) ?ir.StatusTest {
+    return switch (builtin) {
+        .status_exited => .exited,
+        .status_signaled => .signaled,
+        .status_exited_with => .exited_with,
+        else => null,
+    };
+}

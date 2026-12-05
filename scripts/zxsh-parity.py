@@ -262,6 +262,7 @@ def case_bytes(case: Case, target: str) -> bytes | None:
 USE = re.compile(rb'(?:^[ \t]*|\br"""[ \t]*)(?:export[ \t]+)?use[ \t]+([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)', re.M)
 # A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
 PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
+XSH_OPERAND = re.compile(rb'(?<![A-Za-z0-9_./-])"?xsh"?[ \t]+"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?')
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir\}/')
 
@@ -412,6 +413,11 @@ class TargetTree:
                     staged[path] = self.staged(path)
                     if path.endswith('.xsh'):
                         staged.update(self.closure(path))
+        for match in XSH_OPERAND.finditer(source):
+            script = match.group(1).decode('utf-8', 'replace')
+            if script in self.paths and script != source_path and script not in staged:
+                staged[script] = self.staged(script)
+                staged.update(self.closure(script))
         return staged
 
 
@@ -1125,7 +1131,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         files = tree.native_files(path)
         events = base / 'events.jsonl'
         case = Case(f'native/{path}', f'xsh:{path}', [])
-        observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT)
+        observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
+                                   tools={'xsht': runner, 'xsh': runner.parent / 'zxsh'})
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         reference_time += spent
         for verdict in verdicts.values():
@@ -1348,14 +1355,20 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     return 0
 
 
-def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, Staged], workdir: Path, timeout: float) -> Observation:
-    """`observe` for a tool command line rather than a script operand."""
+def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, Staged], workdir: Path, timeout: float,
+                 tools: dict[str, Path] | None = None) -> Observation:
+    """`observe` for a tool command line rather than a script operand. Each
+    of `tools` is on PATH under its name, as the reference's own tools were
+    when it recorded its outcomes."""
     workdir.mkdir(parents=True)
     (workdir / 'tmp').mkdir()
     stage(workdir, files)
     wires = workdir.parent / f'{workdir.name}-path'
     wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
     tripwires(wires, wire_log)
+    for name, tool in (tools or {}).items():
+        (wires / name).unlink(missing_ok=True)
+        (wires / name).symlink_to(tool.resolve())
     env = {**case.env, 'PATH': f'{wires}:{SYSTEM_PATH}', 'HOME': str(workdir), 'TMPDIR': str(workdir / 'tmp'),
            'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
     problems: list[str] = []

@@ -205,6 +205,10 @@ pub const Builtin = enum {
     process_command,
     process_run,
     process_exit_code,
+    status_ok,
+    status_exited,
+    status_signaled,
+    status_exited_with,
     bytes_concat,
     set_from,
     set_empty,
@@ -851,6 +855,8 @@ pub const Facts = struct {
     host_calls: std.AutoHashMapUnmanaged(u32, host.Call) = .empty,
     /// Conditions of type `Result[Bool]`, which propagate their failure as `?` does.
     result_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// Conditions that test a `Status`, which holds when the process succeeded.
+    status_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     implicit_unit_results: std.AutoHashMapUnmanaged(u32, void) = .empty,
     uint_list_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     nonempty_list_proofs: std.AutoHashMapUnmanaged(u32, usize) = .empty,
@@ -6224,9 +6230,9 @@ const Checker = struct {
                 if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit and ty.isScalar()) {
                     if (ty == .bool) {
                         try self.boolStatement(stmt.kind.expr.span);
-                    } else {
+                    } else if (stmt.kind.expr.kind == .name) {
                         try self.ignoredValue(stmt.kind.expr.span, ty, null);
-                    }
+                    } else try self.mismatch(unparen(stmt.kind.expr).span, .unit, ty);
                     continue;
                 }
                 const candidate = if (!self.isResultType(ty)) switch (self.facts.table.desc(ret)) {
@@ -6402,6 +6408,7 @@ const Checker = struct {
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
             return;
         }
+        if (e.kind == .run_capture) return;
         if (self.facts.table.desc(ty) == .result) {
             const label = try self.diags.fmt("this {s} is dropped; handle it with `?` or `??`, or discard it with `let _ = ...`", .{try self.typeName(ty)});
             try self.err("check.ignored-result", "ignored Result value", e.span, label);
@@ -7020,7 +7027,7 @@ const Checker = struct {
                 try self.capture(binding.ref);
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
             },
-            .command => |cmd| try self.checkCommand(stmt.span, cmd),
+            .command => |cmd| try self.checkCommand(stmt.span, cmd, .statement),
             .deferred => |cleanup| {
                 const block = cleanup.body;
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
@@ -8563,6 +8570,10 @@ const Checker = struct {
             return;
         }
         if (ty == .bool or ty == .poison) return;
+        if (ty == .process_status) {
+            try self.facts.status_conditions.put(self.arena, cond.id, {});
+            return;
+        }
         if (try self.resultCondition(cond, ty)) return;
         if (self.facts.table.desc(ty) == .result) return self.unsupported(cond.span, "a `Result` condition");
         if (std.mem.eql(u8, code, "check.listcomp-condition")) {
@@ -8573,7 +8584,59 @@ const Checker = struct {
         }
     }
 
-    fn checkCommand(self: *Checker, span: Span, cmd: ast.Command) error{OutOfMemory}!void {
+    /// XSH checks a literal accept list before the run; a computed list is
+    /// checked when the run starts.
+    fn checkAcceptPolicy(self: *Checker, accept: *const ast.Expr) error{OutOfMemory}!void {
+        const list_type = (try self.listOf(.int)).?;
+        try self.checkArgAs(accept, list_type);
+        const items = switch (unparen(accept).kind) {
+            .list => |items| items,
+            else => return,
+        };
+        const message: []const u8 = message: {
+            if (items.len == 0) break :message "accepted exit codes must be a nonempty List[Int]";
+            var seen: std.StaticBitSet(256) = .empty;
+            for (items) |item| {
+                const code = switch (item.kind) {
+                    .int => |value| value,
+                    else => return,
+                };
+                if (code < 0 or code > 255) break :message "accepted exit codes must be in 0..255";
+                if (seen.isSet(@intCast(code))) break :message "accepted exit codes must not contain duplicates";
+                seen.set(@intCast(code));
+            }
+            return;
+        };
+        try self.err("check.accept-policy", message, accept.span, message);
+    }
+
+    fn checkCpumax(self: *Checker, limit: *const ast.Expr) error{OutOfMemory}!void {
+        if (@import("builtin").os.tag == .linux) return self.unsupported(limit.span, "`--cpumax` on Linux");
+        try self.checkArgAs(limit, .int);
+        switch (unparen(limit).kind) {
+            .int => |value| if (value <= 0) try self.err("check.cpumax", "`--cpumax` must be positive", limit.span, "`--cpumax` must be positive"),
+            else => {},
+        }
+    }
+
+    fn checkRunWord(self: *Checker, word: ast.Word) error{OutOfMemory}!void {
+        for (word.parts) |part| switch (part) {
+            .text => {},
+            .value => |e| {
+                const ty = try self.checkExpr(e);
+                if (self.facts.table.isOpen(ty)) {
+                    try self.unsupported(e.span, "display of an inferred type");
+                    continue;
+                }
+                if (ty == .poison or ty.isDisplayable()) continue;
+                try self.unsupported(e.span, "this command argument type");
+            },
+        };
+    }
+
+    const RunPropagation = enum { statement, status, capture };
+
+    fn checkCommand(self: *Checker, span: Span, cmd: ast.Command, propagation: RunPropagation) error{OutOfMemory}!void {
         if (cmd.kind == .run and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(span, "a command in a typed Result callable");
         if (self.ctx.kind == .pure) {
             try self.diags.add(.{
@@ -8583,17 +8646,37 @@ const Checker = struct {
                 .span = span,
                 .label = "commands are not allowed in pure functions",
             });
-            if (cmd.kind == .run) {
+            if (cmd.kind == .run and propagation == .statement) {
                 const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
                 try self.err("check.try-context", message, span, message);
             }
         }
         if (cmd.kind == .run and self.ctx.in_defer) return self.unsupported(span, "a command in a defer block");
         if (cmd.kind == .run) {
-            try self.noteInferredFailure(.ordinary, span);
-            try self.requireEffect(.process, span, "`run` requires the `process` effect");
-            try self.requireEffect(.@"error", span, "statement failure propagation requires the `error` effect");
+            switch (propagation) {
+                .statement => {
+                    try self.noteInferredFailure(.ordinary, span);
+                    try self.requireEffect(.process, span, "`run` requires the `process` effect");
+                    try self.requireEffect(.@"error", span, "statement failure propagation requires the `error` effect");
+                },
+                .status => try self.requireEffect(.process, span, "`run` requires the `process` effect"),
+                .capture => {
+                    try self.requireEffect(.process, span, "`run` requires the `process` effect");
+                    try self.requireResultPropagation(span, "`?` requires the `error` effect", "a capturing run form propagates a failed command as `?` does; write `try run...` to keep the failure as a value");
+                },
+            }
             if (cmd.timeout) |limit| try self.checkArgAs(limit, .duration);
+            if (cmd.accept) |accept| {
+                if (propagation == .status) {
+                    try self.noteInferredFailure(.ordinary, accept.span);
+                    try self.requireEffect(.@"error", accept.span, "explicit process completion validation requires the `error` effect");
+                    try self.requireEffect(.@"error", accept.span, "statement failure propagation requires the `error` effect");
+                }
+                try self.checkAcceptPolicy(accept);
+            }
+            if (cmd.cpumax) |limit| try self.checkCpumax(limit);
+            for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value);
+            for (cmd.redirects) |redirect| try self.checkRunWord(redirect.target);
         }
         for (cmd.words) |word| {
             if (cmd.kind != .run) {
@@ -10607,12 +10690,24 @@ const Checker = struct {
             },
             .method => |m| return self.methodType(e, m, false, result_expected),
             .@"try" => |inner| return self.tryType(e, inner, result_expected),
-            .run_capture => |command| {
-                try self.checkCommand(e.span, command);
-                return .bytes;
+            .run_capture => |run_form| {
+                try self.checkCommand(e.span, run_form.command, switch (run_form.form) {
+                    .status => .status,
+                    .text, .bytes, .capture_text, .capture_bytes => .capture,
+                });
+                return switch (run_form.form) {
+                    .status => .process_status,
+                    .text => .str,
+                    .bytes => .bytes,
+                    .capture_text, .capture_bytes => |form| (try self.facts.table.record(self.arena, &.{
+                        .{ .name = "status", .ty = .process_status },
+                        .{ .name = "stdout", .ty = if (form == .capture_text) .str else .bytes },
+                        .{ .name = "stderr", .ty = if (form == .capture_text) .str else .bytes },
+                    })).?,
+                };
             },
             .run_stream => |command| {
-                try self.checkCommand(e.span, command);
+                try self.checkCommand(e.span, command, .statement);
                 return self.facts.table.stream(self.arena, .str);
             },
             .record => |fields| {
@@ -10909,6 +11004,10 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(e, "this Error field");
                 }
                 if (target == .erased_record) return .any;
+                if (target == .process_status and std.mem.eql(u8, f.name, "ok")) {
+                    self.facts.builtins[e.id] = .status_ok;
+                    return .bool;
+                }
                 if (view.isRecord(target)) {
                     if (view.field(target, f.name)) |index| return self.narrowedProjection(e, view.desc(target).record[index].ty);
                     if (try self.projectionProof(e)) |fact| {
@@ -13884,6 +13983,14 @@ const Checker = struct {
             self.facts.builtins[e.id] = .process_exit_code;
             return self.facts.table.result(self.arena, .int);
         }
+        if (receiver == .process_status and m.named.len == 0) {
+            const query: ?Builtin = if (m.args.len == 0 and std.mem.eql(u8, m.name, "exited")) .status_exited else if (m.args.len == 0 and std.mem.eql(u8, m.name, "signaled")) .status_signaled else if (m.args.len == 1 and std.mem.eql(u8, m.name, "exited_with")) .status_exited_with else null;
+            if (query) |builtin| {
+                if (builtin == .status_exited_with) try self.checkArgAs(m.args[0], .int);
+                self.facts.builtins[e.id] = builtin;
+                return .bool;
+            }
+        }
         if (receiver == .bytes and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "utf8")) {
             self.facts.builtins[e.id] = .bytes_utf8;
             return if (propagated) .str else self.facts.table.result(self.arena, .str);
@@ -16027,6 +16134,7 @@ const Checker = struct {
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const operand = unparen(inner);
+        if (operand.kind == .run_capture) return self.checkExpr(inner);
         if (self.ctx.in_recovery and self.ctx.parallel_worker) {
             if (!self.ctx.in_defer and self.ctx.in_pipeline and (inner.kind == .call or inner.kind == .name)) {
                 const ty = try self.checkExpr(inner);
@@ -22973,6 +23081,7 @@ fn isValueCallPipeline(expr: *const ast.Expr) bool {
 }
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
+    if (inner.kind == .run_capture or (inner.kind == .@"try" and inner.kind.@"try".kind == .run_capture)) return true;
     if (inner.kind == .method and inner.kind.method.pipeline_count) return position != .none;
     if (inner.kind == .method and !inner.kind.method.conversion) {
         var receiver = inner.kind.method.receiver;

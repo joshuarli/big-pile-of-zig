@@ -353,7 +353,11 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "continue")) return self.parseLoopTransfer(.@"continue");
             if (std.mem.eql(u8, word, "print")) return self.parseCommand(.print);
             if (std.mem.eql(u8, word, "eprint")) return self.parseCommand(.eprint);
-            if (std.mem.eql(u8, word, "run")) return self.parseCommand(.run);
+            if (std.mem.eql(u8, word, "run")) {
+                const source = self.source.text[0..self.lex.limit];
+                const form = if (start.end < source.len and source[start.end] == '.') runValueForm(source, start.end) else null;
+                if (form == null or form.?.kind == .stream) return self.parseCommand(.run);
+            }
             if (std.mem.eql(u8, word, "exit") and self.operandFollowsOnLine()) {
                 self.advance();
                 const value = try self.parseExpr();
@@ -2177,26 +2181,20 @@ const Parser = struct {
         return command;
     }
 
-    fn parseRunCapture(self: *Parser, head: Span, form_end: u32) Error!*ast.Expr {
-        const outer = self.run_capture_head;
-        self.run_capture_head = head;
-        defer self.run_capture_head = outer;
-        const scanned = try self.scanCommand(.run, head, form_end);
-        return self.newExpr(head.join(scanned.end), .{ .run_capture = scanned.command });
-    }
-
-    fn parseRunStream(self: *Parser, head: Span, form_end: u32) Error!*ast.Expr {
+    fn parseRunValue(self: *Parser, head: Span, form: RunValueForm) Error!*ast.Expr {
         const outer = self.run_capture_head;
         const outer_stream = self.run_stream_form;
         self.run_capture_head = head;
-        self.run_stream_form = true;
+        self.run_stream_form = form.kind == .stream;
         defer {
             self.run_capture_head = outer;
             self.run_stream_form = outer_stream;
         }
-        const scanned = try self.scanCommand(.run, head, form_end);
-        if (scanned.command.timeout != null) return self.unsupported(head, "`run`");
-        return self.newExpr(head.join(scanned.end), .{ .run_stream = scanned.command });
+        const scanned = try self.scanCommand(.run, head, form.end);
+        return self.newExpr(head.join(scanned.end), switch (form.kind) {
+            .capture => |capture| .{ .run_capture = .{ .form = capture, .command = scanned.command } },
+            .stream => .{ .run_stream = scanned.command },
+        });
     }
 
     const ScannedCommand = struct { command: ast.Command, end: Span };
@@ -2208,6 +2206,10 @@ const Parser = struct {
         var end = head;
         var flush = false;
         var timeout: ?*ast.Expr = null;
+        var accept: ?*ast.Expr = null;
+        var cpumax: ?*ast.Expr = null;
+        var overlays: std.ArrayList(ast.Overlay) = .empty;
+        var redirects: std.ArrayList(ast.Redirect) = .empty;
         while (true) {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
             if (pos >= text_all.len) break;
@@ -2218,6 +2220,7 @@ const Parser = struct {
                 pos += 1;
                 break;
             }
+            if (self.run_capture_head != null and !self.run_stream_form and (c == '?' or ((c == ')' or c == ']') and self.bracket_depth > 0))) break;
             if (c == '#') {
                 while (pos < text_all.len and text_all[pos] != '\n') pos += 1;
                 break;
@@ -2229,22 +2232,59 @@ const Parser = struct {
                 }
                 return self.unsupported(.{ .start = pos, .end = pos + 1 }, "this backslash");
             }
-            if (kind == .run and words.items.len == 0 and std.mem.startsWith(u8, text_all[pos..], timeout_option)) {
-                const option: Span = .{ .start = pos, .end = pos + @as(u32, timeout_option.len) };
-                if (timeout != null) return self.unsupported(option, "a repeated `run` option");
+            if (kind == .run and words.items.len == 0 and overlays.items.len == 0) if (runOption(text_all[pos..])) |option_kind| {
+                if (self.run_stream_form) return self.unsupported(head, "`run`");
+                const name = switch (option_kind) {
+                    .timeout => timeout_option,
+                    .accept => accept_option,
+                    .cpumax => cpumax_option,
+                };
+                const slot = switch (option_kind) {
+                    .timeout => &timeout,
+                    .accept => &accept,
+                    .cpumax => &cpumax,
+                };
+                const option: Span = .{ .start = pos, .end = pos + @as(u32, @intCast(name.len)) };
+                if (slot.* != null) return self.unsupported(option, "a repeated `run` option");
+                const what = switch (option_kind) {
+                    .timeout => "this `--timeout` value",
+                    .accept => "this `--accept` value",
+                    .cpumax => "this `--cpumax` value",
+                };
                 if (option.end >= text_all.len or isWordEnd(text_all[option.end]) or text_all[option.end] == '$' or text_all[option.end] == '(') {
-                    return self.unsupported(option, "this `--timeout` value");
+                    return self.unsupported(option, what);
                 }
                 const value = try self.parseEmbedded(option.end, @intCast(text_all.len), true);
-                if (value.span.end < text_all.len and !isWordEnd(text_all[value.span.end])) return self.unsupported(option.join(value.span), "this `--timeout` value");
-                timeout = value;
+                if (value.span.end < text_all.len and !isWordEnd(text_all[value.span.end])) return self.unsupported(option.join(value.span), what);
+                slot.* = value;
                 pos = value.span.end;
                 end = value.span;
                 continue;
-            }
-            if (kind == .run and words.items.len == 0 and self.run_capture_head != null and startsRunSetting(text_all[pos..])) {
-                return self.unsupported(.{ .start = pos, .end = pos + 1 }, "this `run` option or environment overlay");
-            }
+            };
+            if (kind == .run and words.items.len != 0) if (redirectOperator(text_all[pos..])) |operator| {
+                const at: Span = .{ .start = pos, .end = pos + operator.len };
+                if (self.run_stream_form) return self.unsupported(at, "redirections and pipelines");
+                for (redirects.items) |prior| if (prior.stream == operator.stream) return self.unsupported(at, "redirections and pipelines");
+                pos = at.end;
+                while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
+                if (pos >= text_all.len or isWordEnd(text_all[pos]) or text_all[pos] == '&' or text_all[pos] == '>' or text_all[pos] == '<' or text_all[pos] == '|') {
+                    return self.unsupported(at, "redirections and pipelines");
+                }
+                const target = try self.parseWord(&pos);
+                end = target.span;
+                try redirects.append(self.arena, .{ .stream = operator.stream, .append = operator.append, .target = target });
+                continue;
+            };
+            if (kind == .run and words.items.len == 0) if (overlayName(text_all[pos..])) |len| {
+                if (self.run_stream_form) return self.unsupported(head, "`run`");
+                const name: Span = .{ .start = pos, .end = pos + len };
+                pos = name.end + 1;
+                if (pos >= text_all.len or isWordEnd(text_all[pos])) return self.unsupported(name, "an empty environment overlay value");
+                const value = try self.parseWord(&pos);
+                end = value.span;
+                try overlays.append(self.arena, .{ .name = self.text(name), .value = value });
+                continue;
+            };
             if ((kind == .print or kind == .eprint) and guardWordAt(text_all, pos)) break;
             const word = try self.parseWord(&pos);
             end = word.span;
@@ -2262,6 +2302,10 @@ const Parser = struct {
             .words = try words.toOwnedSlice(self.arena),
             .flush = flush,
             .timeout = timeout,
+            .accept = accept,
+            .cpumax = cpumax,
+            .overlays = try overlays.toOwnedSlice(self.arena),
+            .redirects = try redirects.toOwnedSlice(self.arena),
         }, .end = end };
     }
 
@@ -2337,9 +2381,17 @@ const Parser = struct {
                     try parts.append(self.arena, .{ .value = e });
                 },
                 '@' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "splices"),
-                '?' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "`?` after a command"),
+                '?' => {
+                    if (self.run_capture_head != null and (pos.* + 1 >= t.len or isWordEnd(t[pos.* + 1]) or
+                        ((t[pos.* + 1] == ')' or t[pos.* + 1] == ']') and self.bracket_depth > 0))) break;
+                    return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "`?` after a command");
+                },
                 '>', '<', '|', '&' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "redirections and pipelines"),
-                '(', '[', '{', ')', ']', '\'', '`' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument"),
+                ')', ']' => {
+                    if (self.run_capture_head != null and !self.run_stream_form and self.bracket_depth > 0) break;
+                    return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument");
+                },
+                '(', '[', '{', '\'', '`' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument"),
                 else => {
                     try buffer.append(self.arena, c);
                     pos.* += 1;
@@ -4416,11 +4468,8 @@ const Parser = struct {
                     return self.newExpr(t.span, .null);
                 }
                 if (eqlAny(word, &.{ "not", "when", "unless" })) return self.expectedExpression();
-                if (std.mem.eql(u8, word, "run")) if (runCaptureForm(self.source.text[0..self.lex.limit], t.span.end)) |form_end| {
-                    return self.parseRunCapture(t.span, form_end);
-                };
-                if (std.mem.eql(u8, word, "run")) if (runStreamForm(self.source.text[0..self.lex.limit], t.span.end)) |form_end| {
-                    return self.parseRunStream(t.span, form_end);
+                if (std.mem.eql(u8, word, "run")) if (runValueForm(self.source.text[0..self.lex.limit], t.span.end)) |form| {
+                    return self.parseRunValue(t.span, form);
                 };
                 if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try" })) {
                     const what = try self.diags.fmt("`{s}`", .{word});
@@ -4865,28 +4914,67 @@ fn bareWord(word: []const u8) ast.BareWord {
 }
 
 const timeout_option = "--timeout=";
+const accept_option = "--accept=";
+const cpumax_option = "--cpumax=";
 
-fn startsRunSetting(t: []const u8) bool {
-    if (std.mem.startsWith(u8, t, "--accept=") or std.mem.startsWith(u8, t, "--cpumax=")) return true;
-    var end: usize = 0;
+const RunOption = enum { timeout, accept, cpumax };
+
+fn runOption(t: []const u8) ?RunOption {
+    if (std.mem.startsWith(u8, t, timeout_option)) return .timeout;
+    if (std.mem.startsWith(u8, t, accept_option)) return .accept;
+    if (std.mem.startsWith(u8, t, cpumax_option)) return .cpumax;
+    return null;
+}
+
+const RedirectOperator = struct { stream: ast.Redirect.Stream, append: bool, len: u32 };
+
+fn redirectOperator(t: []const u8) ?RedirectOperator {
+    const operators = [_]struct { []const u8, RedirectOperator }{
+        .{ "2>>", .{ .stream = .stderr, .append = true, .len = 3 } },
+        .{ "2>", .{ .stream = .stderr, .append = false, .len = 2 } },
+        .{ ">>", .{ .stream = .stdout, .append = true, .len = 2 } },
+        .{ ">", .{ .stream = .stdout, .append = false, .len = 1 } },
+        .{ "<", .{ .stream = .stdin, .append = false, .len = 1 } },
+    };
+    for (operators) |entry| if (std.mem.startsWith(u8, t, entry[0])) {
+        if (t.len > entry[0].len and (t[entry[0].len] == '&' or t[entry[0].len] == '<' or t[entry[0].len] == '>')) return null;
+        return entry[1];
+    };
+    return null;
+}
+
+/// The length of the name in `NAME=` at the start of `t`, when `t` starts
+/// an environment overlay.
+fn overlayName(t: []const u8) ?u32 {
+    var end: u32 = 0;
     while (end < t.len and (std.ascii.isAlphanumeric(t[end]) or t[end] == '_')) end += 1;
-    return end > 0 and !std.ascii.isDigit(t[0]) and end < t.len and t[end] == '=';
+    return if (end > 0 and !std.ascii.isDigit(t[0]) and end < t.len and t[end] == '=') end else null;
 }
 
-fn runCaptureForm(t: []const u8, at: u32) ?u32 {
-    const form = ".bytes";
-    if (!std.mem.startsWith(u8, t[at..], form)) return null;
-    const end = at + @as(u32, form.len);
-    if (end < t.len and t[end] != ' ' and t[end] != '\t') return null;
-    return end;
-}
+const RunValueForm = struct {
+    kind: Kind,
+    end: u32,
 
-fn runStreamForm(t: []const u8, at: u32) ?u32 {
-    const form = ".stream --text";
-    if (!std.mem.startsWith(u8, t[at..], form)) return null;
-    const end = at + @as(u32, form.len);
-    if (end < t.len and t[end] != ' ' and t[end] != '\t') return null;
-    return end;
+    const Kind = union(enum) { capture: ast.RunForm, stream };
+};
+
+fn runValueForm(t: []const u8, at: u32) ?RunValueForm {
+    const forms = [_]struct { []const u8, RunValueForm.Kind }{
+        .{ "", .{ .capture = .status } },
+        .{ ".status", .{ .capture = .status } },
+        .{ ".text", .{ .capture = .text } },
+        .{ ".bytes", .{ .capture = .bytes } },
+        .{ ".capture --text", .{ .capture = .capture_text } },
+        .{ ".capture --bytes", .{ .capture = .capture_bytes } },
+        .{ ".stream --text", .stream },
+    };
+    for (forms) |entry| {
+        if (!std.mem.startsWith(u8, t[at..], entry[0])) continue;
+        const end = at + @as(u32, @intCast(entry[0].len));
+        if (end < t.len and t[end] != ' ' and t[end] != '\t') continue;
+        return .{ .kind = entry[1], .end = end };
+    }
+    return null;
 }
 
 fn isWordEnd(c: u8) bool {
