@@ -23,8 +23,10 @@ pub const Target = union(enum) {
 pub const File = struct {
     /// As diagnostics print it.
     display: []const u8,
-    /// Absolute and normalized; a module's identity, and the prefix of its
-    /// callables' names in a call path.
+    /// Canonical, with symbolic links resolved, as Rust XSH keys a module;
+    /// absolute and normalized when the path cannot be canonicalized. A
+    /// module's identity, and the prefix of its callables' names in a call
+    /// path.
     absolute: []const u8,
     text: []const u8,
     /// One per top-level `use`, in source order.
@@ -115,7 +117,7 @@ pub fn load(
 ) Error!Loaded {
     var files: std.ArrayList(File) = .empty;
     const entry_abs = try absolute(arena, cwd, entry_path);
-    try files.append(arena, .{ .display = try diagnosticPath(arena, cwd, entry_path), .absolute = entry_abs, .text = entry_text, .imports = &.{} });
+    try files.append(arena, .{ .display = try diagnosticPath(arena, cwd, entry_path), .absolute = try identity(arena, io, entry_abs), .text = entry_text, .imports = &.{} });
 
     var search: std.ArrayList([]const u8) = .empty;
     if (module_path) |list| {
@@ -191,8 +193,9 @@ fn resolve(
     for (candidates.items) |dir| {
         const candidate = try std.fs.path.join(arena, &.{ dir, relative });
         const path = try absolute(arena, cwd, candidate);
+        const key = try identity(arena, io, path);
         for (files.items, 0..) |existing, index| {
-            if (std.mem.eql(u8, existing.absolute, path)) return .{ .module = @intCast(index) };
+            if (std.mem.eql(u8, existing.absolute, key)) return .{ .module = @intCast(index) };
         }
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -201,11 +204,22 @@ fn resolve(
         if (!std.unicode.utf8ValidateSlice(text)) continue;
         const display = try diagnosticPath(arena, cwd, candidate);
         const index: u32 = @intCast(files.items.len);
-        try files.append(arena, .{ .display = display, .absolute = path, .text = text, .imports = &.{} });
+        try files.append(arena, .{ .display = display, .absolute = key, .text = text, .imports = &.{} });
         return .{ .module = index };
     }
     if (segments.len == 1 and isStandard(segments[0])) return .standard;
     return .{ .missing = relative };
+}
+
+/// `path` with symbolic links resolved, allocated in `arena`, or `path`
+/// itself when it cannot be resolved: Rust XSH falls back to the lexical
+/// path for any canonicalization failure, and a missing file is reported
+/// when it is read.
+fn identity(arena: std.mem.Allocator, io: std.Io, path: []const u8) error{OutOfMemory}![]const u8 {
+    return std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => path,
+    };
 }
 
 fn absolute(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) error{OutOfMemory}![]const u8 {

@@ -224,6 +224,25 @@ def load_selection(path: Path) -> list[Case]:
     return cases
 
 
+@dataclass(frozen=True)
+class Link:
+    """A staged symbolic link, `target` relative to the link's directory."""
+    target: str
+
+
+Staged = bytes | Link
+
+
+def stage(workdir: Path, files: dict[str, Staged]) -> None:
+    for rel, data in files.items():
+        path = workdir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(data, Link):
+            path.symlink_to(data.target)
+        else:
+            path.write_bytes(data)
+
+
 def case_bytes(case: Case, target: str) -> bytes | None:
     """The unchanged case source, or None when it does not exist."""
     kind, _, rel = case.source.partition(':')
@@ -277,13 +296,20 @@ class TargetTree:
                 return None, []
             directory = posixpath.dirname(directory)
 
-    def closure(self, entry: str) -> dict[str, bytes]:
+    def staged(self, rel: str) -> Staged:
+        """How `rel`, a path in the tree, is staged. A git tree stages every
+        file as its bytes; only LocalTree preserves links."""
+        data = self.read(rel)
+        assert data is not None, rel
+        return data
+
+    def closure(self, entry: str) -> dict[str, Staged]:
         """Every user module `entry` imports, transitively, resolved as XSH
         resolves them: beside the importing file, then through the project
         module roots. XSH_MODULE_PATH is never set. The project config is
         included when there is one, so the roots resolve the same way."""
         config, roots = self.project(entry)
-        staged: dict[str, bytes] = {}
+        staged: dict[str, Staged] = {}
         pending = [entry]
         while pending:
             importer = pending.pop()
@@ -293,8 +319,16 @@ class TargetTree:
                     path = posixpath.normpath(posixpath.join(base, relative))
                     if path in self.paths:
                         if path != entry and path not in staged:
-                            staged[path] = self.read(path)
+                            data = self.staged(path)
+                            staged[path] = data
                             pending.append(path)
+                            if isinstance(data, Link):
+                                linked = posixpath.normpath(posixpath.join(posixpath.dirname(path), data.target))
+                                if linked not in self.paths:
+                                    die(f'{path}: link target {data.target} is not a file of the case tree')
+                                if linked != entry and linked not in staged:
+                                    staged[linked] = self.staged(linked)
+                                    pending.append(linked)
                         break
         if staged and config is not None:
             staged[config] = self.read(config)
@@ -352,6 +386,10 @@ class LocalTree(TargetTree):
     def read(self, rel: str) -> bytes | None:
         return (self.root / rel).read_bytes() if rel in self.paths else None
 
+    def staged(self, rel: str) -> Staged:
+        path = self.root / rel
+        return Link(os.readlink(path)) if path.is_symlink() else path.read_bytes()
+
 
 def module_path(config: str) -> list[str]:
     """The `module_path` entries of a config's top section: one value, then
@@ -373,7 +411,7 @@ def module_path(config: str) -> list[str]:
     return entries
 
 
-def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, bytes]]:
+def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, Staged]]:
     """The script operand and every file to stage. A case without user
     modules is staged under its basename; one with modules keeps its path
     relative to the repository, with its closure beside it."""
@@ -561,14 +599,12 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> tup
     return status, bytes(buffers[child.stdout][:OUTPUT_LIMIT]), bytes(buffers[child.stderr][:OUTPUT_LIMIT])
 
 
-def observe(binary: Path, case: Case, operand: str, files: dict[str, bytes], workdir: Path, timeout: float) -> Observation:
+def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], workdir: Path, timeout: float) -> Observation:
     """Runs `binary operand ARGS` in a fresh `workdir` holding `files`. Its
     effects are the entries that differ from that staged tree afterwards."""
     workdir.mkdir(parents=True)
     (workdir / 'tmp').mkdir()
-    for rel, data in files.items():
-        (workdir / rel).parent.mkdir(parents=True, exist_ok=True)
-        (workdir / rel).write_bytes(data)
+    stage(workdir, files)
     problems: list[str] = []
     staged = snapshot(workdir, problems)
     wires = workdir.parent / f'{workdir.name}-path'
@@ -1092,9 +1128,7 @@ def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], m
 def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list[str], list[str], bool]:
     """Collect check labels and, for a check-clean file, failed test labels."""
     shutil.rmtree(workdir, ignore_errors=True)
-    for rel, data in {**tree.fixtures(path), **tree.closure(path), path: tree.read(path)}.items():
-        (workdir / rel).parent.mkdir(parents=True, exist_ok=True)
-        (workdir / rel).write_bytes(data)
+    stage(workdir, {**tree.fixtures(path), **tree.closure(path), path: tree.read(path)})
     env = {'PATH': SYSTEM_PATH, 'HOME': str(workdir), 'TMPDIR': str(workdir), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
     try:
         result = subprocess.run([str(tool), 'check', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
@@ -1223,13 +1257,11 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     return 0
 
 
-def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, bytes], workdir: Path, timeout: float) -> Observation:
+def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, Staged], workdir: Path, timeout: float) -> Observation:
     """`observe` for a tool command line rather than a script operand."""
     workdir.mkdir(parents=True)
     (workdir / 'tmp').mkdir()
-    for rel, data in files.items():
-        (workdir / rel).parent.mkdir(parents=True, exist_ok=True)
-        (workdir / rel).write_bytes(data)
+    stage(workdir, files)
     wires = workdir.parent / f'{workdir.name}-path'
     wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
     tripwires(wires, wire_log)

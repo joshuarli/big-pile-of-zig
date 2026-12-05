@@ -1331,6 +1331,9 @@ const Checker = struct {
     /// Each module's declared types by name, indexing `type_decls`.
     module_types: []std.StringHashMapUnmanaged(u32) = &.{},
     module_names: []const []const u8 = &.{},
+    /// Each module's identity path, which qualifies its type names in
+    /// diagnostics as Rust XSH prints them.
+    module_paths: []const []const u8 = &.{},
     type_decls: std.ArrayList(TypeDecl) = .empty,
     type_parameters: []const []const u8 = &.{},
     resolving_stream_signature: bool = false,
@@ -1425,8 +1428,13 @@ const Checker = struct {
 
     fn run(self: *Checker, modules: []const Module, order: []const u32) error{OutOfMemory}!void {
         const names = try self.arena.alloc([]const u8, modules.len);
-        for (modules, names) |module, *name| name.* = std.fs.path.stem(module.file.absolute);
+        const paths = try self.arena.alloc([]const u8, modules.len);
+        for (modules, names, paths) |module, *name, *path| {
+            name.* = std.fs.path.stem(module.file.absolute);
+            path.* = module.file.absolute;
+        }
         self.module_names = names;
+        self.module_paths = paths;
         self.module_funcs = try self.arena.alloc(std.StringHashMapUnmanaged(u32), modules.len);
         @memset(self.module_funcs, .empty);
         self.module_top = try self.arena.alloc([]const Binding, modules.len);
@@ -8026,16 +8034,20 @@ const Checker = struct {
                 .method => |method| .{ .target = method.receiver, .name = method.name },
                 else => null,
             };
+            var foreign_fields: ?[]const Type = null;
             if (qualified) |selection| {
                 if (selection.target.kind != .name) return self.unsupported(pattern.span, "this qualified enum match pattern");
                 const binding = self.lookup(selection.target.kind.name) orelse return self.unsupported(pattern.span, "this qualified enum match pattern");
                 if (binding.ref != .module) return self.unsupported(pattern.span, "this qualified enum match pattern");
                 if (binding.ref.module != descriptor.enumeration.module) {
-                    if (try self.exportedEnumConstructor(binding.ref.module, selection.name, pattern.span) != null) {
-                        const message = "constructor does not match subject type";
-                        return self.err("check.pattern-type", message, pattern.span, message);
-                    }
-                    return self.unsupported(pattern.span, "this qualified enum match pattern");
+                    const foreign = (try self.exportedEnumConstructor(binding.ref.module, selection.name, pattern.span)) orelse
+                        return self.unsupported(pattern.span, "this qualified enum match pattern");
+                    const enumeration = self.facts.table.desc(foreign.ty).enumeration;
+                    const message = if (pattern.kind == .method) try self.diags.fmt("tag pattern `{s}.{s}` is for type `{s}.{s}`, but value has type `{s}`", .{
+                        selection.target.kind.name, selection.name, self.module_paths[enumeration.module], enumeration.name, try self.typeName(subject.*),
+                    }) else "constructor does not match subject type";
+                    try self.err("check.pattern-type", message, pattern.span, message);
+                    foreign_fields = foreign.fields;
                 }
             }
             const name: []const u8 = switch (pattern.kind) {
@@ -8049,19 +8061,21 @@ const Checker = struct {
             const ordinal = for (descriptor.enumeration.variants, 0..) |variant, index| {
                 if (std.mem.eql(u8, variant, name)) break index;
             } else {
+                if (foreign_fields != null) return;
                 if (pattern_condition and pattern.kind == .call) {
                     const message = "constructor patterns require a Result value";
                     return self.err("check.pattern-type", message, pattern.span, message);
                 }
                 return self.unsupported(pattern.span, "this enum match pattern");
             };
-            const payload_count = if (descriptor.enumeration.payloads) |payloads| payloads[ordinal].len else 0;
+            const subject_fields: []const Type = if (descriptor.enumeration.payloads) |payloads| payloads[ordinal] else &.{};
+            const fields = foreign_fields orelse subject_fields;
+            const payload_count = fields.len;
             var total = true;
             if (pattern.kind == .call or pattern.kind == .method) {
                 const args = if (pattern.kind == .call) pattern.kind.call.args else pattern.kind.method.args;
                 const named = if (pattern.kind == .call) pattern.kind.call.named else pattern.kind.method.named;
                 if (named.len != 0 or args.len != payload_count) return self.unsupported(pattern.span, "this enum match pattern");
-                const fields: []const Type = if (descriptor.enumeration.payloads) |payloads| payloads[ordinal] else &.{};
                 var bindings: std.ArrayList(ScalarPatternBinding) = .empty;
                 for (args, fields, 0..) |arg, expected, index| {
                     if (arg.kind == .name and std.mem.eql(u8, arg.kind.name, "_")) continue;
