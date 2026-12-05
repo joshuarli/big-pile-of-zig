@@ -6123,9 +6123,9 @@ const Checker = struct {
         for (body.stmts, 0..) |stmt, i| {
             const saved_pipeline = self.ctx.completion_pipeline;
             self.ctx.completion_pipeline = switch (stmt.kind) {
-                .expr => |expression| .{ .expression = expression.id, .binding = .discarded },
+                .expr => |expression| .{ .expression = expression.materializedSource().id, .binding = .discarded },
                 .let => |binding| if (binding.fields == null and !binding.mutable and !binding.constant) .{
-                    .expression = binding.value.id,
+                    .expression = binding.value.materializedSource().id,
                     .binding = if (binding.ty != null) .annotated else if (binding.name != null) .inferred else .discarded,
                 } else null,
                 else => null,
@@ -6306,7 +6306,7 @@ const Checker = struct {
             }
             const command_unit = stmt.kind == .command and (ret == .any or
                 (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .any));
-            if (last and ret != .unit and ret != .poison and !alwaysReturns(stmt) and !command_unit and return_item != .unit) {
+            if (last and ret != .unit and ret != .poison and self.ctx.return_reachable and !command_unit and return_item != .unit) {
                 const message = "function can fall through without returning its declared type";
                 try self.err("check.missing-return", message, body.span, message);
             }
@@ -6696,8 +6696,9 @@ const Checker = struct {
                         }
                     }
                 }
-                const unproduced_pipeline_list = if (self.facts.map_pipelines.get(l.value.id)) |pipeline|
-                    pipeline.mode == .complete and l.value.kind.pipeline.suffix != .count
+                const materialized = l.value.materializedSource();
+                const unproduced_pipeline_list = if (self.facts.map_pipelines.get(materialized.id)) |pipeline|
+                    pipeline.mode == .complete and materialized.kind.pipeline.suffix != .count
                 else
                     false;
                 if (ty == .poison and early == .erased_record) return;
@@ -9989,6 +9990,11 @@ const Checker = struct {
         }
         if (self.facts.table.isOpen(ty)) std.debug.assert(self.facts.builtins[e.id] == .none);
         self.facts.types[e.id] = ty;
+        if (ty == .poison and !self.diags.has()) {
+            if (self.facts.map_pipelines.get(e.materializedSource().id)) |plan| {
+                if (plan.mode == .complete) self.facts.types[e.id] = .unit;
+            }
+        }
         if (self.origins) |origins| {
             const owner = if (self.ctx.func) |func| origins.functions[func] else @as(?u32, @intCast(self.statement_index));
             if (owner) |index| {
@@ -11973,7 +11979,16 @@ const Checker = struct {
             if (sort.descending) |descending| try self.checkArgAs(descending, .bool);
             if (!try self.requirePipelineKey(.sort, mapped.item_type, sort.span)) return .poison;
         }
-        try self.facts.map_pipelines.put(self.arena, expression.id, .{ .item = mapped.local, .mode = .produce });
+        const pulls_first = switch (pipeline.suffix) {
+            .none => true,
+            .take => |limit| limit.kind == .int and limit.kind.int > 0,
+            else => false,
+        };
+        const completes = pipeline.stage == .map and pulls_first and
+            self.ctx.completion_pipeline != null and self.ctx.completion_pipeline.?.expression == expression.id and
+            self.knownNonemptyList(pipeline.iterable) and diverges(pipeline.body);
+        if (completes) self.ctx.return_reachable = false;
+        try self.facts.map_pipelines.put(self.arena, expression.id, .{ .item = mapped.local, .mode = if (completes) .complete else .produce });
         return result;
     }
 

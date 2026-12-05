@@ -808,7 +808,8 @@ const Lowerer = struct {
                 .let => |binding| binding.value,
                 else => null,
             };
-            if (completion) |value| {
+            if (completion) |initializer| {
+                const value = initializer.materializedSource();
                 if (self.facts.map_pipelines.get(value.id)) |pipeline| {
                     if (pipeline.mode == .complete) {
                         const source = try self.expr(value.kind.pipeline.iterable);

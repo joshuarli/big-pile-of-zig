@@ -278,6 +278,10 @@ pub const Expr = struct {
     kind: Kind,
     propagation_span: ?Span = null,
 
+    pub fn materializedSource(self: *const Expr) *const Expr {
+        return if (self.kind == .collect_stream) self.kind.collect_stream else self;
+    }
+
     pub fn isEmptyListMembership(self: *const Expr) bool {
         if (self.kind != .binary) return false;
         const binary = self.kind.binary;
