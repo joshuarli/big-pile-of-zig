@@ -301,8 +301,10 @@ and 8,192 items) and nothing is live at the end.
 - Lists: literals (an empty one takes its type from a declaration or a
   sibling list item, including through nested lists and record fields),
   `+`, `+=`, `==`, `xs[i]` with negative indexes from
-  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. On a typed
-  list, `.push(item)` returns a new list with the item appended. A string
+  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. An inferred
+  list can use the narrower of two compatible concrete record shapes as its
+  item type. Wider values keep their extra fields, including nested fields.
+  On a typed list, `.push(item)` returns a new list with the item appended. A string
   list's `.join()` concatenates its items. Supply a positional separator
   or use `separator:` to put text between items. Lists are values: changing
   one never changes an alias of it. Slices `value[start..end]` accept List,

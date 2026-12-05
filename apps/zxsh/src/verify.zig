@@ -1852,7 +1852,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (!s.list(inst.a)) return "list_new into a non-list slot";
             const items = operands(p, inst.b) orelse return "list_new operands out of bounds";
             if (s.table().desc(s.typeOf(inst.a).?) == .nonempty and items.len == 0) return "an empty NonEmpty list";
-            for (items) |item| if (!s.flows(item, s.item(inst.a))) return "list_new item of the wrong type";
+            const expected = s.item(inst.a);
+            for (items) |item| {
+                const actual = s.typeOf(item) orelse return "bad list_new item";
+                if (!s.flows(item, expected) and !s.table().recordListItemFits(actual, expected)) return "list_new item of the wrong type";
+            }
         },
         .map_new => {
             const ty = s.typeOf(inst.a) orelse return "bad map destination";
@@ -1994,7 +1998,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 !s.table().assignable(s.item(inst.b), s.item(inst.a)) or !s.table().assignable(s.item(inst.c), s.item(inst.a))) return "bad list_concat";
             if (s.table().desc(s.typeOf(inst.a).?) == .nonempty and s.table().desc(s.typeOf(inst.b).?) != .nonempty and s.table().desc(s.typeOf(inst.c).?) != .nonempty) return "bad list_concat";
         },
-        .list_extend => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().assignable(s.item(inst.b), s.item(inst.a))) return "bad list_extend",
+        .list_extend => {
+            if (!s.list(inst.a) or !s.list(inst.b)) return "bad list_extend";
+            const actual = s.item(inst.b);
+            const expected = s.item(inst.a);
+            if (!s.table().assignable(actual, expected) and !s.table().recordListItemFits(actual, expected)) return "bad list_extend";
+        },
         .extrema_choose => {
             const item = s.typeOf(inst.a) orelse return "bad extrema destination";
             if (!s.table().isExtremaItem(item) or !s.is(inst.b, item) or !s.is(inst.c, item) or inst.d > 1) return "bad extrema choice";
