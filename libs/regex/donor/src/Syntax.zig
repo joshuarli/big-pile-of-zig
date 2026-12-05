@@ -3,6 +3,9 @@
 dialect: Dialect = .rust,
 /// Classes and `.` over code points, and Unicode classes and case folding; false: ASCII's.
 unicode: bool = true,
+/// Rust regex-lite semantics: match scalars with ASCII shorthands, boundaries and folding.
+/// The Rust `u` flag has no effect in this mode.
+regex_lite: bool = false,
 case_insensitive: bool = false,
 /// `^` and `$` at line ends too.
 multi_line: bool = false,

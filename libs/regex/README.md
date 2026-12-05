@@ -30,6 +30,11 @@ is no scheduler, clock or I/O in this module.
   operate as in Rust regex. Replacement templates use `$1`, `${name}` and `$$`.
 - Offsets in `Span` are byte offsets into the UTF-8 haystack; unmatched groups
   are `null`.
+- Literals, bracket ranges and negated bracket classes match Unicode scalars.
+  Shorthands such as `\d`, `\w` and `\s`, word boundaries and `(?i)` case
+  folding use ASCII definitions. The `u` flag is accepted and has no effect.
+- Bracket classes support literal scalars, ranges and POSIX classes. Nested
+  bracket classes and class set operators are rejected.
 - Resource limits are checked before compilation: pattern 64 KiB, group nesting
   250, repetition bound 1000, NFA 10 MiB, per-search cache 32 MiB. Patterns over
   a limit fail with `error.TooLarge`; invalid syntax fails with `error.Invalid`
@@ -40,13 +45,6 @@ is no scheduler, clock or I/O in this module.
 - regex-lite has no Unicode property classes or lookaround. This module rejects
   `\p{...}`, `\P{...}` and lookaround with `error.Unsupported` instead of giving
   them Rust's meaning.
-- The adapter disables Unicode for every compiled pattern, so `\d`, `\w`, `\s`,
-  word boundaries and `(?i)` case folding use ASCII definitions as regex-lite
-  does. Non-ASCII text remains valid UTF-8 and still matches as literal text;
-  callers do not need to restrict patterns. The pinned cases
-  `tests/xsh-contract/regex/ascii-classes` and `ascii-boundaries` record the
-  non-ASCII digit, letter, whitespace, mixed-boundary and case-fold observations
-  from XSH `88c37ad`.
 - The engine bounds automaton size and repetition but, unlike regex-lite, also
   bounds cache and nesting explicitly. Patterns that regex-lite accepts near
   those bounds can be rejected here.
