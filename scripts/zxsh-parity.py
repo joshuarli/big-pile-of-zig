@@ -283,6 +283,7 @@ XSHT_OPTION_VALUES = frozenset({
 })
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
+TEST_BENCH = 'dev/tests/test-bench.xsh'
 REPOSITORY_CONTRACTS = 'dev/tests/test-repository-contracts.xsh'
 REPOSITORY_CONTRACT_FIXTURES = frozenset({
     'dev/checks/check_ignored_options.py', 'dev/checks/ignored-options-baseline.json',
@@ -411,6 +412,9 @@ class TargetTree:
                           path in REPOSITORY_CONTRACT_FIXTURES or
                           (path.endswith('.xsh') and (posixpath.dirname(path) == 'core' or
                                                       path.startswith(('core/tests/', 'tests/xsh/')))))
+        if entry == TEST_BENCH:
+            for path in ('dev/performance/bench.py', 'dev/performance/qualified_bench.py', 'dev/images.lock'):
+                staged[path] = self.staged(path)
         return staged
 
     @cache
@@ -1695,7 +1699,17 @@ def fixture_controls(target: str, directory: Path) -> tuple[int, int]:
         if not ok:
             print(result.stderr.decode('utf-8', 'replace'))
         failures += not ok
-    return len(cases) + len(commands), failures
+    bench_dir = directory / 'bench-fixtures'
+    stage(bench_dir, tree.native_files(TEST_BENCH))
+    result = subprocess.run([sys.executable, '-I', '-B', 'dev/performance/bench.py', '--tier', 'change',
+                             '--area', 'startup', '--dry-run'], cwd=bench_dir, capture_output=True,
+                            env={'PATH': SYSTEM_PATH}, timeout=DEFAULT_TIMEOUT)
+    ok = result.returncode == 0 and b'excluded stdlib-cold: different area' in result.stdout
+    print(f'{"ok  " if ok else "FAIL"} control stage-bench.py')
+    if not ok:
+        print(result.stderr.decode('utf-8', 'replace'))
+    failures += not ok
+    return len(cases) + len(commands) + 1, failures
 
 
 def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple[int, int]:
