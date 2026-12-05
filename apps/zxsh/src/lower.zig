@@ -4787,44 +4787,46 @@ const Lowerer = struct {
                 return dst;
             },
             .@"try" => |inner| {
+                const propagation_span = e.propagation_span orelse e.span;
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);
                 if (self.facts.cli_calls.contains(inner.id)) {
                     const value = try self.expr(inner);
-                    return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, e.span), e.span);
+                    return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
                     const receiver = try self.expr(inner.kind.method.receiver);
-                    const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), try self.spanPair(inner.span, e.span), false);
+                    const lookup_span = try self.spanPair(inner.span, propagation_span);
+                    const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), lookup_span, false);
                     const item = self.typeOf(e);
                     const boundary: u32 = if (self.recovery != null) 1 else ir.none;
                     if (item == .unit) {
-                        try self.emit(.{ .op = .result_propagate, .a = result, .d = boundary, .span = try self.spanPair(inner.span, e.span) });
+                        try self.emit(.{ .op = .result_propagate, .a = result, .d = boundary, .span = lookup_span });
                         return ir.none;
                     }
                     const dst = try self.temp(item);
-                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .d = boundary, .span = try self.spanPair(inner.span, e.span) });
+                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .d = boundary, .span = lookup_span });
                     return dst;
                 }
                 if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_error_kind, .test_eq, .test_ne, .test_ok, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .host_call, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
                     const value = try self.expr(inner);
-                    const origin = try self.spanPair(inner.span, e.span);
-                    return self.propagateResult(value, self.typeOf(e), origin, e.span);
+                    const origin = try self.spanPair(inner.span, propagation_span);
+                    return self.propagateResult(value, self.typeOf(e), origin, propagation_span);
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .any_require) {
                     const source = try self.expr(inner.kind.method.receiver);
-                    return self.requireSchema(source, self.typeOf(e), inner.span, e.span);
+                    return self.requireSchema(source, self.typeOf(e), inner.span, propagation_span);
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .bytes_utf8) {
                     const source = try self.expr(inner.kind.method.receiver);
                     const dst = try self.temp(.str);
-                    try self.emit(.{ .op = .bytes_utf8, .a = dst, .b = source, .d = if (self.recovery != null) 1 else 2, .span = try self.spanPair(inner.span, e.span) });
+                    try self.emit(.{ .op = .bytes_utf8, .a = dst, .b = source, .d = if (self.recovery != null) 1 else 2, .span = try self.spanPair(inner.span, propagation_span) });
                     return dst;
                 }
                 if (inner.kind == .method and (self.facts.builtins[inner.id] == .str_parse_int or self.facts.builtins[inner.id] == .str_parse_uint)) {
                     const source = try self.expr(inner.kind.method.receiver);
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
+                    try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, propagation_span) });
                     return dst;
                 }
                 if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
@@ -4834,17 +4836,17 @@ const Lowerer = struct {
                     self.immediate_retry = if (inner.kind == .retry_delays) inner.id else null;
                     defer self.immediate_retry = saved_retry;
                     const value = try self.expr(inner);
-                    const at = if (self.deferred_try == e.id) inner.span else e.span;
+                    const at = if (self.deferred_try == e.id) inner.span else propagation_span;
                     const origin = try self.spanPair(if (inner.kind == .name) at else inner.span, at);
                     return self.propagateResult(value, self.typeOf(e), origin, at);
                 }
                 const m = inner.kind.method;
-                const spans = try self.spanPair(inner.span, e.span);
+                const spans = try self.spanPair(inner.span, propagation_span);
                 if (self.facts.builtins[inner.id] == .path_mkdir) {
                     const receiver = try self.expr(m.receiver);
                     const failable = try self.temp(self.facts.fs_results.get(inner.id).?);
                     try self.emit(.{ .op = .path_mkdir, .a = failable, .b = receiver, .span = spans });
-                    return self.propagateResult(failable, .unit, spans, e.span);
+                    return self.propagateResult(failable, .unit, spans, propagation_span);
                 }
                 if (self.facts.builtins[inner.id] == .path_write or self.facts.builtins[inner.id] == .path_write_atomic) {
                     const receiver = try self.expr(m.receiver);
@@ -4863,13 +4865,13 @@ const Lowerer = struct {
                         }
                     } else data = try self.expr(data_expr);
                     const failable = try self.temp(self.facts.fs_results.get(inner.id).?);
-                    const write_spans = try self.spanThroughLinePair(inner.span, e.span);
+                    const write_spans = if (e.propagation_span != null) spans else try self.spanThroughLinePair(inner.span, propagation_span);
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .path_write_atomic) .path_write_atomic else .path_write, .a = failable, .b = receiver, .c = data, .d = mode, .span = write_spans });
-                    return self.propagateResult(failable, .unit, write_spans, e.span);
+                    return self.propagateResult(failable, .unit, write_spans, propagation_span);
                 }
                 const dst = try self.temp(self.typeOf(e));
                 switch (self.facts.builtins[inner.id]) {
-                    .path_resolve => return self.propagateResult(try self.expr(inner), self.typeOf(e), try self.spanPair(e.span, e.span), e.span),
+                    .path_resolve => return self.propagateResult(try self.expr(inner), self.typeOf(e), try self.spanPair(propagation_span, propagation_span), propagation_span),
                     .int_bitset => unreachable,
                     .list_get => {
                         const receiver = try self.expr(m.receiver);
@@ -4882,7 +4884,7 @@ const Lowerer = struct {
                         const receiver = try self.expr(m.receiver);
                         const failable = try self.temp(self.facts.fs_results.get(inner.id).?);
                         try self.emit(.{ .op = pathQueryOp(builtin).?, .a = failable, .b = receiver, .span = spans });
-                        return self.propagateResult(failable, self.typeOf(e), spans, e.span);
+                        return self.propagateResult(failable, self.typeOf(e), spans, propagation_span);
                     },
                     .env_int => {
                         const name = try self.expr(m.args[0]);

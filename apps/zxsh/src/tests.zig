@@ -9328,6 +9328,23 @@ test "script path falls back when the host has no script operand" {
     try testing.expectEqualStrings("", err.written());
 }
 
+test "script path failure keeps the host call span across a plain proc return" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc f() -> Int {
+        \\  let r = process.script_path()
+        \\  let _ = r?
+        \\  return 1
+        \\}
+        \\print (f())
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "err[runtime.error]: this process was not started from a script\n  t.xsh:2:11\n"));
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "\nat t.xsh:3:11-3:13\n") != null);
+}
+
 test "the verifier rejects host calls without complete failure spans" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
