@@ -277,6 +277,15 @@ XSHT_OPTION_VALUES = frozenset({
 })
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
+REPOSITORY_CONTRACTS = 'dev/tests/test-repository-contracts.xsh'
+REPOSITORY_CONTRACT_FIXTURES = frozenset({
+    'dev/checks/check_ignored_options.py', 'dev/checks/ignored-options-baseline.json',
+    'dev/checks/check_kernel_reads.py', 'dev/checks/kernel-reads-baseline.json',
+    'dev/checks/check_exclusions.py', 'dev/checks/check_inventory.py',
+    'dev/checks/upstream.lock.json', 'dev/checks/surface.json', 'dev/checks/inventory.json',
+    'core/aliases.json', 'core/tests/origins/check_origins.py',
+    'core/tests/origins/exclusions.json', 'core/tests/origins/freeze.json', 'core/tests/origins/exceptions.json',
+})
 
 
 @contextlib.contextmanager
@@ -391,6 +400,11 @@ class TargetTree:
         for path in tuple(staged):
             if path.endswith('.xsh'):
                 staged.update(self.source_fixtures(path, test_dir))
+        if entry == REPOSITORY_CONTRACTS:
+            staged.update((path, self.staged(path)) for path in self.paths if
+                          path in REPOSITORY_CONTRACT_FIXTURES or
+                          (path.endswith('.xsh') and (posixpath.dirname(path) == 'core' or
+                                                      path.startswith(('core/tests/', 'tests/xsh/')))))
         return staged
 
     @cache
@@ -1182,8 +1196,9 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         files = tree.native_files(path)
         events = base / 'events.jsonl'
         case = Case(f'native/{path}', f'xsh:{path}', [])
+        case_tools = {**tools, 'python3': Path(sys.executable)} if path == REPOSITORY_CONTRACTS else tools
         observation = observe_tool(runner, ['test', '--keep-temp', '--stop-on-unsupported', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
-                                   tools=tools)
+                                   tools=case_tools)
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         reference_time += spent
         for verdict in verdicts.values():
@@ -1279,6 +1294,13 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list
     shutil.rmtree(workdir, ignore_errors=True)
     stage(workdir, tree.native_files(path))
     env = {'PATH': SYSTEM_PATH, 'HOME': str(workdir), 'TMPDIR': str(workdir), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+    if path == REPOSITORY_CONTRACTS:
+        tools = workdir.with_name('repository-contract-tools')
+        tools.mkdir(exist_ok=True)
+        python = tools / 'python3'
+        python.unlink(missing_ok=True)
+        python.symlink_to(Path(sys.executable).resolve())
+        env['PATH'] = f'{tools}:{SYSTEM_PATH}'
     try:
         result = subprocess.run([str(tool), 'check', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
                                 capture_output=True, timeout=CHECK_TIMEOUT)
@@ -1626,7 +1648,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     return len(cases) + 5 + len(preparation_cases) + len(binary_detail_cases), failures
 
 
-def fixture_controls(target: str) -> tuple[int, int]:
+def fixture_controls(target: str, directory: Path) -> tuple[int, int]:
     tree = TargetTree.at(target)
     cases = [
         ('tests/xsh/parser-diagnostics.xsh', 'tests/fixtures/sema/named-argument-pun-missing.xsh'),
@@ -1640,7 +1662,24 @@ def fixture_controls(target: str) -> tuple[int, int]:
         ok = fixture in staged and staged[fixture] == tree.read(fixture)
         print(f'{"ok  " if ok else "FAIL"} control stage-{Path(fixture).name}')
         failures += not ok
-    return len(cases), failures
+    workdir = directory / 'repository-contract-fixtures'
+    stage(workdir, tree.native_files(REPOSITORY_CONTRACTS))
+    commands = [
+        ['dev/checks/check_ignored_options.py'],
+        ['dev/checks/check_kernel_reads.py'],
+        ['dev/checks/check_exclusions.py'],
+        ['dev/checks/check_inventory.py', '--check'],
+        ['core/tests/origins/check_origins.py', '--strict'],
+    ]
+    for command in commands:
+        result = subprocess.run([sys.executable, '-I', *command], cwd=workdir, capture_output=True,
+                                env={'PATH': SYSTEM_PATH}, timeout=DEFAULT_TIMEOUT)
+        ok = result.returncode == 0
+        print(f'{"ok  " if ok else "FAIL"} control stage-{Path(command[0]).name}')
+        if not ok:
+            print(result.stderr.decode('utf-8', 'replace'))
+        failures += not ok
+    return len(cases) + len(commands), failures
 
 
 def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple[int, int]:
@@ -1762,7 +1801,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += selection_failures
     provenances, provenance_failures = provenance_controls(run_dir / 'provenance-controls', target)
     failures += provenance_failures
-    fixtures, fixture_failures = fixture_controls(target)
+    fixtures, fixture_failures = fixture_controls(target, run_dir)
     failures += fixture_failures
     count = len(table) + ratchets + captures + selections + provenances + fixtures
     if native_tool is not None:
