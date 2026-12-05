@@ -2107,7 +2107,7 @@ const Parser = struct {
         return self.newStmt(start.join(end), .{ .@"if" = .{ .cond = cond, .then = then, .otherwise = otherwise } });
     }
 
-    fn parsePatternBranch(self: *Parser, start: Span, kind: enum { conditional, loop, guard }) Error!*ast.Stmt {
+    fn parsePatternBranch(self: *Parser, start: Span, kind: enum { conditional, value, loop, guard }) Error!*ast.Stmt {
         const let_span = self.tok.span;
         self.advance();
         if (kind != .guard and (self.isIdent("is") or self.tok.tag == .lparen or (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
@@ -2126,7 +2126,7 @@ const Parser = struct {
                 var probe = self.lex;
                 const open = probe.next();
                 const first = probe.next();
-                if (kind == .conditional and open.tag == .lparen and first.tag == .dot and probe.next().tag == .ident and probe.next().tag == .lbrace) {
+                if ((kind == .conditional or kind == .value) and open.tag == .lparen and first.tag == .dot and probe.next().tag == .ident and probe.next().tag == .lbrace) {
                     self.advance();
                     self.advance();
                     self.advance();
@@ -2210,8 +2210,13 @@ const Parser = struct {
         } else if (self.isIdent("else")) {
             const after_else = self.tok.span.end;
             self.advance();
-            if (self.isIdent("if")) return self.unsupported(self.tok.span, "an else-if branch of a pattern guard");
-            const block = if (kind == .guard) try self.parseErrorHandlerBlock(after_else) else try self.parseBlock();
+            if (kind == .guard and self.isIdent("if")) return self.unsupported(self.tok.span, "an else-if branch of a pattern guard");
+            const block = if (kind == .guard)
+                try self.parseErrorHandlerBlock(after_else)
+            else if (self.isIdent("if"))
+                try self.patternElseIfBlock(kind == .value)
+            else
+                try self.parseBlock();
             end = block.span;
             otherwise = block;
         }
@@ -2220,6 +2225,14 @@ const Parser = struct {
             .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then,
             .otherwise = otherwise, .continuation = kind == .guard, .fields = binding_fields,
         } });
+    }
+
+    fn patternElseIfBlock(self: *Parser, value: bool) Error!*ast.Block {
+        try self.enter(self.tok.span);
+        defer self.leave();
+        if (!value) return self.singleStatementBlock(try self.parseIf());
+        const nested = try self.parseIfExpr();
+        return self.singleStatementBlock(try self.newStmt(nested.span, .{ .expr = nested }));
     }
 
     fn parseScalarPatternBranch(self: *Parser, start: Span, loop: bool) Error!*ast.Stmt {
@@ -2865,6 +2878,15 @@ const Parser = struct {
         }
 
         while (pos.* < t.len and !isWordEnd(t[pos.*])) {
+            if (std.mem.startsWith(u8, t[pos.*..], "r\"")) {
+                var lex = lexer.Lexer.init(t, pos.*, @intCast(t.len));
+                const literal = lex.next();
+                if (literal.tag == .invalid) return self.unterminatedLiteral(literal.span);
+                try buffer.appendSlice(self.arena, try self.stringLiteralContent(literal.span, true));
+                pos.* = literal.span.end;
+                only_bare = false;
+                continue;
+            }
             const c = t[pos.*];
             switch (c) {
                 '"' => {
@@ -2914,8 +2936,15 @@ const Parser = struct {
                 },
                 '(', '[', '{', '\'', '`' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument"),
                 else => {
-                    try buffer.append(self.arena, c);
+                    const first = pos.*;
                     pos.* += 1;
+                    if (std.ascii.isAlphabetic(c) or c == '_') {
+                        while (pos.* < t.len and (std.ascii.isAlphanumeric(t[pos.*]) or t[pos.*] == '_' or t[pos.*] == '-')) pos.* += 1;
+                    } else if (std.ascii.isDigit(c)) {
+                        var lex = lexer.Lexer.init(t, first, @intCast(t.len));
+                        pos.* = lex.next().span.end;
+                    }
+                    try buffer.appendSlice(self.arena, t[first..pos.*]);
                 },
             }
         }
@@ -4962,6 +4991,7 @@ const Parser = struct {
                         .valid => {},
                         .unsupported => return self.unsupported(t.span, "this regex pattern"),
                         .unclosed_class => return self.fail("check.regex-literal", "invalid regex literal: found unclosed character class", t.span, "invalid regular expression"),
+                        .invalid_hex_scalar => return self.fail("check.regex-literal", "invalid regex literal: got invalid hexadecimal number in braces", t.span, "invalid regular expression"),
                     }
                     self.advance();
                     return self.newExpr(t.span, .{ .regex = pattern });
@@ -5325,7 +5355,7 @@ const Parser = struct {
         self.bracket_depth = 0;
         defer self.bracket_depth = saved;
         if (self.isIdent("let")) {
-            const branch = try self.parsePatternBranch(start, .conditional);
+            const branch = try self.parsePatternBranch(start, .value);
             if (branch.kind != .if_let) return self.unsupported(branch.span, "this pattern condition expression");
             if (branch.kind.if_let.otherwise == null) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
             return self.newExpr(branch.span, .{ .if_let_expr = branch });
@@ -5349,33 +5379,29 @@ const Parser = struct {
     /// opening quotes end their line and whose closing quotes stand alone on
     /// theirs is laid out as a block (SPEC 2.6) before escapes are decoded.
     fn parseStringLiteral(self: *Parser, span: Span) Error!*ast.Expr {
-        const t = self.source.text;
-        const raw = t[span.start] == 'r';
-        const open = span.start + @intFromBool(raw);
-        const triple = std.mem.startsWith(u8, t[open..span.end], "\"\"\"");
-        const quote_len: u32 = if (triple) 3 else 1;
-        const body = t[open + quote_len .. span.end - quote_len];
-        var content: std.ArrayList(u8) = .empty;
-        if (triple) {
-            if (self.blockDelimiterIsAlone(span.end)) {
-                if (try self.blockLayout(body)) |laid_out| {
-                    try content.appendSlice(self.arena, laid_out);
-                } else {
-                    try content.appendSlice(self.arena, body);
-                }
-            } else {
-                try content.appendSlice(self.arena, body);
-            }
-        } else try content.appendSlice(self.arena, body);
-        if (raw) return self.newExpr(span, .{ .string = try content.toOwnedSlice(self.arena) });
+        const raw = self.source.text[span.start] == 'r';
+        const content = try self.stringLiteralContent(span, raw);
+        if (raw) return self.newExpr(span, .{ .string = content });
         // Escapes decode over the laid-out text; an error points at the
         // literal's start.
         var decoded: std.ArrayList(u8) = .empty;
         var padded: std.ArrayList(u8) = .empty;
         try padded.appendNTimes(self.arena, ' ', span.start);
-        try padded.appendSlice(self.arena, content.items);
+        try padded.appendSlice(self.arena, content);
         try self.decodeEscapes(&decoded, padded.items, span.start, .text);
         return self.newExpr(span, .{ .string = try decoded.toOwnedSlice(self.arena) });
+    }
+
+    fn stringLiteralContent(self: *Parser, span: Span, raw: bool) Error![]const u8 {
+        const open = span.start + @intFromBool(raw);
+        const source = self.source.text;
+        const triple = std.mem.startsWith(u8, source[open..span.end], "\"\"\"");
+        const quote_len: u32 = if (triple) 3 else 1;
+        const body = source[open + quote_len .. span.end - quote_len];
+        if (triple and self.blockDelimiterIsAlone(span.end)) {
+            if (try self.blockLayout(body)) |laid_out| return laid_out;
+        }
+        return body;
     }
 
     /// Block layout, or null when the literal does not have block shape and

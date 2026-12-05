@@ -449,6 +449,7 @@ pub const ReduceOp = enum(u32) {
 };
 
 pub const call_observe_result: u32 = 0;
+pub const unwrap_method_receiver: u32 = 1;
 pub const list_index_from_end: u32 = 0;
 /// The unsigned argument check reports at the enclosing call's use site.
 pub const constraint_caller_span: u32 = 0;

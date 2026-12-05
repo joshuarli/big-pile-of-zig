@@ -1259,7 +1259,7 @@ test "an invalid env PATH value fails before the scope body" {
     }) |source| try expectFirstCode(state.allocator(), source, "check.env-value");
     try expectFirstCode(state.allocator(), "proc f() [error] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.effect-violation");
     try expectFirstCode(state.allocator(), "pure f() -> Result[Unit] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.pure-effect");
-    try expectRefusedSource(state.allocator(), "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n");
+    try expectFirstCode(state.allocator(), "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.type-mismatch");
     const captured = try runCounted(state.allocator(),
         \\let r: Result[Unit] = env ({PATH: [p"/b:c"]}) {
         \\}
@@ -3261,7 +3261,7 @@ test "a module function in an inferred callable list retains its import" {
     try env.put("XSH_MODULE_PATH", root);
     const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
     const source = "use implementation\nlet callbacks = [implementation.render]\nassert callbacks[0](\"demo\") == \"demo\"\n";
-    const result = try zxsh.prepareScript(arena, testing.io, &env, path, source, .run);
+    const result = (try zxsh.prepareScript(arena, testing.io, &env, path, source, .run)).prepared;
     const program = switch (result) {
         .program => |p| p.ir,
         .rejected => return error.TestUnexpectedResult,
@@ -3269,7 +3269,7 @@ test "a module function in an inferred callable list retains its import" {
     const status, _ = try execute(arena, program);
     try testing.expectEqual(@as(u8, 0), status);
 
-    switch (try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet f = [implementation.render, 1]\nprint 1\n", .run)) {
+    switch ((try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet f = [implementation.render, 1]\nprint 1\n", .run)).prepared) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
@@ -3290,7 +3290,7 @@ test "indexing a module with a runtime key is named as unsupported" {
     var env: std.process.Environ.Map = .init(arena);
     try env.put("XSH_MODULE_PATH", root);
     const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
-    switch (try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet key = \"render\"\nlet value = implementation[key]\n", .run)) {
+    switch ((try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet key = \"render\"\nlet value = implementation[key]\n", .run)).prepared) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
@@ -3353,7 +3353,7 @@ test "static module bindings preserve visible exports and reject widened argumen
         },
     };
     for (cases) |case| {
-        switch (try zxsh.prepareScript(arena, testing.io, &env, path, case.source, .run)) {
+        switch ((try zxsh.prepareScript(arena, testing.io, &env, path, case.source, .run)).prepared) {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| {
                 try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
@@ -7131,6 +7131,11 @@ test "the verifier refuses malformed null instructions" {
         const unwrap = m.find(0, .unwrap);
         m.code[unwrap].b = m.code[unwrap].a;
         try expectRejected(arena, m.program(), "bad unwrap");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(0, .unwrap)].c = ir.unwrap_method_receiver;
+        try expectRejected(arena, m.program(), "bad method receiver unwrap");
     }
     {
         // Storing null into an Int slot.
