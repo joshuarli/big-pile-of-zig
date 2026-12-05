@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 213
+Next: 220
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -19,6 +19,15 @@ Next: 213
 - **Problem:** Measured by the BPOZ-182 lane: `(cd apps/zxsh && ../../zig build test --summary all)` took 636 s wall and 206 s CPU for 465 tests, of which the test runner spent nine minutes executing and one minute compiling. Every lane runs the suite at least once per slice and the integrator once per batch, so it is the largest fixed cost in the lane loop after the gates.
 - **Recommendation:** Profile the suite per test (wall and CPU), find what dominates (child processes started serially, sleeps and timeouts waited out, Debug allocator cost, a few very slow tests), and cut it without removing or weakening any test: run independent tests in parallel if the runner allows, replace waited-out timeouts with event-driven waits, share expensive fixtures. Report before and after per-test distributions.
 - **Fix with:** make-it-fast
+- **Effort:** M
+
+### BPOZ-213 · P1 · Three ratcheted native tests regressed on the merged Z3 head
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/guarded-row-null-input.xsh, tests/xsh/full-inference-conversions.xsh, tests/xsh/full-inference-membership.xsh, tests/xsh/full-inference-pattern-guards.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). Lost against passing.txt: guarded-row-null-input::test_guarded_row_null_inputs_preserve_scope_execution (Z2 and Z3 closing sets; zxsh now reports check.type-mismatch "completions of proc `execute` produce `Unit` and `Result[Unit, Error]`" for a script Rust runs), full-inference-conversions::test_conversion_rejects_unresolved_invalid_and_dynamic_sources and full-inference-membership::test_full_inference_membership_preserves_container_domains. Also differs: full-inference-pattern-guards::test_full_inference_guarded_payload_reaches_an_optional_annotation_through_else_if. One of the lanes merged on 2026-12-05 (scope and proc completion typing in BPOZ-172, guarded statements in BPOZ-210, else-if after if-let in BPOZ-171, Result conditions in BPOZ-208) changed the rule. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
 - **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
@@ -341,6 +350,60 @@ Next: 213
 - **Area:** XSH campaign Z3
 - **Where:** showcase/tests/test-jq.xsh, showcase/tests/test-release-pack.xsh, showcase/tests/test-wait-for.xsh, dev/tests/test-repository-contracts.xsh
 - **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): test-jq.xsh (15 tests) and test-release-pack.xsh (4 tests) are rejected whole (find why: a zxsht crash, a timeout, or a check failure Rust does not have); test_wait_for_total_timeout_caps_long_poll_interval differs; test-repository-contracts: test_command_inventory_matches_sources_and_pinned_scope, test_core_kernel_state_uses_typed_domain_apis, test_core_options_do_not_gain_discard_buckets, test_native_origin_exclusions_are_exact_and_explained, test_native_origins_cover_the_frozen_behavior. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-214 · P2 · errdefer.xsh: six tests differ
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/errdefer.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). All six executing tests differ: test_errdefer_does_not_run_for_break_continue_or_a_block_value, test_errdefer_removes_a_partial_file_only_on_failure, test_errdefer_runs_for_every_way_a_failure_leaves, test_errdefer_runs_once_a_later_cleanup_fails, test_errdefer_runs_only_when_the_function_fails, test_errdefer_shares_one_order_with_defer. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-215 · P2 · Core applet tests differ: diff, od, seq, tee, tail
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-bb-diff.xsh, core/tests/test-gnu-od.xsh, core/tests/test-gnu-seq.xsh, core/tests/test-tee.xsh, core/tests/test-uu-tail-1-native-only.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). One test differs in each: test_bb_diff_diff_of_stdin_twice_3a25d51e, test_gnu_od_od_N_log, test_gnu_seq_seq_precision_log, test_tee_broken_stdout_pipe_modes_keep_file_writes, test_uu_tail_follow_name_shows_headers_on_creation_default_50ms. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-216 · P2 · Diagnostic tests differ: cascades, mistakes, block-parameter migration
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/diagnostic-cascades.xsh, tests/xsh/mistakes.xsh, tests/xsh/block-parameters.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). diagnostic-cascades: test_generic_body_rejection_does_not_hide_an_independent_declaration and test_generic_body_rejection_reports_one_diagnostic; mistakes: test_shell_habits_name_the_xsh_spelling (assignment without let) and test_xsh_typing_mistakes_name_the_real_cause; block-parameters: test_block_header_migration_preserves_comments_and_converges. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-217 · P2 · test-bench, operand-order-control-oracles and path_sinks_argv differ
+
+- **Area:** XSH campaign Z3
+- **Where:** dev/tests/test-bench.xsh, tests/xsh/operand-order-control-oracles.xsh, tests/xsh/stdlib/path_sinks_argv.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). test-bench: test_bench_ceiling_area_and_exclusions and test_bench_selectors_reject_empty_unknown_and_full; operand-order-control-oracles: test_calls_methods_and_module_operations_preserve_argument_order; path_sinks_argv: test_env_path_takes_a_string_literal_as_a_path. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-218 · P2 · system-report.xsh is a rejected file
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/system-report.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). The file now gets past the unsupported refusals and is rejected as a whole: 133 tests have no verdict. Find why the runner rejects the file (a preparation diagnostic Rust does not report, a crash, a timeout or a malformed result stream) and fix that cause; then fix what differs among the tests that execute. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-219 · P2 · Last two Z3 closing tests: `wait` boundaries and `xsht trace` refusing a script
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/command-operation-boundaries.xsh, tests/xsh/par-map-result.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). command-operation-boundaries::test_display_and_wait_reject_invalid_boundaries_before_execution is refused because `wait` is not supported (the test needs the checker rules: `wait 7`, `wait` in a proc with an empty capability list, `wait` in a pure function). par-map-result::test_par_map_tracing_rejects_an_erased_write runs `xsht trace SCRIPT` on a script whose preparation fails with par-map-captured-write; zxsht has no `trace` command. Tracing a script that prepares cleanly is Z5 work; the preparation-failure path of `xsht trace` is needed now. The native gate fails on any differing, spurious or rejected test.
 - **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
 - **Fix with:** reference-parity
 - **Effort:** M
