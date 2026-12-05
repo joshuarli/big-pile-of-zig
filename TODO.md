@@ -167,9 +167,9 @@ Next: 175
 
 ### BPOZ-136 · P3 · zxsh: Unit values as data (Unit?, List[Unit], Unit arguments)
 
-- **Area:** XSH campaign Z2
+- **Area:** XSH campaign Z3
 - **Where:** apps/zxsh/src/types.zig:244-247, verify.zig:103,160,359, infer.zig
-- **Problem:** Blocked: the ticket authorizes a representation change only when a Z2 closing-set file needs it. The four current Unit-as-data frontier files are outside the fixed Z2 set; starting this work requires an owner-approved scope change or a later milestone that owns one of those consumers. The refusal is still reproduced at XSH 2c92eebef. Rust XSH types Unit as an ordinary value: `pure maybe(flag: Bool) { if flag { unit() } else { null } }` infers `Unit?`, and `pure box(value) { [value] }` accepts `box(unit())`. zxsh's typed IR rejects Unit in optionals and lists, and the verifier rejects Unit parameters, Unit value flow and Unit-call destinations. BPOZ-132 refuses these uses by name as `zxsh.unsupported` (a Unit value used as data).
+- **Problem:** Z3 owns `tests/xsh/sugar-conditionals.xsh`, which exposes this refusal. The refusal is still reproduced at XSH 2c92eebef. Rust XSH types Unit as an ordinary value: `pure maybe(flag: Bool) { if flag { unit() } else { null } }` infers `Unit?`, and `pure box(value) { [value] }` accepts `box(unit())`. zxsh's typed IR rejects Unit in optionals and lists, and the verifier rejects Unit parameters, Unit value flow and Unit-call destinations. BPOZ-132 refuses these uses by name as `zxsh.unsupported` (a Unit value used as data).
 - **Recommendation:** Give Unit a value representation in the typed IR and verifier (a zero-size value with a destination), then drop BPOZ-132's refusal. This changes the IR/verifier contract, so land it with verifier unit tests for each newly admitted shape. Start only when a closing-set file's frontier row names the refusal; until then it blocks nothing.
 - **Fix with:** reference-parity
 - **Effort:** M

@@ -2,7 +2,7 @@
 
 ## Status
 
-Z2 (language and ownership) is done. Z3 is proposed. The compatibility target advances from `389b6ab57` to `2c92eebef`, the upstream default-branch tip at the time of the update. The foundation oracle stays at `88c37ad65`. All 156 foundation cases reproduced at the new target. The regenerated macOS receipt records 15,877 IDs, including 14 reference failures outside the closing set.
+Z2 (language and ownership) is done. Z3 (useful local commands) is open at the same compatibility target. The compatibility target advances from `389b6ab57` to `2c92eebef`, the upstream default-branch tip at the time of the update. The foundation oracle stays at `88c37ad65`. All 156 foundation cases reproduced at the new target. The regenerated macOS receipt records 15,877 IDs, including 14 reference failures outside the closing set.
 
 At the previous pin, `c4d581c8` matched 854/856 Z2 IDs and 128/130 closing-set files. Both unmatched tests also pass on Rust XSH `2c92eebef`: the guarded recovery in `full-inference-callables.xsh` and the required-field import in `typing-imported-pure.xsh`. The first paired run at the new target matched 840 of the 867 IDs and 123 of the 130 fixed files. Rust passed all 867 IDs. The default diagnostic repair subsequently matched all 25 unchanged IDs in `default-parameters.xsh`. The paired selection also verified direct indexed and collected list receivers and generic Result success completions, which no longer reproduce old Rust refusals (`61b65ec79`, `535e454ed`).
 
@@ -19,7 +19,7 @@ BPOZ-136 is blocked by its closing-set trigger: Unit as data is still refused, b
 
 The clean reviewed tree `3aaee2bc` passed `./zig build zxsh-parity`. Qualifying receipts: `20261205T092639Z-native-46249.json`, `20261205T093010Z-selection-58528.json`, and `20261205T093623Z-sweep-76181.json`. The native gate matched all 867 IDs in 130 fixed files. The selection matched all 2,743 cases. The sweep reported no divergences or invalid cases, 1,096 unsupported files, and six unchanged unmeasured files. The check and lint gates, 459 app tests, and the fresh and relocated offline export also passed. BPOZ-107 closes on the collection and live-resource witnesses. The independent review confirmed the closing scope and filed BPOZ-168 through BPOZ-170 for Z3. The clean rerun addresses the review's Z2 receipt-provenance question.
 
-Keep `full-inference-membership.xsh` in Z2. The owner authorized its scoped PATH behavior. The four prior file moves to Z3 stand. Upstream XSH issues laputa-systems/xsh#54 and #59–#62 record the BPOZ-163 defects. zxsh matches the pin on each. Only the owner opens Z3.
+Keep `full-inference-membership.xsh` in Z2. The owner authorized its scoped PATH behavior. The four prior file moves to Z3 stand. Upstream XSH issues laputa-systems/xsh#54 and #59–#62 record the BPOZ-163 defects. zxsh matches the pin on each.
 The other unmerged local and remote `campaign/*` and `archive/zxsh-dec03-*` branches come from earlier sessions. `dec3-set-inference` (`ce37f763`), `dec3-generic-membership` (`4f11ba8e`) and `dec3-value-blocks-current` (`e5c78aa5`) hold overlapping prototypes; compare before reimplementing. The rest preserve earlier revisions only.
 
 ## Repository and pins
@@ -718,20 +718,21 @@ real dependency closure.
 
 The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires unchanged `core/echo.xsh`, its complete unchanged `core/lib/gnu.xsh` import, all ten original `core/tests/test-echo.xsh` test bodies, and a paired checked write/flush failure. Preserve raw argv, invoked name, environment, module resolution and process status. GNU output policy lives in the XSH helper. Z2 keeps its fixed closing set and independent review. Propose the remaining Z3 scope at that gate.
 
-**Z3 — useful local commands.** Status: proposed. Gate: run the full parity gate and the native runner with `--milestone Z3`. The [closing set](../apps/zxsh/compat/progress/Z3.closing.txt) has 31 files and 315 test IDs. Of those IDs, 175 already match. Every ID passed on macOS at the pinned reference. Z3 adds local `fs`, `io`, `process`, `unix` descriptor operations, `json` used by command fixtures, and the Darwin `system.uname` surface used by `timeout`. The `echo` slice retains the earlier owner authorization; the remaining scope is not open.
+**Z3 — useful local commands.** Status: open. Gate: run the full parity gate and the native runner with `--milestone Z3`. The [closing set](../apps/zxsh/compat/progress/Z3.closing.txt) has 31 files and 315 test IDs. Of those IDs, 175 already match. Every ID passed on macOS at the pinned reference. Z3 adds local `fs`, `io`, `process`, `unix` descriptor operations, `json` used by command fixtures, and the Darwin `system.uname` surface used by `timeout`. The owner opened Z3 on 2026-12-05 at target `2c92eebef`. The 41 later upstream commits, mostly performance work, are considered at the Z3 gate rather than re-pinning mid-milestone.
 
 | Ticket | Consumer or gate | After |
 | --- | --- | --- |
 | BPOZ-168 symlinked import identity | paired enum and error-family fixtures | Z2 |
 | BPOZ-169 generic argument nesting | pinned boundary probes | BPOZ-168 |
 | BPOZ-170 receipt provenance | clean-checkpoint and stale-source controls | BPOZ-169 |
+| BPOZ-136 Unit as data | `sugar-conditionals.xsh` | BPOZ-168 |
 | BPOZ-103 capture and process policy | bounded capture, timeout, and launch-policy witnesses | BPOZ-170 |
 | BPOZ-171 launch and redirected I/O | `test-tr.xsh`; retain `echo`, `true` and `false` | BPOZ-103 |
 | BPOZ-172 scoped directories and environments | `test-pwd.xsh` and the moved environment and directory fixtures | BPOZ-171 |
 | BPOZ-173 applet file and descriptor ownership | `test-bb-cat.xsh`, `test-bb-head.xsh` | BPOZ-172 |
 | BPOZ-174 deadline and child cleanup | `test-timeout.xsh`, `par-map-stop.xsh`, `error-resource-ownership.xsh` | BPOZ-173 |
 
-The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `net.start` and belongs to Z4. `try-capture.xsh` and `typed-causes.xsh` need `test.run_xsht_trace` with raw JSONL output and belong to Z5. These files remain in the native inventory. Revisit BPOZ-136 when the owner opens Z3: `sugar-conditionals.xsh` exposes the Unit-as-data refusal.
+The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `net.start` and belongs to Z4. `try-capture.xsh` and `typed-causes.xsh` need `test.run_xsht_trace` with raw JSONL output and belong to Z5. These files remain in the native inventory. BPOZ-136 moves to Z3 because `sugar-conditionals.xsh`, in the closing set, exposes the Unit-as-data refusal.
 
 **Z4–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory. Only the owner opens a proposal. Other integration gaps are already filed:
 
