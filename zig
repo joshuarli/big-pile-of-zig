@@ -63,11 +63,7 @@ verify_payload() {
         cd "$1" || exit 1
         special=$(find . ! -type f ! -type d -print) || exit 1
         [ -z "$special" ] || exit 1
-        if [ "$sha256_tool" = sha256sum ]; then
-            find . -type f ! -path './.zig-toolchain' -exec sha256sum {} + > "$payload_checks/files" || exit 1
-        else
-            find . -type f ! -path './.zig-toolchain' -exec shasum -a 256 {} + > "$payload_checks/files" || exit 1
-        fi
+        find . -type f ! -path './.zig-toolchain' -exec sha256sum {} + > "$payload_checks/files" || exit 1
     ) || return 1
     LC_ALL=C sort "$payload_checks/files" > "$payload_checks/sorted" || return 1
     sums=$(sha256_file "$payload_checks/sorted") || return 1
