@@ -264,6 +264,11 @@ and 8,192 items) and nothing is live at the end.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `$call(args)`, `${expr}`, typed arguments `(expr)`,
   `f"..."` and unspaced calls; `run` with the same words, which asserts success.
+  `run --timeout=DURATION WORDS` fails with `timeout` at the deadline. In an
+  expression, `run.bytes WORDS` (also with `--timeout=`) is the child's
+  stdout as `Bytes`; past 16 MiB it fails with `capture-limit`. A file the
+  kernel refuses to execute, such as a script without `#!`, fails with
+  `exec-format` and is never run through `/bin/sh`.
 - Environment scopes: `env ({NAME: value, ...}) { ... }?` sets each listed
   name for the body and restores the previous environment on exit, including
   early return and failure. A value is a `Str`, a `Path` or a `List[Path]`,
@@ -963,8 +968,12 @@ A proc exported from the entry module requires parameter annotations.
 - `run` passes the resolved executable path as the child's first argument.
   Its error report retains the command as written.
 - `run` inherits the script's stdin, stdout and stderr and keeps the child
-  in the script's own process group, so a terminal interrupt reaches both;
-  capture, timeouts and pipelines are unsupported.
+  in the script's own process group, so a terminal interrupt reaches both.
+  As in XSH, a `run --timeout=` or `run.bytes` child leads its own process
+  group, which takes the terminal's foreground while it runs when the script
+  holds it; the capture limit and the deadline kill that group with
+  `SIGKILL`, and capture ends when the child exits. Other `run` forms and
+  options, redirections and pipelines are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
 
 ## Verification

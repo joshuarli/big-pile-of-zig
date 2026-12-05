@@ -367,6 +367,8 @@ pub const Expr = struct {
         method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false },
         /// Postfix `?`.
         @"try": *Expr,
+        /// `run.bytes WORDS`: the child's stdout.
+        run_capture: Command,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
         slice: struct { target: *Expr, start: ?*Expr, end: ?*Expr, access: SelectorAccess },
         record: []const RecordField,
@@ -501,6 +503,8 @@ pub const Command = struct {
     kind: CommandKind,
     words: []const Word,
     flush: bool = false,
+    /// `run --timeout=EXPR`: evaluated before the words.
+    timeout: ?*Expr = null,
 };
 
 pub const Param = struct {

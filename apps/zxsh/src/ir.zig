@@ -241,8 +241,11 @@ pub const Op = enum(u16) {
     io_write_stdout,
     io_write_stdout_bytes,
     io_flush_stdout,
-    /// a = extra index (count, Str slots): argv
+    /// a = extra index (count, slots): the Str argv, then the Duration
+    /// timeout when b = 1
     run,
+    /// a = dst Bytes, b = extra index laid out as `run`'s, timeout when c = 1
+    run_capture,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
     /// lowering reaches it only on the path where the condition was false.
     assert,

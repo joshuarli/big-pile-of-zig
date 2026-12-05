@@ -3698,7 +3698,7 @@ const Checker = struct {
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.iterable) or
                 stage.named_callback != null or self.recoveryCallbackCallsProc(stage.body),
-            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop => true,
+            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture => true,
             .parallel_pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.source) or
                 (if (stage.jobs) |jobs| self.callsProc(jobs) else false) or stage.callback.named != null or
                 self.recoveryCallbackCallsProc(stage.callback.body),
@@ -6996,7 +6996,7 @@ const Checker = struct {
                 try self.capture(binding.ref);
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
             },
-            .command => |cmd| try self.checkCommand(stmt, cmd),
+            .command => |cmd| try self.checkCommand(stmt.span, cmd),
             .deferred => |cleanup| {
                 const block = cleanup.body;
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
@@ -8428,26 +8428,27 @@ const Checker = struct {
         }
     }
 
-    fn checkCommand(self: *Checker, stmt: *const ast.Stmt, cmd: ast.Command) error{OutOfMemory}!void {
-        if (cmd.kind == .run and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "a command in a typed Result callable");
+    fn checkCommand(self: *Checker, span: Span, cmd: ast.Command) error{OutOfMemory}!void {
+        if (cmd.kind == .run and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(span, "a command in a typed Result callable");
         if (self.ctx.kind == .pure) {
             try self.diags.add(.{
                 .phase = phase_purity,
                 .code = "check.pure-command",
                 .message = "commands are not allowed in pure functions",
-                .span = stmt.span,
+                .span = span,
                 .label = "commands are not allowed in pure functions",
             });
             if (cmd.kind == .run) {
                 const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
-                try self.err("check.try-context", message, stmt.span, message);
+                try self.err("check.try-context", message, span, message);
             }
         }
-        if (cmd.kind == .run and self.ctx.in_defer) return self.unsupported(stmt.span, "a command in a defer block");
+        if (cmd.kind == .run and self.ctx.in_defer) return self.unsupported(span, "a command in a defer block");
         if (cmd.kind == .run) {
-            try self.noteInferredFailure(.ordinary, stmt.span);
-            try self.requireEffect(.process, stmt.span, "`run` requires the `process` effect");
-            try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+            try self.noteInferredFailure(.ordinary, span);
+            try self.requireEffect(.process, span, "`run` requires the `process` effect");
+            try self.requireEffect(.@"error", span, "statement failure propagation requires the `error` effect");
+            if (cmd.timeout) |limit| try self.checkArgAs(limit, .duration);
         }
         for (cmd.words) |word| {
             if (cmd.kind != .run) {
@@ -9019,7 +9020,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .@"try", .index, .slice, .spread, .named_spread, .run_capture => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
             .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
@@ -10397,6 +10398,10 @@ const Checker = struct {
             },
             .method => |m| return self.methodType(e, m, false, result_expected),
             .@"try" => |inner| return self.tryType(e, inner, result_expected),
+            .run_capture => |command| {
+                try self.checkCommand(e.span, command);
+                return .bytes;
+            },
             .record => |fields| {
                 if (self.empty_map_types.get(e.id)) |hint| return hint;
                 if (fields.len == 0) if (self.list_expected) |expected| {

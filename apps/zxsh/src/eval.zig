@@ -273,8 +273,9 @@ pub const NativeChildClaim = union(enum) { wait, forward, kill_group: std.posix.
 pub var native_interrupt_signal: std.atomic.Value(i32) = .init(0);
 pub var native_supervisor_active: std.atomic.Value(bool) = .init(false);
 
-/// What one nested script may write to each stream.
-const script_output_limit = 16 * 1024 * 1024;
+/// What XSH lets one captured stream hold: each stream of a nested script,
+/// and the stdout of `run.bytes`.
+const capture_limit = 16 * 1024 * 1024;
 
 /// What the evaluator allocated through the host allocator: values, frames,
 /// globals and temporaries. A child process's own spawn allocations are not
@@ -1055,6 +1056,9 @@ const Failure = union(enum) {
     nul_path: struct { span: u32 },
     assertion: struct { info: u32, span: u32 },
     command: struct { kind: Command, argv: []const []const u8, span: u32 },
+    /// A process failure XSH reports without the command line, such as a
+    /// timeout or an overflowing capture.
+    process: struct { kind: []const u8, message: []const u8, span: u32 },
     stack_overflow: struct { span: u32, callee: u32 },
     /// A call found a global it captures uninitialized.
     uninitialized: struct { global: u32, span: u32 },
@@ -1086,6 +1090,7 @@ const Failure = union(enum) {
         exited: u32,
         signal: u8,
         not_found,
+        exec_format,
         spawn: anyerror,
     };
 };
@@ -1118,7 +1123,7 @@ const WorkerFault = struct {
                 copy_payload.message = try arena.dupe(u8, payload.message);
                 break :blk @unionInit(Failure, @tagName(tag), copy_payload);
             },
-            inline .adapter_error, .runtime_error => |payload, tag| blk: {
+            inline .adapter_error, .runtime_error, .process => |payload, tag| blk: {
                 var copy_payload = payload;
                 copy_payload.kind = try arena.dupe(u8, payload.kind);
                 copy_payload.message = try arena.dupe(u8, payload.message);
@@ -2997,6 +3002,10 @@ const Machine = struct {
                         try message.writer.print("`{s}` failed to execute: executable not found", .{name});
                         break :kind "not-found";
                     },
+                    .exec_format => kind: {
+                        try message.writer.print("`{s}` failed to execute: executable format error", .{name});
+                        break :kind "exec-format";
+                    },
                     .spawn => |err| kind: {
                         try message.writer.print("`{s}` failed to execute: {s}", .{ name, @errorName(err) });
                         break :kind "spawn";
@@ -3010,6 +3019,7 @@ const Machine = struct {
                 }
                 break :blk self.cleanupDiagnostic(worker, kind, message.written(), failure.span);
             },
+            .process => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span),
             .list_index => |failure| self.cleanupDiagnostic(worker, "index-out-of-range", "list index", failure.span),
             .index => |failure| self.cleanupDiagnostic(worker, "index-out-of-bounds", try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{failure.index}), failure.span),
             .uint_conversion => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.mode == 0) "expected UInt, found Int" else if (failure.mode == 1) "assignment violates UInt constraint in UInt" else if (failure.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[failure.mode - 2], failure.span),
@@ -6574,6 +6584,7 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .result_ok = null });
                 },
                 .run => try self.runCommand(s, inst),
+                .run_capture => try self.runCapture(s, inst),
                 .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
                 .assert_capture => {
                     var temporary: std.heap.ArenaAllocator = .init(self.heap);
@@ -7792,7 +7803,7 @@ const Machine = struct {
         }
         const input = if (inst.op == .test_script_io and ops[8] != ir.none) s[ops[8]].bytes.bytes else null;
         const deadline = if (clock) |active| active.deadline() else host.deadline;
-        var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = script_output_limit, .timeout = deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = script_output_limit, .timeout = deadline })) catch
+        var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = capture_limit, .timeout = deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = capture_limit, .timeout = deadline })) catch
             return self.propagate("test-run-xsh", "failed to collect the script's output", inst.span);
         defer output.deinit(self.host.gpa);
         if (output.timed_out) {
@@ -7970,7 +7981,10 @@ const Machine = struct {
     }
 
     fn runCommand(self: *Machine, s: []const Slot, inst: ir.Inst) (Error || error{Failed})!void {
-        const args = self.operands(inst.a);
+        const io = self.host.io;
+        const items = self.operands(inst.a);
+        const limit: ?u64 = if (inst.b == 1) s[items[items.len - 1]].duration else null;
+        const args = items[0 .. items.len - @as(usize, inst.b)];
         const argv = try self.heap.alloc([]const u8, args.len);
         defer self.heap.free(argv);
         for (args, argv) |slot, *arg| arg.* = s[slot].str.bytes;
@@ -7978,7 +7992,9 @@ const Machine = struct {
         try self.host.err.flush();
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
-        var child = process.Child.spawn(self.host.gpa, self.host.io, .{
+        const own = timeoutDeadline(io, limit);
+        const foreground = if (limit != null) foregroundTerminal() else null;
+        var child = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
             .environ_map = self.activeEnv(),
             .argv0 = .resolved_executable,
@@ -7986,20 +8002,30 @@ const Machine = struct {
             .stdout = .inherit,
             .stderr = .inherit,
             // Native tests own the child's group for deadlines and interruption.
-            .process_group = if (self.host.scripts != null) .new else .inherited,
+            .process_group = if (self.host.scripts != null or limit != null) .new else .inherited,
+            .foreground_tty = foreground,
         }) catch |err| {
             if (clock) |active| active.cancelChildLaunch();
-            return self.commandFailed(if (err == error.FileNotFound) .not_found else .{ .spawn = err }, argv, inst.span);
+            return self.commandFailed(switch (err) {
+                error.FileNotFound => .not_found,
+                error.InvalidExe => .exec_format,
+                else => .{ .spawn = err },
+            }, argv, inst.span);
         };
         if (clock) |active| active.publishChild(child.status.pid);
         defer {
-            child.deinit(self.host.io);
+            if (foreground) |tty| if (process.job.processGroup(0)) |group| process.job.setTerminalProcessGroup(tty.handle, group) catch {};
+            child.deinit(io);
             if (clock) |active| active.finishChild();
         }
-        const deadline = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
-        const term = (child.wait(self.host.io, deadline) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) orelse {
+        const test_deadline: std.Io.Timeout = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
+        const term = (child.wait(io, earlierDeadline(io, own, test_deadline)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) orelse {
+            if (deadlineReached(io, own)) {
+                _ = child.killGroup(io) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+                return self.commandTimedOut(inst.span);
+            }
             if (clock) |active| active.expired.store(true, .release);
-            _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch {
+            _ = child.cancelGroup(io, .fromSeconds(1)) catch {
                 if (clock) |active| return self.failTestDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
             };
@@ -8010,6 +8036,100 @@ const Machine = struct {
             .exited => |code| if (code != 0) return self.commandFailed(.{ .exited = code }, argv, inst.span),
             .signal, .stopped => |signal| return self.commandFailed(.{ .signal = signal }, argv, inst.span),
         }
+    }
+
+    /// As in XSH, the first byte past `capture_limit` or the timeout
+    /// kills the child's process group with `SIGKILL` before the failure is
+    /// reported.
+    fn runCapture(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        const io = self.host.io;
+        const items = self.operands(inst.b);
+        const limit: ?u64 = if (inst.c == 1) s[items[items.len - 1]].duration else null;
+        const args = items[0 .. items.len - @as(usize, inst.c)];
+        const argv = try self.heap.alloc([]const u8, args.len);
+        defer self.heap.free(argv);
+        for (args, argv) |slot, *arg| arg.* = s[slot].str.bytes;
+        try self.host.out.flush();
+        try self.host.err.flush();
+        const clock = if (self.host.scripts) |scripts| scripts.clock else null;
+        if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+        const own = timeoutDeadline(io, limit);
+        const foreground = foregroundTerminal();
+        var child = process.Child.spawn(self.host.gpa, io, .{
+            .argv = argv,
+            .environ_map = self.activeEnv(),
+            .argv0 = .resolved_executable,
+            .stdin = .inherit,
+            .stdout = .pipe,
+            .stderr = .inherit,
+            .process_group = .new,
+            .foreground_tty = foreground,
+        }) catch |err| {
+            if (clock) |active| active.cancelChildLaunch();
+            return switch (err) {
+                error.FileNotFound => self.fail(.{ .process = .{ .kind = "not-found", .message = try std.fmt.allocPrint(self.arena, "executable not found: \"{s}\"", .{argv[0]}), .span = inst.span } }),
+                error.InvalidExe => self.fail(.{ .process = .{ .kind = "exec-format", .message = "executable format error", .span = inst.span } }),
+                else => self.commandFailed(.{ .spawn = err }, argv, inst.span),
+            };
+        };
+        if (clock) |active| active.publishChild(child.status.pid);
+        defer {
+            if (foreground) |tty| if (process.job.processGroup(0)) |group| process.job.setTerminalProcessGroup(tty.handle, group) catch {};
+            child.deinit(io);
+            if (clock) |active| active.finishChild();
+        }
+        const test_deadline: std.Io.Timeout = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
+        const output = child.output(self.heap, io, .{
+            .max_bytes = capture_limit,
+            .timeout = earlierDeadline(io, own, test_deadline),
+            .enforcement = .kill_group,
+            .end = .child_exit,
+        }) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+        self.heap.free(output.stderr);
+        if (output.stdout_truncated or output.timed_out or !output.term.succeeded()) {
+            self.heap.free(output.stdout);
+            if (output.stdout_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured stdout exceeded the capture limit", .span = inst.span } });
+            if (output.timed_out) {
+                if (deadlineReached(io, own)) return self.commandTimedOut(inst.span);
+                if (clock) |active| return self.failTestDeadline(active);
+                return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
+            }
+            switch (output.term) {
+                .exited => |code| return self.commandFailed(.{ .exited = code }, argv, inst.span),
+                .signal, .stopped => |signal| return self.commandFailed(.{ .signal = signal }, argv, inst.span),
+            }
+        }
+        const value = try self.ownStr(output.stdout);
+        self.store(&s[inst.a], .{ .bytes = value.str });
+    }
+
+    fn commandTimedOut(self: *Machine, span: u32) error{Failed} {
+        return self.fail(.{ .process = .{ .kind = "timeout", .message = "process timed out", .span = span } });
+    }
+
+    fn foregroundTerminal() ?std.Io.File {
+        const stdin = std.Io.File.stdin();
+        const owner = process.job.terminalProcessGroup(stdin.handle) catch return null;
+        return if (process.job.processGroup(0) == owner) stdin else null;
+    }
+
+    fn timeoutDeadline(io: std.Io, limit: ?u64) ?std.Io.Clock.Timestamp {
+        const ms = limit orelse return null;
+        const duration: std.Io.Duration = .fromMilliseconds(std.math.cast(i64, ms) orelse std.math.maxInt(i64));
+        return std.Io.Clock.Timestamp.now(io, .awake).addDuration(.{ .raw = duration, .clock = .awake });
+    }
+
+    fn earlierDeadline(io: std.Io, own: ?std.Io.Clock.Timestamp, other: std.Io.Timeout) std.Io.Timeout {
+        const end = own orelse return other;
+        return switch (other.toDeadline(io)) {
+            .deadline => |limit| .{ .deadline = if (limit.compare(.lt, end)) limit else end },
+            else => .{ .deadline = end },
+        };
+    }
+
+    fn deadlineReached(io: std.Io, own: ?std.Io.Clock.Timestamp) bool {
+        const end = own orelse return false;
+        return std.Io.Clock.Timestamp.untilNow(end, io).raw.nanoseconds >= 0;
     }
 
     /// Records a command failure. Its argv outlives the run's temporaries
@@ -8297,6 +8417,7 @@ const Machine = struct {
                         .exited => |code| try w.print("err[runtime.error]: `{s}` exited with status {d}\n", .{ name, code }),
                         .signal => |signal| try w.print("err[runtime.error]: `{s}` was terminated by signal {d}\n", .{ name, signal }),
                         .not_found => try w.print("err[runtime.error]: `{s}` failed to execute: executable not found\n", .{name}),
+                        .exec_format => try w.print("err[runtime.error]: `{s}` failed to execute: executable format error\n", .{name}),
                         .spawn => |err| try w.print("err[runtime.error]: `{s}` failed to execute: {s}\n", .{ name, @errorName(err) }),
                     }
                     try w.writeAll(details.written());
@@ -8306,10 +8427,20 @@ const Machine = struct {
                     .exited => |code| try w.print("err: `{s}` exited {d}\n", .{ name, code }),
                     .signal => |signal| try w.print("err: signal: `{s}` was terminated by signal {d}\n", .{ name, signal }),
                     .not_found => try w.print("err: not-found: `{s}` failed to execute: executable not found\n", .{name}),
+                    .exec_format => try w.print("err: exec-format: `{s}` failed to execute: executable format error\n", .{name}),
                     .spawn => |err| try w.print("err: spawn: `{s}` failed to execute: {s}\n", .{ name, @errorName(err) }),
                 }
                 try w.writeAll(details.written());
                 span = c.span;
+                call_path = true;
+            },
+            .process => |p| {
+                if (crossed) {
+                    try w.print("err[runtime.error]: {s}\n", .{p.message});
+                    try diag.excerpt(w, source, self.p.spans[p.span], "");
+                }
+                try w.print("err: {s}: {s}\n", .{ p.kind, p.message });
+                span = p.span;
                 call_path = true;
             },
             .result_failure => |e| result: {
