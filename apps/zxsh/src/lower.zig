@@ -4464,8 +4464,10 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_mkdir) {
-                    try self.emit(.{ .op = .path_mkdir, .b = receiver, .span = try self.spanPair(e.span, e.span) });
-                    return ir.none;
+                    const failable = try self.temp(self.facts.fs_results.get(e.id).?);
+                    const spans = try self.spanPair(e.span, e.span);
+                    try self.emit(.{ .op = .path_mkdir, .a = failable, .b = receiver, .span = spans });
+                    return self.propagateResult(failable, .unit, spans, e.span);
                 }
                 if (self.facts.builtins[e.id] == .path_write or self.facts.builtins[e.id] == .path_write_atomic) {
                     const data_expr = if (m.args.len != 0) m.args[0] else if (std.mem.eql(u8, m.named[0].name, "data")) m.named[0].value else m.named[1].value;
@@ -4482,8 +4484,10 @@ const Lowerer = struct {
                             mode = try self.expr(mode_arg);
                         }
                     } else data = try self.expr(data_expr);
-                    try self.emit(.{ .op = .path_write, .a = @intFromBool(self.facts.builtins[e.id] == .path_write_atomic), .b = receiver, .c = data, .d = mode, .span = try self.spanThroughLinePair(e.span, e.span) });
-                    return ir.none;
+                    const failable = try self.temp(self.facts.fs_results.get(e.id).?);
+                    const spans = try self.spanThroughLinePair(e.span, e.span);
+                    try self.emit(.{ .op = if (self.facts.builtins[e.id] == .path_write_atomic) .path_write_atomic else .path_write, .a = failable, .b = receiver, .c = data, .d = mode, .span = spans });
+                    return self.propagateResult(failable, .unit, spans, e.span);
                 }
                 if (method_builtin == .path_bytes) {
                     const dst = try self.temp(.bytes);
@@ -4612,8 +4616,9 @@ const Lowerer = struct {
                 const spans = try self.spanPair(inner.span, e.span);
                 if (self.facts.builtins[inner.id] == .path_mkdir) {
                     const receiver = try self.expr(m.receiver);
-                    try self.emit(.{ .op = .path_mkdir, .b = receiver, .span = spans });
-                    return ir.none;
+                    const failable = try self.temp(self.facts.fs_results.get(inner.id).?);
+                    try self.emit(.{ .op = .path_mkdir, .a = failable, .b = receiver, .span = spans });
+                    return self.propagateResult(failable, .unit, spans, e.span);
                 }
                 if (self.facts.builtins[inner.id] == .path_write or self.facts.builtins[inner.id] == .path_write_atomic) {
                     const receiver = try self.expr(m.receiver);
@@ -4631,8 +4636,10 @@ const Lowerer = struct {
                             mode = try self.expr(mode_arg);
                         }
                     } else data = try self.expr(data_expr);
-                    try self.emit(.{ .op = .path_write, .a = @intFromBool(self.facts.builtins[inner.id] == .path_write_atomic), .b = receiver, .c = data, .d = mode, .span = try self.spanThroughLinePair(inner.span, e.span) });
-                    return ir.none;
+                    const failable = try self.temp(self.facts.fs_results.get(inner.id).?);
+                    const write_spans = try self.spanThroughLinePair(inner.span, e.span);
+                    try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .path_write_atomic) .path_write_atomic else .path_write, .a = failable, .b = receiver, .c = data, .d = mode, .span = write_spans });
+                    return self.propagateResult(failable, .unit, write_spans, e.span);
                 }
                 const dst = try self.temp(self.typeOf(e));
                 switch (self.facts.builtins[inner.id]) {
@@ -4645,7 +4652,9 @@ const Lowerer = struct {
                     },
                     .path_read_text, .path_read_bytes, .path_read_lines, .path_exists, .path_is_dir => |builtin| {
                         const receiver = try self.expr(m.receiver);
-                        try self.emit(.{ .op = pathQueryOp(builtin).?, .a = dst, .b = receiver, .span = spans });
+                        const failable = try self.temp(self.facts.fs_results.get(inner.id).?);
+                        try self.emit(.{ .op = pathQueryOp(builtin).?, .a = failable, .b = receiver, .span = spans });
+                        return self.propagateResult(failable, self.typeOf(e), spans, e.span);
                     },
                     .env_int => {
                         const name = try self.expr(m.args[0]);

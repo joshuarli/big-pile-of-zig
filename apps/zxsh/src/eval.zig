@@ -4205,6 +4205,50 @@ const Machine = struct {
         return self.successValue(value);
     }
 
+    fn pathFailure(self: *Machine, kind: []const u8, err: anyerror, path: []const u8, span: u32) Error!Slot {
+        if (err == error.Canceled) return error.Canceled;
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        var buffer = std.heap.ArenaAllocator.init(self.heap);
+        defer buffer.deinit();
+        const scratch = buffer.allocator();
+        const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
+        const detail = try fileErrorDetail(scratch, err);
+        const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ shown, detail.message }), kind, span);
+        failure.result_fail.errno = detail.errno;
+        return failure;
+    }
+
+    fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, atomic: bool, span: u32) Error!Slot {
+        const io = self.host.io;
+        if (mode) |raw_mode| {
+            if (raw_mode < 0 or raw_mode > 0o7777) {
+                var buffer = std.heap.ArenaAllocator.init(self.heap);
+                defer buffer.deinit();
+                const scratch = buffer.allocator();
+                const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
+                const message = try std.fmt.allocPrint(scratch, "{s}: mode is out of range", .{shown});
+                return self.failureValue(message, "fs-chmod", span);
+            }
+            const permissions: std.posix.mode_t = @intCast(raw_mode);
+            var file = std.Io.Dir.cwd().createFile(io, path, .{ .truncate = false, .permissions = .fromMode(permissions) }) catch |err| return self.pathFailure("fs-write", err, path, span);
+            defer file.close(io);
+            file.setPermissions(io, .fromMode(permissions)) catch |err| return self.pathFailure("fs-chmod", err, path, span);
+            file.setLength(io, 0) catch |err| return self.pathFailure("fs-write", err, path, span);
+            file.writeStreamingAll(io, data) catch |err| return self.pathFailure("fs-write", err, path, span);
+            if (permissions & 0o6000 != 0) file.setPermissions(io, .fromMode(permissions)) catch |err| return self.pathFailure("fs-chmod", err, path, span);
+            return self.successValue(.unit);
+        }
+        if (!atomic) {
+            std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = data }) catch |err| return self.pathFailure("fs-write", err, path, span);
+            return self.successValue(.unit);
+        }
+        var file = std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true }) catch |err| return self.pathFailure("fs-write", err, path, span);
+        defer file.deinit(io);
+        file.file.writeStreamingAll(io, data) catch |err| return self.pathFailure("fs-write", err, path, span);
+        file.replace(io) catch |err| return self.pathFailure("fs-write", err, path, span);
+        return self.successValue(.unit);
+    }
+
     fn pathTouchFailure(self: *Machine, err: anyerror, span: u32) Error!Slot {
         if (err == error.Canceled) return error.Canceled;
         const detail = try fileErrorDetail(self.arena, err);
@@ -5323,51 +5367,18 @@ const Machine = struct {
                     const value: Slot = .{ .boolean = predicate };
                     self.store(&s[inst.a], if (wraps) try self.successValue(value) else value);
                 },
-                .path_write => {
-                    const path = s[inst.b].path.bytes;
+                .path_write, .path_write_atomic => {
                     const data = switch (s[inst.c]) { .str => |v| v.bytes, .bytes => |v| v.bytes, else => unreachable };
-                    if (inst.d != ir.none) {
-                        const raw_mode = s[inst.d].int;
-                        if (raw_mode < 0 or raw_mode > 0o7777) try self.propagatePath("fs-chmod", "mode is out of range", path, inst.span);
-                        const mode: std.posix.mode_t = @intCast(raw_mode);
-                        var file = std.Io.Dir.cwd().createFile(self.host.io, path, .{
-                            .truncate = false,
-                            .permissions = .fromMode(mode),
-                        }) catch |err| {
-                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
-                        };
-                        defer file.close(self.host.io);
-                        file.setPermissions(self.host.io, .fromMode(mode)) catch |err| {
-                            try self.propagatePath("fs-chmod", @errorName(err), path, inst.span);
-                        };
-                        file.setLength(self.host.io, 0) catch |err| {
-                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
-                        };
-                        file.writeStreamingAll(self.host.io, data) catch |err| {
-                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
-                        };
-                        if (mode & 0o6000 != 0) file.setPermissions(self.host.io, .fromMode(mode)) catch |err| {
-                            try self.propagatePath("fs-chmod", @errorName(err), path, inst.span);
-                        };
-                    } else if (inst.a == 0) {
-                        std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = data }) catch |err| {
-                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
-                        };
-                    } else {
-                        var file = std.Io.Dir.cwd().createFileAtomic(self.host.io, path, .{ .replace = true }) catch |err| {
-                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
-                        };
-                        defer file.deinit(self.host.io);
-                        file.file.writeStreamingAll(self.host.io, data) catch |err| {
-                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
-                        };
-                        file.replace(self.host.io) catch |err| {
-                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
-                        };
-                    }
+                    const mode: ?i64 = if (inst.d != ir.none) s[inst.d].int else null;
+                    self.store(&s[inst.a], try self.writePath(s[inst.b].path.bytes, data, mode, inst.op == .path_write_atomic, inst.span));
                 },
                 .path_mkdir => {
-                    std.Io.Dir.cwd().createDirPath(self.host.io, s[inst.b].path.bytes) catch |err| return self.propagate("fs-mkdir", @errorName(err), inst.span);
+                    const path = s[inst.b].path.bytes;
+                    std.Io.Dir.cwd().createDirPath(self.host.io, path) catch |err| {
+                        self.store(&s[inst.a], try self.pathFailure("fs-mkdir", err, path, inst.span));
+                        continue;
+                    };
+                    self.store(&s[inst.a], try self.successValue(.unit));
                 },
                 .const_bool => s[inst.a] = .{ .boolean = inst.b == 1 },
                 .copy, .stream_copy, .record_view => {

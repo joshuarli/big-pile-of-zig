@@ -835,6 +835,7 @@ pub const Facts = struct {
     constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
     test_timeouts: std.AutoHashMapUnmanaged(u32, [2]?*const ast.Expr) = .empty,
+    fs_results: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
     test_assertion_args: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
     for_map_entries: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
@@ -12377,7 +12378,26 @@ const Checker = struct {
         return ty;
     }
 
+    fn noteFsResult(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
+        const item: Type = switch (self.facts.builtins[e.id]) {
+            .path_read_text => .str,
+            .path_read_bytes => .bytes,
+            .path_read_lines => try self.facts.table.list(self.arena, .str),
+            .path_exists, .path_is_dir => .bool,
+            .path_mkdir, .path_write, .path_write_atomic => .unit,
+            else => return,
+        };
+        if (ty == .poison) return;
+        try self.facts.fs_results.put(self.arena, e.id, try self.facts.table.result(self.arena, item));
+    }
+
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        const ty = try self.methodTypeUnrecorded(e, m, propagated, expected);
+        try self.noteFsResult(e, ty);
+        return ty;
+    }
+
+    fn methodTypeUnrecorded(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
         if (!m.conversion) return self.plainMethodType(e, m, propagated, expected);
         const diagnostics_start = self.diags.items.items.len;
         const ty = try self.plainMethodType(e, m, propagated, expected);

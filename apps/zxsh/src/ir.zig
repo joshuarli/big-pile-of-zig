@@ -133,7 +133,11 @@ pub const Op = enum(u8) {
     path_stream,
     path_lines_open,
     path_exists,
+    /// a = dst (`Result[Unit]`), b = path, c = data, d = mode or none
     path_write,
+    /// As `path_write`, replacing the file atomically; d is none.
+    path_write_atomic,
+    /// a = dst (`Result[Unit]`), b = path
     path_mkdir,
     /// a = dst, b = 0 or 1
     const_bool,
