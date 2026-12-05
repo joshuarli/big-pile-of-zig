@@ -48,6 +48,5 @@ pub fn within(duration: std.Io.Duration) std.Io.Timeout {
 }
 
 test {
-    // The tests drive `/bin/sh`, which Windows does not have.
-    if (@import("builtin").os.tag != .windows) _ = @import("tests.zig");
+    _ = @import("tests.zig");
 }

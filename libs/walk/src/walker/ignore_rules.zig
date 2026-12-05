@@ -61,9 +61,7 @@ pub const IgnoreRules = struct {
             path_slash;
 
         // Split into (root-relative form, absolute form for lstat)
-        // Absolute inputs start with '/' on Unix; on Windows we detect both
-        // `/foo/bar` (still absolute here since our slash-normalize ran) and
-        // `C:/foo/bar` drive-prefixed forms.
+        // Absolute inputs start with '/'.
         var abs_buf: [types.MAX_PATH:0]u8 = undefined;
         var relative: []const u8 = undefined;
         var abs_z: [:0]const u8 = undefined;
@@ -209,9 +207,9 @@ fn lstatIsDir(path: [:0]const u8) ?bool {
         if (linux.errno(rc) != .SUCCESS) return null;
         return (@as(u32, stx.mode) & 0o170000) == 0o040000;
     }
-    // Windows (and any other no-libc target): use the portable std.Io API
-    // instead of std.c.fstatat, which would force a libc dependency.
-    if (builtin.os.tag == .windows or !@hasDecl(std.c, "fstatat")) {
+    // No-libc build: use the portable std.Io API instead of std.c.fstatat,
+    // which would force a libc dependency.
+    if (!@hasDecl(std.c, "fstatat")) {
         const io = std.Io.Threaded.global_single_threaded.io();
         const st = std.Io.Dir.cwd().statFile(io, path, .{ .follow_symlinks = false }) catch return null;
         return st.kind == .directory;

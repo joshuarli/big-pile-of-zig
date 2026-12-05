@@ -430,30 +430,19 @@ fn readFile(gpa: Allocator, io: std.Io, path: []const u8) ?[]u8 {
     return bytes;
 }
 
-/// `$HOME`, falling back to `%USERPROFILE%` on Windows like git for Windows.
+/// `$HOME`, owned; null when unset or empty.
 fn homeDir(gpa: Allocator) ?[]u8 {
-    if (getEnvAlloc(gpa, "HOME")) |h| return h;
-    if (builtin.os.tag == .windows) return getEnvAlloc(gpa, "USERPROFILE");
-    return null;
+    return getEnvAlloc(gpa, "HOME");
 }
 
 /// Owned copy of an environment variable; null when unset, empty, or when
-/// the build has no way to read the environment (no libc off Windows).
+/// the build has no way to read the environment (no libc).
 fn getEnvAlloc(gpa: Allocator, name: [:0]const u8) ?[]u8 {
     if (builtin.link_libc) {
         const ptr = std.c.getenv(name.ptr) orelse return null;
         const value = mem.sliceTo(ptr, 0);
         if (value.len == 0) return null;
         return gpa.dupe(u8, value) catch null;
-    }
-    if (builtin.os.tag == .windows) {
-        const environ: std.process.Environ = .{ .block = .global };
-        const value = environ.getAlloc(gpa, name) catch return null;
-        if (value.len == 0) {
-            gpa.free(value);
-            return null;
-        }
-        return value;
     }
     return null;
 }

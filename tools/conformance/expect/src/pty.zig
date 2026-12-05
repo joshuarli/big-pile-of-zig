@@ -30,8 +30,8 @@ const use_libc = builtin.link_libc or native_os != .linux;
 
 /// Whether this target can spawn onto a pseudo-terminal at all.
 pub const supported = switch (native_os) {
-    .windows, .wasi, .emscripten, .freestanding, .other, .uefi => false,
-    else => true,
+    .linux, .macos => true,
+    else => false,
 };
 
 /// The size of the terminal the child sees, in character cells.

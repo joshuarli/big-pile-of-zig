@@ -3,86 +3,71 @@ const builtin = @import("builtin");
 const root = @import("root");
 
 pub const KnownFolder = enum {
-    /// - Windows default: `%SystemDrive%\Users\%USERNAME%`
     /// -   MacOS default: `$HOME`
     /// -    *nix default: `$HOME`
     home,
-    /// - Windows default: `%USERPROFILE%\Documents`
     /// -   MacOS default: `$HOME/Documents`
     /// -    *nix default: `$HOME/Documents`
     /// -   XDG directory: `XDG_DOCUMENTS_DIR`
     documents,
-    /// - Windows default: `%USERPROFILE%\Pictures`
     /// -   MacOS default: `$HOME/Pictures`
     /// -    *nix default: `$HOME/Pictures`
     /// -   XDG directory: `XDG_PICTURES_DIR`
     pictures,
-    /// - Windows default: `%USERPROFILE%\Music`
     /// -   MacOS default: `$HOME/Music`
     /// -    *nix default: `$HOME/Music`
     /// -   XDG directory: `XDG_MUSIC_DIR`
     music,
-    /// - Windows default: `%USERPROFILE%\Videos`
     /// -   MacOS default: `$HOME/Movies`
     /// -    *nix default: `$HOME/Videos`
     /// -   XDG directory: `XDG_VIDEOS_DIR`
     videos,
-    /// - Windows default: `%USERPROFILE%\Desktop`
     /// -   MacOS default: `$HOME/Desktop`
     /// -    *nix default: `$HOME/Desktop`
     /// -   XDG directory: `XDG_DESKTOP_DIR`
     desktop,
-    /// - Windows default: `%USERPROFILE%\Downloads`
     /// -   MacOS default: `$HOME/Downloads`
     /// -    *nix default: `$HOME/Downloads`
     /// -   XDG directory: `XDG_DOWNLOAD_DIR`
     downloads,
-    /// - Windows default: `%PUBLIC%` (`%SystemDrive%\Users\Public`)
     /// -   MacOS default: `$HOME/Public`
     /// -    *nix default: `$HOME/Public`
     /// -   XDG directory: `XDG_PUBLICSHARE_DIR`
     public,
-    /// - Windows default: `%windir%\Fonts`
     /// -   MacOS default: `$HOME/Library/Fonts`
     /// -    *nix default: `$HOME/.local/share/fonts`
     /// -   XDG directory: `XDG_DATA_HOME/fonts`
     fonts,
-    /// - Windows default: `%APPDATA%\Microsoft\Windows\Start Menu`
     /// -   MacOS default: `$HOME/Applications`
     /// -    *nix default: `$HOME/.local/share/applications`
     /// -   XDG directory: `XDG_DATA_HOME/applications`
     app_menu,
     /// The base directory relative to which user-specific non-essential (cached) data should be written.
     ///
-    /// - Windows default: `%LOCALAPPDATA%\Temp`
     /// -   MacOS default: `$HOME/Library/Caches`
     /// -    *nix default: `$HOME/.cache`
     /// -   XDG directory: `XDG_CACHE_HOME`
     cache,
     /// The base directory relative to which user-specific configuration files should be written.
     ///
-    /// - Windows default: `%APPDATA%` (`%USERPROFILE%\AppData\Roaming`)
     /// -   MacOS default: `$HOME/Library/Preferences`
     /// -    *nix default: `$HOME/.config`
     /// -   XDG directory: `XDG_CONFIG_HOME`
     roaming_configuration,
     /// The base directory relative to which user-specific configuration files should be written.
     ///
-    /// - Windows default: `%LOCALAPPDATA%` (`%USERPROFILE%\AppData\Local`)
     /// -   MacOS default: `$HOME/Library/Application Support`
     /// -    *nix default: `$HOME/.config`
     /// -   XDG directory: `XDG_CONFIG_HOME`
     local_configuration,
     /// The base directory relative to which global configuration files should be searched.
     ///
-    /// - Windows default: `%ALLUSERSPROFILE%` (`%ProgramData%`, `%SystemDrive%\ProgramData`)
     /// -   MacOS default: `/Library/Preferences`
     /// -    *nix default: `/etc`
     /// -   XDG directory: `XDG_CONFIG_DIRS` (first directory)
     global_configuration,
     /// The base directory relative to which user-specific data files should be written.
     ///
-    /// - Windows default: `%LOCALAPPDATA%\Temp`
     /// -   MacOS default: `$HOME/Library/Application Support`
     /// -    *nix default: `$HOME/.local/share`
     /// -   XDG directory: `XDG_DATA_HOME`
@@ -91,14 +76,12 @@ pub const KnownFolder = enum {
     data,
     /// The base directory relative to which user-specific log files should be written.
     ///
-    /// - Windows default: `%LOCALAPPDATA%\Temp`
     /// -   MacOS default: `$HOME/Library/Logs`
     /// -    *nix default: `$HOME/.local/state`
     /// -   XDG directory: `XDG_STATE_HOME`
     logs,
     /// The base directory relative to which user-specific runtime files and other file objects should be placed.
     ///
-    /// - Windows default: `%LOCALAPPDATA%\Temp`
     /// -   MacOS default: `$HOME/Library/Application Support`
     /// -    *nix default: no default (only set with `XDG_RUNTIME_DIR`)
     /// -   XDG directory: `XDG_RUNTIME_DIR`
@@ -148,55 +131,6 @@ fn getPathInner(
     folder: KnownFolder,
 ) Error!?[]const u8 {
     switch (builtin.os.tag) {
-        .windows => {
-            const HRESULT = c_long;
-            const funcs = struct {
-                extern "shell32" fn SHGetKnownFolderPath(
-                    rfid: *const std.os.windows.GUID,
-                    dwFlags: std.os.windows.DWORD,
-                    hToken: ?std.os.windows.HANDLE,
-                    ppszPathL: *std.os.windows.PWSTR,
-                ) callconv(.winapi) HRESULT;
-                extern "ole32" fn CoTaskMemFree(pv: std.os.windows.LPVOID) callconv(.winapi) void;
-            };
-
-            switch (getWindowsFolderSpec(folder)) {
-                .by_guid => |guid| {
-                    var dir_path_ptr: [*:0]u16 = undefined;
-                    const KF_FLAG_CREATE = 32768;
-                    const S_OK = 0;
-                    const E_OUTOFMEMORY = @as(c_long, @bitCast(@as(c_ulong, 0x8007000E)));
-                    switch (funcs.SHGetKnownFolderPath(
-                        &guid,
-                        KF_FLAG_CREATE, // TODO: Chose sane option here?
-                        null,
-                        &dir_path_ptr,
-                    )) {
-                        S_OK => {
-                            defer funcs.CoTaskMemFree(@ptrCast(dir_path_ptr));
-                            const global_dir = std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.span(dir_path_ptr)) catch |err| switch (err) {
-                                error.UnexpectedSecondSurrogateHalf => return null,
-                                error.ExpectedSecondSurrogateHalf => return null,
-                                error.DanglingSurrogateHalf => return null,
-                                error.OutOfMemory => return error.OutOfMemory,
-                            };
-                            return global_dir;
-                        },
-                        E_OUTOFMEMORY => return error.OutOfMemory,
-                        else => return null,
-                    }
-                },
-                .by_env => |env_path| {
-                    const env_var = system.getenv(env_path.env_var) orelse return null;
-
-                    if (env_path.subdir) |sub_dir| {
-                        return try std.Io.Dir.path.join(allocator, &[_][]const u8{ env_var, sub_dir });
-                    } else {
-                        return try allocator.dupe(u8, env_var);
-                    }
-                },
-            }
-        },
         .macos => {
             if (system.config.xdg_on_mac) return try getPathXdg(System, system, io, allocator, folder);
 
@@ -315,10 +249,6 @@ const TestingSystem = struct {
     files: []const struct { path: []const u8, data: ?[]const u8 } = &.{},
 
     tmp_dir: ?std.testing.TmpDir = null,
-
-    comptime {
-        std.debug.assert(builtin.os.tag != .windows);
-    }
 
     pub fn deinit(impl: *TestingSystem) void {
         // TODO check which env variables and files have been accessed and fail the test if one was never used.
@@ -579,37 +509,6 @@ const LineIterator = struct {
     }
 };
 
-/// Contains the GUIDs for each available known-folder on windows
-const WindowsFolderSpec = union(enum) {
-    by_guid: std.os.windows.GUID,
-    by_env: struct {
-        env_var: []const u8,
-        subdir: ?[]const u8,
-    },
-};
-
-fn getWindowsFolderSpec(folder: KnownFolder) WindowsFolderSpec {
-    return switch (folder) {
-        .home => .{ .by_guid = comptime std.os.windows.GUID.parse("{5E6C858F-0E22-4760-9AFE-EA3317B67173}") }, // FOLDERID_Profile
-        .documents => .{ .by_guid = comptime std.os.windows.GUID.parse("{FDD39AD0-238F-46AF-ADB4-6C85480369C7}") }, // FOLDERID_Documents
-        .pictures => .{ .by_guid = comptime std.os.windows.GUID.parse("{33E28130-4E1E-4676-835A-98395C3BC3BB}") }, // FOLDERID_Pictures
-        .music => .{ .by_guid = comptime std.os.windows.GUID.parse("{4BD8D571-6D19-48D3-BE97-422220080E43}") }, // FOLDERID_Music
-        .videos => .{ .by_guid = comptime std.os.windows.GUID.parse("{18989B1D-99B5-455B-841C-AB7C74E4DDFC}") }, // FOLDERID_Videos
-        .desktop => .{ .by_guid = comptime std.os.windows.GUID.parse("{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}") }, // FOLDERID_Desktop
-        .downloads => .{ .by_guid = comptime std.os.windows.GUID.parse("{374DE290-123F-4565-9164-39C4925E467B}") }, // FOLDERID_Downloads
-        .public => .{ .by_guid = comptime std.os.windows.GUID.parse("{DFDF76A2-C82A-4D63-906A-5644AC457385}") }, // FOLDERID_Public
-        .fonts => .{ .by_guid = comptime std.os.windows.GUID.parse("{FD228CB7-AE11-4AE3-864C-16F3910AB8FE}") }, // FOLDERID_Fonts
-        .app_menu => .{ .by_guid = comptime std.os.windows.GUID.parse("{625B53C3-AB48-4EC1-BA1F-A1EF4146FC19}") }, // FOLDERID_StartMenu
-        .cache => .{ .by_env = .{ .env_var = "LOCALAPPDATA", .subdir = "Temp" } }, // %LOCALAPPDATA%\Temp
-        .roaming_configuration => .{ .by_guid = comptime std.os.windows.GUID.parse("{3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}") }, // FOLDERID_RoamingAppData
-        .local_configuration => .{ .by_guid = comptime std.os.windows.GUID.parse("{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}") }, // FOLDERID_LocalAppData
-        .global_configuration => .{ .by_guid = comptime std.os.windows.GUID.parse("{62AB5D82-FDC1-4DC3-A9DD-070D1D495D97}") }, // FOLDERID_ProgramData
-        .data => .{ .by_env = .{ .env_var = "APPDATA", .subdir = null } }, // %LOCALAPPDATA%\Temp
-        .logs => .{ .by_env = .{ .env_var = "LOCALAPPDATA", .subdir = "Temp" } }, // %LOCALAPPDATA%\Temp
-        .runtime => .{ .by_env = .{ .env_var = "LOCALAPPDATA", .subdir = "Temp" } },
-    };
-}
-
 /// The default value for `KnownFolder.global_configuration` is the only absolute path. All others default values are relative to the home directory.
 fn getMacFolderSpec(folder: KnownFolder) []const u8 {
     return switch (folder) {
@@ -695,7 +594,6 @@ fn testGetPath(get_path_params: GetPathTestParams) !void {
 }
 
 test "getPath - no HOME" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -728,7 +626,6 @@ test "getPath - no HOME" {
 }
 
 test "getPath - find HOME without accessing XDG_CONFIG_HOME" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -746,7 +643,6 @@ test "getPath - find HOME without accessing XDG_CONFIG_HOME" {
 }
 
 test "getPath - no user-dirs.dirs" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -794,7 +690,6 @@ test "getPath - no user-dirs.dirs" {
 }
 
 test "getPath - XDG_DATA_HOME with suffix" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -821,7 +716,6 @@ test "getPath - XDG_DATA_HOME with suffix" {
 }
 
 test "getPath - user-dirs.dirs" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -867,7 +761,6 @@ test "getPath - user-dirs.dirs" {
 }
 
 test "getPath - user-dirs.dirs - XDG_CONFIG_HOME" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -894,7 +787,6 @@ test "getPath - user-dirs.dirs - XDG_CONFIG_HOME" {
 }
 
 test "getPath - user-dirs.dirs - duplicate config" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -922,7 +814,6 @@ test "getPath - user-dirs.dirs - duplicate config" {
 }
 
 test "getPath - user-dirs.dirs - trailing newline" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -950,7 +841,6 @@ test "getPath - user-dirs.dirs - trailing newline" {
 }
 
 test "getPath - user-dirs.dirs - escaped path" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -985,7 +875,6 @@ test "getPath - user-dirs.dirs - escaped path" {
 }
 
 test "getPath - user-dirs.dirs - very long line" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     const len = "XDG_DESKTOP_DIR  =\"\"".len;
     const xdg_dir_desktop = "/" ++ @as([xdg_user_dir_lookup_line_buffer_size - len - 1]u8, @splat('a'));
@@ -1042,7 +931,6 @@ test "getPath - user-dirs.dirs - very long line" {
 }
 
 test "getPath - user-dirs.dirs - invalid path" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -1069,7 +957,6 @@ test "getPath - user-dirs.dirs - invalid path" {
 }
 
 test "getPath - .global_configuration" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -1087,7 +974,6 @@ test "getPath - .global_configuration" {
 }
 
 test "getPath - .global_configuration with XDG_CONFIG_DIRS" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true },
@@ -1114,7 +1000,6 @@ test "getPath - .global_configuration with XDG_CONFIG_DIRS" {
 }
 
 test "getPath - with xdg_force_default=true" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     var system: TestingSystem = .{
         .config = .{ .xdg_on_mac = true, .xdg_force_default = true },
@@ -1207,8 +1092,6 @@ test "query each known folders" {
 }
 
 test "open each known folders" {
-    if (builtin.os.tag == .wasi) return error.SkipZigTest;
-
     var environ = try std.testing.environ.createMap(std.testing.allocator);
     defer environ.deinit();
 

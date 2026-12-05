@@ -14,7 +14,6 @@
 const Session = @This();
 
 const std = @import("std");
-const builtin = @import("builtin");
 const zregex = @import("zregex");
 
 const pty = @import("pty.zig");
@@ -61,7 +60,7 @@ pub const Transport = enum {
     /// standard error arrive interleaved as the child wrote them. POSIX only.
     pty,
     /// Plain pipes to standard input, output and error, through
-    /// `std.process.spawn`. Portable, including to Windows, but many programs
+    /// `std.process.spawn`. Portable, but many programs
     /// buffer their output when it is not a terminal and some refuse to read
     /// a password from anything else.
     pipe,
@@ -461,19 +460,15 @@ pub fn wait(session: *Session) process.Child.WaitError!process.Child.Term {
 }
 
 /// Kills the child and collects it; nothing if it has already been
-/// collected. `SIGKILL` on POSIX rather than the `SIGTERM` of
+/// collected. `SIGKILL` rather than the `SIGTERM` of
 /// `std.process.Child.kill`, because an interactive shell -- the commonest
 /// thing to drive through a terminal -- ignores `SIGTERM`, and waiting on it
 /// would never return.
 pub fn kill(session: *Session) void {
     const c = session.childProcess();
     if (c.id == null) return;
-    if (builtin.os.tag == .windows) {
-        c.kill(session.io);
-    } else {
-        posix.kill(c.id.?, .KILL) catch {};
-        _ = c.wait(session.io) catch {};
-    }
+    posix.kill(c.id.?, .KILL) catch {};
+    _ = c.wait(session.io) catch {};
     if (session.backend == .pipe) session.sources = .{ null, null };
 }
 

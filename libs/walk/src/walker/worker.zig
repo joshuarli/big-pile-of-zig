@@ -6,7 +6,6 @@ const types = @import("types.zig");
 const queue_mod = @import("queue.zig");
 const scan = @import("scan.zig");
 const scan_linux = @import("scan_linux.zig");
-const win = @import("scan_windows.zig");
 const gitignore_mod = @import("../gitignore.zig");
 const compiled_pattern = @import("../compiled_pattern.zig");
 const pattern_context = @import("../pattern_context.zig");
@@ -21,7 +20,6 @@ const posix = std.posix;
 const linux = std.os.linux;
 const backend = types.backend;
 const is_posix_backend = types.is_posix_backend;
-const is_windows_backend = types.is_windows_backend;
 const Handle = types.Handle;
 const Entry = types.Entry;
 const EntryKind = types.EntryKind;
@@ -297,7 +295,6 @@ pub const Worker = struct {
         const buf_size: usize = switch (backend) {
             .linux_getdents => 64 * 1024,
             .darwin_bulk => 64 * 1024,
-            .windows_ntdll => 128 * 1024,
             .std_fs => 0,
         };
         if (buf_size > 0) {
@@ -584,7 +581,7 @@ fn isGitDirectory(w: *const Worker, handle: Handle, name: []const u8) bool {
 
     // Compare the entries themselves so a distinct directory reached through
     // a symlink named `.git` does not become the repository metadata entry.
-    const dir: std.Io.Dir = if (is_posix_backend or is_windows_backend) .{ .handle = handle } else handle;
+    const dir: std.Io.Dir = if (is_posix_backend) .{ .handle = handle } else handle;
     const canonical = dir.statFile(w.sh.io, ".git", .{ .follow_symlinks = false }) catch return false;
     if (canonical.kind != .directory) return false;
     const candidate = dir.statFile(w.sh.io, name, .{ .follow_symlinks = false }) catch return false;
@@ -845,8 +842,6 @@ fn openChild(sh: *SharedWorkerState, parent: Handle, name: []const u8, task: *Di
             task.verify_key = true;
         }
         return openDirNoatime(sh, parent, name_z[0..name.len :0], flags);
-    } else if (is_windows_backend) {
-        return win.openChildDir(parent, name);
     } else {
         return parent.openDir(sh.io, name, .{ .iterate = true });
     }
@@ -880,11 +875,6 @@ fn openRoot(sh: *SharedWorkerState, root: []const u8) anyerror!Handle {
             .DIRECTORY = true,
             .CLOEXEC = true,
         });
-    } else if (is_windows_backend) {
-        // Reuse std's path normalization for the single root open; children
-        // open NT-natively relative to it afterwards.
-        const dir = try std.Io.Dir.cwd().openDir(sh.io, root, .{ .iterate = true });
-        return dir.handle;
     } else {
         return std.Io.Dir.cwd().openDir(sh.io, root, .{ .iterate = true });
     }
@@ -943,7 +933,7 @@ fn loadIgnoreNode(
 }
 
 fn hasBoundaryMarker(sh: *SharedWorkerState, handle: Handle, name: []const u8) bool {
-    const dir: std.Io.Dir = if (is_posix_backend or is_windows_backend) .{ .handle = handle } else handle;
+    const dir: std.Io.Dir = if (is_posix_backend) .{ .handle = handle } else handle;
     _ = dir.statFile(sh.io, name, .{ .follow_symlinks = true }) catch return false;
     return true;
 }
@@ -1035,11 +1025,6 @@ pub fn loadParentIgnoreRules(sh: *SharedWorkerState) WalkError!void {
     const prefix = try sh.allocator.alloc(u8, absolute.len + @intFromBool(need_slash));
     @memcpy(prefix[0..absolute.len], absolute);
     if (need_slash) prefix[absolute.len] = '/';
-    if (builtin.os.tag == .windows) {
-        for (prefix) |*byte| {
-            if (byte.* == '\\') byte.* = '/';
-        }
-    }
     sh.ignore_rules.scope_prefix = prefix;
     sh.ignore_rules.parents = parents;
 }
@@ -1068,8 +1053,6 @@ fn readSmallFile(sh: *SharedWorkerState, handle: Handle, name: [:0]const u8, sym
             list.items.len += n;
         }
         return list.toOwnedSlice(sh.allocator) catch null;
-    } else if (is_windows_backend) {
-        return win.readSmallFileAt(sh.allocator, handle, name, max_gitignore_size, symlinks == .no_follow);
     } else {
         const file = handle.openFile(sh.io, name, .{ .follow_symlinks = symlinks == .follow }) catch return null;
         defer file.close(sh.io);
@@ -1181,9 +1164,7 @@ fn resolveTaskKey(sh: *SharedWorkerState, task: *DirTask, handle: Handle, dot_in
 
 pub fn recordRootVisited(sh: *SharedWorkerState) Allocator.Error!void {
     const root = if (sh.root_path.len == 0) "." else sh.root_path;
-    if (is_windows_backend) {
-        return; // symlink following unimplemented on the ntdll backend
-    } else if (is_posix_backend) {
+    if (is_posix_backend) {
         var path_z: [MAX_PATH:0]u8 = undefined;
         if (root.len >= MAX_PATH) return;
         @memcpy(path_z[0..root.len], root);
@@ -1212,9 +1193,7 @@ pub fn recordRootVisited(sh: *SharedWorkerState) Allocator.Error!void {
 
 /// Stats the handle as fast as possible
 fn statForSymlink(sh: *SharedWorkerState, handle: Handle, name: []const u8, follow: bool) ?SymlinkStat {
-    if (is_windows_backend) {
-        return null; // reparse-point targets are never descended
-    } else if (builtin.os.tag == .linux) {
+    if (builtin.os.tag == .linux) {
         var name_z: [NAME_BUF:0]u8 = undefined;
         if (name.len > NAME_MAX) return null;
         @memcpy(name_z[0..name.len], name);

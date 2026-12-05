@@ -10,7 +10,6 @@ const utils = @import("utils.zig");
 const hasWildcardsBasic = glob.hasWildcardsBasic;
 const indexOfCharSIMD = glob.indexOfCharSIMD;
 const lastIndexOfCharSIMD = glob.lastIndexOfCharSIMD;
-const lastIndexOfAnyTwoSIMD = glob.lastIndexOfAnyTwoSIMD;
 const isPathSep = glob.isPathSep;
 const containsExtglob = glob.containsExtglob;
 const fnmatch_mod = glob.fnmatch;
@@ -19,9 +18,6 @@ const pattern_context_mod = glob.pattern_context;
 const PatternTemplate = pattern_context_mod.PatternTemplate;
 const ZlobFlags = glob.ZlobFlags;
 const ZlobResults = glob.ZlobResults;
-
-const builtin = @import("builtin");
-const path_sep_is_windows = builtin.os.tag == .windows;
 
 /// Strip a single leading `./` from a pattern (matching is already relative
 /// to either cwd or the caller's `base_path`).
@@ -32,11 +28,8 @@ inline fn stripDotSlash(raw_pattern: []const u8) []const u8 {
     return raw_pattern;
 }
 
-/// True when `pattern` contains a path separator (`/`, plus `\\` on Windows).
+/// True when `pattern` contains a path separator (`/`).
 pub inline fn containsPathSep(pattern: []const u8) bool {
-    if (comptime path_sep_is_windows) {
-        return mem.indexOfAny(u8, pattern, "/\\") != null;
-    }
     return indexOfCharSIMD(pattern, '/') != null;
 }
 
@@ -157,12 +150,7 @@ pub fn splitPatternComponents(allocator: Allocator, pattern: []const u8) !Patter
 
 /// Get the basename (filename) from a normalized path.
 pub inline fn getBasenameNormalized(path: []const u8) []const u8 {
-    // Comptime dispatch: on POSIX a single-needle SIMD scan is enough;
-    // on Windows we need a two-needle scan to also catch '\\'.
-    const last_sep = if (comptime path_sep_is_windows)
-        lastIndexOfAnyTwoSIMD(path, '/', '\\')
-    else
-        lastIndexOfCharSIMD(path, '/');
+    const last_sep = lastIndexOfCharSIMD(path, '/');
     if (last_sep) |pos| return path[pos + 1 ..];
     return path;
 }
@@ -172,7 +160,7 @@ pub inline fn getBasenameNormalized(path: []const u8) []const u8 {
 /// matchPathSegments DP row (`MAX_PATH_COMPONENTS + 1`).
 pub const MAX_PATH_COMPONENTS: usize = 128;
 
-/// Split `path` into components on `/` (and `\\` on Windows) using the
+/// Split `path` into components on `/` using the
 /// caller's buffer. Returns null when `path` would produce more components
 /// than `buffer` can hold — callers must treat that as a no-match rather than
 /// silently operating on a truncated component slice (a partial split would
@@ -185,7 +173,6 @@ pub fn splitPathComponentsNormalized(path: []const u8, buffer: [][]const u8) ?[]
         const Vec = @Vector(vec_len, u8);
         const MaskInt = @Int(.unsigned, vec_len);
         const slash_vec: Vec = @splat('/');
-        const back_vec: Vec = @splat('\\');
         var idx: usize = 0;
         var start: usize = 0;
         var i: usize = 0;
@@ -193,10 +180,7 @@ pub fn splitPathComponentsNormalized(path: []const u8, buffer: [][]const u8) ?[]
         while (i + vec_len <= path.len) : (i += vec_len) {
             const chunk: Vec = path[i..][0..vec_len].*;
             const slash_mask = @as(MaskInt, @bitCast(chunk == slash_vec));
-            var mask = if (path_sep_is_windows)
-                slash_mask | @as(MaskInt, @bitCast(chunk == back_vec))
-            else
-                slash_mask;
+            var mask = slash_mask;
             while (mask != 0) {
                 const offset = @ctz(mask);
                 const pos = i + offset;
@@ -752,20 +736,7 @@ pub const CompiledPattern = struct {
         // produce multiple alternatives or rewrite storage in place).
         if (flags.brace) return null;
 
-        var stripped = stripDotSlash(raw_pattern);
-
-        // Windows: rewrite `\\` → `/` so all subsequent analysis sees a
-        // canonical POSIX-form pattern. Lazy copy; POSIX comptime-elides.
-        if (comptime path_sep_is_windows) {
-            if (std.mem.indexOfScalar(u8, stripped, '\\') != null) {
-                if (stripped.len > literal_buf.len) return null;
-                @memcpy(literal_buf[0..stripped.len], stripped);
-                for (literal_buf[0..stripped.len]) |*c| {
-                    if (c.* == '\\') c.* = '/';
-                }
-                stripped = literal_buf[0..stripped.len];
-            }
-        }
+        const stripped = stripDotSlash(raw_pattern);
 
         const has_extglob = flags.extglob and containsExtglob(stripped);
 
@@ -849,15 +820,8 @@ pub const CompiledPattern = struct {
         std.debug.assert(self.flags.extglob == runtime_flags.extglob);
         std.debug.assert(self.flags.match_basename == runtime_flags.match_basename);
 
-        // Transient scratch for Windows path normalisation. POSIX comptime-elides.
-        var path_scratch: [MAX_PATTERN_LEN]u8 = undefined;
-        _ = &path_scratch;
-
         switch (self.body) {
-            .literal => |normalized| {
-                const norm = utils.normalizePathSeparators(path, &path_scratch);
-                return mem.eql(u8, norm, normalized);
-            },
+            .literal => |normalized| return mem.eql(u8, path, normalized),
 
             .basename_literal => |name| return endsWithComponent(path, name),
             .basename_general => |*bm| return bm.matchPath(path, runtime_flags),
@@ -872,35 +836,28 @@ pub const CompiledPattern = struct {
                 // brace + nocheck have already been "consumed" by compile;
                 // strip them before delegating to per-segment matching.
                 const inner_flags = runtime_flags.without(.{ .brace = true, .nocheck = true });
-                const norm = utils.normalizePathSeparators(path, &path_scratch);
                 for (bg.segments) |*ps| {
-                    if (matchSinglePath(ps, norm, inner_flags)) return true;
+                    if (matchSinglePath(ps, path, inner_flags)) return true;
                 }
                 return false;
             },
 
-            .general_no_prefilter => |*ps| {
-                const norm = utils.normalizePathSeparators(path, &path_scratch);
-                return matchSinglePath(ps, norm, runtime_flags);
-            },
+            .general_no_prefilter => |*ps| return matchSinglePath(ps, path, runtime_flags),
 
             .general_prefilter_fast => |*g| {
                 if (!g.prefilter.matchSuffix(path)) return false;
-                const norm = utils.normalizePathSeparators(path, &path_scratch);
-                return matchSinglePath(&g.segments, norm, runtime_flags);
+                return matchSinglePath(&g.segments, path, runtime_flags);
             },
 
             .general_prefilter_generic => |*g| {
                 if (!g.prefilter.match(path)) return false;
-                const norm = utils.normalizePathSeparators(path, &path_scratch);
-                return matchSinglePath(&g.segments, norm, runtime_flags);
+                return matchSinglePath(&g.segments, path, runtime_flags);
             },
         }
     }
 };
 
 inline fn hasPathSep(path: []const u8) bool {
-    if (comptime path_sep_is_windows) return lastIndexOfAnyTwoSIMD(path, '/', '\\') != null;
     return indexOfCharSIMD(path, '/') != null;
 }
 
@@ -937,16 +894,6 @@ fn compileImpl(allocator: Allocator, raw_pattern: []const u8, flags: ZlobFlags, 
     // Single owned clean copy that all internal slices may borrow from.
     var pattern_storage = try allocator.dupe(u8, stripped);
     errdefer allocator.free(pattern_storage);
-
-    // On Windows, normalise `\\` → `/` in the pattern so all subsequent
-    // analysis (segmentation, suffix detection, brace expansion, fnmatch)
-    // sees a canonical POSIX-form pattern. POSIX builds comptime-elide
-    // this loop entirely.
-    if (comptime path_sep_is_windows) {
-        for (pattern_storage) |*c| {
-            if (c.* == '\\') c.* = '/';
-        }
-    }
 
     if (flags.brace) {
         // expandBraces returns []const []const u8 but each element is allocated
@@ -1297,11 +1244,6 @@ pub fn matchPathsCompiledImpl(
         if (comptime !at) std.debug.assert(path_offset == 0);
     }
 
-    // Transient scratch for Windows path normalisation; matched slices pushed
-    // to `out` are always the caller's original `path`. POSIX comptime-elides.
-    var path_scratch: [MAX_PATTERN_LEN]u8 = undefined;
-    _ = &path_scratch;
-
     switch (compiled.body) {
         .literal => |normalized| {
             for (paths, 0..) |path, i| {
@@ -1309,9 +1251,8 @@ pub fn matchPathsCompiledImpl(
                     if (path.len < path_offset) continue;
                 }
                 const relative_path = if (comptime at) path[path_offset..] else path;
-                const norm_rel = utils.normalizePathSeparators(relative_path, &path_scratch);
 
-                if (mem.eql(u8, norm_rel, normalized)) {
+                if (mem.eql(u8, relative_path, normalized)) {
                     try collectPush(collector, out, base_index + i, path);
                 }
             }
@@ -1362,9 +1303,8 @@ pub fn matchPathsCompiledImpl(
                     if (path.len < path_offset) continue;
                 }
                 const relative_path = if (comptime at) path[path_offset..] else path;
-                const norm_rel = utils.normalizePathSeparators(relative_path, &path_scratch);
                 for (bg.segments) |*ps| {
-                    if (matchSinglePath(ps, norm_rel, inner_flags)) {
+                    if (matchSinglePath(ps, relative_path, inner_flags)) {
                         try collectPush(collector, out, base_index + i, path);
                         break;
                     }
@@ -1401,8 +1341,7 @@ pub fn matchPathsCompiledImpl(
                     if (path.len < path_offset) continue;
                 }
                 const relative_path = if (comptime at) path[path_offset..] else path;
-                const norm_rel = utils.normalizePathSeparators(relative_path, &path_scratch);
-                if (matchSinglePath(ps, norm_rel, flags)) {
+                if (matchSinglePath(ps, relative_path, flags)) {
                     try collectPush(collector, out, base_index + i, path);
                 }
             }
@@ -1415,8 +1354,7 @@ pub fn matchPathsCompiledImpl(
                 }
                 if (!g.prefilter.matchSuffix(path)) continue;
                 const relative_path = if (comptime at) path[path_offset..] else path;
-                const norm_rel = utils.normalizePathSeparators(relative_path, &path_scratch);
-                if (matchSinglePath(&g.segments, norm_rel, flags)) {
+                if (matchSinglePath(&g.segments, relative_path, flags)) {
                     try collectPush(collector, out, base_index + i, path);
                 }
             }
@@ -1429,8 +1367,7 @@ pub fn matchPathsCompiledImpl(
                 }
                 if (!g.prefilter.match(path)) continue;
                 const relative_path = if (comptime at) path[path_offset..] else path;
-                const norm_rel = utils.normalizePathSeparators(relative_path, &path_scratch);
-                if (matchSinglePath(&g.segments, norm_rel, flags)) {
+                if (matchSinglePath(&g.segments, relative_path, flags)) {
                     try collectPush(collector, out, base_index + i, path);
                 }
             }

@@ -158,14 +158,12 @@ test "basename: extglob alternatives work on the component" {
 
 test "basename: escapes are honoured on the component" {
     // On Windows `\` is a path separator, so `x\*y` is an anchored pattern there.
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const paths = [_][]const u8{ "a/x*y", "a/xzy", "x*y" };
     try expectMatches("x\\*y", BASENAME, &paths, &.{ "a/x*y", "x*y" });
     try expectMatches("x\\*y", BASENAME | zlob_flags.ZLOB_NOESCAPE, &paths, &.{});
 }
 
 test "basename: escapes in brace alternatives follow fnmatch" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     // `\a` is an escaped `a`. A wildcard-free alternative of the same length
     // as the name, and a `*suffix` alternative, used to compare the raw text.
     const paths = [_][]const u8{ "d/\\a.so", "d/\\a.y", "d/a.so", "d/a.y", "d/b.y", "d/xa.y" };
@@ -341,7 +339,6 @@ const FsTree = struct {
 };
 
 test "basename fs: slash-less pattern walks the whole tree, anchored otherwise" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     var t = try FsTree.init(&.{
         "libc.so.1",
         "hash-glibc/lib/libc.so.6",
@@ -378,7 +375,6 @@ test "basename fs: slash-less pattern walks the whole tree, anchored otherwise" 
 }
 
 test "basename fs: NOCHECK/NOMAGIC report the caller's pattern, not the rewritten one" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     var t = try FsTree.init(&.{"a/b.txt"});
     defer t.deinit();
 
@@ -388,7 +384,6 @@ test "basename fs: NOCHECK/NOMAGIC report the caller's pattern, not the rewritte
 }
 
 test "basename fs: . and .. name the base and its parent, not entries at any depth" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     var t = try FsTree.init(&.{"a/b.txt"});
     defer t.deinit();
 
@@ -401,7 +396,6 @@ test "basename fs: . and .. name the base and its parent, not entries at any dep
 }
 
 test "basename fs: MAGCHAR output flag reflects the user's pattern" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     var t = try FsTree.init(&.{"a/b.txt"});
     defer t.deinit();
 
@@ -421,7 +415,6 @@ test "basename fs: MAGCHAR output flag reflects the user's pattern" {
 // ---------------------------------------------------------------------------
 
 test "basename walker: pattern filter honours match_basename in pattern_flags" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     var t = try FsTree.init(&.{
         "src/a.rs",
         "src/deep/mod.rs",

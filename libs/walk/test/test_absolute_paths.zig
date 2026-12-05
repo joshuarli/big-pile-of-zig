@@ -11,7 +11,6 @@
 // on Linux, macOS and Windows in CI.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const testing = std.testing;
 const zlob = @import("zlob");
 const zlob_flags = @import("zlob_flags");
@@ -28,15 +27,6 @@ const AbsTestDir = struct {
 
         const abs_path = try tmp.dir.realPathFileAlloc(io, ".", allocator);
         errdefer allocator.free(abs_path);
-
-        // Normalise to forward slashes - zlob accepts forward slashes on every
-        // platform (README.md:17), and the tests assert against forward-slash
-        // literals.
-        if (builtin.os.tag == .windows) {
-            for (abs_path) |*ch| {
-                if (ch.* == '\\') ch.* = '/';
-            }
-        }
 
         for (files) |f| {
             if (std.fs.path.dirname(f)) |dir_path| {
@@ -79,12 +69,7 @@ const AbsTestDir = struct {
 
             const prefix_len = self.abs_path.len + 1;
             for (0..len) |i| {
-                var owned = try allocator.dupe(u8, r.get(i));
-                if (builtin.os.tag == .windows) {
-                    for (owned) |*ch| {
-                        if (ch.* == '\\') ch.* = '/';
-                    }
-                }
+                const owned = try allocator.dupe(u8, r.get(i));
                 if (owned.len > prefix_len and std.mem.startsWith(u8, owned, self.abs_path)) {
                     const stripped = try allocator.dupe(u8, owned[prefix_len..]);
                     allocator.free(owned);

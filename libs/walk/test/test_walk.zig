@@ -302,8 +302,8 @@ test "walk applies local and inherited gitignore outside a repository" {
     const io = std.Io.Threaded.global_single_threaded.io();
     const cwd = std.Io.Dir.cwd();
     const alloc = testing.allocator;
-    const temp_path = testing.environ.getAlloc(alloc, if (builtin.os.tag == .windows) "TEMP" else "TMPDIR") catch |err| switch (err) {
-        error.EnvironmentVariableMissing => if (builtin.os.tag == .windows) return error.SkipZigTest else try alloc.dupe(u8, "/tmp"),
+    const temp_path = testing.environ.getAlloc(alloc, "TMPDIR") catch |err| switch (err) {
+        error.EnvironmentVariableMissing => try alloc.dupe(u8, "/tmp"),
         else => return err,
     };
     defer alloc.free(temp_path);
@@ -410,11 +410,7 @@ test "walk follows .ignore symlinks and skips symlinked .gitignore rules" {
     var dir = try std.Io.Dir.cwd().openDir(t.io, t.root, .{});
     defer dir.close(t.io);
     for ([_][]const u8{ ".gitignore", ".ignore" }, [_][]const u8{ "git-rules", "dot-rules" }) |link, target| {
-        dir.symLink(t.io, target, link, .{}) catch |err| {
-            if (builtin.os.tag == .windows and (err == error.PermissionDenied or err == error.AccessDenied))
-                return error.SkipZigTest;
-            return err;
-        };
+        try dir.symLink(t.io, target, link, .{});
     }
 
     var result = try walk.collect(testing.allocator, t.root, .{
@@ -1011,7 +1007,6 @@ test "walk pattern: wildcards match within one path component" {
 
 test "walk follow_symlinks: descends links, breaks cycles, never re-walks root" {
     // The ntdll backend doesn't implement symlink following (documented).
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     var t: TestTree = .{ .io = undefined };
     try t.init("symlinks");
     defer t.deinit();
@@ -1082,7 +1077,6 @@ test "walk follow_symlinks: descends links, breaks cycles, never re-walks root" 
 }
 
 test "walk follow_symlinks: link to ancestor and link into sibling" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     var t: TestTree = .{ .io = undefined };
     try t.init("symlinks_ancestor");
     defer t.deinit();
@@ -1161,7 +1155,6 @@ test "walk follow_symlinks: link to ancestor and link into sibling" {
 }
 
 test "walk follow_symlinks: result size is independent of scheduling" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     var t: TestTree = .{ .io = undefined };
     try t.init("symlink_farm");
     defer t.deinit();
@@ -1413,7 +1406,6 @@ test "walk Darwin symlinks: filtered alias paths leave direct descendants visibl
 }
 
 test "walk follow_symlinks reports visited-set allocation failures" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     var t: TestTree = .{ .io = undefined };
     try t.init("symlink_oom");
     defer t.deinit();
@@ -1471,7 +1463,6 @@ test "walk follow_symlinks reports visited-set allocation failures" {
 }
 
 test "walk error callback: receives path and errno, nonzero return aborts" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest; // no POSIX chmod
     var t: TestTree = .{ .io = undefined };
     try t.init("errfunc");
     defer t.deinit();
@@ -1533,7 +1524,6 @@ test "walk glob pattern prunes: out-of-scope unreadable dir is never opened" {
     // Pruning proof: an unreadable directory outside the pattern's literal
     // prefix would fail the walk with abort_on_error — unless it was pruned
     // before ever being opened.
-    if (builtin.os.tag == .windows) return error.SkipZigTest; // no POSIX chmod
     var t: TestTree = .{ .io = undefined };
     try t.init("glob_prune");
     defer t.deinit();
@@ -1715,7 +1705,6 @@ fn expectParallelEqualsSerial(alloc: std.mem.Allocator, pattern: [:0]const u8, b
 }
 
 test "ZLOB_PARALLEL recursive glob matches serial result set" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const alloc = testing.allocator;
     var t: TestTree = .{ .io = undefined };
     try t.init("parglob");
@@ -1761,7 +1750,6 @@ test "ZLOB_PARALLEL recursive glob matches serial result set" {
 }
 
 test "ZLOB_PARALLEL honors gitignore during recursive globs" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const alloc = testing.allocator;
     var t: TestTree = .{ .io = undefined };
     try t.init("parglob_gitignore");
@@ -1802,7 +1790,6 @@ fn abortingErrfunc(_: [*:0]const u8, _: c_int) callconv(.c) c_int {
 }
 
 test "ZLOB_PARALLEL errfunc is delivered and can abort" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     if (builtin.os.tag != .linux) return error.SkipZigTest;
     // Only meaningful when running unprivileged (root can read a 000 dir).
     if (std.os.linux.getuid() == 0) return error.SkipZigTest;

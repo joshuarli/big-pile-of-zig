@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const testing = std.testing;
 const zlob = @import("zlob");
 const ZlobFlags = zlob.ZlobFlags;
@@ -11,7 +10,6 @@ const ZlobFlags = zlob.ZlobFlags;
 // All tests in this file hardcode `/tmp` and use libc-style filesystem
 // helpers, so they are POSIX-only. Skip on Windows.
 test "gitignore e2e - target directory is filtered" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const io = std.Io.Threaded.global_single_threaded.io();
 
@@ -146,7 +144,6 @@ test "gitignore e2e - target directory is filtered" {
 }
 
 test "gitignore e2e - node_modules directory is filtered" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const io = std.Io.Threaded.global_single_threaded.io();
 
@@ -223,7 +220,6 @@ test "gitignore e2e - node_modules directory is filtered" {
 }
 
 test "gitignore e2e - wildcard patterns" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const io = std.Io.Threaded.global_single_threaded.io();
 
@@ -313,7 +309,6 @@ test "gitignore e2e - wildcard patterns" {
 // Anchored patterns (containing /) are not checked in shouldSkipDirectory,
 // so files inside ignored directories are still returned.
 test "gitignore e2e - anchored directory patterns (rust/target/)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const io = std.Io.Threaded.global_single_threaded.io();
 
@@ -402,7 +397,6 @@ test "gitignore e2e - anchored directory patterns (rust/target/)" {
 }
 
 test "gitignore e2e - negation patterns" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const io = std.Io.Threaded.global_single_threaded.io();
 
@@ -470,7 +464,6 @@ test "gitignore e2e - negation patterns" {
 }
 
 test "gitignore e2e - negated subdirectory of ignored directory" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const io = std.Io.Threaded.global_single_threaded.io();
 
