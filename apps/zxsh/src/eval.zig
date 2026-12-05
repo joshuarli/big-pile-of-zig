@@ -12,7 +12,9 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const datetime = @import("datetime");
 const json_codec = @import("json");
+const posix_regex = @import("posix-regex");
 const process = @import("process");
 const regex = @import("regex");
 const sqlite = @import("sqlite");
@@ -2841,6 +2843,35 @@ const Machine = struct {
         return self.ownStr(try output.toOwnedSlice());
     }
 
+    fn regexFindBytes(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const matches = posix_regex.find(scratch, args.get(0).?.str.bytes, args.get(1).?.bytes.bytes, .{
+            .extended = args.flag(2, false),
+            .ignore_case = args.flag(3, false),
+        }) catch |err| {
+            const message = switch (err) {
+                error.NulInPattern => "NUL in regular expression",
+                error.NulInInput => "POSIX regular expressions do not support NUL input on this platform",
+                error.UnsupportedWordBoundary => "GNU word-boundary regex escapes are unsupported by the POSIX byte matcher",
+                error.BadPattern => "Invalid regexp",
+                error.OffsetOutOfRange => "match offset outside input",
+                error.OutOfMemory => return error.OutOfMemory,
+            };
+            return self.failureValue(message, "regex-match", span);
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const list = items: {
+            const output = try self.newList(&.{}, matches.len);
+            errdefer self.release(.{ .list = output });
+            for (matches) |match| {
+                const values = [_]Slot{ .{ .int = @intCast(match.end) }, .{ .int = @intCast(match.start) } };
+                output.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &values) });
+            }
+            break :items output;
+        };
+        return self.successValue(.{ .list = list });
+    }
+
     fn jsonFailureKind(problem: json_codec.Kind) []const u8 {
         return switch (problem) {
             .syntax => "CodecError.Syntax",
@@ -4515,6 +4546,22 @@ const Machine = struct {
             },
             .io_flush_stderr => return self.flushStderr(span),
             .regex_replace => return self.regexReplace(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, args.get(2).?.str.bytes, span),
+            .regex_find_bytes => return self.regexFindBytes(scratch, args, result_type, span),
+            .time_format => {
+                const format = args.get(1).?.str.bytes;
+                const bytes = datetime.time.format(self.heap, args.int(0), format, args.flag(2, false)) catch |err| {
+                    const message = switch (err) {
+                        error.FormatContainsNul, error.FormatTooLarge => "date format too large or contains NUL",
+                        error.FormatWidthTooLarge => "date format width too large",
+                        error.TimestampOutOfRange => "timestamp is outside the host time range",
+                        error.FormatNotRepresentable => "formatted date too large",
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => @errorName(err),
+                    };
+                    return self.failureValue(message, "time-format", span);
+                };
+                return self.successValue(try self.ownStr(bytes));
+            },
             .system_long_double_precision => return .{ .int = std.math.floatFractionalBits(c_longdouble) + 1 },
             .process_signal_action, .process_set_signal_action => {
                 const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|

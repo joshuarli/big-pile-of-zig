@@ -47,7 +47,7 @@ case "$milestone" in
     Z0)
         # The product is zxsh itself, built from its exported closure.
         consumers="zxsh"
-        packages="json process regex rootfs sqlite sqlite3 text zio zxsh"
+        packages="datetime json posix-regex process regex rootfs sqlite sqlite3 text zio zxsh"
         ;;
 esac
 

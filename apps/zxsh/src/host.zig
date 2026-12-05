@@ -59,6 +59,8 @@ pub const Call = enum(u32) {
     float_log,
     process_signal_action,
     process_set_signal_action,
+    regex_find_bytes,
+    time_format,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -119,7 +121,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname, regex_matches };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -323,6 +325,17 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "signal", .arg = .str },
         .{ .name = "action", .arg = .str },
     } },
+    .regex_find_bytes = .{ .owner = .module, .module = "regex", .name = "find_bytes", .output = .regex_matches, .effects = &.{}, .params = &.{
+        .{ .name = "pattern", .arg = .str },
+        .{ .name = "input", .arg = .bytes },
+        .{ .name = "extended", .arg = .bool, .optional = true },
+        .{ .name = "ignore_case", .arg = .bool, .optional = true },
+    } },
+    .time_format = .{ .owner = .module, .module = "time", .name = "format", .output = .str, .effects = &.{.time}, .params = &.{
+        .{ .name = "epoch_ns", .arg = .int },
+        .{ .name = "format", .arg = .str },
+        .{ .name = "utc", .arg = .bool, .optional = true },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -397,6 +410,11 @@ pub const env_entry_fields = [_]ShapeField{
     .{ .name = "value", .item = .bytes },
 };
 
+const regex_match_fields = [_]ShapeField{
+    .{ .name = "end", .item = .int },
+    .{ .name = "start", .item = .int },
+};
+
 fn shapeType(fields: []const ShapeField, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     const entries = try arena.alloc(types.Field, fields.len);
     for (fields, entries) |field, *entry| entry.* = .{ .name = field.name, .ty = switch (field.wrap) {
@@ -433,6 +451,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .env_entries => table.list(arena, try shapeType(&env_entry_fields, table, arena)),
         .str_list => table.list(arena, .str),
         .bytes_list => table.list(arena, .bytes),
+        .regex_matches => table.list(arena, try shapeType(&regex_match_fields, table, arena)),
     };
 }
 
@@ -446,5 +465,6 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .env_entries => view.desc(ty) == .list and matchesShape(&env_entry_fields, view, view.desc(ty).list),
         .str_list => view.desc(ty) == .list and view.desc(ty).list == .str,
         .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
+        .regex_matches => view.desc(ty) == .list and matchesShape(&regex_match_fields, view, view.desc(ty).list),
     };
 }
