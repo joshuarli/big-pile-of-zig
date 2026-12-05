@@ -966,6 +966,12 @@ A proc exported from the entry module requires parameter annotations.
   in the script's own process group, so a terminal interrupt reaches both;
   capture, timeouts and pipelines are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
+- Rust XSH refuses a generic call argument whose traced literal shape fans
+  out past a work budget sized from its own compact IR (for example, 17
+  layers of `let vN = [vN-1, vN-1]` passed to `pure wrap(x) { [x] }`).
+  zxsh has no such IR and accepts these programs. The owner approved this
+  difference on 2026-12-05 (BPOZ-175). The separate 128-level nesting
+  refusal is matched.
 
 ## Verification
 
