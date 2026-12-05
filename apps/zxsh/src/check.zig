@@ -12896,6 +12896,12 @@ const Checker = struct {
             const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
             const iterable = try self.checkExpr(if (leading) |take| take.source else input);
             if (iterable == .poison) return .poison;
+            if (leading == null and self.facts.host_calls.get(unparen(input).id) == .fs_files) {
+                const cursor = self.facts.table.desc(iterable).result;
+                const item = self.facts.table.desc(cursor).stream;
+                try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
+                break :blk item;
+            }
             if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             if (leading) |take| try self.checkArgAs(take.limit, .int);
             break :blk self.itemOf(iterable);
@@ -15095,6 +15101,7 @@ const Checker = struct {
             }
         }
         if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
+        if (receiver == .process_status) if (host.find(.status_method, "ProcessStatus", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .process_status and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "shell_code")) {
             self.facts.builtins[e.id] = .process_shell_code;
             return self.facts.table.result(self.arena, .int);
@@ -17657,6 +17664,12 @@ const Checker = struct {
         if (self.ctx.retry_attempt == null and (operand.kind == .call or operand.kind == .method)) try self.facts.eager_result_uses.put(self.arena, operand.id, {});
         if (inner.kind == .method) {
             const method = inner.kind.method;
+            if (std.mem.eql(u8, method.name, "context")) {
+                const context = if (expected) |item| try self.facts.table.result(self.arena, item) else null;
+                const ty = try self.checkExprExpected(inner, context);
+                if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
+                return self.checkPropagationType(ty, e.span);
+            }
             if (method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "test") and self.lookup("test") == null and
                 (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne") or std.mem.eql(u8, method.name, "ok") or std.mem.eql(u8, method.name, "fail")))
             {

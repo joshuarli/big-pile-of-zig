@@ -62,6 +62,10 @@ pub const Call = enum(u32) {
     regex_find_bytes,
     time_format,
     fs_children,
+    process_argv_words,
+    path_ext,
+    fs_files,
+    status_signal_number,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -81,6 +85,7 @@ pub const Arg = enum {
     exec_environment,
     optional_str,
     process_word,
+    process_status,
     fs_root,
     fs_lock,
     text_or_bytes,
@@ -97,6 +102,7 @@ pub const Arg = enum {
             .command => .command,
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
+            .process_status => .process_status,
             .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word => null,
         };
     }
@@ -134,6 +140,7 @@ pub const Owner = enum {
     regex_method,
     bytes_method,
     float_method,
+    status_method,
 
     pub fn receiver(owner: Owner) ?Arg {
         return switch (owner) {
@@ -143,6 +150,7 @@ pub const Owner = enum {
             .regex_method => .regex,
             .bytes_method => .bytes,
             .float_method => .float,
+            .status_method => .process_status,
         };
     }
 };
@@ -342,6 +350,16 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "stat", .arg = .bool, .optional = true },
         .{ .name = "ordered", .arg = .bool, .optional = true },
     } },
+    .process_argv_words = .{ .owner = .module, .module = "process", .name = "argv_words", .output = .str_list, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
+    .path_ext = .{ .owner = .path_method, .module = "Path", .name = "ext", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
+    .fs_files = .{ .owner = .module, .module = "fs", .name = "files", .output = .directory_entries, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "gitignore", .arg = .bool, .optional = true },
+        .{ .name = "stat", .arg = .bool, .optional = true },
+        .{ .name = "exts", .arg = .str_list, .optional = true },
+        .{ .name = "hidden", .arg = .bool, .optional = true },
+    } },
+    .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {

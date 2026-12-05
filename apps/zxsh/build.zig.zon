@@ -12,6 +12,7 @@
         .rootfs = .{ .path = "../../libs/rootfs" },
         .sqlite = .{ .path = "../../libs/sqlite" },
         .text = .{ .path = "../../libs/text" },
+        .walk = .{ .path = "../../libs/walk" },
         .zio = .{ .path = "../../vendor/zio" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "compat/inventory/api.tsv" },

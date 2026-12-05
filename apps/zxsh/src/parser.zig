@@ -3706,7 +3706,7 @@ const Parser = struct {
             break :blk .flat_map;
         } else return null;
         const next = probe.next();
-        if (next.tag != .dot and !(next.tag == .ident and probe.next().tag == .lparen)) return null;
+        if (next.tag != .dot and !(next.tag == .ident and (operation == .where or probe.next().tag == .lparen))) return null;
         const start = self.tok.span;
         for (0..@as(usize, if (operation == .flat_map) 3 else 1)) |_| self.advance();
         var end = start;

@@ -3821,3 +3821,6 @@ local/bpoz215-uname-hardware-platform	local:cases/bpoz215/uname-hardware-platfor
 local/bpoz215-uname-invisible-chars	local:cases/bpoz215/uname-invisible-chars.xsh	[]
 local/bpoz216-str-length	local:cases/bpoz216/str-length.xsh	[]
 local/bpoz216-removed-fs-write	local:cases/bpoz216/removed-fs-write.xsh	[]
+local/bpoz192-retry-wrapper-cancel	local:cases/bpoz192/retry-wrapper-cancel.xsh	[]
+local/bpoz192-watch-wrapper-cancel	local:cases/bpoz192/watch-wrapper-cancel.xsh	[]
+local/bpoz192-walk-open-failure	local:cases/bpoz192/walk-open-failure.xsh	[]

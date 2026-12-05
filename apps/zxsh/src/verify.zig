@@ -852,6 +852,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const result = s.typeOf(inst.a) orelse return "bad host call result";
             const payload = if (signature.fallible) switch (view.desc(result)) {
                 .result => |item| item,
+                .stream => if (call == .fs_files) result else return "bad host call result",
                 else => return "bad host call result",
             } else result;
             if ((pure and signature.effects.len != 0) or !host.matchesOutput(signature.output, view, payload) or
