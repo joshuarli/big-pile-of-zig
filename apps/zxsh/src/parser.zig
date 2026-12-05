@@ -3227,22 +3227,31 @@ const Parser = struct {
             self.key_item = saved_item;
             self.explicit_item = saved_explicit;
         }
-        if (!pair) {
+        var parameters: [2]Span = undefined;
+        var accumulator: []const u8 = undefined;
+        var item: []const u8 = undefined;
+        const body = if (!pair) blk: {
             var parameter: ?Span = null;
             self.block_param = &parameter;
             defer self.block_param = null;
             const prior_diagnostics = self.diags.items.items.len;
-            _ = try self.parseBlock();
+            const block = try self.parseBlock();
             if (self.diags.items.items.len != prior_diagnostics) return error.Reported;
-            return self.unsupported(pipe, "the `|>` operator");
-        }
-        var parameters: [2]Span = undefined;
-        const body = try self.parseBlockWithPair(&parameters);
+            parameters = .{ parameter orelse stage, stage };
+            accumulator = if (parameter) |name| self.text(name) else "\x00fold-accumulator";
+            item = "\x00fold-item";
+            break :blk block;
+        } else blk: {
+            const block = try self.parseBlockWithPair(&parameters);
+            accumulator = self.text(parameters[0]);
+            item = self.text(parameters[1]);
+            break :blk block;
+        };
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
         return self.newExpr(source.span.join(body.span), .{ .fold_pipeline = .{
             .source = source, .initial = initial, .stage = stage.join(body.span),
-            .accumulator = self.text(parameters[0]), .accumulator_span = parameters[0],
-            .item = self.text(parameters[1]), .item_span = parameters[1], .body = body,
+            .accumulator = accumulator, .accumulator_span = parameters[0],
+            .item = item, .item_span = parameters[1], .body = body,
         } });
     }
 
@@ -3331,14 +3340,19 @@ const Parser = struct {
         if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
         var probe = self.lex;
         const first = probe.next();
-        if (first.tag == .pipe and (probe.next().tag != .ident or probe.next().tag != .pipe))
-            return self.unsupported(pipe, "the `|>` operator");
+        if (first.tag == .pipe) {
+            const name = probe.next();
+            const delimiter = probe.next();
+            if (name.tag != .ident or (delimiter.tag != .pipe and delimiter.tag != .comma)) return self.unsupported(pipe, "the `|>` operator");
+        }
         var parameter: ?Span = null;
         self.block_param = &parameter;
         const outer_item = self.key_item;
         const outer_explicit = self.explicit_item;
         const outer_used = self.item_used;
         const outer_fold = self.fold_item;
+        const outer_header = self.stream_header;
+        self.stream_header = true;
         self.key_item = if (first.tag == .pipe) null else binding;
         self.item_used = null;
         self.fold_item = false;
@@ -3350,6 +3364,7 @@ const Parser = struct {
             self.explicit_item = outer_explicit;
             self.item_used = outer_used;
             self.fold_item = outer_fold;
+            self.stream_header = outer_header;
         }
         const body = try self.parseBlock();
         end.* = body.span;
