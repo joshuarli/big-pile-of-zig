@@ -456,6 +456,14 @@ and 8,192 items) and nothing is live at the end.
   image. The optional `argv0` overrides the first argument and
   `block_signals` sets which signals are blocked in the new image.
   Validation, executable lookup and OS failures return an `Err`.
+- Descriptor I/O: `unix.dup_fd` flushes buffered standard output or error
+  before replacing the target descriptor. `unix.poll_fd` returns readiness,
+  hangup, error and invalid-descriptor events and accepts a timeout in
+  milliseconds. `io.flush_stderr` makes buffered output visible before the
+  next read or wait. `unix.isatty` reports false for invalid descriptors.
+- `Regex.replace(text, with:)` substitutes all nonoverlapping matches with a
+  replacement template. `system.long_double_precision()` reports the number
+  of significand bits in the host C `long double` type.
 - Results: private callables can return `Result[T]` or `Result[T, Error]`.
   A `Result` annotation in a public signature or module contract spells out
   its error type. Calls

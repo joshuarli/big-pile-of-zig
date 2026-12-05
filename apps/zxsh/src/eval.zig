@@ -145,6 +145,7 @@ pub const Host = struct {
     environment: ?*Environment = null,
     source: Source,
     stdout_file: ?std.Io.File = null,
+    stderr_file: ?std.Io.File = null,
     stdin_closed: bool = false,
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
     preparation_observation: ?std.Io.File = null,
@@ -2821,6 +2822,26 @@ const Machine = struct {
         return .{ .list = list };
     }
 
+    fn regexReplace(self: *Machine, pattern: []const u8, text: []const u8, replacement: []const u8, span: u32) (Error || error{Failed})!Slot {
+        const regex = @import("regex");
+        var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
+        };
+        defer compiled.deinit();
+        var cache = try compiled.cache(self.heap);
+        defer cache.deinit();
+        const groups = try self.heap.alloc(?regex.Span, compiled.captureCount());
+        defer self.heap.free(groups);
+        var output: std.Io.Writer.Allocating = .init(self.heap);
+        defer output.deinit();
+        _ = compiled.replace(&cache, &output.writer, text, replacement, groups, null) catch |err| switch (err) {
+            error.WriteFailed => return error.OutOfMemory,
+            else => return self.propagate("RegexError", "regular expression input is too large", span),
+        };
+        return self.ownStr(try output.toOwnedSlice());
+    }
+
     fn jsonFailureKind(problem: json_codec.Kind) []const u8 {
         return switch (problem) {
             .syntax => "CodecError.Syntax",
@@ -4033,6 +4054,93 @@ const Machine = struct {
         return .{ .fd = @intCast(fd) };
     }
 
+    fn flushStderr(self: *Machine, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = "io-flush-stderr";
+        const file = self.host.stderr_file orelse return self.successValue(.unit);
+        const writer = self.host.err;
+        var remaining = writer.buffered();
+        defer _ = writer.consumeAll();
+        while (remaining.len != 0) {
+            try self.checkInputWait();
+            const count = std.c.write(file.handle, remaining.ptr, remaining.len);
+            switch (std.c.errno(count)) {
+                .SUCCESS => {
+                    if (count == 0) return self.hostFailure(kind, null, .IO, span);
+                    remaining = remaining[@intCast(count)..];
+                },
+                .INTR => continue,
+                .AGAIN => {
+                    var fd: std.posix.pollfd = .{ .fd = file.handle, .events = std.posix.POLL.OUT, .revents = 0 };
+                    const code = std.c.errno(std.c.poll(@ptrCast(&fd), 1, 10));
+                    if (code != .SUCCESS and code != .INTR) return self.hostFailure(kind, null, code, span);
+                },
+                else => |code| return self.hostFailure(kind, null, code, span),
+            }
+        }
+        return self.successValue(.unit);
+    }
+
+    fn flushDescriptor(self: *Machine, target: std.posix.fd_t, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!?Slot {
+        if (target == 1) {
+            if (self.host.checked_stdout) |output| if (self.host.out == &output.interface) {
+                if (output.flushChecked()) |code| return try self.hostFailure("io-flush-stdout", null, code, span);
+            };
+        } else if (target == 2) {
+            const result = try self.flushStderr(span);
+            if (result == .result_fail) return result;
+            self.release(result);
+        }
+        return null;
+    }
+
+    fn pollDescriptor(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = "unix-poll-fd";
+        const fd = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
+            .fd => |value| value,
+            .failure => |failure| return failure,
+        };
+        const timeout = if (args.get(2)) |value| value.int else 0;
+        if (timeout < -1) return self.failureValue("timeout_ms must be -1 or non-negative", kind, span);
+        const poll = std.posix.POLL;
+        var descriptor: std.posix.pollfd = .{ .fd = fd, .events = 0, .revents = 0 };
+        for (args.get(1).?.list.items.items) |item| {
+            const name = item.str.bytes;
+            descriptor.events |= if (std.mem.eql(u8, name, "readable")) poll.IN else if (std.mem.eql(u8, name, "writable")) poll.OUT else {
+                const message = try std.fmt.allocPrint(scratch, "unknown requested event {s}; expected readable or writable", .{name});
+                return self.failureValue(message, kind, span);
+            };
+        }
+        const io = self.host.io;
+        const started = std.Io.Clock.Timestamp.now(io, .awake);
+        const duration: i96 = @as(i96, timeout) * std.time.ns_per_ms;
+        const invalid = std.c.errno(std.c.fcntl(fd, std.c.F.GETFD)) == .BADF;
+        const fifo = if (builtin.os.tag == .macos) switch (hostStat(fd, null, false)) {
+            .stat => |stat| stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO,
+            .errno => false,
+        } else false;
+        while (true) {
+            try self.checkInputWait();
+            const elapsed = started.durationTo(.now(io, .awake)).raw.nanoseconds;
+            const left = @max(0, duration - elapsed);
+            const slice: c_int = if (timeout < 0) 10 else @intCast(@min(10, @divTrunc(left + std.time.ns_per_ms - 1, std.time.ns_per_ms)));
+            const pipe_error = fifo and descriptor.events & poll.IN == 0 and std.c.errno(std.c.write(fd, "", 0)) == .PIPE;
+            const count = std.c.poll(@ptrCast(&descriptor), 1, if (invalid or pipe_error) 0 else slice);
+            const code = std.c.errno(count);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure("unix-poll-fds", null, code, span);
+            if (invalid) descriptor.revents |= poll.NVAL;
+            if (pipe_error) descriptor.revents |= poll.ERR;
+            if (fifo and descriptor.events & poll.IN != 0 and descriptor.revents == 0) descriptor.revents = host_process.darwinFifoReadiness(fd);
+            if (descriptor.revents != 0 or (timeout >= 0 and elapsed >= duration)) break;
+        }
+        const names = .{ .{ poll.IN, "readable" }, .{ poll.OUT, "writable" }, .{ poll.ERR, "error" }, .{ poll.HUP, "hangup" }, .{ poll.NVAL, "invalid" } };
+        const list = try self.newList(&.{}, names.len);
+        inline for (names) |item| if (descriptor.revents & item[0] != 0) {
+            list.items.appendAssumeCapacity(staticText(item[1]));
+        };
+        return self.successValue(.{ .list = list });
+    }
+
     fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         var buffer = std.heap.ArenaAllocator.init(self.heap);
         defer buffer.deinit();
@@ -4329,7 +4437,36 @@ const Machine = struct {
                     },
                 }
             },
-            .unix_redirect_fd => return self.redirectDescriptor(scratch, args, span),
+            .unix_redirect_fd => {
+                if (std.math.cast(std.posix.fd_t, args.int(0))) |target| {
+                    if (try self.flushDescriptor(target, span)) |failure| return failure;
+                }
+                return self.redirectDescriptor(scratch, args, span);
+            },
+            .unix_dup_fd => {
+                const kind = "unix-dup-fd";
+                const range_message = "fd must be between 0 and 2147483647";
+                const target = std.math.cast(std.posix.fd_t, args.int(1)) orelse return self.failureValue(range_message, kind, span);
+                if (try self.flushDescriptor(target, span)) |failure| return failure;
+                const source = switch (try self.hostDescriptor(args.int(0), kind, range_message, kind, span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                if (target < 0) return self.failureValue(range_message, kind, span);
+                const code = duplicateDescriptor(source, target);
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                self.replacedDescriptor(target);
+                return self.successValue(.unit);
+            },
+            .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
+            .unix_isatty => {
+                const number = if (args.get(0)) |value| value.int else 0;
+                const fd = std.math.cast(std.posix.fd_t, number) orelse return .{ .boolean = false };
+                return .{ .boolean = fd >= 0 and std.c.isatty(fd) == 1 };
+            },
+            .io_flush_stderr => return self.flushStderr(span),
+            .regex_replace => return self.regexReplace(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, args.get(2).?.str.bytes, span),
+            .system_long_double_precision => return .{ .int = std.math.floatFractionalBits(c_longdouble) + 1 },
             .bytes_squeeze => {
                 const target = std.math.cast(u8, args.int(1)) orelse return self.failureValue("byte must be between 0 and 255", "bytes-squeeze", span);
                 const data = args.get(0).?.bytes.bytes;
@@ -4809,8 +4946,15 @@ const Machine = struct {
         const code = duplicateDescriptor(source, target);
         if (source != target or code != .SUCCESS) _ = std.c.close(source);
         if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
-        if (target == 0) self.host.stdin_closed = false;
+        self.replacedDescriptor(target);
         return self.successValue(.unit);
+    }
+
+    fn replacedDescriptor(self: *Machine, target: std.posix.fd_t) void {
+        if (target == 0) self.host.stdin_closed = false;
+        if (target == 1) {
+            if (self.host.checked_stdout) |output| output.absent = false;
+        }
     }
 
     const HostOpened = union(enum) { fd: std.posix.fd_t, errno: std.posix.E };
@@ -8611,7 +8755,9 @@ const Machine = struct {
                     try self.checkCallTarget(inst.b, inst.span);
                     const caller = frame.*;
                     try self.newFrame(inst.b, inst.a, inst.span);
-                    self.frames.items[self.frames.items.len - 1].observes_result = inst.d == ir.call_observe_result;
+                    const callee = &self.frames.items[self.frames.items.len - 1];
+                    callee.observes_result = inst.d == ir.call_observe_result;
+                    callee.completes_as_result = self.p.functions[inst.b].ret == .unit and inst.a != ir.none;
                     const from = self.slotsOf(caller);
                     const to = self.slotsOf(self.frames.items[self.frames.items.len - 1]);
                     for (self.operands(inst.c), 0..) |arg, i| {

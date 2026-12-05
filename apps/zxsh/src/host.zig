@@ -1,6 +1,5 @@
-//! Standard-library calls that bind their arguments like a callable and
-//! report every host failure as an `Err` value. One table describes each
-//! call to the checker, the lowering, the verifier and the evaluator.
+//! One signature table describes standard-library operations to the checker,
+//! lowering, verifier and evaluator.
 const std = @import("std");
 const types = @import("types.zig");
 const ast = @import("ast.zig");
@@ -45,6 +44,12 @@ pub const Call = enum(u32) {
     system_uname,
     applet_current_exe,
     unix_exec_env,
+    unix_dup_fd,
+    unix_poll_fd,
+    unix_isatty,
+    io_flush_stderr,
+    regex_replace,
+    system_long_double_precision,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -57,6 +62,7 @@ pub const Arg = enum {
     bool,
     bytes,
     str,
+    regex,
     str_list,
     command,
     exec_environment,
@@ -73,6 +79,7 @@ pub const Arg = enum {
             .bool => .bool,
             .bytes => .bytes,
             .str => .str,
+            .regex => .regex,
             .command => .command,
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
@@ -101,7 +108,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, bool, path, bytes, str, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname };
+pub const Output = enum { unit, int, bool, path, bytes, str, str_list, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -110,12 +117,14 @@ pub const Owner = enum {
     path_type,
     path_method,
     root_method,
+    regex_method,
 
     pub fn receiver(owner: Owner) ?Arg {
         return switch (owner) {
             .module, .path_type => null,
             .path_method => .path,
             .root_method => .fs_root,
+            .regex_method => .regex,
         };
     }
 };
@@ -126,6 +135,7 @@ pub const Signature = struct {
     name: []const u8,
     params: []const Param,
     output: Output,
+    fallible: bool = true,
     effects: []const ast.Effect,
 };
 
@@ -255,6 +265,24 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "argv0", .arg = .optional_str, .optional = true },
         .{ .name = "block_signals", .arg = .str_list, .optional = true },
     } },
+    .unix_dup_fd = .{ .owner = .module, .module = "unix", .name = "dup_fd", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "source", .arg = .int },
+        .{ .name = "target", .arg = .int },
+    } },
+    .unix_poll_fd = .{ .owner = .module, .module = "unix", .name = "poll_fd", .output = .str_list, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "events", .arg = .str_list },
+        .{ .name = "timeout_ms", .arg = .int, .optional = true },
+    } },
+    .unix_isatty = .{ .owner = .module, .module = "unix", .name = "isatty", .output = .bool, .fallible = false, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int, .optional = true },
+    } },
+    .io_flush_stderr = .{ .owner = .module, .module = "io", .name = "flush_stderr", .output = .unit, .effects = &.{.io}, .params = &.{} },
+    .regex_replace = .{ .owner = .regex_method, .module = "Regex", .name = "replace", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "text", .arg = .str },
+        .{ .name = "with", .arg = .str, .labeled = true },
+    } },
+    .system_long_double_precision = .{ .owner = .module, .module = "system", .name = "long_double_precision", .output = .int, .fallible = false, .effects = &.{}, .params = &.{} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -354,7 +382,7 @@ fn matchesShape(fields: []const ShapeField, view: types.RuntimeView, ty: types.T
     return true;
 }
 
-/// The value an `Ok` result of `output` holds.
+/// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
         inline .unit, .int, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
@@ -363,6 +391,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
         .env_entries => table.list(arena, try shapeType(&env_entry_fields, table, arena)),
+        .str_list => table.list(arena, .str),
     };
 }
 
@@ -374,5 +403,6 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),
         .env_entries => view.desc(ty) == .list and matchesShape(&env_entry_fields, view, view.desc(ty).list),
+        .str_list => view.desc(ty) == .list and view.desc(ty).list == .str,
     };
 }

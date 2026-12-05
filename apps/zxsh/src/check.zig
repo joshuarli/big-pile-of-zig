@@ -14393,6 +14393,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, m.name, "replace") and !propagated) {
             const receiver = try self.checkOperand(m.receiver);
+            if (receiver == .regex) return self.checkHostCall(e, .regex_replace, m.args, m.named);
             const view = self.facts.table.view();
             const guarded = if (guardedBuiltinReceiver(m)) |candidate| view.isOptional(receiver) and view.present(receiver) == .str and self.facts.types[candidate.id] == receiver else false;
             if (receiver == .str or guarded) {
@@ -16192,6 +16193,8 @@ const Checker = struct {
 
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
+        const payload = try host.outputType(signature.output, &self.facts.table, self.arena);
+        const result = if (signature.fallible) try self.facts.table.result(self.arena, payload) else payload;
         const written = @min(args.len, signature.params.len);
         for (signature.params[0..written], args[0..written]) |param, argument| {
             if (!param.labeled) continue;
@@ -16205,7 +16208,7 @@ const Checker = struct {
                 .note = try self.diags.fmt("`{s}:` says which operand this is, so two operands of one type cannot be swapped unnoticed", .{param.name}),
                 .help = try self.diags.fmt("pass `{s}` by name -> {s}: ", .{ param.name, param.name }),
             });
-            return self.facts.table.result(self.arena, try host.outputType(signature.output, &self.facts.table, self.arena));
+            return result;
         }
         var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
         const params = try self.arena.alloc(ast.Param, signature.params.len);
@@ -16222,7 +16225,6 @@ const Checker = struct {
             };
         }
         const method = signature.owner.receiver() != null;
-        const result = try self.facts.table.result(self.arena, try host.outputType(signature.output, &self.facts.table, self.arena));
         const before = self.diags.items.items.len;
         if (call == .unix_exec_env) {
             try self.checkHostOverload(e, signature.params, params, wanted, args, named);
@@ -17870,6 +17872,9 @@ const Checker = struct {
         const branch = stmt.kind.if_let;
         const subject_diagnostics = self.diags.items.items.len;
         var subject = try self.checkExpr(branch.value);
+        if (subject == .unit and (branch.pattern == .ok or branch.pattern == .err)) {
+            if (try self.liftImplicitUnitResult(branch.value)) |result| subject = result;
+        }
         if (branch.list_match and subject == .poison and self.diags.items.items.len == subject_diagnostics) {
             const body = switch (unparen(branch.value).kind) {
                 .block => |block| block,

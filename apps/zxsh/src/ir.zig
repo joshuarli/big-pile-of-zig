@@ -258,7 +258,8 @@ pub const Op = enum(u16) {
     jump,
     /// a = cond (Bool), b = target if true, c = target if false
     branch,
-    /// a = dst (callee return type, or `none` for Unit), b = function, c = extra
+    /// a = dst (callee return type, `none` for Unit, or `Result[Unit]` for
+    /// a proc's observed Unit completion), b = function, c = extra
     /// pool index of the argument count followed by argument slots, d =
     /// `call_observe_result` when the caller uses a Result without immediate propagation
     call,

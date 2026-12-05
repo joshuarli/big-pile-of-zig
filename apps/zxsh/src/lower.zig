@@ -2172,8 +2172,9 @@ const Lowerer = struct {
         defer if (stream_scope) { self.cleanup_depth -= 1; };
         const plan = if (self.facts.callback_calls.contains(e.id)) try self.callbackPlan(e, callee) else self.facts.call_plans.get(e.id);
         const ret = irType(callee.ret);
-        const dst = if (ret == .unit) ir.none else try self.temp(ret);
-        var default_return: DefaultReturn = .{ .result = dst, .ret = ret, .owner = target, .call_span = e.span, .cleanup_depth = self.cleanup_depth };
+        const call_result = if (ret == .unit and self.facts.implicit_unit_results.contains(e.id)) self.typeOf(e) else ret;
+        const dst = if (call_result == .unit) ir.none else try self.temp(call_result);
+        var default_return: DefaultReturn = .{ .result = dst, .ret = call_result, .owner = target, .call_span = e.span, .cleanup_depth = self.cleanup_depth };
         const saved_default_return = self.pending_default_return;
         self.pending_default_return = &default_return;
         defer self.pending_default_return = saved_default_return;
@@ -2183,11 +2184,11 @@ const Lowerer = struct {
             break :blk try self.mainArguments(info.decl, info.params, source, if (script_args) self.entry_status_span else e.span, !script_args);
         } else try self.argumentsWithMode(positional, named, plan, .{ .call = .{ .callee = callee, .span = try self.span(e.span) } });
         const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span), plan);
-        const observes_result = self.facts.table.view().observesFailure(ret) and self.observesResult(e);
+        const observes_result = self.facts.table.view().observesFailure(call_result) and self.observesResult(e);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
         for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
         if (stream_scope) try self.emit(.{ .op = .scope_leave, .span = stream_span });
-        if (self.facts.callback_calls.contains(e.id) or self.facts.implicit_unit_results.contains(e.id)) {
+        if (self.facts.callback_calls.contains(e.id)) {
             const expected = self.typeOf(e);
             const desc = self.facts.table.desc(expected);
             const returned = self.facts.table.desc(ret);
