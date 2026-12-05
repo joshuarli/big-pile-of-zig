@@ -2042,6 +2042,19 @@ const Lowerer = struct {
         return self.callFuncTarget(e, call_args, named, target);
     }
 
+    fn callbackPlan(self: *Lowerer, e: *const ast.Expr, callee: check.Instance) Error![]const check.ArgSource {
+        const parameters = self.facts.funcs[callee.func].decl.params;
+        const call = e.kind.call;
+        const plan = try self.arena.alloc(check.ArgSource, parameters.len);
+        for (plan, parameters) |*source, parameter| source.* = if (parameter.default) |default| .{ .default = default } else .callee_default;
+        if (call.named.len == 1) {
+            for (parameters, 0..) |parameter, position| {
+                if (std.mem.eql(u8, parameter.name, call.named[0].name)) plan[position] = .{ .named = 0 };
+            }
+        } else if (call.args.len == 1) plan[0] = .{ .positional = 0 };
+        return plan;
+    }
+
     fn callFuncTarget(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg, target: u32) Error!u32 {
         const callee = self.facts.instances.items[target];
         const index = callee.func;
@@ -2055,6 +2068,7 @@ const Lowerer = struct {
             self.cleanup_depth += 1;
         }
         defer if (stream_scope) { self.cleanup_depth -= 1; };
+        const plan = if (self.facts.callback_calls.contains(e.id)) try self.callbackPlan(e, callee) else self.facts.call_plans.get(e.id);
         const ret = irType(callee.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         var default_return: DefaultReturn = .{ .result = dst, .ret = ret, .owner = target, .call_span = e.span, .cleanup_depth = self.cleanup_depth };
@@ -2064,8 +2078,8 @@ const Lowerer = struct {
         const initial_args = if (self.facts.main_spreads.get(e.id)) |script_args| blk: {
             const source = try self.expr(positional[0].kind.spread);
             break :blk try self.mainArguments(self.facts.funcs[index], source, if (script_args) self.entry_status_span else e.span, !script_args);
-        } else try self.argumentsWithMode(positional, named, self.facts.call_plans.get(e.id), .{ .call = .{ .callee = callee, .span = try self.span(e.span) } });
-        const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span), self.facts.call_plans.get(e.id));
+        } else try self.argumentsWithMode(positional, named, plan, .{ .call = .{ .callee = callee, .span = try self.span(e.span) } });
+        const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span), plan);
         const observes_result = self.facts.table.desc(ret) == .result and !self.facts.eager_result_uses.contains(e.id);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
         for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
@@ -3230,6 +3244,29 @@ const Lowerer = struct {
         return self.propagateResult(value, .bool, try self.spanPair(e.span, e.span), e.span);
     }
 
+    fn closedCall(self: *Lowerer, e: *const ast.Expr, receiver_ref: check.Ref, plan: []const check.ArgSource) Error!u32 {
+        const receiver = try self.read(receiver_ref, e.span);
+        const narrowed_type = self.facts.table.view().present(self.slots.items[receiver]);
+        const value = if (narrowed_type != self.slots.items[receiver]) narrowed: {
+            const slot = try self.temp(narrowed_type);
+            try self.emit(.{ .op = .unwrap, .a = slot, .b = receiver, .span = try self.span(e.span) });
+            break :narrowed slot;
+        } else snapshot: {
+            const slot = try self.temp(narrowed_type);
+            try self.copyInto(slot, receiver);
+            break :snapshot slot;
+        };
+        const args = try self.arguments(e.kind.call.args, e.kind.call.named, plan);
+        var operands: std.ArrayList(u32) = .empty;
+        try operands.append(self.arena, value);
+        try operands.appendSlice(self.arena, args);
+        const result_type = self.typeOf(e);
+        const result = if (result_type == .unit) ir.none else try self.temp(result_type);
+        const observes_result = self.facts.table.desc(result_type) == .result and !self.facts.eager_result_uses.contains(e.id);
+        try self.emit(.{ .op = .closed_call, .a = result, .b = try self.list(operands.items), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
+        return result;
+    }
+
     fn exprValue(self: *Lowerer, e: *const ast.Expr) Error!u32 {
         if (self.facts.poly_calls.get(e.id)) |choice| {
             const selected = try self.read(choice.selector, e.span);
@@ -3262,27 +3299,14 @@ const Lowerer = struct {
             try self.emit(.{ .op = .const_closed_callable, .a = slot, .b = instance + 1 });
             return slot;
         }
-        if (self.facts.closed_calls.get(e.id)) |receiver_ref| {
-            const receiver = try self.read(receiver_ref, e.span);
-            const narrowed_type = self.facts.table.view().present(self.slots.items[receiver]);
-            const value = if (narrowed_type != self.slots.items[receiver]) narrowed: {
-                const slot = try self.temp(narrowed_type);
-                try self.emit(.{ .op = .unwrap, .a = slot, .b = receiver, .span = try self.span(e.span) });
-                break :narrowed slot;
-            } else snapshot: {
-                const slot = try self.temp(narrowed_type);
-                try self.copyInto(slot, receiver);
-                break :snapshot slot;
-            };
-            const args = try self.arguments(e.kind.call.args, e.kind.call.named, self.facts.call_plans.get(e.id).?);
-            var operands: std.ArrayList(u32) = .empty;
-            try operands.append(self.arena, value);
-            try operands.appendSlice(self.arena, args);
-            const result_type = self.typeOf(e);
-            const result = if (result_type == .unit) ir.none else try self.temp(result_type);
-            const observes_result = self.facts.table.desc(result_type) == .result and !self.facts.eager_result_uses.contains(e.id);
-            try self.emit(.{ .op = .closed_call, .a = result, .b = try self.list(operands.items), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
-            return result;
+        if (self.facts.closed_calls.get(e.id)) |receiver_ref| return self.closedCall(e, receiver_ref, self.facts.call_plans.get(e.id).?);
+        if (self.facts.callback_receivers.get(e.id)) |receiver_ref| {
+            const specialized = if (self.instance) |instance| instance.calls.contains(e.id) else false;
+            if (!specialized) {
+                const call = e.kind.call;
+                const plan: []const check.ArgSource = if (call.named.len == 1) &.{.{ .named = 0 }} else if (call.args.len == 1) &.{.{ .positional = 0 }} else &.{};
+                return self.closedCall(e, receiver_ref, plan);
+            }
         }
         if (self.facts.dynamic_projections.get(e.id)) |module| {
             const receiver = try self.read(module, e.span);

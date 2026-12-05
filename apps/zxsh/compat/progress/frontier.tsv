@@ -756,7 +756,7 @@ tests/xsh/guarded-control-proofs.xsh	1	`run`
 tests/xsh/guarded-control.xsh	4	test: `break` or `continue` outside a loop	test: `run`	test: a break value outside a value loop	test: statement modifiers
 tests/xsh/guarded-correspondence.xsh	0
 tests/xsh/guarded-opaque-records.xsh	0
-tests/xsh/guarded-requirements.xsh	3	test: ERR check.effect-violation	test: a callback parameter used as data	test: an argument whose callable target is not statically known
+tests/xsh/guarded-requirements.xsh	0
 tests/xsh/guarded-row-null-input.xsh	0
 tests/xsh/guarded-statements.xsh	3	`run`	assignment whose target type could not be checked	statement modifiers
 tests/xsh/handled-error-tracebacks.xsh	0
@@ -1054,7 +1054,7 @@ tests/xsh/typed-set-producers.xsh	0
 tests/xsh/typing-capability-witnesses.xsh	1	`run`
 tests/xsh/typing-generic-body.xsh	5	test: `hash.sha256`	test: a var store involving an inferred type	test: method `parse_int` on an inferred type	test: this method	test: this type
 tests/xsh/typing-generic-comprehensions.xsh	0
-tests/xsh/typing-higher-order-contracts.xsh	3	test: a callback parameter used as data	test: an omitted callback default or rest argument	test: calling a local value
+tests/xsh/typing-higher-order-contracts.xsh	0
 tests/xsh/typing-imported-pure.xsh	14	test: ERR check.local-inference	test: ERR check.type-mismatch	test: ERR check.unknown-module	test: ERR check.unresolved-name	test: `!=` on an inferred type	test: `Err`	test: `json.decode`	test: `json.remove`	test: `json.set`	test: a non-scalar schema argument	test: a record field of this type	test: a var store involving an inferred type	test: this json.get call	test: this schema argument
 tests/xsh/uint-mutation.xsh	1	an Int literal as a UInt map value
 tests/xsh/union-types.xsh	6	`match`	`run`	assignment whose target type could not be checked	statement modifiers	this `if let` pattern	this `is` pattern
