@@ -789,11 +789,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                     if (!host.operandOptional(call, index)) return "bad host call argument";
                     continue;
                 }
-                const matches = switch (host.operandArg(call, index)) {
-                    .str_list => s.list(arg) and s.item(arg) == .str,
-                    else => |kind| s.is(arg, kind.scalar().?),
-                };
-                if (!matches) return "bad host call argument";
+                if (!host.operandArg(call, index).matches(view, s.typeOf(arg) orelse return "bad host call argument")) return "bad host call argument";
             }
         },
         .fs_open_root => {

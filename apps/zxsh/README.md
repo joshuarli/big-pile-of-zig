@@ -413,6 +413,13 @@ and 8,192 items) and nothing is live at the end.
   global `var`s, and a loop ends the facts its body could end.
   An immutable Boolean can carry a non-null field proof into a later
   top-level statement.
+- Process replacement: `unix.exec_env(command, environment, argv0:, block_signals:)`
+  uses a `Map[Str, Str]` or `Map[Str, Bytes]` to replace the entire environment.
+  It resolves bare commands through the replacement `PATH`, applies the
+  command's working directory and redirections, and replaces the process
+  image. The optional `argv0` overrides the first argument and
+  `block_signals` sets which signals are blocked in the new image.
+  Validation, executable lookup and OS failures return an `Err`.
 - Results: private callables can return `Result[T]` or `Result[T, Error]`.
   A `Result` annotation in a public signature or module contract spells out
   its error type. Calls

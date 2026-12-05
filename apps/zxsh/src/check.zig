@@ -14910,17 +14910,26 @@ const Checker = struct {
         const wanted = try self.arena.alloc(Type, signature.params.len);
         for (signature.params, params, wanted) |param, *syntax, *want| {
             syntax.* = .{ .name = param.name, .span = e.span, .ty = null, .default = if (param.optional) &omitted else null };
-            want.* = param.arg.scalar() orelse try self.facts.table.list(self.arena, .str);
+            want.* = switch (param.arg) {
+                .exec_environment => .poison,
+                .optional_str => try self.facts.table.optional(self.arena, .str),
+                .str_list => try self.facts.table.list(self.arena, .str),
+                else => param.arg.scalar().?,
+            };
         }
         const method = signature.owner == .path_method;
         const result = try self.facts.table.result(self.arena, try host.outputType(signature.output, &self.facts.table, self.arena));
         const before = self.diags.items.items.len;
-        _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
-        self.finishTextArguments(before, args, named, params);
-        for (self.diags.items.items[before..]) |*diagnostic| {
-            const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
-            const missing = method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
-            if (duplicate or missing) diagnostic.code = "check.named-arg";
+        if (call == .unix_exec_env) {
+            try self.checkHostOverload(e, signature.params, params, wanted, args, named);
+        } else {
+            _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
+            self.finishTextArguments(before, args, named, params);
+            for (self.diags.items.items[before..]) |*diagnostic| {
+                const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
+                const missing = method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
+                if (duplicate or missing) diagnostic.code = "check.named-arg";
+            }
         }
         if (self.diags.items.items.len != before) return result;
         if (signature.effects.len != 0 and self.ctx.kind == .pure) {
@@ -14937,6 +14946,57 @@ const Checker = struct {
         self.facts.builtins[e.id] = .host_call;
         try self.facts.host_calls.put(self.arena, e.id, call);
         return result;
+    }
+
+    fn checkHostOverload(self: *Checker, e: *const ast.Expr, signature: []const host.Param, params: []const ast.Param, wanted: []const Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const required = for (signature, 0..) |param, i| {
+            if (param.optional) break i;
+        } else signature.len;
+        const count = args.len + named.len;
+        if (count < required or count > params.len) {
+            const message = "incorrect standard API arity";
+            return self.err("check.arity", message, e.span, message);
+        }
+        for (args) |arg| if (arg.kind == .spread or arg.kind == .named_spread) {
+            const message = "unexpected named parameter";
+            return self.err("check.named-arg", message, arg.span, message);
+        };
+        for (named) |arg| {
+            for (params) |param| {
+                if (std.mem.eql(u8, param.name, arg.name)) break;
+            } else {
+                const message = "unexpected named parameter";
+                return self.err("check.named-arg", message, arg.span, message);
+            }
+        }
+        const before = self.diags.items.items.len;
+        _ = try self.bindNamedArguments(e, params, wanted, .runtime_untyped, args, named);
+        if (self.diags.items.items.len != before) return;
+
+        const plan = self.facts.call_plans.get(e.id).?;
+        var mismatch_found = false;
+        for (plan, signature, wanted) |source, param, want| {
+            const arg = switch (source) {
+                .positional => |index| args[index],
+                .named => |index| named[index].value,
+                .callee_default => continue,
+                else => unreachable,
+            };
+            if (arg.kind == .list and param.arg == .str_list) self.list_expected = want;
+            const actual = try self.checkExpr(arg);
+            if (actual == .poison) continue;
+            if (actual == .any and want != .poison) {
+                try self.mismatch(if (source == .named) named[source.named].span else arg.span, want, actual);
+            } else if (self.facts.table.isOpen(actual) and want != .poison) {
+                try self.unifyTypes(want, actual, arg.span);
+            } else if (!param.arg.matches(self.facts.table.view(), actual)) {
+                mismatch_found = true;
+            }
+        }
+        if (mismatch_found) {
+            const message = "no standard API overload matches argument types";
+            try self.err("check.type-mismatch", message, e.span, message);
+        }
     }
 
     /// Binds `process.command_argv` arguments to Rust XSH's slots: positional
@@ -22358,7 +22418,7 @@ const Checker = struct {
         e: *const ast.Expr,
         params: []const ast.Param,
         types_wanted: []const Type,
-        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, stream: FuncInfo },
+        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, runtime_untyped, stream: FuncInfo },
         args: []const *ast.Expr,
         named: []const ast.NamedArg,
     ) error{OutOfMemory}!enum { checked, invalid } {
@@ -22454,7 +22514,7 @@ const Checker = struct {
                 }
                 if (defaults == .runtime) {
                     try self.checkUintArgAs(args[pi], types_wanted[index]);
-                } else if (!try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span)) {
+                } else if (defaults != .runtime_untyped and !try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span)) {
                     return .invalid;
                 }
                 pi += 1;
@@ -22472,6 +22532,11 @@ const Checker = struct {
                 continue;
             };
             if (filled[index]) {
+                if (defaults == .runtime_untyped) {
+                    const message = "unexpected named parameter";
+                    try self.err("check.named-arg", message, e.span, message);
+                    return .invalid;
+                }
                 _ = try self.checkExpr(arg.value);
                 const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{arg.name});
                 try self.err("check.named-arg", message, arg.span, message);
@@ -22488,7 +22553,7 @@ const Checker = struct {
             const diagnostics_start = self.diags.items.items.len;
             if (defaults == .runtime) {
                 try self.checkUintArgAs(arg.value, types_wanted[index]);
-            } else {
+            } else if (defaults != .runtime_untyped) {
                 if (!try self.checkBoundParameter(arg.value, types_wanted[index], inference, index, e.span)) return .invalid;
                 const declaration = if (defaults == .caller) defaults.caller.params[index] else params[index];
                 if (declaration.ty == null and declaration.default != null) self.spanNamedArgumentMismatch(diagnostics_start, arg);
@@ -22509,6 +22574,11 @@ const Checker = struct {
                 };
                 source.* = .{ .default = default };
                 continue;
+            }
+            if (defaults == .runtime_untyped) {
+                const message = "unexpected named parameter";
+                try self.err("check.named-arg", message, e.span, message);
+                return .invalid;
             }
             // XSH locates it at the arguments written.
             var at = e.span;
