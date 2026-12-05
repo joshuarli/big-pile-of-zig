@@ -2,13 +2,7 @@
 
 ## Status
 
-Paused 2026-12-04 in Z2 (language and ownership). Resume prompt: "resume the roadmap". First commands: `git fetch origin`, `todo list --json`.
-Main is green on native macOS arm64: check, lint, app suite, gate Z0, 2,608/2,608 selected pairs, the native ratchet (1,129 IDs, none lost) and the sweep (176 executed and matched, 0 divergent). XSH stays at `389b6ab57`, the foundation oracle at `88c37ad65`. The Linux arm64 receipt for this main is pending.
-The explicit Z2 gate is open at 839/856 original IDs and 123/130 complete files. Merges land after their own app suite, check, lint and full `zxsh-parity` pass.
-Landed since the match lane: `callable-aliases.xsh` (callable-typed values in dynamic module contracts), `full-inference-membership.xsh` (mismatched inferred needles) and `local-inference.xsh` (`return Err(...)` in Unit procs, `map.empty()` fold seeds and record-field initializers) now pass; the parked `campaign/z2-inference` edit `3a712e6e` was retried and merged as `b539c538`; BPOZ-162 (Unit procs behind `Result[Unit]` proc values) is closed. `campaign/z2-inference` holds nothing main lacks.
-Remaining Z2 files: `typing-higher-order-contracts.xsh` (1 ID), `guarded-requirements.xsh` (3), `full-inference-callables.xsh` (3), `full-inference-pipeline-inputs.xsh` (3), `full-inference-stream-effects.xsh` (6) and `typing-imported-pure.xsh` (1), which waits on `core/lib/sys_source.xsh` and `system_report.xsh` checking clean. Open Z2 findings: BPOZ-126, BPOZ-136, BPOZ-139, BPOZ-158, BPOZ-159, BPOZ-161, BPOZ-164, BPOZ-165, BPOZ-166, BPOZ-167.
-Keep `full-inference-membership.xsh` in Z2; the owner authorized its scoped PATH behavior. The four prior file moves to Z3 stand. Rust's `compact.indexed-build` refusal is laputa-systems/xsh#54. BPOZ-163 confirmed four Rust defects at XSH `8548e280d` and filed them: a `conflicts` reset leaves a repeated `cli.applet` option `null` (laputa-systems/xsh#59), `const` rejects a generic constructor over a constant (#60), an annotated parameter default cannot infer a phantom schema parameter (#61), and a stream-free recursive proc reports stream provenance (#62). zxsh matches the pin on each. Its fifth item was a zxsh defect: printing unchecked `Any` now reports `check.dynamic-boundary` as Rust does. The independent Z2 closure review and the Z3 proposal are due only after the explicit gate passes; only the owner opens Z3.
-`origin/campaign/dec3-set-inference` (`ce37f763`), `dec3-generic-membership` (`4f11ba8e`) and `dec3-value-blocks-current` (`e5c78aa5`) hold prototypes that overlap the parked lanes; compare before reimplementing. All other unmerged `campaign/*` branches and `origin/archive/zxsh-dec03-*` preserve earlier component, proof and recovery revisions only. The earlier private Mac backup is `~/Backups/bpoz-vacation-20261203`.
+Winding down 2026-12-04 in Z2 (language and ownership). Lanes are committing and stopping; nothing new starts.
 
 ## Repository and pins
 
