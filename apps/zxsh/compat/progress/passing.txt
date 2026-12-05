@@ -602,7 +602,9 @@ tests/xsh/guarded-control.xsh::test_guarded_yield_skips_unselected_items
 tests/xsh/guarded-correspondence.xsh::independent_guarded_handlers_share_a_callable_contract
 tests/xsh/guarded-opaque-records.xsh::guarded_opaque_records_preserve_typed_fields
 tests/xsh/guarded-requirements.xsh::guarded_inferred_declaration_effects
+tests/xsh/guarded-requirements.xsh::guarded_requirement_imports
 tests/xsh/guarded-requirements.xsh::guarded_requirements_without_payload_consumption
+tests/xsh/guarded-row-null-input.xsh::test_guarded_row_null_inputs_preserve_scope_execution
 tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_in_the_same_statement_leaves_no_traceback
 tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_leaves_no_traceback_for_a_later_propagation
 tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_leaves_no_traceback_for_a_later_runtime_error

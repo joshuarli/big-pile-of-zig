@@ -4134,7 +4134,7 @@ const Machine = struct {
         unreachable;
     }
 
-    fn enterEnvironment(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!void {
+    fn enterEnvironment(self: *Machine, value: Slot, key: []const u8, span: u32) (Error || error{Failed})!void {
         if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "an `env` scope in a parallel worker is not supported by zxsh yet", .span = span } });
         const state = self.host.environment.?;
         var joined: std.ArrayList(u8) = .empty;
@@ -4156,7 +4156,7 @@ const Machine = struct {
         try self.cleanups.ensureUnusedCapacity(self.heap, 1);
         var next = try state.get().clone(self.heap);
         errdefer next.deinit();
-        try next.put("PATH", text);
+        try next.put(key, text);
         const saved = try self.heap.create(SavedEnvironment);
         saved.* = .{ .previous = state.current };
         state.current = next;
@@ -5568,7 +5568,7 @@ const Machine = struct {
                 .scope_leave => return .{ .scope = inst.span },
                 .defer_register => try self.cleanups.append(self.heap, .{ .action = inst.a }),
                 .defer_end => return .{ .action_end = inst.span },
-                .env_enter => try self.enterEnvironment(s[inst.a], inst.span),
+                .env_enter => try self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span),
                 .resource_enter => {
                     const db = s[inst.a].database;
                     try self.resources.append(self.heap, db);

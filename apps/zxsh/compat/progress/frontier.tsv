@@ -534,7 +534,7 @@ core/tests/test-uu-users.xsh	15	`Path.parse_bytes`	`fs.link`	`fs.mkfifo`	`fs.sta
 core/tests/test-uu-vdir.xsh	4	`spawn`	`wait`	this defer expression	this regex pattern
 core/tests/test-uu-wc.xsh	2	`spawn`	this defer expression
 core/tests/test-uu-who.xsh	22	`Path.parse_bytes`	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`process.command_argv`	`process.command_argv` with named arguments	`system.uname`	`test.skip`	`time.format` with named arguments	`unix.close_fd`	`unix.open_fd`	`unix.read_utmp`	`unix.redirect_fd` with named arguments	`unix.write_fd`	a value conditional with no completing branch	an assertion in a typed Result callable	negation of a `Result`	the `as` operator	this `if let` subject	this method	this type
-core/tests/test-uu-whoami.xsh	17	`Path.parse_bytes`	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.id`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	`user.by_uid`	a value conditional with no completing branch	an assertion in a typed Result callable	this `env` overlay	this method
+core/tests/test-uu-whoami.xsh	16	`Path.parse_bytes`	`fs.link`	`fs.mkfifo`	`fs.stat`	`json.decode`	`process.command_argv`	`process.command_argv` with named arguments	`unix.close_fd`	`unix.id`	`unix.open_fd`	`unix.redirect_fd` with named arguments	`unix.write_fd`	`user.by_uid`	a value conditional with no completing branch	an assertion in a typed Result callable	this method
 core/tests/test-uu-yes.xsh	2	`spawn`	this defer expression
 core/tests/test-vdir.xsh	3	`fs.set_times`	negation of a `Result`	this method
 core/tests/test-wc.xsh	7	ERR check.type-mismatch	`bytes.zero`	`fs.mkfifo` with named arguments	`process.command_argv` with named arguments	file-backed standard input in a command plan	this match subject	this method
@@ -640,7 +640,7 @@ tests/xsh/constant-resolution.xsh	5	test: ERR check.non-exhaustive-match	test: E
 tests/xsh/constants.xsh	0
 tests/xsh/constructor-application-boundaries.xsh	1	`run`
 tests/xsh/context-scopes.xsh	3	`cd`	`cd` scopes	`env` scopes
-tests/xsh/coverage-tool.xsh	5	`json.decode`	`json.read`	`process.command_argv` with named arguments	this `env` overlay	this method
+tests/xsh/coverage-tool.xsh	4	`json.decode`	`json.read`	`process.command_argv` with named arguments	this method
 tests/xsh/declaration-hoisting.xsh	2	`process.command_argv` with named arguments	this method
 tests/xsh/decoder-command-coverage.xsh	1	`json.read`
 tests/xsh/decoder-pattern-coverage.xsh	0
@@ -756,8 +756,8 @@ tests/xsh/guarded-control-proofs.xsh	1	`run`
 tests/xsh/guarded-control.xsh	4	test: `break` or `continue` outside a loop	test: `run`	test: a break value outside a value loop	test: statement modifiers
 tests/xsh/guarded-correspondence.xsh	0
 tests/xsh/guarded-opaque-records.xsh	0
-tests/xsh/guarded-requirements.xsh	6	test: ERR check.effect-violation	test: ERR check.ignored-result	test: ERR check.missing-return	test: a callback parameter used as data	test: an argument whose callable target is not statically known	test: this `env` overlay
-tests/xsh/guarded-row-null-input.xsh	1	test: this `env` overlay
+tests/xsh/guarded-requirements.xsh	3	test: ERR check.effect-violation	test: a callback parameter used as data	test: an argument whose callable target is not statically known
+tests/xsh/guarded-row-null-input.xsh	0
 tests/xsh/guarded-statements.xsh	3	`run`	assignment whose target type could not be checked	statement modifiers
 tests/xsh/handled-error-tracebacks.xsh	0
 tests/xsh/implicit-result-return.xsh	0
@@ -990,7 +990,7 @@ tests/xsh/stdlib/path_queries.xsh	1	`run`
 tests/xsh/stdlib/path_sinks.xsh	1	`run`
 tests/xsh/stdlib/path_sinks_argv.xsh	3	`process.command_argv` with named arguments	`process.which`	this method
 tests/xsh/stdlib/process.xsh	4	`match`	`run`	`spawn`	`wait`
-tests/xsh/stdlib/process_command_env.xsh	2	test: `process.command_argv` with named arguments	test: this `env` overlay
+tests/xsh/stdlib/process_command_env.xsh	2	test: `process.command_argv` with named arguments	test: guarded field access on this receiver
 tests/xsh/stdlib/process_frames.xsh	1	`test.run_xsht_trace`
 tests/xsh/stdlib/process_prims.xsh	2	`spawn`	`wait`
 tests/xsh/stdlib/process_sched.xsh	1	this defer expression
