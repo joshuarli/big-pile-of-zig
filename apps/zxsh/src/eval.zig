@@ -7542,9 +7542,10 @@ const Machine = struct {
                         }
                         observed.kind_label = try self.namedFailureLabel(error_value);
                     }
-                    const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
+                    const returns_result = self.returnsResult(frame.*);
+                    const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                     const failure = try self.propagatedFailure(&observed, inst.span, call);
-                    if (self.p.types[@intFromEnum(f.ret)] == .result or frame.completes_as_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
+                    if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
                     return self.fail(.{ .result_failure = failure });
                 },
                 .result_propagate, .result_unwrap, .result_value => {

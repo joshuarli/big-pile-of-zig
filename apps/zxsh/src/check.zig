@@ -11945,7 +11945,7 @@ const Checker = struct {
                         if (result == .typed_result and !view.isStreamError(result.typed_result.failure))
                             return self.unsupportedTypeExpr(expression, "this observer Result failure type");
                         if (view.desc(self.ctx.ret) == .typed_result) return self.unsupportedTypeExpr(expression, "propagating an observer into a typed Result");
-                        try self.requirePropagation(at);
+                        try self.requireResultPropagation(at, "statement failure propagation requires the `error` effect", null);
                     } else if (mapped.item_type == .bool) {
                         try self.boolStatement(at);
                     } else try self.mismatch(at, .unit, mapped.item_type);

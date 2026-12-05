@@ -1032,7 +1032,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 .typed_result => |typed| typed.item == .unit and view.isStreamError(typed.failure),
                 else => false,
             };
-            if (!valid or (f.kind != .entry and view.desc(f.ret) != .result)) return "bad observer result";
+            const error_bit = @as(u8, 1) << @intFromEnum(@import("ast.zig").Effect.@"error");
+            const proc_failure = f.kind == .proc and f.worker_slots == null and view.desc(f.ret) != .typed_result and
+                (f.callable_effects == null or f.callable_effects.? & error_bit != 0);
+            if (!valid or (f.kind != .entry and !proc_failure and view.desc(f.ret) != .result)) return "bad observer result";
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad observer origin";
         },
         .result_propagate => {
