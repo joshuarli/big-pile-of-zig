@@ -5145,7 +5145,8 @@ const Lowerer = struct {
                 self.recovery = &recovery;
                 defer self.recovery = outer;
                 const recovery_start = self.here();
-                try self.emit(.{ .op = .recovery_begin, .a = result, .span = try self.span(self.statement_span orelse e.span) });
+                const statement = self.statement_span orelse e.span;
+                try self.emit(.{ .op = .recovery_begin, .a = result, .span = try self.spanPair(statement, self.throughTerminator(statement)) });
                 const result_type = self.facts.table.desc(self.typeOf(e));
                 var value = if (self.facts.guarded_recoveries.get(e.id)) |selection| value: {
                     const field = selection.kind.field;
@@ -5821,6 +5822,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .env_enter, .a = value, .b = key, .d = captured, .span = at });
             try self.checkScopeEntry(capture);
         }
+        try self.emit(.{ .op = .context_register, .span = at });
     }
 
     fn checkScopeEntry(self: *Lowerer, capture: ?ScopeCapture) Error!void {
@@ -5889,12 +5891,16 @@ const Lowerer = struct {
 
     /// A statement scope's failure location runs through its terminator.
     fn scopeStatementSpan(self: *Lowerer, s: Span) Error!u32 {
+        const extended = self.throughTerminator(s);
+        return self.spanPair(extended, extended);
+    }
+
+    fn throughTerminator(self: *const Lowerer, s: Span) Span {
         var end = s.end;
         const text = self.source.text;
         while (end < text.len and (text[end] == ' ' or text[end] == '\t')) : (end += 1) {}
         if (end < text.len and (text[end] == ';' or text[end] == '\n')) end += 1;
-        const extended: Span = .{ .start = s.start, .end = end };
-        return self.spanPair(extended, extended);
+        return .{ .start = s.start, .end = end };
     }
 
     fn envScopeValue(self: *Lowerer, s: *const ast.Stmt) Error!u32 {

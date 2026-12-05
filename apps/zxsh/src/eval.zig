@@ -1027,6 +1027,32 @@ const Slot = union(enum) {
     record: *RecordObj,
 };
 
+fn cleanupCarriesResource(failure: CleanupFailure) bool {
+    if (failure.result) |result| if (carriesResource(.{ .result_fail = result })) return true;
+    if (failure.recoverable) |captured| return errorCarriesResource(captured.typed, captured.annotations);
+    return false;
+}
+
+fn errorCarriesResource(typed: ?*TypedError, annotations: ?*FailureAnnotations) bool {
+    if (typed) |payload| if (carriesResource(.{ .typed_error = payload })) return true;
+    if (annotations) |notes| if (notes.cause) |cause| return carriesResource(cause);
+    return false;
+}
+
+fn carriesResource(value: Slot) bool {
+    const children = switch (value) {
+        .stream, .process_handle => return true,
+        .result_ok => |ok| return if (ok) |payload| carriesResource(payload.value) else false,
+        .result_fail => |failure| return errorCarriesResource(failure.typed, failure.annotations),
+        .typed_error => |typed| typed.fields,
+        .list, .map, .set => |list| list.items.items,
+        .record => |record| record.values,
+        else => return false,
+    };
+    for (children) |child| if (carriesResource(child)) return true;
+    return false;
+}
+
 fn mapKeyLess(_: void, lhs: Slot, rhs: Slot) bool {
     if (lhs == .bytes) return std.mem.order(u8, lhs.bytes.bytes, rhs.bytes.bytes) == .lt;
     return orderValues(lhs, rhs) == .lt;
@@ -1199,6 +1225,7 @@ const Within = struct {
 
 const Cleanup = union(enum) {
     within,
+    context: u32,
     scope: ?Str,
     resource: struct { value: Slot, span: u32 },
     environment: *SavedEnvironment,
@@ -1894,7 +1921,7 @@ const Machine = struct {
                 }
             },
             .resource => |resource| self.release(resource.value),
-            .action, .error_action, .within => {},
+            .action, .error_action, .within, .context => {},
         }
     }
 
@@ -6539,6 +6566,35 @@ const Machine = struct {
         state.cleanups.clearRetainingCapacity();
     }
 
+    fn checkContextExit(self: *Machine, index: usize, span: u32) Error!void {
+        const job = &self.unwinds.items[index];
+        const frame = self.frames.items[job.owner];
+        const slots = self.slotsOf(frame);
+        const escape = switch (job.mode) {
+            .fatal, .recovered => |failure| cleanupCarriesResource(failure),
+            .convert => |conversion| cleanupCarriesResource(conversion.failure),
+            .action_failure => |action| cleanupCarriesResource(action.failure),
+            .captured_result => frame.recovery != null and carriesResource(slots[frame.recovery.?.slot]),
+            .returned => |value| carriesResource(value) or (value != .result_fail and job.failure != null and cleanupCarriesResource(job.failure.?)),
+            .scope => |leave| if (job.failure) |failure| cleanupCarriesResource(failure) else leave.result != ir.none and carriesResource(slots[leave.result]),
+            .halt, .exit => job.failure != null and cleanupCarriesResource(job.failure.?),
+            .timed_out => false,
+        };
+        if (!escape) return;
+        const location = if (frame.call_span != ir.none) frame.call_span else if (frame.recovery) |scope| if (scope.span != ir.none) scope.span + 1 else span else span;
+        self.failure = .{ .runtime_error = .{ .kind = "context-scope-escape", .message = "a live producer or host handle cannot escape a restored context", .span = location } };
+        const fatal = try self.captureFailure();
+        if (job.failure) |failure| self.releaseCapturedPayload(failure);
+        switch (job.mode) {
+            .returned => |v| self.release(v),
+            .fatal, .recovered => |failure| self.releaseCapturedPayload(failure),
+            .convert => |conversion| self.releaseCapturedPayload(conversion.failure),
+            .action_failure => |action| self.releaseCapturedPayload(action.failure),
+            else => {},
+        }
+        job.* = .{ .owner = job.owner, .base = frame.cleanup_base, .mode = .{ .fatal = fatal } };
+    }
+
     fn drive(self: *Machine) (Error || error{Failed})!u8 {
         while (true) {
             if (self.unwinds.items.len != 0 and !self.unwinds.items[self.unwinds.items.len - 1].active) {
@@ -6548,7 +6604,11 @@ const Machine = struct {
                 if (!done) {
                     const item = self.cleanups.pop().?;
                     switch (item) {
-                        .within => _ = self.deadlines.pop(),
+                        .context => |span| try self.checkContextExit(index, span),
+                        .within => {
+                            const deadline = self.deadlines.pop().?;
+                            try self.checkContextExit(index, deadline.scope.?.span);
+                        },
                         .resource => |resource| {
                             defer self.release(resource.value);
                             const result = try self.closeResource(resource.value, resource.span);
@@ -8039,6 +8099,7 @@ const Machine = struct {
                 .env_enter => self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
                 .cwd_enter => self.enterCwd(s[inst.a], inst.span) catch |err| try self.captureScopeFailure(err, inst),
                 .tempdir_enter => self.enterTempdir(s, inst) catch |err| try self.captureScopeFailure(err, inst),
+                .context_register => try self.cleanups.append(self.heap, .{ .context = inst.span }),
                 .scope_entered => {
                     const failure = self.scope_failure;
                     self.scope_failure = null;

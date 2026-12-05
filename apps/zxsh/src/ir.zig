@@ -74,6 +74,7 @@ pub const Op = enum(u16) {
     cwd_enter,
     tempdir_enter,
     scope_entered,
+    context_register,
     stream_open,
     /// a = parameter slot, b = target when supplied, c = target when omitted.
     stream_default,

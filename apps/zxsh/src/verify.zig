@@ -756,6 +756,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         },
         .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end or inst.c > ir.defer_on_error) return "bad defer range",
         .recovery_begin => {
+            if (inst.span != ir.none and (p.spans.len < 2 or inst.span > p.spans.len - 2)) return "bad recovery span";
             const result = s.typeOf(inst.a) orelse return "bad recovery result";
             const desc = s.table().desc(result);
             const typed_recovery = desc == .typed_result and
@@ -793,6 +794,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             }
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad temporary directory scope span";
         },
+        .context_register => if (pure or inst.span == ir.none) return "bad context boundary",
         .scope_entered => {
             const t = s.typeOf(inst.a) orelse return "bad scope entry result";
             if (pure or s.table().desc(t) != .result) return "bad scope entry result";
@@ -2272,7 +2274,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .scope_entered => &.{},
+        .context_register, .scope_entered => &.{},
         .sqlite_open => blk: {
             if (inst.b == ir.none) break :blk &.{};
             buffer[0] = inst.b;
