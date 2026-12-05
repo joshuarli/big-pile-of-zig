@@ -5190,7 +5190,7 @@ const Lowerer = struct {
             },
             .if_expr => |i| {
                 const dst = try self.temp(self.typeOf(e));
-                if (self.foldedNullGuard(i.cond)) |value| {
+                if (self.foldedNullGuard(i.cond) orelse ast.literalBool(i.cond)) |value| {
                     const selected = if (value) i.then else i.otherwise;
                     if (blockTransfers(selected)) try self.block(selected) else try self.copyInto(dst, try self.blockValue(selected));
                     return dst;
