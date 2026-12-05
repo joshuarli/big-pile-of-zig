@@ -24,7 +24,7 @@ fn headerFor(user: ?*anyopaque) ?*Header {
     return header;
 }
 
-export fn malloc(size: usize) callconv(.c) ?*anyopaque {
+export fn xsh_musl_malloc(size: usize) callconv(.c) ?*anyopaque {
     if (size == 0) return null;
     const total = std.math.add(usize, size, header_size) catch return null;
     const raw = std.heap.page_allocator.alloc(u8, total) catch return null;
@@ -33,31 +33,31 @@ export fn malloc(size: usize) callconv(.c) ?*anyopaque {
     return @ptrCast(userPointer(raw.ptr));
 }
 
-export fn calloc(count: usize, size: usize) callconv(.c) ?*anyopaque {
+export fn xsh_musl_calloc(count: usize, size: usize) callconv(.c) ?*anyopaque {
     const total = std.math.mul(usize, count, size) catch return null;
-    const memory = malloc(total) orelse return null;
+    const memory = xsh_musl_malloc(total) orelse return null;
     const bytes: [*]u8 = @ptrCast(@alignCast(memory));
     @memset(bytes[0..total], 0);
     return memory;
 }
 
-export fn realloc(user: ?*anyopaque, size: usize) callconv(.c) ?*anyopaque {
-    if (user == null) return malloc(size);
+export fn xsh_musl_realloc(user: ?*anyopaque, size: usize) callconv(.c) ?*anyopaque {
+    if (user == null) return xsh_musl_malloc(size);
     if (size == 0) {
-        free(user);
+        xsh_musl_free(user);
         return null;
     }
     const header = headerFor(user) orelse return null;
     const previous = header.size;
-    const fresh = malloc(size) orelse return null;
+    const fresh = xsh_musl_malloc(size) orelse return null;
     const source: [*]const u8 = @ptrCast(@alignCast(user.?));
     const destination: [*]u8 = @ptrCast(@alignCast(fresh));
     @memcpy(destination[0..@min(previous, size)], source[0..@min(previous, size)]);
-    free(user);
+    xsh_musl_free(user);
     return fresh;
 }
 
-export fn free(user: ?*anyopaque) callconv(.c) void {
+export fn xsh_musl_free(user: ?*anyopaque) callconv(.c) void {
     const header = headerFor(user) orelse return;
     const total = header.size + header_size;
     const raw: [*]u8 = @ptrCast(@alignCast(user.?));
@@ -70,7 +70,7 @@ fn stringLength(value: [*:0]const u8) usize {
     return length;
 }
 
-export fn strcmp(left: [*:0]const u8, right: [*:0]const u8) callconv(.c) c_int {
+export fn xsh_musl_strcmp(left: [*:0]const u8, right: [*:0]const u8) callconv(.c) c_int {
     var index: usize = 0;
     while (true) : (index += 1) {
         const a = left[index];
@@ -79,7 +79,7 @@ export fn strcmp(left: [*:0]const u8, right: [*:0]const u8) callconv(.c) c_int {
     }
 }
 
-export fn strncmp(left: [*:0]const u8, right: [*:0]const u8, count: usize) callconv(.c) c_int {
+export fn xsh_musl_strncmp(left: [*:0]const u8, right: [*:0]const u8, count: usize) callconv(.c) c_int {
     var index: usize = 0;
     while (index < count) : (index += 1) {
         const a = left[index];
@@ -89,10 +89,8 @@ export fn strncmp(left: [*:0]const u8, right: [*:0]const u8, count: usize) callc
     return 0;
 }
 
-// regerror is the only caller and always passes "%s" with one string argument.
-// The extra parameter matches the first variadic argument on both SysV AMD64
-// and AArch64, so no variadic Zig declaration is needed.
-export fn snprintf(buffer: ?[*]u8, size: usize, format: [*:0]const u8, value: [*:0]const u8) callconv(.c) c_int {
+// The vendored regerror only calls this with "%s" and one string argument.
+export fn xsh_musl_snprintf(buffer: ?[*]u8, size: usize, format: [*:0]const u8, value: [*:0]const u8) callconv(.c) c_int {
     _ = format;
     const length = stringLength(value);
     if (size != 0) {
@@ -106,7 +104,7 @@ export fn snprintf(buffer: ?[*]u8, size: usize, format: [*:0]const u8, value: [*
 
 const Comparator = *const fn (?*const anyopaque, ?*const anyopaque) callconv(.c) c_int;
 
-export fn qsort(base: [*]u8, count: usize, width: usize, compare: Comparator) callconv(.c) void {
+export fn xsh_musl_qsort(base: [*]u8, count: usize, width: usize, compare: Comparator) callconv(.c) void {
     if (width == 0) return;
     _ = std.math.mul(usize, count, width) catch return;
     var i: usize = 1;
@@ -125,16 +123,4 @@ export fn qsort(base: [*]u8, count: usize, width: usize, compare: Comparator) ca
             j -= 1;
         }
     }
-}
-
-export fn islower(character: c_int) callconv(.c) c_int {
-    return @intFromBool(character >= 'a' and character <= 'z');
-}
-
-export fn isupper(character: c_int) callconv(.c) c_int {
-    return @intFromBool(character >= 'A' and character <= 'Z');
-}
-
-export fn toupper(character: c_int) callconv(.c) c_int {
-    return if (character >= 'a' and character <= 'z') character - 32 else character;
 }

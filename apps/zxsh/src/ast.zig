@@ -534,8 +534,14 @@ pub const BareWord = enum { other, ident, hyphenated, dotted };
 pub const CommandKind = enum { print, eprint, run };
 
 pub const Spawn = union(enum) {
-    command: Command,
+    run: []const RunSegment,
     plan: *Expr,
+
+    pub const RunSegment = struct {
+        command: Command,
+        span: Span,
+        kind: enum { plain_or_status, other },
+    };
 };
 
 pub const Command = struct {
