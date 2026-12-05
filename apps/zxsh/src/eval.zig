@@ -8196,6 +8196,11 @@ const Machine = struct {
                 },
                 .list_new => {
                     const items = self.operands(inst.b);
+                    if (items.len == 1 and items[0] != inst.a and s[inst.a] == .list and s[inst.a].list.refs == 1 and s[inst.a].list.items.items.len == 1) {
+                        const value = share(s[items[0]]);
+                        self.store(&s[inst.a].list.items.items[0], value);
+                        continue;
+                    }
                     const l = try self.newList(&.{}, items.len);
                     for (items) |op| l.items.appendAssumeCapacity(share(s[op]));
                     self.store(&s[inst.a], .{ .list = l });
