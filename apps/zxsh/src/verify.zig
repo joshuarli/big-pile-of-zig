@@ -1749,7 +1749,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 if (want) |w| {
                     if (t != w) return "test script operand of the wrong type";
                 } else if (i == 0 or i == 7) {
-                    if (!s.table().isRecord(t)) return "test script record operand has wrong type";
+                    if (!(i == 7 and t == .erased_record) and !s.table().isRecord(t)) return "test script record operand has wrong type";
                 } else if (i == 5 and inst.c != 2) {
                     if (!s.table().isArgvWordList(t)) return "test script argv has invalid item type";
                 } else if (!s.list(arg) or s.item(arg) != .str) return "test script list operand is not List[Str]";

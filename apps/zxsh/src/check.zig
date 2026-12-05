@@ -16559,7 +16559,7 @@ const Checker = struct {
                 const name = names[index];
                 if (std.mem.eql(u8, name, "env")) {
                     const actual = try self.checkExpr(arg);
-                    if (actual != .poison and !self.facts.table.view().isRecord(actual)) {
+                    if (actual != .poison and actual != .erased_record and !self.facts.table.view().isRecord(actual)) {
                         const label = try self.diags.fmt("expected Record, found {s}", .{try self.typeName(actual)});
                         try self.err("check.type-mismatch", "type mismatch", span, label);
                     }
