@@ -1,7 +1,6 @@
-//! `zxsht test [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the native tests the
+//! `zxsht test [--events-jsonl PATH] [--timeout DURATION] [FILE...]` runs the native tests the
 //! files declare; `zxsht check FILE...` checks them and runs nothing. Each file is checked as a whole first; each test then runs
-//! in a fresh evaluator after the file's top level. Discovery through
-//! `xsht-config.ini` is not implemented: files are named explicitly.
+//! in a fresh evaluator after the file's top level.
 //!
 //! A file that fails to parse, check or satisfy the test-file top-level rules
 //! is one failed case whose id is the file path, as in XSH; its diagnostics are
@@ -18,7 +17,7 @@ const zxsh = @import("zxsh.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
-const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] FILE...\n       zxsht check FILE...\n";
+const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [FILE...]\n       zxsht check FILE...\n       zxsht lint [--only lint.dead-code] FILE...\n";
 
 fn interruptNative(signal: std.posix.SIG) callconv(.c) void {
     const errno = std.c._errno();
@@ -68,17 +67,23 @@ pub fn testOption(arg: []const u8) TestOption {
     return if (std.mem.startsWith(u8, arg, "-")) .unknown else .file;
 }
 
-fn notePreparationRefusal(io: std.Io, environ: *const std.process.Environ.Map) void {
+fn notePreparationRefusal(io: std.Io, environ: *const std.process.Environ.Map, reason: []const u8) void {
     const value = environ.get(zxsh.eval.preparation_observation_env) orelse return;
     if (!std.mem.startsWith(u8, value, "fd:")) return;
     const fd = std.fmt.parseInt(std.posix.fd_t, value[3..], 10) catch return;
     const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
     if (zxsh.eval.preparationFileSize(io, file) == null) return;
-    zxsh.eval.markPreparationRefusal(io, file, "child xsht preparation is not supported by zxsh yet") catch return;
+    zxsh.eval.markPreparationRefusal(io, file, reason) catch return;
+}
+
+fn refuse(io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, reason: []const u8) std.Io.Writer.Error!u8 {
+    notePreparationRefusal(io, env, reason);
+    try err.print("err[zxsh.unsupported]: {s}\n", .{reason});
+    return 2;
 }
 
 fn unsupportedCommand(command: []const u8) bool {
-    const commands = [_][]const u8{ "help", "fmt", "lint", "ast", "grammar", "highlight", "desugar", "trace", "profile", "api", "ir-tags", "grep", "refactor" };
+    const commands = [_][]const u8{ "help", "fmt", "ast", "grammar", "highlight", "desugar", "trace", "profile", "runtime-stats", "api", "ir-tags", "grep", "refactor" };
     for (commands) |name| if (std.mem.eql(u8, command, name)) return true;
     return false;
 }
@@ -112,18 +117,21 @@ pub fn main(init: std.process.Init) !u8 {
 
     const argv = try init.minimal.args.toSlice(arena);
     if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) return check(arena, io, init.environ_map, &err.interface, argv[2..], .check);
-    if (argv.len >= 5 and std.mem.eql(u8, argv[1], "lint") and std.mem.eql(u8, argv[2], "--only") and
-        std.mem.eql(u8, argv[3], "lint.dead-code"))
-        return check(arena, io, init.environ_map, &err.interface, argv[4..], .lint_dead_code);
     if (argv.len == 2 and std.mem.eql(u8, argv[1], "check")) {
-        notePreparationRefusal(io, init.environ_map);
-        try err.interface.writeAll("err[zxsh.unsupported]: project discovery by `xsht check` is not supported by zxsh yet\n");
-        return 2;
+        return refuse(io, init.environ_map, &err.interface, "project discovery by `xsht check` is not supported by zxsh yet");
+    }
+    if (argv.len >= 2 and std.mem.eql(u8, argv[1], "lint")) {
+        if (argv.len == 2) return refuse(io, init.environ_map, &err.interface, "project discovery by `xsht lint` is not supported by zxsh yet");
+        if (argv.len >= 5 and std.mem.eql(u8, argv[2], "--only") and std.mem.eql(u8, argv[3], "lint.dead-code")) {
+            return check(arena, io, init.environ_map, &err.interface, argv[4..], .lint_dead_code);
+        }
+        for (argv[2..]) |arg| {
+            if (std.mem.startsWith(u8, arg, "-")) return refuse(io, init.environ_map, &err.interface, "`xsht lint` options are not supported by zxsh yet");
+        }
+        return check(arena, io, init.environ_map, &err.interface, argv[2..], .lint);
     }
     if (argv.len >= 2 and unsupportedCommand(argv[1])) {
-        notePreparationRefusal(io, init.environ_map);
-        try err.interface.print("err[zxsh.unsupported]: `xsht {s}` is not supported by zxsh yet\n", .{argv[1]});
-        return 2;
+        return refuse(io, init.environ_map, &err.interface, try std.fmt.allocPrint(arena, "`xsht {s}` is not supported by zxsh yet", .{argv[1]}));
     }
     if (argv.len < 2 or !std.mem.eql(u8, argv[1], "test")) {
         try err.interface.writeAll(usage);
@@ -188,8 +196,19 @@ pub fn main(init: std.process.Init) !u8 {
         try files.append(arena, argv[i]);
     }
     if (files.items.len == 0) {
-        try err.interface.writeAll(usage);
-        return 2;
+        if (std.Io.Dir.cwd().statFile(io, "xsht-config.ini", .{})) |stat| {
+            if (stat.kind == .file) return refuse(io, init.environ_map, &err.interface, "configured test discovery by `xsht test` is not supported by zxsh yet");
+        } else |cause| switch (cause) {
+            error.FileNotFound => {},
+            else => {
+                try err.interface.print("xsht: cannot inspect xsht-config.ini: {s}\n", .{@errorName(cause)});
+                return 2;
+            },
+        }
+        discoverTests(arena, io, &files) catch |cause| {
+            try err.interface.print("xsht: cannot discover tests: {s}\n", .{@errorName(cause)});
+            return 2;
+        };
     }
     if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(io, null);
 
@@ -249,11 +268,33 @@ pub fn main(init: std.process.Init) !u8 {
     return if (totals.failed == 0) 0 else 1;
 }
 
-/// Prepares each file and reports its diagnostics. Exit status 0 when all
-/// check, 2 otherwise.
-fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const [:0]const u8, purpose: zxsh.Purpose) !u8 {
+fn discoverTests(arena: std.mem.Allocator, io: std.Io, files: *std.ArrayList([]const u8)) !void {
+    const root = std.Io.Dir.cwd().openDir(io, "tests", .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir => return,
+        else => return err,
+    };
+    defer root.close(io);
+
+    var walker = try root.walk(arena);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) return;
+        if (entry.kind != .file or !std.mem.eql(u8, std.fs.path.extension(entry.basename), ".xsh")) continue;
+        try files.append(arena, try std.fs.path.join(arena, &.{ "tests", entry.path }));
+    }
+    std.mem.sort([]const u8, files.items, {}, struct {
+        fn lessThan(_: void, lhs: []const u8, rhs: []const u8) bool {
+            return std.mem.lessThan(u8, lhs, rhs);
+        }
+    }.lessThan);
+}
+
+/// Prepares each file and reports its diagnostics. Exit 1 for lint warnings,
+/// 2 for preparation errors or refusals, and 0 otherwise.
+fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const [:0]const u8, tool: enum { check, lint, lint_dead_code }) !u8 {
     var status: u8 = 0;
     var only_unsupported = true;
+    const purpose: zxsh.Purpose = if (tool == .lint_dead_code) .lint_dead_code else .check;
     for (paths) |path| {
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |e| {
             try err.print("zxsht: cannot read {s}: {s}\n", .{ path, @errorName(e) });
@@ -261,13 +302,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             only_unsupported = false;
             continue;
         };
-        if (!std.unicode.utf8ValidateSlice(text)) {
-            try err.print("zxsht: {s} is not valid UTF-8\n", .{path});
-            status = 2;
-            only_unsupported = false;
-            continue;
-        }
-        switch (zxsh.prepareScript(arena, io, env, path, text, purpose) catch |e| switch (e) {
+        const preparation = zxsh.prepareScript(arena, io, env, path, text, purpose) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
@@ -275,7 +310,17 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 continue;
             },
             else => |other| return other,
-        }) {
+        };
+        const prepared = switch (preparation) {
+            .project_error => |message| {
+                try err.print("xsht: {s}\n", .{message});
+                status = 2;
+                only_unsupported = false;
+                continue;
+            },
+            .prepared => |prepared| prepared,
+        };
+        switch (prepared) {
             .rejected => |r| {
                 try zxsh.diag.renderAll(err, r.source, r.diagnostics);
                 status = 2;
@@ -287,7 +332,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     }
                 }
             },
-            .program => |p| {
+            .program => |p| if (tool != .lint) {
                 try zxsh.diag.renderAll(err, p.source, p.notes);
                 for (p.notes) |note| if (note.severity == .warn) {
                     status = @max(status, 1);
@@ -296,7 +341,8 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             },
         }
     }
-    if (status == 2 and only_unsupported) notePreparationRefusal(io, env);
+    if (status == 0 and tool == .lint) return refuse(io, env, err, "`xsht lint` rules are not supported by zxsh yet");
+    if (status == 2 and only_unsupported) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
     return status;
 }
 
@@ -434,7 +480,16 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
         },
         else => |other| return other,
     };
-    switch (prepared) {
+    const script = switch (prepared) {
+        .project_error => |message| {
+            try run.err.print("xsht: {s}\n", .{message});
+            totals.rejected_files += 1;
+            try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "project-config" });
+            return;
+        },
+        .prepared => |script| script,
+    };
+    switch (script) {
         .rejected => |r| {
             if (r.hasUnsupported()) {
                 try zxsh.diag.renderAll(run.err, r.source, r.diagnostics);
