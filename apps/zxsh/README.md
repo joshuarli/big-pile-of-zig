@@ -49,6 +49,9 @@ meaning.
 reports that the full lint ruleset is unsupported.
 `zxsht lint --only lint.dead-code FILE...` also reports unreachable statements.
 It exits 1 when it reports a warning and 2 when preparation rejects a file.
+`zxsht trace FILE` reports preparation errors with exit 2. A checker error
+includes the empty trace summary. A script that prepares successfully receives
+`zxsh.unsupported` before execution, including scripts that would fail at runtime.
 
 `Regex.captures` returns the full match followed by its capture groups, with
 empty strings for unmatched groups and an empty list for no match. Capture
