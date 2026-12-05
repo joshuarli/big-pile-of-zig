@@ -1259,10 +1259,15 @@ test "an invalid env PATH value fails before the scope body" {
     }) |source| try expectFirstCode(state.allocator(), source, "check.env-value");
     try expectFirstCode(state.allocator(), "proc f() [error] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.effect-violation");
     try expectFirstCode(state.allocator(), "pure f() -> Result[Unit] {\n  env ({PATH: \"/a\"}) {\n  }\n}\n", "check.pure-effect");
-    for ([_][]const u8{
-        "let r: Result[Unit] = env ({PATH: \"/a\"}) {\n}\n",
-        "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n",
-    }) |source| try expectRefusedSource(state.allocator(), source);
+    try expectRefusedSource(state.allocator(), "proc f() -> Int {\n  env ({PATH: \"/a\"}) {\n  }\n}\n");
+    const captured = try runCounted(state.allocator(),
+        \\let r: Result[Unit] = env ({PATH: [p"/b:c"]}) {
+        \\}
+        \\match r { Ok(_) => print "ok"; Err(error) => print $error.message }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), captured.status);
+    try testing.expectEqualStrings("environment path list entry 0 contains the separator `:`\n", captured.stdout);
 }
 
 test "a child process sees the scoped PATH" {
@@ -2806,7 +2811,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "match 1 {\n}\n",
         "let g = g\"*.txt\"\n",
         "type Plugin = module {\n  proc run()\n}\n",
-        "run.text ls\n",
+        "run.stream --text ls\n",
         "print @args\n",
         "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
@@ -3531,19 +3536,24 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         "let out = run.bytes --timeout=1s printf hi\n",
         "run --timeout=200ms true\n",
         "let limit = 1s\nrun --timeout=limit true\n",
+        "let out = run.bytes cat < input\n",
+        "let out = run.bytes --accept=[1] false\n",
+        "let text = run.text printf hi ?\nlet status = run.status --accept=[0, 1] false 2> err.txt\nlet both = run.capture --text cat < in.txt\nlet plain = run true\nprint \"${text} ${status.exited_with(1)} ${both.stdout} ${plain.ok}\"\n",
+        "run --accept=[3] sh -c \"exit 3\" > out.txt\n",
+        "let out = run.bytes FOO=bar printenv FOO\n",
+        "run PATH=bin LC_ALL=C true\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     };
     const cases = [_]struct { source: []const u8, message: []const u8 }{
-        .{ .source = "let out = run.bytes cat < input\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let argv = [\"echo\"]\nlet out = run.bytes @argv\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.text ls\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes FOO=bar printenv FOO\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes --accept=[1] false\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes --timeout=1s --cpumax=50 true\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes FOO= printenv FOO\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --timeout=1s --cpumax=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "run --timeout=$limit true\n", .message = "this `--timeout` value is not supported by zxsh yet" },
         .{ .source = "run --timeout=1s --timeout=2s true\n", .message = "a repeated `run` option is not supported by zxsh yet" },
         .{ .source = "run --timeout=1s\n", .message = "`run` without a command is not supported by zxsh yet" },
@@ -6515,14 +6525,15 @@ test "the verifier refuses a malformed type table" {
     }
 }
 
-test "backed enum display refuses until wire formatting is supported" {
+test "enum display requires a wire mapping and prints its text" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
+    const arena = arena_state.allocator();
     const source = "enum State: Str { First = \"wire\" }\nprint $First\n";
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
-    }
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("wire\n", ran.stdout);
+    try expectFirstCode(arena, "enum State { First }\nprint $First\n", "check.display-conversion");
 }
 
 test "the verifier rejects malformed enum wire mappings" {
@@ -8075,7 +8086,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
     const source =
         \\test rejected { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"cd (p\".\") {}\n")?
+        \\  let source = test.temp_file(ctx, contents: b"atomically {}\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -8085,7 +8096,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test shared_redirect { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"cd (p\".\") {}\n")?
+        \\  let source = test.temp_file(ctx, contents: b"atomically {}\n")?
         \\  let out = fp"{dir}/combined"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, out))?
         \\  assert status.exit_code()? == 2
@@ -8123,7 +8134,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test runtime_refusal_after_output { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"cd (p\\\".\\\") {}\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
+        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"atomically {}\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -8149,15 +8160,34 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\  assert status.exit_code()? == 0
         \\  assert out.read_text()? == "kept\n"
         \\}
+        \\test replacement { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let launcher = fp"{dir}/launcher.xsh"
+        \\  let leaf = fp"{dir}/leaf.xsh"
+        \\  launcher.write(r"""
+        \\let shell = applet.current_exe()?
+        \\let environment: Map[Str, Bytes] = {ZXSH_TEST_PREPARATION_OBSERVATION: b"replacement"}
+        \\unix.exec_env(process.command_argv(shell, [shell, p"leaf.xsh"]), environment)
+        \\""")
+        \\  leaf.write("let report = system.memory()\n")
+        \\  let quiet = process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, launcher], dir, {}, b"", p"/dev/null", p"/dev/null")
+        \\  assert process.run(quiet)?.exit_code()? == 2
+        \\  leaf.write("print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n")
+        \\  let out = fp"{dir}/out"
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, launcher], dir, {}, b"", out))?
+        \\  assert status.exit_code()? == 2
+        \\  assert out.read_text()? == "replacement\n"
+        \\}
         \\
     ;
     var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
     const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
-    try testing.expectEqual(@as(usize, 8), outcomes.len);
+    try testing.expectEqual(@as(usize, 9), outcomes.len);
     for (outcomes) |outcome| try testing.expect(outcome == .passed);
-    try testing.expectEqual(@as(usize, 2), records.items.len);
+    try testing.expectEqual(@as(usize, 3), records.items.len);
     try testing.expect(records.items[0].preparation_refused);
     try testing.expect(records.items[1].preparation_refused);
+    try testing.expect(records.items[2].preparation_refused);
     try testing.expectEqual(@as(i64, 2), records.items[0].status);
 }
 
@@ -8194,6 +8224,49 @@ test "failed child status assertion records only an unsupported preparation" {
             try testing.expectEqual(@as(usize, 1), records.items.len);
             try testing.expect(records.items[0].preparation_refused);
         } else try testing.expectEqual(@as(usize, 0), records.items.len);
+    }
+}
+
+test "replacement zxsh reports preparation refusal without exposing its observation environment" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "launcher.xsh", .data =
+        \\proc main(...args: List[Bytes]) {
+        \\  let executable = applet.current_exe()?
+        \\  let plan = process.command_argv(executable, [executable, args[0] as Path])
+        \\  let environment: Map[Str, Bytes] = {ZXSH_TEST_PREPARATION_OBSERVATION: b"replacement"}
+        \\  unix.exec_env(plan, environment)
+        \\}
+        \\
+    });
+    const source =
+        \\test through_launcher { |ctx|
+        \\  let root = ctx.temp_root
+        \\  let out = fp"{root}/out"
+        \\  let err = fp"{root}/err"
+        \\  let words = [ctx.xsh_bin, fp"{root}/launcher.xsh", fp"{root}/replacement.xsh"]
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, words, root, {ZXSH_TEST_PREPARATION_OBSERVATION: "before exec"}, b"", out, err))?
+        \\  assert status.exit_code()? == 2
+        \\}
+        \\
+    ;
+    for ([_]struct { child: []const u8, refused: bool }{
+        .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
+        .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
+        .{ .child = "let report = system.memory()\n", .refused = true },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
+        var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
+        const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
+        try testing.expectEqualSlices(zxsh.eval.TestOutcome, &.{.passed}, outcomes);
+        try testing.expectEqualStrings(if (case.refused) "" else "replacement\n", try tmp.dir.readFileAlloc(testing.io, "out", arena, .limited(1024)));
+        try testing.expectEqual(@as(usize, if (case.refused) 1 else 0), records.items.len);
+        if (case.refused) try testing.expect(records.items[0].preparation_refused);
     }
 }
 
@@ -9295,17 +9368,30 @@ test "test runner recognizes options and rejects unknown options" {
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("-x"));
 }
 
-
-test "multiple with bindings are named as unsupported" {
+test "with else is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "with root = 1, view = 2 { print view }\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "with item = Ok(1) { print $item } else { print 0 }\n", .run)) {
         .program => return error.TestUnexpectedResult,
-        .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expectEqualStrings("multiple `with` bindings is not supported by zxsh yet", r.diagnostics[0].message);
-        },
+        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
     }
+}
+
+test "multiple with bindings enter left to right and close their resources" {
+    const allocator = testing.allocator;
+    var state: std.heap.ArenaAllocator = .init(allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\let root = fs.open_root(p".")?
+        \\with held = root, inner = held.open_root(p".")? {
+        \\  assert inner.exists(p".")?
+        \\}
+        \\assert root.exists(p".") is Err(_)
+    ;
+    const program = try zxsh.prepare(arena, "t.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(allocator, runUnderAllocator, .{ program, 0 });
 }
 
 test "opaque stream delegation requires the error effect" {
@@ -9342,6 +9428,23 @@ test "script path falls back when the host has no script operand" {
     try testing.expectEqual(@as(u8, 0), status);
     try testing.expectEqualStrings("fallback\n", out.written());
     try testing.expectEqualStrings("", err.written());
+}
+
+test "script path failure keeps the host call span across a plain proc return" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc f() -> Int {
+        \\  let r = process.script_path()
+        \\  let _ = r?
+        \\  return 1
+        \\}
+        \\print (f())
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "err[runtime.error]: this process was not started from a script\n  t.xsh:2:11\n"));
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "\nat t.xsh:3:11-3:13\n") != null);
 }
 
 test "the verifier rejects host calls without complete failure spans" {
@@ -10713,5 +10816,26 @@ test "rejected programs report one diagnostic per Rust diagnostic" {
         try testing.expect(result == .rejected);
         try testing.expectEqual(case.count, result.rejected.diagnostics.len);
         try testing.expectEqualStrings(case.code, result.rejected.diagnostics[0].code);
+    }
+}
+
+test "byte comprehensions and list growth do not allocate a list for each element" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_]bool{ false, true }) |growth| {
+        var allocations: [3]u64 = undefined;
+        for ([_]u32{ 64, 512, 4096 }, &allocations) |size, *count| {
+            const source = if (growth)
+                try std.fmt.allocPrint(arena, "var chunks: List[Bytes] = []\nfor _ in range({d}) {{ chunks += [b\"a\"] }}\nassert bytes.concat(chunks).len() == {d}\n", .{ size, size })
+            else
+                try std.fmt.allocPrint(arena, "let chunks = [b\"a\" for _ in range({d})]\nassert bytes.concat(chunks).len() == {d}\n", .{ size, size });
+            const ran = try runCounted(arena, source, &.{});
+            try testing.expectEqual(@as(u8, 0), ran.status);
+            try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+            count.* = ran.stats.allocations;
+        }
+        try testing.expect(allocations[1] < allocations[0] + 64);
+        try testing.expect(allocations[2] < allocations[1] + 64);
     }
 }

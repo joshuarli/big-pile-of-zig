@@ -19,6 +19,7 @@ pub const Type = enum(u32) {
     path,
     sqlite_db,
     fs_root,
+    fs_lock,
     command,
     process_status,
     float,
@@ -814,6 +815,18 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.pureHandleArgumentFits(ty, 0);
     }
 
+    pub fn supportsPureErasure(self: Self, signature: Callable) bool {
+        if (!signature.pure or !self.assignable(signature.ret, .any)) return false;
+        for (signature.params) |param| if (!self.supportsPureHandleArgument(param.ty)) return false;
+        return true;
+    }
+
+    pub fn isDisplayable(self: Self, ty: Type) bool {
+        if (ty.isDisplayable()) return true;
+        const descriptor = self.desc(ty);
+        return descriptor == .enumeration and descriptor.enumeration.wire_values != null;
+    }
+
     fn pureHandleArgumentFits(self: Self, ty: Type, depth: usize) bool {
         if (depth > max_type_depth) return false;
         if (ty.isScalar() or ty == .null or ty == .pure_handle or ty == .any or ty == .erased_record) return true;
@@ -947,6 +960,7 @@ fn ViewFor(comptime Descriptor: type) type {
         }
         if (source == .typed_result and target == .typed_result and source.typed_result.failure == target.typed_result.failure and
             self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
+        if (source == .callable and self.present(to) == .pure_handle) return self.supportsPureErasure(source.callable);
         if (source == .callable and wanted == .callable) {
             const actual = source.callable;
             const expected = wanted.callable;
@@ -1047,6 +1061,25 @@ fn ViewFor(comptime Descriptor: type) type {
         return true;
     }
 
+    /// A structural record can enter a list with a narrower concrete record shape.
+    /// Its runtime fields are preserved, including extra fields in nested records.
+    pub fn recordListItemFits(self: Self, from: Type, to: Type) bool {
+        return self.isRecord(from) and self.isRecord(to) and self.recordListItemFitsAt(from, to, 0);
+    }
+
+    fn recordListItemFitsAt(self: Self, from: Type, to: Type, depth: usize) bool {
+        if (from == to) return true;
+        if (depth > max_type_depth or !self.isRecord(from) or !self.isRecord(to)) return false;
+        const source = self.desc(from).record;
+        const target = self.desc(to).record;
+        if (target.len == 0) return false;
+        for (target) |field_value| {
+            const index = self.field(from, field_value.name) orelse return false;
+            if (!self.recordListItemFitsAt(source[index].ty, field_value.ty, depth + 1)) return false;
+        }
+        return true;
+    }
+
     pub fn recordNumericEquality(self: Self, left: Type, right: Type) bool {
         return self.recordUintConvertible(left, right) or self.recordUintConvertible(right, left);
     }
@@ -1132,7 +1165,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const scalar: ?[]const u8 = switch (ty) {
                         .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
-                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .command => "Command", .process_status => "Status", .process_handle => "ProcessHandle", .float => "Float",
+                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .command => "Command", .process_status => "Status", .process_handle => "ProcessHandle", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
                         .any => "Any", .erased_record => "Record", .pure_handle => "Pure", .proc_handle => "Proc", .env_path_list => "EnvPathList", _ => null,
                     };

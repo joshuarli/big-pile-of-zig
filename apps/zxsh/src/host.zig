@@ -8,6 +8,15 @@ const fs_root_contract = @import("fs_root_contract.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
+    fs_lock,
+    fs_unlock,
+    fs_tempdir,
+    root_close,
+    root_path,
+    root_exists,
+    root_open_root,
+    root_read_text,
+    root_write,
     fs_link,
     fs_mkfifo,
     path_parse_bytes,
@@ -52,6 +61,9 @@ pub const Arg = enum {
     exec_environment,
     optional_str,
     process_word,
+    fs_root,
+    fs_lock,
+    text_or_bytes,
 
     pub fn scalar(arg: Arg) ?types.Type {
         return switch (arg) {
@@ -61,7 +73,9 @@ pub const Arg = enum {
             .bytes => .bytes,
             .str => .str,
             .command => .command,
-            .str_list, .exec_environment, .optional_str, .process_word => null,
+            .fs_root => .fs_root,
+            .fs_lock => .fs_lock,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word => null,
         };
     }
 
@@ -72,6 +86,7 @@ pub const Arg = enum {
             .str_list => view.isList(ty) and view.item(ty) == .str,
             .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
             .optional_str => ty == .null or view.present(ty) == .str,
+            .text_or_bytes => ty == .str or ty == .bytes,
             else => ty == arg.scalar().?,
         };
     }
@@ -85,11 +100,24 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, bool, path, bytes, stat, metadata, fd_status, env_entries, uname };
+pub const Output = enum { unit, int, bool, path, bytes, str, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
-pub const Owner = enum { module, path_type, path_method };
+pub const Owner = enum {
+    module,
+    path_type,
+    path_method,
+    root_method,
+
+    pub fn receiver(owner: Owner) ?Arg {
+        return switch (owner) {
+            .module, .path_type => null,
+            .path_method => .path,
+            .root_method => .fs_root,
+        };
+    }
+};
 
 pub const Signature = struct {
     owner: Owner,
@@ -105,6 +133,30 @@ const process: []const ast.Effect = &.{.process};
 const descriptor_io: []const ast.Effect = &.{ .process, .net };
 
 const signatures = std.EnumArray(Call, Signature).init(.{
+    .fs_lock = .{ .owner = .module, .module = "fs", .name = "lock", .output = .fs_lock, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "shared", .arg = .bool, .optional = true },
+        .{ .name = "nonblocking", .arg = .bool, .optional = true },
+    } },
+    .fs_unlock = .{ .owner = .module, .module = "fs", .name = "unlock", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "lock", .arg = .fs_lock },
+    } },
+    .fs_tempdir = .{ .owner = .module, .module = "fs", .name = "tempdir", .output = .fs_root, .effects = fs, .params = &.{} },
+    .root_close = .{ .owner = .root_method, .module = "FsRoot", .name = "close", .output = .unit, .effects = fs, .params = &.{} },
+    .root_path = .{ .owner = .root_method, .module = "FsRoot", .name = "host_path", .output = .path, .effects = fs, .params = &.{} },
+    .root_exists = .{ .owner = .root_method, .module = "FsRoot", .name = "exists", .output = .bool, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .root_open_root = .{ .owner = .root_method, .module = "FsRoot", .name = "open_root", .output = .fs_root, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .root_read_text = .{ .owner = .root_method, .module = "FsRoot", .name = "read_text", .output = .str, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .root_write = .{ .owner = .root_method, .module = "FsRoot", .name = "write", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "data", .arg = .text_or_bytes },
+    } },
     .fs_stat = .{ .owner = .module, .module = "fs", .name = "stat", .output = .stat, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
@@ -212,18 +264,18 @@ pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
 /// parameter, `ir.none` for an omitted optional one.
 pub fn operandCount(call: Call) usize {
     const entry = call.signature();
-    return entry.params.len + @intFromBool(entry.owner == .path_method);
+    return entry.params.len + @intFromBool(entry.owner.receiver() != null);
 }
 
 pub fn operandArg(call: Call, index: usize) Arg {
     const entry = call.signature();
-    if (entry.owner == .path_method) return if (index == 0) .path else entry.params[index - 1].arg;
+    if (entry.owner.receiver()) |receiver| return if (index == 0) receiver else entry.params[index - 1].arg;
     return entry.params[index].arg;
 }
 
 pub fn operandOptional(call: Call, index: usize) bool {
     const entry = call.signature();
-    if (entry.owner == .path_method) return index != 0 and entry.params[index - 1].optional;
+    if (entry.owner.receiver() != null) return index != 0 and entry.params[index - 1].optional;
     return entry.params[index].optional;
 }
 
@@ -300,11 +352,7 @@ fn matchesShape(fields: []const ShapeField, view: types.RuntimeView, ty: types.T
 /// The value an `Ok` result of `output` holds.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        .unit => .unit,
-        .int => .int,
-        .bool => .bool,
-        .path => .path,
-        .bytes => .bytes,
+        inline .unit, .int, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
         .uname => shapeType(&uname_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
@@ -315,7 +363,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .int, .bool, .path, .bytes => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .uname => matchesShape(&uname_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),

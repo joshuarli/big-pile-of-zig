@@ -86,6 +86,8 @@ observation; it never waits for a child that outlives the deadline, and it
 never signals the child: a child still running after the deadline stays owned
 by the caller, who may `cancel`, `cancelGroup` or `killGroup` it. Under
 `.kill_group`, the result's `term` is the status reaped after the kill.
+Under `.kill_on_overflow`, a timeout leaves the output pipes on the child so
+the caller can terminate it while its writes still have a reader.
 Under `.end_of_file`, output held open by a descendant after the child exits
 keeps capture running until the deadline; the result then reports both the
 reaped status and `timed_out`. The documented cleanup budget after the

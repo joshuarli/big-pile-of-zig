@@ -162,6 +162,12 @@ and 8,192 items) and nothing is live at the end.
   applies the exact mode before truncating an existing file. A mode outside
   that range fails without changing the file. Native test contexts expose
   `file` and `temp_root` as paths.
+- Filesystem resources: `fs.open_root(path)` and `fs.tempdir()` return
+  `FsRoot` handles, and `fs.lock(path, shared:, nonblocking:)` returns an
+  `FsLock`. A `with` scope acquires bindings in order and releases them in
+  reverse order after the body defers. A release failure becomes the scope's
+  error after normal completion. On early exit, it is printed as a cleanup
+  error and the original control transfer continues.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
   including early return and failure; aliases observe the same close state.
@@ -266,7 +272,14 @@ and 8,192 items) and nothing is live at the end.
   `f"..."` and unspaced calls; `run` with the same words, which asserts success.
   `run --timeout=DURATION WORDS` fails with `timeout` at the deadline. In an
   expression, `run.bytes WORDS` (also with `--timeout=`) is the child's
-  stdout as `Bytes`; past 16 MiB it fails with `capture-limit`.
+  stdout as `Bytes`, and `run.text WORDS` returns stdout as UTF-8 text.
+  Capture fails with `capture-limit` past 16 MiB. `run.status WORDS` and
+  plain `run WORDS` in value position return the child's `Status`.
+  `run.capture --text WORDS` and `run.capture --bytes WORDS` return
+  `{status, stdout, stderr}`. `--accept=[...]` validates exit statuses,
+  and `NAME=WORD` sets a value in the child's environment. File redirections
+  are `<`, `>`, `>>`, `2>` and `2>>`. On macOS, `--cpumax=` checks
+  that its value is positive. zxsh refuses the option on Linux.
   `run.stream --text WORDS`, with an optional trailing `?`, is a
   `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
   line ends at `\n`, one `\r` before it is dropped, and a final unterminated
@@ -275,13 +288,14 @@ and 8,192 items) and nothing is live at the end.
   than 16 MiB of stdout fails with `capture-limit`. A file the
   kernel refuses to execute, such as a script without `#!`, fails with
   `exec-format` and is never run through `/bin/sh`.
-- Environment scopes: `env ({NAME: value, ...}) { ... }?` sets each listed
-  name for the body and restores the previous environment on exit, including
-  early return and failure. A value is a `Str`, a `Path` or a `List[Path]`,
-  whose entries join with `:`; an entry containing `:` or a value containing
-  NUL fails at entry. A repeated name is refused. A body ending in a value
-  makes the scope a value at the tail of a function body. An inferred
-  parameter can supply a value after a null check.
+- Context scopes: `cd (path) { ... }` changes the working directory for the
+  body, and `env (overlay) { ... }` applies environment overrides. Both
+  contexts apply to children launched within the body and are restored on
+  exit. Environment overrides accept strings, paths, path lists and scalar
+  values. `tempdir name { ... }` owns a temporary directory and removes it
+  after the body defers run. As expressions, these scopes return a
+  `Result` with the body's tail as the success value. A propagated scope
+  can also supply the tail value of a function.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
   and `T?`. A `Unit` value can be bound, passed, returned, compared, held
   in a list, `Unit?` or `Ok`, and read as `Any`; a record field, map value,
@@ -294,8 +308,10 @@ and 8,192 items) and nothing is live at the end.
 - Lists: literals (an empty one takes its type from a declaration or a
   sibling list item, including through nested lists and record fields),
   `+`, `+=`, `==`, `xs[i]` with negative indexes from
-  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. On a typed
-  list, `.push(item)` returns a new list with the item appended. A string
+  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. An inferred
+  list can use the narrower of two compatible concrete record shapes as its
+  item type. Wider values keep their extra fields, including nested fields.
+  On a typed list, `.push(item)` returns a new list with the item appended. A string
   list's `.join()` concatenates its items. Supply a positional separator
   or use `separator:` to put text between items. Lists are values: changing
   one never changes an alias of it. Slices `value[start..end]` accept List,
@@ -1012,15 +1028,16 @@ A proc exported from the entry module requires parameter annotations.
   consumer stops early, fails, or is dropped unfinished has that group killed
   with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
   `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
-  unsupported. Other `run` forms and options, redirections and pipelines
-  are unsupported.
-- As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded,
-  not fatal; an inherited ignored disposition stays ignored. While `run` or
-  `run.bytes` waits, the signal is forwarded to the child's process group,
-  which gets `SIGKILL` 150 ms later, or at once on a second signal; once the
-  child is reaped, the command fails with `canceled` and cleanup runs. With
-  no child running, the script stops at its next instruction with status 3
-  after running its cleanup. At entry-script top level, `on INT [effects]`
+  unsupported. Command pipelines and descriptor redirections are unsupported.
+- As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded
+  and an inherited ignored disposition stays ignored. While a statement or
+  capture form waits, zxsh forwards the signal to the child's process group.
+  If it is still waiting 150 ms later or receives a second signal, zxsh
+  sends `SIGKILL`. After the child is reaped, the command fails with
+  `canceled` and cleanup runs. A status form without `--accept` exits
+  silently with status 3 after reaping the child and running cleanup. When
+  no child is running, the next evaluator instruction starts the same
+  silent exit. At entry-script top level, `on INT [effects]`
   and `on TERM [effects]` register a hook when execution reaches the
   declaration. The hook captures the current bindings, runs its own cleanup,
   and can choose the exit status with `exit`. A second signal escalates
@@ -1120,7 +1137,9 @@ A proc exported from the entry module requires parameter annotations.
   those labels count features. `--update-baseline` records a run and refuses
   to record a lost pass or a file that no longer checks clean. `zxsht` runs
   nested scripts with the `zxsh` beside it, so `--native` refuses a
-  `zxsht` with no `zxsh` in its directory. The self-test's ratchet
+  `zxsht` with no `zxsh` in its directory. Preparation refusals remain
+  observable when a launcher replaces itself with the same interpreter
+  through `unix.exec_env`. The self-test's ratchet
   controls prove each failure. `docs/roadmap.md` "Progress ratchet" gives
   the workflow.
 - `./zig build gate-z0` builds zxsh from its exported package closure in a
