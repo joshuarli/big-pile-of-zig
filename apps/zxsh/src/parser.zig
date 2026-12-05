@@ -25,6 +25,13 @@ pub fn parse(arena: std.mem.Allocator, source: Source, diags: *diag.List) error{
 /// `first_id`, so the files of one program share one id space; the result's
 /// `expr_count` is the next free id.
 pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List) error{OutOfMemory}!ast.Program {
+    var continuation_spans: std.ArrayList(Span) = .empty;
+    var scan = lexer.Lexer.init(source.text, file.start, file.end);
+    while (true) {
+        const token = scan.next();
+        if (token.tag == .eof) break;
+        if (token.tag == .backslash and token.span.end < file.end and source.text[token.span.end] == '\n') try continuation_spans.append(arena, token.span);
+    }
     var p: Parser = .{
         .arena = arena,
         .source = source,
@@ -32,6 +39,7 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
         .lex = .init(source.text, file.start, file.end),
         .tok = undefined,
         .next_id = first_id,
+        .continuations = continuation_spans.items,
     };
     p.advance();
     var stmts: std.ArrayList(*ast.Stmt) = .empty;
@@ -56,6 +64,9 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
             error.Reported => if (!p.resumeAfterTerminator()) p.recover(),
         };
     }
+    for (p.continuations) |span| if (span.start != span.end) {
+        try diags.add(.{ .code = "parse.line-continuation", .message = "line continuation outside a command", .span = span, .label = "a `\\` joins lines only between the parts of a command, with more of the command on the next line", .note = "an expression continues when the next line begins with an operator, `.name`, or `|>`, or inside an open bracket" });
+    };
     return .{ .stmts = try stmts.toOwnedSlice(arena), .expr_count = p.next_id, .place_assignments = try p.place_assignments.toOwnedSlice(arena) };
 }
 
@@ -91,6 +102,7 @@ const Parser = struct {
     diags: *diag.List,
     lex: lexer.Lexer,
     tok: Token,
+    continuations: []Span = &.{},
     next_id: u32 = 0,
     parsing_cli_default: bool = false,
     run_capture_head: ?Span = null,
@@ -116,6 +128,10 @@ const Parser = struct {
 
     fn advance(self: *Parser) void {
         self.tok = self.lex.next();
+        while (self.tok.tag == .backslash and self.tok.span.end < self.lex.limit and self.source.text[self.tok.span.end] == '\n') {
+            _ = self.lex.next();
+            self.tok = self.lex.next();
+        }
         if (self.bracket_depth > 0) {
             while (self.tok.tag == .newline) self.tok = self.lex.next();
         }
@@ -2317,6 +2333,18 @@ const Parser = struct {
             }
             if (c == '\\') {
                 if (pos + 1 < text_all.len and text_all[pos + 1] == '\n') {
+                    var next = pos + 2;
+                    while (true) {
+                        while (next < text_all.len and (text_all[next] == ' ' or text_all[next] == '\t' or text_all[next] == '\r')) next += 1;
+                        if (next + 1 >= text_all.len or text_all[next] != '\\' or text_all[next + 1] != '\n') break;
+                        next += 2;
+                    }
+                    if (next < text_all.len and text_all[next] != '\n' and text_all[next] != '#' and text_all[next] != '}' and text_all[next] != ';') {
+                        for (self.continuations) |*span| if (span.start == pos) {
+                            span.end = span.start;
+                            break;
+                        };
+                    }
                     pos += 2;
                     continue;
                 }
