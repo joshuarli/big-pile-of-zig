@@ -1656,7 +1656,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .run, .run_capture => {
             if (pure) return "a pure function runs a command";
-            if (s.table().desc(f.ret) == .typed_result) return "a command cannot propagate into a typed return";
+            if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
             if (flags.unused != 0) return "bad run flags";
             if (inst.op == .run_capture) {
@@ -1699,7 +1699,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .run_stream => {
             if (pure) return "a pure function runs a command";
-            if (s.table().desc(f.ret) == .typed_result) return "a command cannot propagate into a typed return";
+            if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const target = s.typeOf(inst.a) orelse return "bad run_stream result";
             const descriptor = s.table().desc(target);
             if (descriptor != .stream or descriptor.stream != .str or inst.span == ir.none) return "bad run_stream result";
@@ -1708,8 +1708,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             for (args) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
         },
         .assert, .assert_capture => {
-            if (inst.op == .assert and s.table().desc(f.ret) == .typed_result and !s.table().observesFailure(f.ret)) return "an assertion cannot propagate into a typed return";
-            if (inst.op == .assert and pure and !s.table().observesFailure(f.ret)) return "a pure function asserts without a Result";
+            if (inst.op == .assert and s.table().desc(f.ret) == .typed_result and !s.table().observesAssertionFailure(f.ret)) return "an assertion cannot propagate into a typed return";
+            if (inst.op == .assert and pure and !s.table().observesAssertionFailure(f.ret)) return "a pure function asserts without a Result";
             if (inst.op == .assert_capture) {
                 const result = s.typeOf(inst.a) orelse return "bad assertion result";
                 const result_desc = s.table().desc(result);

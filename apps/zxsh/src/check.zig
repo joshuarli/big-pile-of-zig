@@ -1371,6 +1371,7 @@ const Context = struct {
     inferred_type: ?Type = null,
     inferred_failure: ?InferredFailure = null,
     inferred_nominal_failure: ?Type = null,
+    inferred_process_failure: bool = false,
     inferred_returns: std.ArrayList(InferredReturnCandidate) = .empty,
     inferred_pure_error_items: std.ArrayList(Type) = .empty,
     inferred_pure_propagations: std.ArrayList(struct { failure: Type, span: Span }) = .empty,
@@ -5528,7 +5529,7 @@ const Checker = struct {
                 try self.unsupported(func.body.span, "a stream without an item type");
             }
         }
-        if (self.ctx.inferred_guarded_result and self.ctx.inferred_failure != null) try self.unsupported(func.body.span, "mixing inferred guarded Result propagation with another failure source");
+        if (self.ctx.inferred_guarded_result and (self.ctx.inferred_failure != null or self.ctx.inferred_process_failure)) try self.unsupported(func.body.span, "mixing inferred guarded Result propagation with another failure source");
         info.inferred_failure = self.ctx.inferred_failure;
         if (info.signature != .active) try self.checkEmptyCollectionInitializers(info, &.{});
         if (info.signature == .active) {
@@ -5557,6 +5558,8 @@ const Checker = struct {
                     } else if (result != .result and result != .typed_result) {
                         info.ret = if (self.ctx.inferred_failure == .ordinary)
                             try self.facts.table.result(self.arena, inferred)
+                        else if (self.ctx.inferred_process_failure and self.ctx.callback_failure == null and procMayReturnValue(func.body))
+                            try self.facts.table.typedResult(self.arena, inferred, try self.facts.table.processError(self.arena))
                         else if (self.ctx.callback_failure) |failure|
                             try self.facts.table.typedResult(self.arena, inferred, failure)
                         else
@@ -6307,6 +6310,7 @@ const Checker = struct {
     fn hasInferredProcCompletion(self: *const Checker, info: FuncInfo) bool {
         const declaration = info.decl;
         if (declaration.kind != .proc or declaration.ret != null or declaration.exported or declaration.cli) return false;
+        if (containsStatement(declaration.body, propagatingRunStatement)) return true;
         const stmts = declaration.body.stmts;
         if (stmts.len == 0) return false;
         const tail = stmts[stmts.len - 1];
@@ -6951,10 +6955,9 @@ const Checker = struct {
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
-            .let, .assign, .env_assign, .assert, .expr, .env_scope => {},
+            .let, .assign, .env_assign, .assert, .expr, .env_scope, .command => {},
             .@"if", .@"while", .result_match, .@"break", .break_value, .@"continue" => {},
             .deferred => {},
-            .command => |command| if (!self.ctx.in_defer and !self.ctx.parallel_worker and self.ctx.within_scope == null and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
             .@"for" => {},
             .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
             else => return self.unsupported(stmt.span, "this statement in a try block"),
@@ -9416,8 +9419,29 @@ const Checker = struct {
 
     const RunPropagation = enum { statement, status, capture };
 
+    fn checkRunFailure(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
+        if (self.ctx.retry_attempt) |attempt| {
+            _ = try self.joinRetryFailure(attempt, .any, span);
+            return;
+        }
+        if (self.ctx.in_recovery) {
+            if (self.ctx.recovery_expected_failure) |failure| {
+                const desc = self.facts.table.desc(failure);
+                if (desc == .error_family and types.isProcessErrorFamily(desc.error_family)) self.noteRecoveryFailure(failure);
+            }
+            return;
+        }
+        if (self.ctx.inferred_proc and self.ctx.return_reachable and !self.ctx.in_default) self.ctx.inferred_process_failure = true;
+        try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .note = note });
+    }
+
     fn checkCommand(self: *Checker, span: Span, cmd: ast.Command, propagation: RunPropagation) error{OutOfMemory}!void {
-        if (cmd.kind == .run and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(span, "a command in a typed Result callable");
+        const returned = self.facts.table.desc(self.ctx.ret);
+        if (cmd.kind == .run and returned == .typed_result and !self.facts.table.view().isProcessResult(self.ctx.ret)) {
+            if (propagation != .capture or self.ctx.in_recovery or self.ctx.retry_attempt != null) return self.unsupported(span, "a command in a typed Result callable");
+            const label = try self.diags.fmt("cannot propagate ProcessError from function returning {s}", .{try self.typeName(returned.typed_result.failure)});
+            return self.err("check.try-error", "incompatible propagated error", span, label);
+        }
         if (self.ctx.kind == .pure) {
             try self.diags.add(.{
                 .phase = phase_purity,
@@ -9433,24 +9457,20 @@ const Checker = struct {
         }
         if (cmd.kind == .run and self.ctx.in_defer) return self.unsupported(span, "a command in a defer block");
         if (cmd.kind == .run and !self.command_spawned) {
+            try self.requireEffect(.process, span, "`run` requires the `process` effect");
             switch (propagation) {
-                .statement => {
-                    try self.noteInferredFailure(.ordinary, span);
-                    try self.requireEffect(.process, span, "`run` requires the `process` effect");
-                    try self.requireEffect(.@"error", span, "statement failure propagation requires the `error` effect");
-                },
-                .status => try self.requireEffect(.process, span, "`run` requires the `process` effect"),
-                .capture => {
-                    try self.requireEffect(.process, span, "`run` requires the `process` effect");
-                    try self.requireResultPropagation(span, "`?` requires the `error` effect", "a capturing run form propagates a failed command as `?` does; write `try run...` to keep the failure as a value");
-                },
+                .statement => try self.checkRunFailure(span, "statement failure propagation requires the `error` effect", null),
+                .status => {},
+                .capture => if (self.ctx.kind == .pure)
+                    try self.requireResultPropagation(span, "`?` requires the `error` effect", null)
+                else
+                    try self.checkRunFailure(span, "`?` requires the `error` effect", "a capturing run form propagates a failed command as `?` does; write `try run...` to keep the failure as a value"),
             }
             if (cmd.timeout) |limit| try self.checkArgAs(limit, .duration);
             if (cmd.accept) |accept| {
                 if (propagation == .status) {
-                    try self.noteInferredFailure(.ordinary, accept.span);
-                    try self.requireEffect(.@"error", accept.span, "explicit process completion validation requires the `error` effect");
-                    try self.requireEffect(.@"error", accept.span, "statement failure propagation requires the `error` effect");
+                    try self.checkRunFailure(accept.span, "explicit process completion validation requires the `error` effect", null);
+                    if (self.ctx.retry_attempt == null and !self.ctx.in_recovery) try self.requireEffect(.@"error", accept.span, "statement failure propagation requires the `error` effect");
                 }
                 try self.checkAcceptPolicy(accept);
             }
@@ -25271,6 +25291,46 @@ fn containsFail(block: *const ast.Block) bool {
 
 fn returnsErrorValueIn(block: *const ast.Block) bool {
     return containsStatement(block, returnsErrorValue);
+}
+
+fn procMayReturnValue(body: *const ast.Block) bool {
+    const tail = body.stmts[body.stmts.len - 1];
+    switch (tail.kind) {
+        .expr, .result_match => return true,
+        .@"if" => |branch| if (branch.otherwise != null) return true,
+        else => {},
+    }
+    return containsStatement(body, returnsValue);
+}
+
+fn returnsValue(stmt: *const ast.Stmt) bool {
+    return stmt.kind == .@"return" and stmt.kind.@"return" != null;
+}
+
+fn propagatingRunStatement(stmt: *const ast.Stmt) bool {
+    return switch (stmt.kind) {
+        .command => |command| command.kind == .run,
+        .env_scope => |scope| containsStatement(scope.body, propagatingRunStatement),
+        .result_match => |match| statementContains(match.success, propagatingRunStatement) or statementContains(match.failure, propagatingRunStatement),
+        .expr => |expression| propagatingRunExpression(expression),
+        .let => |binding| propagatingRunExpression(binding.value),
+        .assign => |assignment| propagatingRunExpression(assignment.value),
+        .@"return" => |value| if (value) |expression| propagatingRunExpression(expression) else false,
+        else => false,
+    };
+}
+
+fn propagatingRunExpression(expression: *const ast.Expr) bool {
+    return switch (unparen(expression).kind) {
+        .run_capture => |run_form| run_form.form != .status or run_form.command.accept != null,
+        .@"try" => |inner| propagatingRunExpression(inner),
+        .scope, .if_let_expr => |scope| statementContains(scope, propagatingRunStatement),
+        .block, .value_loop => |body| containsStatement(body, propagatingRunStatement),
+        .if_expr => |branch| containsStatement(branch.then, propagatingRunStatement) or containsStatement(branch.otherwise, propagatingRunStatement),
+        .error_context => |scope| containsStatement(scope.body, propagatingRunStatement),
+        .within_scope => |scope| containsStatement(scope.body, propagatingRunStatement),
+        else => false,
+    };
 }
 
 fn failsOrScopesEnv(stmt: *const ast.Stmt) bool {

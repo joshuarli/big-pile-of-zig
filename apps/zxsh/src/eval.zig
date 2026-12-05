@@ -2234,18 +2234,18 @@ const Machine = struct {
         };
     }
 
-    fn assertionPayload(self: *Machine, family: ir.Type, message: []const u8) Error!*TypedError {
+    fn messageErrorPayload(self: *Machine, family: ir.Type, variant: u32, message: []const u8) Error!*TypedError {
         const text = try self.ownStr(try self.heap.dupe(u8, message));
         errdefer self.release(text);
         const fields = try self.heap.dupe(Slot, &.{text});
         errdefer self.heap.free(fields);
         const typed = try self.heap.create(TypedError);
-        typed.* = .{ .refs = 1, .family = family, .variant = 0, .fields = fields };
+        typed.* = .{ .refs = 1, .family = family, .variant = variant, .fields = fields };
         return typed;
     }
 
     fn comparisonFailure(self: *Machine, family: ir.Type, message: []const u8) Error!Slot {
-        const typed = try self.assertionPayload(family, message);
+        const typed = try self.messageErrorPayload(family, 0, message);
         defer self.release(.{ .typed_error = typed });
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
@@ -3478,7 +3478,7 @@ const Machine = struct {
                 break :label_text "signal";
             },
             .not_found => label_text: {
-                message.writer.print("`{s}` failed to execute: executable not found", .{name}) catch return error.OutOfMemory;
+                message.writer.print("`{s}` failed to execute: executable not found: \"{s}\"", .{ name, name }) catch return error.OutOfMemory;
                 break :label_text "not-found";
             },
             .exec_format => label_text: {
@@ -6149,6 +6149,33 @@ const Machine = struct {
         };
     }
 
+    fn captureProcessFailure(self: *Machine, failure: Failure, base: usize) error{OutOfMemory}!RecoverableError {
+        const types = @import("types.zig");
+        var captured: RecoverableError = switch (failure) {
+            .command => |command| captured: {
+                var summary = try self.commandSummary(command.argv, command.kind);
+                summary.payload_span = command.span;
+                break :captured summary;
+            },
+            .process => |process_failure| .{
+                .label = process_failure.kind,
+                .detail = .fromText(process_failure.message),
+                .payload_span = process_failure.span,
+            },
+            else => unreachable,
+        };
+        captured.detail = .fromText(try self.contextMessage(captured.detail.text.bytes, base));
+        const kind = captured.label.?;
+        if (std.mem.eql(u8, kind, "not-found")) captured.facets.insert(.not_found);
+        if (std.mem.eql(u8, kind, "timeout")) captured.facets.insert(.timeout);
+        for (self.p.types, 0..) |desc, family| {
+            if (desc != .error_family or !types.isProcessErrorFamily(desc.error_family)) continue;
+            captured.error_variant = .{ .family = @enumFromInt(family), .variant = types.processErrorVariant(kind) };
+            break;
+        }
+        return captured;
+    }
+
     fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
         const primary = self.failure.?;
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
@@ -6168,12 +6195,7 @@ const Machine = struct {
                 .ordinary => |kind| try self.captureOrdinary(kind, failure.message, base),
                 .runtime => |label| .{ .detail = .fromText(try self.contextMessage(failure.message, base)), .label = label },
             },
-            .command => |failure| command: {
-                var summary = try self.commandSummary(failure.argv, failure.kind);
-                summary.payload_span = failure.span;
-                break :command summary;
-            },
-            .process => |failure| .{ .label = failure.kind, .detail = .fromText(failure.message), .payload_span = failure.span },
+            .command, .process => try self.captureProcessFailure(primary, base),
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .stream_producer => |failure| .{
                 .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, base)), .label = failure.kind, .origin = failure.span + 1,
@@ -6211,6 +6233,10 @@ const Machine = struct {
         };
         const observed_error: ?RecoverableError = if (observer) |base| switch (primary) {
             .worker_fault => |fault| try self.recoverWorkerFailure(fault, base),
+            .command, .process => if (self.returnsResult(self.frames.items[self.frames.items.len - 1]))
+                if (recovery == observer) recoverable else try self.captureProcessFailure(primary, base)
+            else
+                null,
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .propagated => |failure| if (failure.kind == .ordinary)
                 try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
@@ -6272,10 +6298,14 @@ const Machine = struct {
             // even when the callee's assertion had no lexical try block.
             for (self.p.types, 0..) |desc, index| {
                 if (desc == .error_family and @import("types.zig").isAssertionErrorFamily(desc.error_family)) {
-                    break :assertion try self.assertionPayload(@enumFromInt(index), captured.detail.text.bytes);
+                    break :assertion try self.messageErrorPayload(@enumFromInt(index), 0, captured.detail.text.bytes);
                 }
             }
             break :assertion null;
+        } else if (captured.error_variant) |variant| process_error: {
+            const family = self.p.types[@intFromEnum(variant.family)].error_family;
+            if (!@import("types.zig").isProcessErrorFamily(family)) break :process_error null;
+            break :process_error try self.messageErrorPayload(variant.family, variant.variant, captured.detail.text.bytes);
         } else null;
         if (captured.annotations) |annotations| annotations.refs += 1;
         result.* = .{
@@ -11213,6 +11243,7 @@ const Machine = struct {
         try self.host.err.flush();
         const unchecked_status = form == .status and accept == null;
         const status_failure_slot = if (unchecked_status) &s[inst.a] else null;
+        const launch_form = if (form == .status and !unchecked_status) null else form;
         const stdin_file: ?std.Io.File = if (flags.stdin != .none) try self.openRunRedirection(s[takeOperand(&trailing)].str.bytes, .none, inst.span, status_failure_slot) orelse return else null;
         defer if (stdin_file) |file| file.close(io);
         const stdout_path = if (flags.stdout != .none) s[takeOperand(&trailing)].str.bytes else null;
@@ -11237,7 +11268,7 @@ const Machine = struct {
                 try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
             }
         }
-        if (try self.notExecutable(argv[0], if (environment) |*map| map else self.activeEnv())) |reason| return self.notExecutableFailed(s, inst, form, reason, argv);
+        if (try self.notExecutable(argv[0], if (environment) |*map| map else self.activeEnv())) |reason| return self.notExecutableFailed(s, inst, launch_form, reason, argv);
         const observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
         defer if (observation) |file| file.close(io);
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
@@ -11263,7 +11294,7 @@ const Machine = struct {
         }) catch |err| {
             if (worker_clock) |supervisor| supervisor.finishWorkerLaunch(null);
             if (launch_clock) |active| active.cancelChildLaunch();
-            return self.launchFailed(s, inst, form, err, argv);
+            return self.launchFailed(s, inst, launch_form, err, argv);
         };
         if (worker_clock) |supervisor| {
             worker_group = .{ .pid = child.status.pid, .next = null };
@@ -11466,11 +11497,11 @@ const Machine = struct {
     /// XSH's accept-policy checks, for a list computed at run time.
     fn acceptedExitCodes(self: *Machine, value: Slot, span: u32) error{Failed}!std.StaticBitSet(256) {
         const codes = value.list.items.items;
-        if (codes.len == 0) return self.fail(.{ .process = .{ .kind = "accept-policy", .message = "accepted exit codes must be a nonempty List[Int]", .span = span } });
+        if (codes.len == 0) return self.fail(.{ .runtime_error = .{ .kind = "accept-policy", .message = "accepted exit codes must be a nonempty List[Int]", .span = span } });
         var set: std.StaticBitSet(256) = .empty;
         for (codes) |code| {
-            if (code.int < 0 or code.int > 255) return self.fail(.{ .process = .{ .kind = "accept-policy", .message = "accepted exit codes must be in 0..255", .span = span } });
-            if (set.isSet(@intCast(code.int))) return self.fail(.{ .process = .{ .kind = "accept-policy", .message = "accepted exit codes must not contain duplicates", .span = span } });
+            if (code.int < 0 or code.int > 255) return self.fail(.{ .runtime_error = .{ .kind = "accept-policy", .message = "accepted exit codes must be in 0..255", .span = span } });
+            if (set.isSet(@intCast(code.int))) return self.fail(.{ .runtime_error = .{ .kind = "accept-policy", .message = "accepted exit codes must not contain duplicates", .span = span } });
             set.set(@intCast(code.int));
         }
         return set;
