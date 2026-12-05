@@ -884,7 +884,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (pure or desc != .result or !s.is(inst.b, .env_path_list) or inst.d > 2 or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad environment path change";
             if (inst.d == 2) {
                 if (inst.c != ir.none or desc.result != .path) return "bad environment path pop";
-            } else if (desc.result != .unit or !(s.is(inst.c, .path) or s.is(inst.c, .str) or s.is(inst.c, .bytes))) return "bad environment path argument";
+            } else if (desc.result != .unit or !s.flows(inst.c, .path)) return "bad environment path argument";
         },
         .env_get => {
             const result = s.typeOf(inst.a) orelse return "bad env.get result";

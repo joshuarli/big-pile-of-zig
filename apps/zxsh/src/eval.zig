@@ -6559,7 +6559,7 @@ const Machine = struct {
             popped = try self.ownPath(try self.heap.dupe(u8, item));
             next = try self.heap.dupe(u8, if (split) |at| current[0..at] else "");
         } else {
-            const arg = switch (slots[inst.c]) { .path => |value| value.bytes, .str, .bytes => |value| value.bytes, else => unreachable };
+            const arg = slots[inst.c].path.bytes;
             if (std.mem.indexOfScalar(u8, arg, ':') != null or std.mem.indexOfScalar(u8, arg, 0) != null) return self.fail(.{ .adapter_error = .{ .kind = "invalid-path", .message = "PATH entry contains invalid bytes", .span = inst.span + 1 } });
             next = if (inst.d == 0) try std.mem.concat(self.heap, u8, &.{ arg, ":", current }) else try std.mem.concat(self.heap, u8, &.{ current, ":", arg });
         }
