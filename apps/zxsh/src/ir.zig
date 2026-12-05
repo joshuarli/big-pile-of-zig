@@ -327,6 +327,7 @@ pub const Op = enum(u16) {
     /// with the same pair of spans.
     env_int,
     time_now,
+    time_millis,
     retry_sleep,
     /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters;
     /// fails on overflow

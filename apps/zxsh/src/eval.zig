@@ -9059,6 +9059,7 @@ const Machine = struct {
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
                 .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
+                .time_millis => s[inst.a] = .{ .duration = @intCast(@max(0, s[inst.b].int)) },
                 .retry_sleep => try self.sleepDuration(s[inst.a].duration, inst.span),
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
@@ -9526,7 +9527,6 @@ const Machine = struct {
         const explicit_cwd = if (values[2] == .path) try self.scopedPath(values[2].path.bytes) else null;
         defer if (explicit_cwd) |path| path.deinit(self.heap);
         const cwd = if (explicit_cwd) |path| path.bytes else self.childCwd();
-        const clock = if (self.host.scripts) |host| host.clock else null;
         const observation = observe: {
             const host = self.host.scripts orelse break :observe null;
             if (host.records == null or argv.items.len < 2) break :observe null;
@@ -9537,6 +9537,7 @@ const Machine = struct {
             break :observe try self.runObservation(&environment, inst.span);
         };
         defer if (observation) |file| file.close(self.host.io);
+        const clock = if (self.host.scripts) |host| host.clock else null;
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv.items,

@@ -268,6 +268,7 @@ pub const Builtin = enum {
     path_construct,
     env_int,
     time_now,
+    time_millis,
     time_sleep,
     io_stdin_bytes,
     random_bytes,
@@ -11436,11 +11437,11 @@ const Checker = struct {
                 }
                 try self.redundantParens(f.target, .postfix);
                 const target = try self.solver.substitute(try self.checkOperand(f.target), &.{}, &.{});
-                if (target == .fs_lock) {
                 if (target == .path and std.mem.eql(u8, f.name, "parent")) {
                     self.facts.builtins[e.id] = .path_parent;
                     return .path;
                 }
+                if (target == .fs_lock) {
                     if (std.mem.eql(u8, f.name, "path")) return .path;
                     if (std.mem.eql(u8, f.name, "shared")) return .bool;
                 }
@@ -15975,6 +15976,14 @@ const Checker = struct {
             return self.facts.table.result(self.arena, try self.facts.table.loadedModule(self.arena));
         }
         if (std.mem.eql(u8, module, "cli")) if (cli_schema.Operation.named(m.name)) |operation| return self.checkCliCall(e, operation, m.args, m.named);
+        if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "millis")) {
+            const millis = if (m.args.len == 1 and m.named.len == 0) m.args[0]
+                else if (m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "ms")) m.named[0].value
+                else return self.unsupportedTypeExpr(e, "these arguments to `time.millis`");
+            try self.checkArgAs(millis, .int);
+            self.facts.builtins[e.id] = .time_millis;
+            return .duration;
+        }
         if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "sleep") and m.args.len == 1 and m.named.len == 0) {
             try self.checkArgAs(m.args[0], .duration);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
