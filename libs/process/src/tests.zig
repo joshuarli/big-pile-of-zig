@@ -291,3 +291,45 @@ test "allocation failure while arming capture settles every descriptor" {
     try testing.expect(failing_state.has_induced_failure);
     try testing.expectEqual(@as(usize, 0), failing_state.allocated_bytes);
 }
+
+const TermOnce = struct {
+    calls: usize = 0,
+
+    fn checkpoint(self: *TermOnce) process.Checkpoint {
+        return .{ .context = self, .run = run };
+    }
+
+    fn run(context: *anyopaque, status: *process.Status) void {
+        const self: *TermOnce = @ptrCast(@alignCast(context));
+        self.calls += 1;
+        if (self.calls == 1) _ = status.signalGroup(@intFromEnum(std.posix.SIG.TERM));
+    }
+};
+
+test "a wait checkpoint can signal the child it awaits" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "exec sleep 30" },
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    var relay: TermOnce = .{};
+    const term = (try child.waitChecking(io, timeout(5000), relay.checkpoint())).?;
+    try testing.expectEqual(@as(u8, @intFromEnum(std.posix.SIG.TERM)), term.signal);
+    try testing.expect(relay.calls >= 1);
+}
+
+test "a capture checkpoint can signal the child it collects" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "exec sleep 30" },
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    var relay: TermOnce = .{};
+    var output = try child.output(testing.allocator, io, .{ .timeout = timeout(5000), .end = .child_exit, .checkpoint = relay.checkpoint() });
+    defer output.deinit(testing.allocator);
+    try testing.expect(!output.timed_out);
+    try testing.expectEqual(@as(u8, @intFromEnum(std.posix.SIG.TERM)), output.term.signal);
+}

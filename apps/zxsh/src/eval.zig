@@ -273,6 +273,63 @@ pub const NativeChildClaim = union(enum) { wait, forward, kill_group: std.posix.
 pub var native_interrupt_signal: std.atomic.Value(i32) = .init(0);
 pub var native_supervisor_active: std.atomic.Value(bool) = .init(false);
 
+/// The script runner's `SIGINT` and `SIGTERM` requests (XSH SPEC 12.1). The
+/// handler only records them; the evaluator acts at its checkpoints.
+pub const shutdown = struct {
+    var primary: std.atomic.Value(u8) = .init(0);
+    var escalation: std.atomic.Value(u8) = .init(0);
+
+    /// Async-signal-safe: the first signal starts shutdown, a later one escalates it.
+    pub fn record(signal: u8) void {
+        if (primary.cmpxchgStrong(0, signal, .acq_rel, .acquire) != null) _ = escalation.cmpxchgStrong(0, signal, .acq_rel, .acquire);
+    }
+
+    pub fn clear() void {
+        primary.store(0, .release);
+        escalation.store(0, .release);
+    }
+
+    fn requested() bool {
+        return primary.load(.acquire) != 0;
+    }
+};
+
+/// Relays a shutdown signal to a waited child's process group as XSH does:
+/// the signal itself, then `SIGKILL` after the grace period or at once on a
+/// second signal. The wait still ends only when the child is reaped.
+const Relay = struct {
+    io: std.Io,
+    signal: u8 = 0,
+    kill_at: std.Io.Clock.Timestamp = undefined,
+    killed: bool = false,
+
+    const grace: std.Io.Duration = .fromMilliseconds(150);
+
+    fn checkpoint(self: *Relay) process.Checkpoint {
+        return .{ .context = self, .run = relay };
+    }
+
+    fn relay(context: *anyopaque, status: *process.Status) void {
+        const self: *Relay = @ptrCast(@alignCast(context));
+        if (self.killed) return;
+        const first = shutdown.primary.load(.acquire);
+        if (first == 0) return;
+        const escalated = shutdown.escalation.load(.acquire) != 0;
+        if (self.signal == 0) {
+            self.signal = first;
+            self.kill_at = std.Io.Clock.Timestamp.now(self.io, .awake).addDuration(.{ .raw = grace, .clock = .awake });
+            if (!escalated) {
+                _ = status.signalGroup(first);
+                return;
+            }
+        }
+        if (escalated or std.Io.Clock.Timestamp.untilNow(self.kill_at, self.io).raw.nanoseconds <= 0) {
+            status.sendGroupKill();
+            self.killed = true;
+        }
+    }
+};
+
 /// What XSH lets one captured stream hold: each stream of a nested script,
 /// and the stdout of `run.bytes`.
 const capture_limit = 16 * 1024 * 1024;
@@ -1548,6 +1605,7 @@ const Machine = struct {
     children: std.ArrayList(*ChildModule) = .empty,
     parallel_worker: ?*ParallelWorker = null,
     test_cancel_delivered: bool = false,
+    shutdown_handled: bool = false,
     capture_return: bool = false,
     returned: ?Slot = null,
     /// Reuse one released success box for the next result.
@@ -5178,6 +5236,10 @@ const Machine = struct {
 
     fn step(self: *Machine) (Error || error{Failed})!Step {
         while (true) {
+            if (!self.shutdown_handled and self.parallel_worker == null and shutdown.requested()) {
+                self.shutdown_handled = true;
+                return .{ .exit = .{ .status = 3, .span = self.frames.items[self.frames.items.len - 1].call_span } };
+            }
             if (self.parallel_worker) |worker| {
                 if (!worker.canceled and worker.stage.stop.canceled.load(.acquire)) {
                     worker.canceled = true;
@@ -7993,7 +8055,7 @@ const Machine = struct {
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         const own = timeoutDeadline(io, limit);
-        const foreground = if (limit != null) foregroundTerminal() else null;
+        const foreground = foregroundTerminal();
         var child = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
             .environ_map = self.activeEnv(),
@@ -8001,8 +8063,7 @@ const Machine = struct {
             .stdin = .inherit,
             .stdout = .inherit,
             .stderr = .inherit,
-            // Native tests own the child's group for deadlines and interruption.
-            .process_group = if (self.host.scripts != null or limit != null) .new else .inherited,
+            .process_group = .new,
             .foreground_tty = foreground,
         }) catch |err| {
             if (clock) |active| active.cancelChildLaunch();
@@ -8019,7 +8080,12 @@ const Machine = struct {
             if (clock) |active| active.finishChild();
         }
         const test_deadline: std.Io.Timeout = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
-        const term = (child.wait(io, earlierDeadline(io, own, test_deadline)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) orelse {
+        var relay: Relay = .{ .io = io };
+        const term = (child.waitChecking(io, earlierDeadline(io, own, test_deadline), relay.checkpoint()) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) orelse {
+            if (relay.signal != 0) {
+                _ = child.killGroup(io) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+                return self.commandCanceled(relay.signal, inst.span);
+            }
             if (deadlineReached(io, own)) {
                 _ = child.killGroup(io) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                 return self.commandTimedOut(inst.span);
@@ -8032,6 +8098,7 @@ const Machine = struct {
             if (clock) |active| return self.failTestDeadline(active);
             return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
         };
+        if (relay.signal != 0) return self.commandCanceled(relay.signal, inst.span);
         switch (term) {
             .exited => |code| if (code != 0) return self.commandFailed(.{ .exited = code }, argv, inst.span),
             .signal, .stopped => |signal| return self.commandFailed(.{ .signal = signal }, argv, inst.span),
@@ -8079,13 +8146,19 @@ const Machine = struct {
             if (clock) |active| active.finishChild();
         }
         const test_deadline: std.Io.Timeout = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
+        var relay: Relay = .{ .io = io };
         const output = child.output(self.heap, io, .{
             .max_bytes = capture_limit,
             .timeout = earlierDeadline(io, own, test_deadline),
             .enforcement = .kill_group,
             .end = .child_exit,
+            .checkpoint = relay.checkpoint(),
         }) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
         self.heap.free(output.stderr);
+        if (relay.signal != 0) {
+            self.heap.free(output.stdout);
+            return self.commandCanceled(relay.signal, inst.span);
+        }
         if (output.stdout_truncated or output.timed_out or !output.term.succeeded()) {
             self.heap.free(output.stdout);
             if (output.stdout_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured stdout exceeded the capture limit", .span = inst.span } });
@@ -8101,6 +8174,11 @@ const Machine = struct {
         }
         const value = try self.ownStr(output.stdout);
         self.store(&s[inst.a], .{ .bytes = value.str });
+    }
+
+    fn commandCanceled(self: *Machine, signal: u8, span: u32) (Error || error{Failed}) {
+        self.shutdown_handled = true;
+        return self.fail(.{ .process = .{ .kind = "canceled", .message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{signal}), .span = span } });
     }
 
     fn commandTimedOut(self: *Machine, span: u32) error{Failed} {
