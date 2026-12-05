@@ -3232,3 +3232,6 @@ local/bpoz195-dynamic-get-optional-result	local:cases/bpoz195/dynamic-get-option
 local/bpoz195-dynamic-get-invalid-index	local:cases/bpoz195/dynamic-get-invalid-index.xsh	[]
 local/bpoz195-exterior-handler-header-comment	local:cases/bpoz195/exterior-handler-header-comment.xsh	[]
 local/bpoz195-handler-before-block-comment	local:cases/bpoz195/handler-before-block-comment.xsh	[]
+local/bpoz202/check-named-pun-missing	local:cases/bpoz202/check-named-pun-missing.xsh	[]
+local/bpoz202/check-named-pun-bound	local:cases/bpoz202/check-named-pun-bound.xsh	[]
+local/bpoz202/check-preparation	local:cases/bpoz202/check-preparation.xsh	[]

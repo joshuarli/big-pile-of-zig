@@ -1,0 +1,52 @@
+test dns_net { |ctx|
+  let source = test.temp_file(ctx, contents: b"proc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let checked = run.capture --text --accept=[0, 2] "xsht" check $source
+  assert checked.status.exited_with(0)
+}
+
+test dns_io { |ctx|
+  let source = test.temp_file(ctx, contents: b"proc good() [io, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let checked = run.capture --text --accept=[0, 2] "xsht" check $source
+  assert checked.status.exited_with(0)
+}
+
+test dns_inferred { |ctx|
+  let source = test.temp_file(ctx, contents: b"proc legacy() { let _ = dns.lookup(\"g.com\"); run echo hi }\n")?
+  let checked = run.capture --text --accept=[0, 2] "xsht" check $source
+  assert checked.status.exited_with(0)
+}
+
+test splice { |ctx|
+  let source = test.temp_file(ctx, contents: b"proc launch(argv: List[Str]) { run @argv }\n")?
+  let checked = run.capture --text --accept=[0, 2] "xsht" check $source
+  assert checked.status.exited_with(0)
+}
+
+test checked_only { |ctx|
+  let source = test.temp_file(ctx, contents: b"print \"this runs only when executed\"\nexit 3\n")?
+  let checked = run.capture --text "xsht" check $source
+  assert checked.status.exited_with(0)
+  assert checked.stdout == ""
+}
+
+test ordinary_error { |ctx|
+  let source = test.temp_file(ctx, contents: b"let n: Int = \"bad\"\n")?
+  let checked = run.capture --text --accept=[2] "xsht" check $source
+  assert checked.status.exited_with(2)
+  assert "err[check.type-mismatch]" in checked.stderr
+}
+
+test mixed_diagnostics { |ctx|
+  let source = test.temp_file(ctx, contents: b"let n: Int = \"bad\"\nlet name = system.uname()\n")?
+  let checked = run.capture --text --accept=[2] "xsht" check $source
+  assert checked.status.exited_with(2)
+  assert "err[check.type-mismatch]" in checked.stderr
+}
+
+test mixed_files { |ctx|
+  let unsupported = test.temp_file(ctx, name: "lookup.xsh", contents: b"proc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let invalid = test.temp_file(ctx, name: "invalid.xsh", contents: b"let n: Int = \"bad\"\n")?
+  let checked = run.capture --text --accept=[2] "xsht" check $unsupported $invalid
+  assert checked.status.exited_with(2)
+  assert "err[check.type-mismatch]" in checked.stderr
+}
