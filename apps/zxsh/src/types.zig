@@ -124,12 +124,14 @@ pub const TypedResult = struct { item: Type, failure: Type };
 pub const NominalRecord = struct { module: u32, name: []const u8, base: Type };
 pub const ModuleMethod = struct { contract: u32, index: u32 };
 pub const ErrorFacet = enum {
+    not_found,
     missing_export,
     mismatched_export,
     unexpected_export,
     timeout,
 
     pub fn fromName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "NotFound")) return .not_found;
         if (std.mem.eql(u8, name, "Timeout")) return .timeout;
         if (std.mem.eql(u8, name, "MissingExport")) return .missing_export;
         if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
@@ -836,8 +838,10 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isArgvWordList(self: Self, t: Type) bool {
-        if (!self.isList(t)) return false;
-        const ty = self.item(t);
+        return self.isList(t) and self.isArgvWord(self.item(t));
+    }
+
+    pub fn isArgvWord(self: Self, ty: Type) bool {
         if (!self.isUnion(ty)) return std.mem.indexOfScalar(Type, &argv_word_types, ty) != null;
         const members = self.desc(ty).@"union";
         if (members.len != argv_word_types.len) return false;

@@ -8182,7 +8182,8 @@ test "failed child status assertion records only an unsupported preparation" {
     for ([_]struct { child: []const u8, refused: bool }{
         .{ .child = "exit 2\n", .refused = false },
         .{ .child = "let n: Int = \"bad\"\n", .refused = false },
-        .{ .child = "let n: Int = \"bad\"\nlet name = system.uname()\n", .refused = true },
+        .{ .child = "let n: Int = \"bad\"\nlet name = system.uname()\n", .refused = false },
+        .{ .child = "let n: Int = \"bad\"\nlet report = system.memory()\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;

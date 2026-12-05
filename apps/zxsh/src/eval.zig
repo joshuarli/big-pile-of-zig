@@ -2064,6 +2064,7 @@ const Machine = struct {
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
         failure.* = .{ .detail = .{ .text = owned_message.str }, .kind_label = kind, .payload_span = payload_span, .refs = 1 };
+        if (kind) |name| if (std.mem.eql(u8, name, "not-found")) failure.facets.insert(.not_found);
         return .{ .result_fail = failure };
     }
 
@@ -4096,6 +4097,23 @@ const Machine = struct {
                 result.result_fail.origin = null;
                 return result;
             },
+            .process_which => {
+                const target = commandWord(args.get(0).?);
+                if (target.len == 0 or std.mem.indexOfScalar(u8, target, 0) != null) return self.failureValue("command name cannot be empty or contain NUL", "process-which", span);
+                const resolution = try resolveExec(scratch, self.cwd, target, self.activeEnv().get("PATH"));
+                if (resolution != .path) return self.execResolutionFailure(scratch, resolution, target, span);
+                return self.successValue(try self.ownPath(try self.heap.dupe(u8, resolution.path)));
+            },
+            .system_uname => {
+                const uts = std.posix.uname();
+                var values: [host_api.uname_fields.len]Slot = @splat(.none);
+                defer for (values) |value| self.release(value);
+                inline for (host_api.uname_fields, 0..) |field, i| {
+                    const text = try lossyUtf8(scratch, std.mem.sliceTo(&@field(uts, field.name), 0));
+                    values[i] = try self.ownStr(try self.heap.dupe(u8, text));
+                }
+                return self.rootObservationRecord(result_type, &values);
+            },
             .applet_current_exe => {
                 if (builtin.os.tag.isDarwin()) {
                     var size: u32 = 1024;
@@ -4163,20 +4181,8 @@ const Machine = struct {
 
         const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else try scratch.dupeSentinel(u8, self.cwd, 0);
         const target = commandWord(plan[0]);
-        const executable = switch (try resolveExec(scratch, cwd, target, path)) {
-            .path => |name| name,
-            .not_found => {
-                var message: std.Io.Writer.Allocating = .init(scratch);
-                message.writer.writeAll("executable not found: ") catch return error.OutOfMemory;
-                writeDebugString(&message.writer, try lossyUtf8(scratch, target)) catch return error.OutOfMemory;
-                return self.failureValue(message.written(), "not-found", span);
-            },
-            .not_executable => |message| return self.failureValue(message, "not-executable", span),
-            .errno => |code| switch (code) {
-                .ACCES, .PERM => return self.failureValue("permission denied resolving executable", "permission-denied", span),
-                else => return self.failureValue(try osErrorMessage(scratch, code), "spawn", span),
-            },
-        };
+        const resolution = try resolveExec(scratch, cwd, target, path);
+        const executable = if (resolution == .path) resolution.path else return self.execResolutionFailure(scratch, resolution, target, span);
 
         const words = plan[1].list.items.items;
         if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
@@ -4261,6 +4267,23 @@ const Machine = struct {
         not_executable: []const u8,
         errno: std.posix.E,
     };
+
+    fn execResolutionFailure(self: *Machine, scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8, span: u32) Error!Slot {
+        switch (resolution) {
+            .path => unreachable,
+            .not_found => {
+                var message: std.Io.Writer.Allocating = .init(scratch);
+                message.writer.writeAll("executable not found: ") catch return error.OutOfMemory;
+                writeDebugString(&message.writer, try lossyUtf8(scratch, target)) catch return error.OutOfMemory;
+                return self.failureValue(message.written(), "not-found", span);
+            },
+            .not_executable => |message| return self.failureValue(message, "not-executable", span),
+            .errno => |code| switch (code) {
+                .ACCES, .PERM => return self.failureValue("permission denied resolving executable", "permission-denied", span),
+                else => return self.failureValue(try osErrorMessage(scratch, code), "spawn", span),
+            },
+        }
+    }
 
     fn resolveExec(scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
         if (std.mem.indexOfScalar(u8, target, 0) != null) return .not_found;

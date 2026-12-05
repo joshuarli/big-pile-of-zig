@@ -15165,6 +15165,7 @@ const Checker = struct {
             syntax.* = .{ .name = param.name, .span = e.span, .ty = null, .default = if (param.optional) &omitted else null };
             want.* = switch (param.arg) {
                 .exec_environment => .poison,
+                .process_word => try self.facts.table.@"union"(self.arena, &types.argv_word_types),
                 .optional_str => try self.facts.table.optional(self.arena, .str),
                 .str_list => try self.facts.table.list(self.arena, .str),
                 else => param.arg.scalar().?,
