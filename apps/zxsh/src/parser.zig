@@ -1654,55 +1654,84 @@ const Parser = struct {
         return self.parseBlockWithPair(null);
     }
 
-    const BlockHeader = struct { span: Span, parameters: []const Span };
+    const BlockHeader = struct { span: Span, parameters: []const Span, comment: ?Span };
+
+    fn skipBlockHeaderNewlines(self: *Parser, after: u32) ?Span {
+        self.skipNewlines();
+        const skipped = self.source.text[after..self.tok.span.start];
+        const offset = std.mem.indexOfScalar(u8, skipped, '#') orelse return null;
+        const end = std.mem.indexOfScalarPos(u8, skipped, offset, '\n') orelse skipped.len;
+        return .{ .start = after + @as(u32, @intCast(offset)), .end = after + @as(u32, @intCast(end)) };
+    }
 
     fn parseBlockHeader(self: *Parser) Error!BlockHeader {
         const open = self.tok.span;
         self.advance();
         var end = open.end;
         var parameters: std.ArrayList(Span) = .empty;
-        self.skipNewlines();
-        while (self.tok.tag != .pipe and self.tok.tag != .eof) {
-            const name = self.tok.span;
-            if (self.tok.tag != .ident or isKeyword(self.text(name))) {
+        var comment = self.skipBlockHeaderNewlines(end);
+        while (comment != null or (self.tok.tag != .pipe and self.tok.tag != .eof)) {
+            const name = comment orelse self.tok.span;
+            if (comment != null or self.tok.tag != .ident or isKeyword(self.text(name))) {
                 const message = "expected block parameter name";
-                try self.diags.add(.{ .code = "parse.expected-ident", .message = message, .span = name, .label = message });
+                if (comment == null and self.tok.tag == .ident) {
+                    const word = self.text(name);
+                    try self.diags.add(.{
+                        .code = "parse.expected-ident",
+                        .message = try self.diags.fmt(message ++ ", found reserved word `{s}`", .{word}),
+                        .span = name,
+                        .label = try self.diags.fmt("`{s}` is reserved and cannot be used as a name; rename it, for example `{s}_value`", .{ word, word }),
+                    });
+                } else try self.diags.add(.{ .code = "parse.expected-ident", .message = message, .span = name, .label = message });
                 break;
             }
             try parameters.append(self.arena, name);
             end = name.end;
             self.advance();
-            self.skipNewlines();
-            if (self.tok.tag != .comma) break;
+            comment = self.skipBlockHeaderNewlines(end);
+            if (comment != null or self.tok.tag != .comma) break;
             end = self.tok.span.end;
             self.advance();
-            self.skipNewlines();
+            comment = self.skipBlockHeaderNewlines(end);
         }
-        if (self.tok.tag == .pipe) {
+        if (comment == null and self.tok.tag == .pipe) {
             end = self.tok.span.end;
             self.advance();
         } else {
             const message = "expected `|` after block parameters";
-            try self.diags.add(.{ .code = "parse.expected-token", .message = message, .span = self.tok.span, .label = message });
+            try self.diags.add(.{ .code = "parse.expected-token", .message = message, .span = comment orelse self.tok.span, .label = message });
         }
         const span: Span = .{ .start = open.start, .end = end };
         if (parameters.items.len == 0) {
             const message = "a block parameter list needs one name or `_` between the pipes";
             try self.diags.add(.{ .code = "parse.block-params", .message = message, .span = span, .label = message });
         }
-        return .{ .span = span, .parameters = try parameters.toOwnedSlice(self.arena) };
+        return .{ .span = span, .parameters = try parameters.toOwnedSlice(self.arena), .comment = comment };
     }
 
-    fn parseErrorHandlerBlock(self: *Parser) Error!*ast.Block {
-        self.skipNewlines();
+    fn parseErrorHandlerBlock(self: *Parser, after_else: u32) Error!*ast.Block {
+        const brace_message = "expected `{` to start block";
+        if (self.skipBlockHeaderNewlines(after_else)) |comment| {
+            try self.diags.add(.{ .code = "parse.expected-token", .message = brace_message, .span = comment, .label = brace_message });
+            if (self.tok.tag == .pipe) {
+                const message = "expected expression";
+                try self.diags.add(.{ .code = "parse.expected-expression", .message = message, .span = self.tok.span, .label = message });
+                _ = try self.parseBlockHeader();
+            }
+            return self.parseBlock();
+        }
         if (self.tok.tag != .pipe) return self.parseBlock();
 
         const header = try self.parseBlockHeader();
-        self.skipNewlines();
+        const comment = header.comment orelse self.skipBlockHeaderNewlines(header.span.end);
+        if (header.comment != null) {
+            while (self.tok.tag == .ident or self.tok.tag == .comma or self.tok.tag == .pipe) self.advance();
+            self.skipNewlines();
+        }
         const next = self.tok;
         const span = header.span.join(next.span);
         const between = self.source.text[header.span.end..next.span.start];
-        const help = if (next.tag == .lbrace and std.mem.indexOfScalar(u8, self.text(span), '#') == null)
+        const help = if (next.tag == .lbrace and comment == null)
             try self.diags.fmt("move the header inside the block -> {{ {s}{s}", .{ self.text(header.span), std.mem.trimEnd(u8, between, " \t") })
         else
             null;
@@ -1713,22 +1742,21 @@ const Parser = struct {
             .label = "move this header after `{`",
             .help = help,
         });
-        if (std.mem.indexOfScalar(u8, between, '#')) |offset| {
-            const start = header.span.end + @as(u32, @intCast(offset));
-            const end = std.mem.indexOfScalarPos(u8, self.source.text[0..next.span.start], start, '\n') orelse next.span.start;
-            const message = "expected `{` to start block";
-            try self.diags.add(.{ .code = "parse.expected-token", .message = message, .span = .{ .start = start, .end = @intCast(end) }, .label = message });
+        if (comment) |at| {
+            try self.diags.add(.{ .code = "parse.expected-token", .message = brace_message, .span = at, .label = brace_message });
         }
         const block = try self.parseBlock();
-        if (block.parameters.len == 0) {
-            block.parameters = header.parameters;
-        } else {
-            try self.diags.add(.{
-                .code = "parse.block-params",
-                .message = "an error handler cannot have two parameter headers",
-                .span = span,
-                .label = "remove the outside header",
-            });
+        if (comment == null) {
+            if (block.parameters.len == 0) {
+                block.parameters = header.parameters;
+            } else {
+                try self.diags.add(.{
+                    .code = "parse.block-params",
+                    .message = "an error handler cannot have two parameter headers",
+                    .span = span,
+                    .label = "remove the outside header",
+                });
+            }
         }
         return block;
     }
@@ -1926,9 +1954,10 @@ const Parser = struct {
         if (kind == .loop) {
             otherwise = try self.singleStatementBlock(try self.newStmt(start, .@"break"));
         } else if (self.isIdent("else")) {
+            const after_else = self.tok.span.end;
             self.advance();
             if (self.isIdent("if")) return self.unsupported(self.tok.span, "an else-if branch of a pattern guard");
-            const block = if (kind == .guard) try self.parseErrorHandlerBlock() else try self.parseBlock();
+            const block = if (kind == .guard) try self.parseErrorHandlerBlock(after_else) else try self.parseBlock();
             end = block.span;
             otherwise = block;
         }

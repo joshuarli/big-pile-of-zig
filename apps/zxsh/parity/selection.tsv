@@ -3035,3 +3035,5 @@ local/bpoz195-dynamic-list-get-nested	local:cases/bpoz195/dynamic-list-get-neste
 local/bpoz195-dynamic-get-unpropagated	local:cases/bpoz195/dynamic-get-unpropagated.xsh	[]
 local/bpoz195-dynamic-get-optional-result	local:cases/bpoz195/dynamic-get-optional-result.xsh	[]
 local/bpoz195-dynamic-get-invalid-index	local:cases/bpoz195/dynamic-get-invalid-index.xsh	[]
+local/bpoz195-exterior-handler-header-comment	local:cases/bpoz195/exterior-handler-header-comment.xsh	[]
+local/bpoz195-handler-before-block-comment	local:cases/bpoz195/handler-before-block-comment.xsh	[]
