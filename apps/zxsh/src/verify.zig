@@ -169,7 +169,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .run, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .retry_sleep, .main_arity,
-            .table_print, .par_map, .pure_call, .closed_call, .path_resolve => return false,
+            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture => return false,
             else => {},
         };
     }
@@ -1456,12 +1456,17 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             const args = operands(p, inst.b) orelse return "print operands out of bounds";
             for (args) |arg| if (!s.is(arg, .str)) return "print argument is not Str";
         },
-        .run => {
+        .run, .run_capture => {
             if (pure) return "a pure function runs a command";
             if (s.table().desc(f.ret) == .typed_result) return "a command cannot propagate into a typed return";
-            const args = operands(p, inst.a) orelse return "run operands out of bounds";
-            if (args.len == 0) return "run has no argv";
-            for (args) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
+            if (inst.op == .run_capture and (!s.is(inst.a, .bytes) or inst.span == ir.none)) return "bad run_capture result";
+            const timed = if (inst.op == .run) inst.b else inst.c;
+            if (timed > 1) return "bad run timeout flag";
+            const args = operands(p, if (inst.op == .run) inst.a else inst.b) orelse return "run operands out of bounds";
+            if (args.len <= timed) return "run has no argv";
+            const argv = args[0 .. args.len - timed];
+            for (argv) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
+            if (timed == 1 and !s.is(args[args.len - 1], .duration)) return "run timeout is not Duration";
         },
         .assert, .assert_capture => {
             if (inst.op == .assert and s.table().desc(f.ret) == .typed_result) return "an assertion cannot propagate into a typed return";
@@ -2249,6 +2254,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         .typed_error_new => operands(p, inst.b).?,
         .print => operands(p, inst.b).?,
         .run => operands(p, inst.a).?,
+        .run_capture => operands(p, inst.b).?,
         .assert, .assert_capture => blk: {
             const a = p.assertions[inst.b];
             var n: usize = 0;
@@ -2268,7 +2274,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .path_mkdir, .path_write, .path_write_atomic => inst.a,
+        .path_mkdir, .path_write, .path_write_atomic, .run_capture => inst.a,
         .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,

@@ -3182,14 +3182,27 @@ const Lowerer = struct {
     }
 
     fn command(self: *Lowerer, s: *const ast.Stmt, cmd: ast.Command) Error!void {
-        var args: std.ArrayList(u32) = .empty;
-        for (cmd.words) |word| try args.append(self.arena, try self.wordText(word));
-        const operands = try self.list(args.items);
+        const operands = try self.commandOperands(cmd);
         switch (cmd.kind) {
             .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush) }),
             .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush) }),
-            .run => try self.emit(.{ .op = .run, .a = operands, .span = try self.span(s.span) }),
+            .run => try self.emit(.{ .op = .run, .a = operands, .b = @intFromBool(cmd.timeout != null), .span = try self.span(s.span) }),
         }
+    }
+
+    fn runCapture(self: *Lowerer, e: *const ast.Expr, cmd: ast.Command) Error!u32 {
+        const operands = try self.commandOperands(cmd);
+        const dst = try self.temp(.bytes);
+        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @intFromBool(cmd.timeout != null), .span = try self.span(e.span) });
+        return dst;
+    }
+
+    fn commandOperands(self: *Lowerer, cmd: ast.Command) Error!u32 {
+        const timeout = if (cmd.timeout) |limit| try self.expr(limit) else null;
+        var args: std.ArrayList(u32) = .empty;
+        for (cmd.words) |word| try args.append(self.arena, try self.wordText(word));
+        if (timeout) |slot| try args.append(self.arena, slot);
+        return self.list(args.items);
     }
 
     fn wordText(self: *Lowerer, word: ast.Word) Error!u32 {
@@ -4715,6 +4728,7 @@ const Lowerer = struct {
                 }
                 return dst;
             },
+            .run_capture => |cmd| return self.runCapture(e, cmd),
             .@"try" => |inner| {
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);

@@ -3485,6 +3485,43 @@ test "a rejected literal, sigil or operator is named by its form" {
     }
 }
 
+test "run.bytes and run --timeout= prepare, and a refused part of run.bytes names the run" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_][]const u8{
+        "let out = run.bytes printf hi\nprint \"${out.len()}\"\n",
+        "let out = run.bytes --timeout=1s printf hi\n",
+        "run --timeout=200ms true\n",
+        "let limit = 1s\nrun --timeout=limit true\n",
+    }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const cases = [_]struct { source: []const u8, message: []const u8 }{
+        .{ .source = "let out = run.bytes cat < input\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let argv = [\"echo\"]\nlet out = run.bytes @argv\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.text ls\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes FOO=bar printenv FOO\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --accept=[1] false\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --timeout=1s --cpumax=50 true\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "run --timeout=$limit true\n", .message = "this `--timeout` value is not supported by zxsh yet" },
+        .{ .source = "run --timeout=1s --timeout=2s true\n", .message = "a repeated `run` option is not supported by zxsh yet" },
+        .{ .source = "run --timeout=1s\n", .message = "`run` without a command is not supported by zxsh yet" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
+            },
+        }
+    }
+}
+
 test "a stray closing brace is reported once per brace and parsing continues" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

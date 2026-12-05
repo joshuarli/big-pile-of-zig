@@ -78,6 +78,7 @@ const Parser = struct {
     tok: Token,
     next_id: u32 = 0,
     parsing_cli_default: bool = false,
+    run_capture_head: ?Span = null,
     place_assignments: std.ArrayList(Span) = .empty,
     /// Open parentheses inside the current expression; newlines inside them
     /// are insignificant.
@@ -115,8 +116,9 @@ const Parser = struct {
     }
 
     fn unsupported(self: *Parser, span: Span, what: []const u8) Error {
-        const message = try self.diags.fmt("{s} is not supported by zxsh yet", .{what});
-        return self.fail("zxsh.unsupported", message, span, "unsupported");
+        const at, const form = if (self.run_capture_head) |head| .{ head, "`run`" } else .{ span, what };
+        const message = try self.diags.fmt("{s} is not supported by zxsh yet", .{form});
+        return self.fail("zxsh.unsupported", message, at, "unsupported");
     }
 
     /// Names a refused literal by its form, so refusals of different
@@ -2140,10 +2142,27 @@ const Parser = struct {
             if (head.end < text_all.len and text_all[head.end] == '.') return self.unsupported(head, "`run` forms");
             if (at < text_all.len and text_all[at] == '(') return self.unsupported(head, "`run` blocks");
         }
+        const scanned = try self.scanCommand(kind, head, head.end);
+        return self.newStmt(head.join(scanned.end), .{ .command = scanned.command });
+    }
+
+    fn parseRunCapture(self: *Parser, head: Span, form_end: u32) Error!*ast.Expr {
+        const outer = self.run_capture_head;
+        self.run_capture_head = head;
+        defer self.run_capture_head = outer;
+        const scanned = try self.scanCommand(.run, head, form_end);
+        return self.newExpr(head.join(scanned.end), .{ .run_capture = scanned.command });
+    }
+
+    const ScannedCommand = struct { command: ast.Command, end: Span };
+
+    fn scanCommand(self: *Parser, kind: ast.CommandKind, head: Span, start: u32) Error!ScannedCommand {
+        const text_all = self.source.text[0..self.lex.limit];
         var words: std.ArrayList(ast.Word) = .empty;
-        var pos = head.end;
+        var pos = start;
         var end = head;
         var flush = false;
+        var timeout: ?*ast.Expr = null;
         while (true) {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
             if (pos >= text_all.len) break;
@@ -2161,6 +2180,22 @@ const Parser = struct {
                 }
                 return self.unsupported(.{ .start = pos, .end = pos + 1 }, "this backslash");
             }
+            if (kind == .run and words.items.len == 0 and std.mem.startsWith(u8, text_all[pos..], timeout_option)) {
+                const option: Span = .{ .start = pos, .end = pos + @as(u32, timeout_option.len) };
+                if (timeout != null) return self.unsupported(option, "a repeated `run` option");
+                if (option.end >= text_all.len or isWordEnd(text_all[option.end]) or text_all[option.end] == '$' or text_all[option.end] == '(') {
+                    return self.unsupported(option, "this `--timeout` value");
+                }
+                const value = try self.parseEmbedded(option.end, @intCast(text_all.len), true);
+                if (value.span.end < text_all.len and !isWordEnd(text_all[value.span.end])) return self.unsupported(option.join(value.span), "this `--timeout` value");
+                timeout = value;
+                pos = value.span.end;
+                end = value.span;
+                continue;
+            }
+            if (kind == .run and words.items.len == 0 and self.run_capture_head != null and startsRunSetting(text_all[pos..])) {
+                return self.unsupported(.{ .start = pos, .end = pos + 1 }, "this `run` option or environment overlay");
+            }
             const word = try self.parseWord(&pos);
             end = word.span;
             if (kind != .run and words.items.len == 0 and !flush and std.mem.eql(u8, self.text(word.span), "--flush")) {
@@ -2172,11 +2207,12 @@ const Parser = struct {
         if (kind == .run and words.items.len == 0) return self.unsupported(head, "`run` without a command");
         self.lex = .init(text_all, pos, @intCast(text_all.len));
         self.advance();
-        return self.newStmt(head.join(end), .{ .command = .{
+        return .{ .command = .{
             .kind = kind,
             .words = try words.toOwnedSlice(self.arena),
             .flush = flush,
-        } });
+            .timeout = timeout,
+        }, .end = end };
     }
 
     fn rejectCommandCall(self: *Parser, typed: *const ast.Expr) Error!void {
@@ -4303,6 +4339,9 @@ const Parser = struct {
                     return self.newExpr(t.span, .null);
                 }
                 if (std.mem.eql(u8, word, "not")) return self.expectedExpression();
+                if (std.mem.eql(u8, word, "run")) if (runCaptureForm(self.source.text[0..self.lex.limit], t.span.end)) |form_end| {
+                    return self.parseRunCapture(t.span, form_end);
+                };
                 if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try" })) {
                     const what = try self.diags.fmt("`{s}`", .{word});
                     return self.unsupported(t.span, what);
@@ -4706,6 +4745,23 @@ fn bareWord(word: []const u8) ast.BareWord {
     if (!std.ascii.isAlphabetic(word[0]) and word[0] != '_') return .other;
     for (word) |c| if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') return .other;
     return .hyphenated;
+}
+
+const timeout_option = "--timeout=";
+
+fn startsRunSetting(t: []const u8) bool {
+    if (std.mem.startsWith(u8, t, "--accept=") or std.mem.startsWith(u8, t, "--cpumax=")) return true;
+    var end: usize = 0;
+    while (end < t.len and (std.ascii.isAlphanumeric(t[end]) or t[end] == '_')) end += 1;
+    return end > 0 and !std.ascii.isDigit(t[0]) and end < t.len and t[end] == '=';
+}
+
+fn runCaptureForm(t: []const u8, at: u32) ?u32 {
+    const form = ".bytes";
+    if (!std.mem.startsWith(u8, t[at..], form)) return null;
+    const end = at + @as(u32, form.len);
+    if (end < t.len and t[end] != ' ' and t[end] != '\t') return null;
+    return end;
 }
 
 fn isWordEnd(c: u8) bool {
