@@ -9421,14 +9421,11 @@ const Checker = struct {
 
     fn checkRunFailure(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt) |attempt| {
-            _ = try self.joinRetryFailure(attempt, .any, span);
+            _ = try self.joinRetryFailure(attempt, try self.facts.table.processError(self.arena), span);
             return;
         }
         if (self.ctx.in_recovery) {
-            if (self.ctx.recovery_expected_failure) |failure| {
-                const desc = self.facts.table.desc(failure);
-                if (desc == .error_family and types.isProcessErrorFamily(desc.error_family)) self.noteRecoveryFailure(failure);
-            }
+            if (!self.ctx.recovery_expects_any_failure) self.noteRecoveryFailure(try self.facts.table.processError(self.arena));
             return;
         }
         if (self.ctx.inferred_proc and self.ctx.return_reachable and !self.ctx.in_default) self.ctx.inferred_process_failure = true;

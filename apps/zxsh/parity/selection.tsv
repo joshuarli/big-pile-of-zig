@@ -3849,3 +3849,4 @@ local/bpoz228-wrong-capture-domain	local:cases/bpoz228/wrong-capture-domain.xsh	
 local/bpoz228-within-unhandled	local:cases/bpoz228/within-unhandled.xsh	[]
 local/bpoz228-run-inferred-unit-envelope	local:cases/bpoz228/run-inferred-unit-envelope.xsh	[]
 local/bpoz228-run-invalid-accept	local:cases/bpoz228/run-invalid-accept.xsh	[]
+local/bpoz228-inferred-recovery	local:cases/bpoz228/inferred-recovery.xsh	[]

@@ -569,8 +569,9 @@ and 8,192 items) and nothing is live at the end.
   Result returns. A propagating `run` contributes a `ProcessError` to a
   private proc's inferred return. A caller can inspect a failed command
   as `Err` after the proc's scopes and deferred actions have exited.
-  `try { ... }` and `retry` capture a failed command, and `within` lets
-  the command failure continue through the enclosing Result boundary.
+  `try { ... }` and `retry` capture a failed command and infer `ProcessError`
+  when commands are the sole source of failure. A command failure inside
+  `within` continues through the enclosing Result boundary.
   An unchecked `run.status` reports a nonzero child exit as `Status`.
 - Effect clauses on `proc`, with inference over the call graph: `run`
   needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
