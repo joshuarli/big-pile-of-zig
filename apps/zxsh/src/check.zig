@@ -1083,6 +1083,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         const message = "indexed IR could not encode `full_ir_verification`: generic call argument nesting is too deep";
         try c.err("compact.indexed-build", message, span, message);
     };
+    if (!diags.has()) try c.checkResultUnitTailVerification();
     return c.facts;
 }
 
@@ -6305,7 +6306,19 @@ const Checker = struct {
                 } else if ((expected != .uint or actual != .int) and !self.facts.table.view().recordUintConvertible(actual, expected)) try self.mismatch(stmt.kind.expr.span, expected, actual);
                 continue;
             }
-            if (last and ret != .unit and (isValueIf(stmt) or mixedValueIf(stmt))) {
+            var unit_tail: ResultUnitBranches = .{};
+            if (last and return_item == .unit and stmt.kind == .@"if" and self.facts.funcs[self.ctx.func.?].decl.ret != null) {
+                self.resultUnitBranch(stmt, &unit_tail);
+                if (unit_tail.constructs_result and stmt.kind.@"if".otherwise == null) {
+                    const branch = stmt.kind.@"if";
+                    try self.condition(branch.cond, "check.if-condition");
+                    _ = try self.blockValueAssuming(branch.then, branch.cond, true, .proc_completion, ret);
+                    const message = "value-producing if requires an else branch";
+                    try self.err("check.if-value-else", message, stmt.span, message);
+                    continue;
+                }
+            }
+            if (last and ret != .unit and (isValueIf(stmt) or mixedValueIf(stmt) or unit_tail.constructs_result)) {
                 const desc = self.facts.table.desc(ret);
                 const contextual_completion = stmt.kind == .@"if" and self.facts.funcs[self.ctx.func.?].decl.ret != null and switch (desc) {
                     .result => |item| item != .unit,
@@ -6318,7 +6331,7 @@ const Checker = struct {
                 else
                     .expression;
                 const view = self.facts.table.view();
-                const contextual = contextual_completion or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
+                const contextual = contextual_completion or unit_tail.constructs_result or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
                     (stmt.kind == .@"if" and view.isOptional(ret)) or (stmt.kind == .if_let and view.isRecord(ret));
                 const ty = try self.ifValueExpected(stmt, position, if (contextual) ret else null);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
@@ -7346,7 +7359,11 @@ const Checker = struct {
                     }
                     if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(.unit, stmt.span, true);
                     if (self.ctx.inferred_ret) self.ctx.bare_unit_return_seen = true;
-                    const expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
+                    const expected = switch (self.facts.table.desc(self.ctx.ret)) {
+                        .result => |item| item,
+                        .typed_result => |result| if (result.item == .unit) .unit else self.ctx.ret,
+                        else => self.ctx.ret,
+                    };
                     try self.mismatch(stmt.span, expected, .unit);
                 }
             },
@@ -16433,7 +16450,13 @@ const Checker = struct {
         defer self.ctx.excluded = saved_bounds;
         try self.pushScope();
         defer self.popScope();
+        const unit_completion = if (position == .proc_completion and expected == self.ctx.ret) switch (self.facts.table.desc(expected.?)) {
+            .result => |item| item == .unit,
+            .typed_result => |result| result.item == .unit,
+            else => false,
+        } else false;
         if (block.stmts.len == 0) {
+            if (unit_completion) return expected.?;
             if (expected) |want| try self.mismatch(block.span, want, .unit);
             return if (expected != null) .poison else .unit;
         }
@@ -16449,6 +16472,7 @@ const Checker = struct {
         };
         if (tail.kind != .expr) {
             try self.checkStmt(tail);
+            if (unit_completion) return expected.?;
             if (expected) |want| try self.mismatch(tail.span, want, .unit);
             return if (expected != null) .poison else .unit;
         }
@@ -16503,6 +16527,58 @@ const Checker = struct {
         }
         try self.mismatch(expression.span, if (item == .unit and !actual_result) item else result, actual);
         return result;
+    }
+
+    fn checkResultUnitTailVerification(self: *Checker) error{OutOfMemory}!void {
+        for (self.facts.funcs, 0..) |info, index| {
+            if (info.decl.ret == null) continue;
+            const item = switch (self.facts.table.desc(info.ret)) {
+                .result => |result| result,
+                .typed_result => |result| result.item,
+                else => continue,
+            };
+            if (item != .unit or info.decl.body.stmts.len == 0) continue;
+            const tail = info.decl.body.stmts[info.decl.body.stmts.len - 1];
+            if (tail.kind != .@"if" or tail.kind.@"if".otherwise == null) continue;
+            var branches: ResultUnitBranches = .{};
+            self.resultUnitBranch(tail, &branches);
+            if (branches.constructs_result and branches.falls_through) {
+                const message = try self.diags.fmt("indexed IR could not encode `full_ir_verification`: function {d} body does not terminate with a return", .{index});
+                return self.err("compact.indexed-build", message, .{ .start = 0, .end = 1 }, message);
+            }
+        }
+    }
+
+    const ResultUnitBranches = struct { constructs_result: bool = false, falls_through: bool = false };
+
+    fn resultUnitBlockBranch(self: *const Checker, block: *const ast.Block, branches: *ResultUnitBranches) void {
+        if (diverges(block)) return;
+        if (block.stmts.len == 0) {
+            branches.falls_through = true;
+            return;
+        }
+        self.resultUnitBranch(block.stmts[block.stmts.len - 1], branches);
+    }
+
+    fn resultUnitBranch(self: *const Checker, stmt: *const ast.Stmt, branches: *ResultUnitBranches) void {
+        if (alwaysReturns(stmt)) return;
+        switch (stmt.kind) {
+            .@"if" => |branch| {
+                self.resultUnitBlockBranch(branch.then, branches);
+                switch (branch.otherwise orelse {
+                    branches.falls_through = true;
+                    return;
+                }) {
+                    .block => |block| self.resultUnitBlockBranch(block, branches),
+                    .@"if" => |nested| self.resultUnitBranch(nested, branches),
+                }
+            },
+            .expr => |expression| {
+                if (contextualResultConstructor(expression)) branches.constructs_result = true;
+                if (self.facts.types[expression.id] == .unit) branches.falls_through = true;
+            },
+            else => branches.falls_through = true,
+        }
     }
 
     fn narrowPresentPattern(self: *Checker, expression: *const ast.Expr, subject: Type, item: Type) error{OutOfMemory}!void {
