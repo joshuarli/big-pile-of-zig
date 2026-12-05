@@ -958,6 +958,8 @@ fn ViewFor(comptime Descriptor: type) type {
             if (self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
             if (target.result == .erased_record and self.isRecord(source.result) and !self.containsTypedError(source.result)) return true;
         }
+        if (source == .typed_result and target == .result and
+            source.typed_result.item == target.result and self.desc(source.typed_result.failure) == .error_family) return true;
         if (source == .typed_result and target == .typed_result and source.typed_result.failure == target.typed_result.failure and
             self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
         if (source == .callable and self.present(to) == .pure_handle) return self.supportsPureErasure(source.callable);

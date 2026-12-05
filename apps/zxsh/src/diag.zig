@@ -17,6 +17,7 @@ const scalarCount = @import("source.zig").scalarCount;
 pub const Secondary = struct { span: Span, label: []const u8 };
 
 pub const Diagnostic = struct {
+    severity: enum { err, note } = .err,
     code: []const u8,
     message: []const u8,
     span: Span,
@@ -24,6 +25,7 @@ pub const Diagnostic = struct {
     label: []const u8,
     secondary: []const Secondary = &.{},
     note: ?[]const u8 = null,
+    additional_notes: []const []const u8 = &.{},
     help: ?[]const u8 = null,
     /// XSH reports a stage's diagnostics grouped by pass: lexing before
     /// parsing; module docs and cycles, constant preparation, grouping,
@@ -60,7 +62,7 @@ pub const List = struct {
 };
 
 pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
-    try w.print("err[{s}]: {s}\n", .{ d.code, d.message });
+    try w.print("{s}[{s}]: {s}\n", .{ @tagName(d.severity), d.code, d.message });
     if (d.secondary.len == 0) {
         try excerpt(w, source, d.span, d.label);
     } else {
@@ -75,6 +77,7 @@ pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Er
         }
     }
     if (d.note) |note| try w.print("note: {s}\n", .{note});
+    for (d.additional_notes) |note| try w.print("note: {s}\n", .{note});
     if (d.help) |help| try w.print("help: {s}\n", .{help});
 }
 

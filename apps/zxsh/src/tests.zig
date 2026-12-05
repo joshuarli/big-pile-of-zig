@@ -6329,6 +6329,10 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\assert "a\nb".lines() == ["a", "b"]
         \\assert b" a\nb ".trim().lines() == [b"a", b"b"]
         \\assert (b"abc" |> bytes.chunks(2)) == [b"ab", b"c"]
+        \\let raw_name = bytes.concat([b"a", b"\xff"]) as Path
+        \\let alias_name = fp"{raw_name}"
+        \\let again_name = alias_name.bytes() as Path
+        \\assert again_name.display() == "a�"
         \\let parsed_json = "{\"items\":[{\"id\":\"ok\"}]}\n" |> json.lines()
         \\assert json.get(parsed_json[0], ["items", 0, "id"])? == "ok"
         \\let repeated = ["left", "left"] |> repeat(2)
@@ -8270,7 +8274,9 @@ test "replacement zxsh reports preparation refusal without exposing its observat
     for ([_]struct { child: []const u8, refused: bool }{
         .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
+        .{ .child = "let name = system.uname()\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let report = system.memory()\n", .refused = true },
+        .{ .child = "atomically {}\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;

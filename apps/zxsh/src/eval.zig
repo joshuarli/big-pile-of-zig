@@ -156,6 +156,30 @@ pub const preparation_observation_env = "ZXSH_TEST_PREPARATION_OBSERVATION";
 pub const preparation_observation_prefix = "zxsh-test-preparation-v1\n";
 pub const preparation_observation_env_limit = 65535;
 
+const refusal_marker = "unsupported\n";
+
+/// Observation descriptors remain identifiable after a launcher replaces its environment.
+pub fn preparationFileSize(io: std.Io, file: std.Io.File) ?usize {
+    if (file.handle < 3) return null;
+    const flags = std.c.fcntl(file.handle, std.c.F.GETFL);
+    if (flags < 0) return null;
+    const open_flags: std.posix.O = @bitCast(@as(u32, @intCast(flags)));
+    if (!open_flags.NONBLOCK or open_flags.ACCMODE != .RDWR) return null;
+    const info = file.stat(io) catch return null;
+    if (info.kind != .file or info.nlink != 0 or info.size <= preparation_observation_prefix.len or
+        info.size > preparation_observation_prefix.len + 1 + preparation_observation_env_limit) return null;
+    var header: [preparation_observation_prefix.len]u8 = undefined;
+    const count = file.readPositionalAll(io, &header, 0) catch return null;
+    if (count != header.len or !std.mem.eql(u8, &header, preparation_observation_prefix)) return null;
+    return @intCast(info.size);
+}
+
+pub fn markPreparationRefusal(io: std.Io, file: std.Io.File, reason: []const u8) !void {
+    try file.writePositionalAll(io, reason, refusal_marker.len);
+    try file.setLength(io, refusal_marker.len + reason.len);
+    try file.writePositionalAll(io, refusal_marker, 0);
+}
+
 pub const InvocationEnvironment = struct { name: []const u8, value: []const u8 };
 
 pub const InvocationRecord = struct {
@@ -180,6 +204,7 @@ pub fn writeInvocationRecords(arena: std.mem.Allocator, io: std.Io, root: []cons
 
 pub const ScriptHost = struct {
     records: ?*std.ArrayList(InvocationRecord) = null,
+    stop_on_refusal: bool = false,
     /// The zxsh that runs each nested script.
     xsh_bin: []const u8,
     /// Directory for generated scripts and the test's temporary files.
@@ -2208,7 +2233,8 @@ const Machine = struct {
         return label;
     }
 
-    fn propagatedFailure(self: *Machine, prior: *const ResultFailure, span: u32, call: ?ResultCall) Error!*ResultFailure {
+    fn propagatedFailure(self: *Machine, prior: *const ResultFailure, span: u32, caller: ?ResultCall) Error!*ResultFailure {
+        const call = if (self.hook_frame == self.frames.items.len) null else caller;
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
         const detail: FailureDetail = switch (prior.detail) {
@@ -4447,6 +4473,7 @@ const Machine = struct {
             const file = self.host.preparation_observation orelse break :observation null;
             const value = observation_value orelse "";
             if (value.len > preparation_observation_env_limit or !try self.isSelfExecutable(scratch, executable)) break :observation null;
+            if (preparationFileSize(self.host.io, file) == null) break :observation null;
             const saved = try std.mem.concat(scratch, u8, &.{
                 preparation_observation_prefix,
                 if (observation_value != null) "1" else "0",
@@ -7095,6 +7122,24 @@ const Machine = struct {
     }
 
     fn step(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
+        const event = try self.runInstructions();
+        if (event != .returned or self.hook_frame != self.frames.items.len) return event;
+        const value = event.returned;
+        defer self.release(value);
+        const frame = self.frames.items[self.frames.items.len - 1];
+        if (value == .result_fail) {
+            const prior = value.result_fail;
+            const inst = self.p.code[self.p.functions[frame.func].code.start + frame.pc - 1];
+            const site = if (inst.span == ir.none) frame.call_span else inst.span;
+            const failure = try self.propagatedFailure(prior, site, null);
+            failure.origin = prior.origin orelse site;
+            failure.payload_span = frame.call_span;
+            return self.fail(.{ .result_failure = failure });
+        }
+        return .{ .exit = .{ .status = 3, .span = frame.call_span } };
+    }
+
+    fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
             if (self.shutdownRequested()) {
                 const pending = self.pendingHook();
@@ -7695,11 +7740,11 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .str = share(s[inst.b]).bytes });
                 },
                 .path_convert => {
-                    const bytes = switch (s[inst.b]) {
-                        .str => |value| value.bytes,
-                        .bytes => |value| value.bytes,
+                    const text = switch (s[inst.b]) {
+                        .str, .bytes => |value| value,
                         else => unreachable,
                     };
+                    const bytes = text.bytes;
                     if (std.mem.indexOfScalar(u8, bytes, 0) != null) {
                         const result = try self.failureValue("paths cannot contain NUL bytes", "nul-path", inst.span);
                         defer self.release(result);
@@ -7709,24 +7754,26 @@ const Machine = struct {
                         if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
                         return self.fail(.{ .result_failure = failure });
                     }
-                    self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, bytes)));
+                    self.store(&s[inst.a], share(.{ .path = text }));
                 },
                 .path_interpolate => {
-                    var bytes: std.ArrayList(u8) = .empty;
-                    defer bytes.deinit(self.heap);
-                    for (self.operands(inst.b)) |arg| {
+                    const fragments = self.operands(inst.b);
+                    var joined: std.ArrayList(u8) = .empty;
+                    defer joined.deinit(self.heap);
+                    var single: ?Str = null;
+                    for (fragments) |arg| {
                         const fragment = switch (s[arg]) {
-                            .str => |value| value.bytes,
-                            .path => |value| value.bytes,
+                            .str, .path => |value| value,
                             else => unreachable,
                         };
-                        try bytes.appendSlice(self.heap, fragment);
+                        if (fragments.len == 1) single = fragment else try joined.appendSlice(self.heap, fragment.bytes);
                     }
-                    if (std.mem.indexOfScalar(u8, bytes.items, 0) != null) return self.fail(.{ .nul_path = .{ .span = inst.span } });
-                    if (self.p.slot_types[f.slots.start + inst.a] == .rel_path and @import("types.zig").relativePathProblem(bytes.items) != null) {
+                    const bytes = if (single) |fragment| fragment.bytes else joined.items;
+                    if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.fail(.{ .nul_path = .{ .span = inst.span } });
+                    if (self.p.slot_types[f.slots.start + inst.a] == .rel_path and @import("types.zig").relativePathProblem(bytes) != null) {
                         return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = "Path", .expected = .rel_path } });
                     }
-                    self.store(&s[inst.a], try self.ownPath(try bytes.toOwnedSlice(self.heap)));
+                    self.store(&s[inst.a], if (single) |fragment| share(.{ .path = fragment }) else try self.ownPath(try joined.toOwnedSlice(self.heap)));
                 },
                 .path_bytes => {
                     const path = share(s[inst.b]).path;
@@ -8030,6 +8077,8 @@ const Machine = struct {
                         .boolean => |v| .{ .str = .{ .bytes = if (v) "true" else "false", .obj = null } },
                         .str => share(s[inst.b]),
                         .path => |value| blk: {
+                            if (!std.unicode.utf8ValidateSlice(value.bytes))
+                                break :blk try self.ownStr(try lossyUtf8(self.heap, value.bytes));
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
@@ -8310,9 +8359,10 @@ const Machine = struct {
                         }
                         observed.kind_label = try self.namedFailureLabel(error_value);
                     }
-                    const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
+                    const returns_result = self.returnsResult(frame.*);
+                    const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                     const failure = try self.propagatedFailure(&observed, inst.span, call);
-                    if (self.p.types[@intFromEnum(f.ret)] == .result or frame.completes_as_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
+                    if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
                     return self.fail(.{ .result_failure = failure });
                 },
                 .result_propagate, .result_unwrap, .result_value => {
@@ -8324,6 +8374,10 @@ const Machine = struct {
                             self.returnsResult(frame.*));
                         const call: ?ResultCall = if (returns_result and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
+                        if (inst.op == .result_propagate and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .result) {
+                            failure.kind_label = "propagated";
+                            failure.typed_string = false;
+                        }
                         if (inst.d == ir.retry_propagation and inst.op != .result_value) {
                             const recovery = frame.recovery.?;
                             {
@@ -8608,17 +8662,6 @@ const Machine = struct {
                     if (inst.b != ir.none) self.store(&s[inst.b], share(s[inst.a].result_ok.?.value));
                 },
                 .ret => {
-                    if (self.hook_frame == self.frames.items.len) {
-                        if (inst.a != ir.none and s[inst.a] == .result_fail) {
-                            const prior = s[inst.a].result_fail;
-                            const site = if (inst.span == ir.none) frame.call_span else inst.span;
-                            const failure = try self.propagatedFailure(prior, site, null);
-                            failure.origin = prior.origin orelse site;
-                            failure.payload_span = frame.call_span;
-                            return self.fail(.{ .result_failure = failure });
-                        }
-                        return .{ .exit = .{ .status = 3, .span = frame.call_span } };
-                    }
                     if (inst.d == 1) self.parallel_worker.?.transferred = true;
                     if (inst.span != ir.none and inst.a != ir.none and s[inst.a] == .result_fail and s[inst.a].result_fail.origin != null and (f.kind == .proc or f.kind == .pure)) {
                         const call: ResultCall = .{ .func = frame.func, .span = frame.call_span };
@@ -10739,16 +10782,26 @@ const Machine = struct {
 
     fn notePreparationRefusal(self: *Machine, file: std.Io.File, status: ProcessStatus, argv: []const []const u8, span: u32) (Error || error{Failed})!void {
         if (status != .exited or status.exited != 2) return;
-        var marker: [12]u8 = undefined;
+        var marker: [refusal_marker.len]u8 = undefined;
         const size = file.readPositionalAll(self.host.io, &marker, 0) catch return self.propagate("test-observation", "failed to read preparation observation", span);
-        if (size != marker.len or !std.mem.eql(u8, &marker, "unsupported\n")) return;
+        if (size != marker.len or !std.mem.eql(u8, &marker, refusal_marker)) return;
         const host = self.host.scripts.?;
+        const diagnostic = if (host.stop_on_refusal) text: {
+            const length = file.length(self.host.io) catch return self.propagate("test-observation", "failed to read preparation diagnostic", span);
+            if (length <= marker.len or length - marker.len > capture_limit) return self.propagate("test-observation", "invalid preparation diagnostic length", span);
+            const reason = try self.arena.alloc(u8, @intCast(length - marker.len));
+            const count = file.readPositionalAll(self.host.io, reason, marker.len) catch return self.propagate("test-observation", "failed to read preparation diagnostic", span);
+            if (count != reason.len) return self.propagate("test-observation", "incomplete preparation diagnostic", span);
+            if (!std.unicode.utf8ValidateSlice(reason)) return self.propagate("test-observation", "invalid preparation diagnostic text", span);
+            break :text try std.fmt.allocPrint(self.arena, "err[zxsh.unsupported]: {s}\n", .{reason});
+        } else null;
         try host.records.?.append(self.arena, .{
             .source = try self.arena.dupe(u8, if (argv.len > 1) argv[1] else argv[0]),
             .argv = &.{},
             .termination = "exit", .status = 2, .stderr_hex = "", .expected_status = null,
             .expected_stderr = &.{}, .preparation_refused = true,
         });
+        if (diagnostic) |message| return self.fail(.{ .nested_refusal = message });
     }
 
     /// As in XSH, the child leads its own process group and takes the

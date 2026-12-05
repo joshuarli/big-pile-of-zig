@@ -72,17 +72,12 @@ pub fn main(init: std.process.Init) !u8 {
     const observation: ?std.Io.File = if (init.environ_map.get(zxsh.eval.preparation_observation_env)) |value| observation: {
         if (!std.mem.startsWith(u8, value, "fd:")) break :observation null;
         const fd = std.fmt.parseInt(std.posix.fd_t, value[3..], 10) catch break :observation null;
-        if (fd < 3) break :observation null;
-        const flags = std.c.fcntl(fd, std.c.F.GETFL);
-        const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
-        if (flags < 0 or flags & nonblocking == 0) break :observation null;
         const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
-        const info = file.stat(io) catch break :observation null;
-        if (info.kind != .file or info.nlink != 0 or info.size > zxsh.eval.preparation_observation_prefix.len + 1 + zxsh.eval.preparation_observation_env_limit) break :observation null;
-        const saved = try arena.alloc(u8, @intCast(info.size));
-        const size = file.readPositionalAll(io, saved, 0) catch break :observation null;
-        if (size != saved.len or !std.mem.startsWith(u8, saved, zxsh.eval.preparation_observation_prefix)) break :observation null;
-        const original = saved[zxsh.eval.preparation_observation_prefix.len..];
+        const length = zxsh.eval.preparationFileSize(io, file) orelse break :observation null;
+        const offset = zxsh.eval.preparation_observation_prefix.len;
+        const original = try arena.alloc(u8, length - offset);
+        const count = file.readPositionalAll(io, original, offset) catch break :observation null;
+        if (count != original.len) break :observation null;
         if (original.len == 0 or (original[0] != '0' and original[0] != '1') or (original[0] == '0' and original.len != 1)) break :observation null;
         if (original[0] == '0') {
             _ = init.environ_map.swapRemove(zxsh.eval.preparation_observation_env);

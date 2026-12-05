@@ -372,7 +372,7 @@ const Lowerer = struct {
         self.slots = .empty;
         self.loops = .empty;
         self.cleanup_depth = 0;
-        for (locals) |t| try self.slots.append(self.arena, if (t == .poison) .unit else irType(t));
+        try self.slots.appendSlice(self.arena, locals);
     }
 
     fn finish(self: *Lowerer, name: []const u8, kind: ir.FuncKind, params: u32, ret: ir.Type) Error!void {
@@ -828,7 +828,8 @@ const Lowerer = struct {
                 .let => |binding| binding.value,
                 else => null,
             };
-            if (completion) |value| {
+            if (completion) |initializer| {
+                const value = initializer.materializedSource();
                 if (self.facts.map_pipelines.get(value.id)) |pipeline| {
                     if (pipeline.mode == .complete) {
                         const source = try self.expr(value.kind.pipeline.iterable);
@@ -849,7 +850,7 @@ const Lowerer = struct {
                 break;
             };
             if (last and self.current_return != .unit and s.kind == .expr) {
-                var slot, const completion_span = try self.returnExpression(s.kind.expr);
+                var slot, const completion_span = try self.functionTailExpression(s.kind.expr);
                 if (return_item != null and !self.canReturnAs(slot, ret)) {
                     const result = try self.temp(ret);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
@@ -2240,6 +2241,19 @@ const Lowerer = struct {
         return self.spanPair(origin, .{ .start = at.start, .end = end });
     }
 
+    fn spanStatementEnd(self: *Lowerer, s: Span) Error!u32 {
+        var end = s.end;
+        const text = self.source.text;
+        while (end < text.len and (text[end] == ' ' or text[end] == '\t' or text[end] == '\r')) end += 1;
+        if (end == text.len) return self.span(s);
+        switch (text[end]) {
+            '\n', ';' => end += 1,
+            '#' => {},
+            else => return self.span(s),
+        }
+        return self.span(.{ .start = s.start, .end = end });
+    }
+
     fn spanAssignment(self: *Lowerer, s: Span) Error!u32 {
         var end = s.end;
         const text = self.source.text;
@@ -2798,7 +2812,7 @@ const Lowerer = struct {
             .@"with" => _ = try self.withScope(s),
             .@"for" => |f| {
                 const iterable_span = try self.span(f.iterable.span);
-                const has_loop_body = !f.pipeline and !f.comprehension;
+                const has_loop_body = !f.pipeline and f.comprehension == null;
                 const pipeline = if (has_loop_body and f.iterable.kind == .paren) f.iterable.kind.paren else f.iterable;
                 var first_stage = pipeline;
                 while (first_stage.kind == .pipeline) {
@@ -3383,6 +3397,7 @@ const Lowerer = struct {
     }
 
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.reveals.contains(e.id)) return ir.none;
         if (self.facts.status_conditions.contains(e.id)) {
             const dst = try self.temp(.bool);
             try self.emit(.{ .op = .status_test, .a = dst, .b = try self.exprValue(e), .c = @intFromEnum(ir.StatusTest.condition), .span = try self.span(e.span) });
@@ -3411,6 +3426,26 @@ const Lowerer = struct {
         const unit = try self.temp(.unit);
         try self.emit(.{ .op = .const_unit, .a = unit });
         return unit;
+    }
+
+    fn functionTailExpression(self: *Lowerer, expression: *const ast.Expr) Error!struct { u32, u32 } {
+        const view = self.facts.table.view();
+        const owner = self.facts.funcs[self.instance.?.func];
+        const propagates = (owner.declared orelse owner.effects).contains(.@"error");
+        if (propagates and view.fallbackPayload(self.current_return) == .unit and
+            self.facts.calls[expression.id] < self.facts.funcs.len and
+            view.fallbackPayload(self.typeOf(expression)) == .unit)
+        {
+            const saved = self.result_completion;
+            self.result_completion = expression.id;
+            defer self.result_completion = saved;
+            const value = try self.expr(expression);
+            const origin = try self.span(expression.span);
+            _ = try self.spanStatementEnd(expression.span);
+            try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
+            return .{ value, ir.none };
+        }
+        return self.returnExpression(expression);
     }
 
     // A call returned directly forwards a failure instead of observing it as data.
@@ -5324,7 +5359,7 @@ const Lowerer = struct {
             },
             .if_expr => |i| {
                 const dst = try self.temp(self.typeOf(e));
-                if (self.foldedNullGuard(i.cond)) |value| {
+                if (self.foldedNullGuard(i.cond) orelse ast.literalBool(i.cond)) |value| {
                     const selected = if (value) i.then else i.otherwise;
                     if (blockTransfers(selected)) try self.block(selected) else try self.copyInto(dst, try self.blockValue(selected));
                     return dst;
@@ -6450,22 +6485,9 @@ const Lowerer = struct {
         const value = try self.expr(e);
         if (self.facts.table.desc(self.typeOf(e)) == .result or self.facts.table.desc(self.typeOf(e)) == .typed_result) {
             const origin = try self.span(e.span);
-            _ = if (self.deferred_try == e.id) try self.span(e.span) else try self.spanThroughLine(e.span);
-            const source = self.facts.table.desc(self.typeOf(e));
-            const target = self.facts.table.desc(self.current_return);
+            _ = if (self.deferred_try == e.id) try self.span(e.span) else try self.spanStatementEnd(e.span);
             if (self.recovery != null and !self.recovery.?.retry) {
                 try self.emit(.{ .op = .result_propagate, .a = value, .d = 1, .span = origin });
-            } else if (source == .typed_result and target == .result) {
-                const failed = try self.temp(.bool);
-                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
-                const branch = self.here();
-                try self.emit(.{ .op = .branch, .a = failed, .b = branch + 1 });
-                const failure = try self.temp(source.typed_result.failure);
-                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = origin });
-                const result = try self.temp(self.current_return);
-                try self.emit(.{ .op = .result_fail, .a = result, .b = failure });
-                try self.emit(.{ .op = .ret, .a = result });
-                self.body.items[branch].c = self.here();
             } else {
                 try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
             }
