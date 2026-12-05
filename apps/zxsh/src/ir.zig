@@ -387,6 +387,7 @@ pub const Op = enum(u16) {
     path_strip_prefix,
     test_eq,
     test_ne,
+    test_ok,
 };
 
 /// A reduce-by fold. The `dynamic_` operations fold values whose type the

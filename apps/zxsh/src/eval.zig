@@ -862,7 +862,7 @@ const Slot = union(enum) {
     fs_root: *FsRoot,
     module_handle: *ChildModule,
     module_callable: struct { child: *ChildModule, ty: ir.Type, export_index: u32 },
-    function_ref,
+    function_ref: u32,
     pure_handle: u32,
     list: *ListObj,
     set: *ListObj,
@@ -4279,9 +4279,10 @@ const Machine = struct {
 
     fn crossedCallSpan(self: *const Machine) ?u32 {
         var span: ?u32 = null;
+        const view: ir.types.View = .{ .descs = self.p.types };
         for (self.frames.items[@min(1, self.frames.items.len)..]) |frame| {
             const f = self.p.functions[frame.func];
-            if (frame.ret_slot != ir.none and self.p.types[@intFromEnum(f.ret)] != .result) span = frame.call_span;
+            if (frame.ret_slot != ir.none and !view.observesFailure(f.ret)) span = frame.call_span;
         }
         return span;
     }
@@ -5342,7 +5343,7 @@ const Machine = struct {
                     self.store(&s[inst.a], result);
                 },
                 .const_unit => self.store(&s[inst.a], .unit),
-                .const_function_ref => self.store(&s[inst.a], .function_ref),
+                .const_function_ref => self.store(&s[inst.a], .{ .function_ref = inst.b }),
                 .const_pure_handle, .const_closed_callable => self.store(&s[inst.a], .{ .pure_handle = inst.b }),
                 .bytes_from_text => {
                     const shared = share(s[inst.b]);
@@ -5428,6 +5429,9 @@ const Machine = struct {
                     const destination_desc = view.desc(wanted);
                     const returns_result = destination_desc == .result;
                     const schema_type = if (returns_result) destination_desc.result else wanted;
+                    if (schema_type == .pure_handle and s[inst.b] == .function_ref and s[inst.b].function_ref == 0) {
+                        return self.fail(.{ .dynamic_unsupported = .{ .message = "a Pure handle without a concrete signature is not supported by zxsh yet", .span = inst.span } });
+                    }
                     var path: SchemaPath = .{};
                     var replacement: ?Slot = null;
                     defer if (replacement) |value| self.release(value);
@@ -6363,6 +6367,15 @@ const Machine = struct {
                             const right = try self.comparisonDisplay(s[inst.c], inst.span);
                             break :blk try std.fmt.allocPrint(self.arena, "expected equality, left={s}, right={s}", .{ left, right });
                         };
+                        const family = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])].typed_result.failure;
+                        self.store(&s[inst.a], try self.comparisonFailure(family, message));
+                    }
+                },
+                .test_ok => {
+                    if (s[inst.b].boolean) {
+                        self.store(&s[inst.a], .{ .result_ok = null });
+                    } else {
+                        const message = if (inst.c == ir.none) "condition was false" else s[inst.c].str.bytes;
                         const family = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])].typed_result.failure;
                         self.store(&s[inst.a], try self.comparisonFailure(family, message));
                     }
@@ -7486,6 +7499,10 @@ const Machine = struct {
         if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
         std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
         const view: ir.types.View = .{ .descs = self.p.types };
+        if (wanted == .pure_handle and value == .function_ref and value.function_ref != 0) if (replacement) |output| {
+            output.* = .{ .pure_handle = value.function_ref };
+            return null;
+        };
         switch (view.desc(wanted)) {
             .record => |fields| {
                 if (value != .record) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
