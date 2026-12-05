@@ -41,3 +41,8 @@ for line in text:
 pathlib.Path('scalar.bin').write_bytes(bytes.fromhex(''.join(out)))
 PY
 ```
+
+The checked-in `rustls-server.crt`/`rustls-client.crt` PEM pairs used by the
+Rustls interop peer are encodings of the committed DER fixtures and scalars in
+`fixtures.txtar`. They are test credentials only; the private keys are public
+by design. Regenerate them from those scalars without invoking OpenSSL.

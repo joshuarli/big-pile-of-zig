@@ -17,4 +17,5 @@ test {
     _ = @import("x25519.zig");
     _ = @import("tls12/interop_test.zig");
     _ = @import("tls12/policy_test.zig");
+    _ = @import("rustls_interop_test.zig");
 }

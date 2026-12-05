@@ -1,0 +1,35 @@
+name: OpenSSL reference
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.run_id }}"
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  tls-interop:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install reference peer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssl libssl-dev pkg-config
+
+      - name: Run libcrypto-reference comparisons
+        env:
+          TESTINGX_FILTER: OpenSSL,openssl
+        run: ./zig build test-unit -Dmodule=tls -Dcrypto=openssl --summary all
