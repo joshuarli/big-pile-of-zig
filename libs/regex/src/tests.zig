@@ -296,10 +296,38 @@ test "regex-lite syntax gaps and invalid patterns fail to compile" {
     defer arena.deinit();
     const a = arena.allocator();
     try testing.expectError(error.Unsupported, regex.Regex.compile(a, "\\p{L}", .{}));
+    try testing.expectError(error.Unsupported, regex.Regex.compile(a, "\\pL", .{}));
     try testing.expectError(error.Unsupported, regex.Regex.compile(a, "(?=a)a", .{}));
     try testing.expectError(error.Invalid, regex.Regex.compile(a, "(", .{}));
     var literal_backslash_p = try regex.Regex.compile(a, "\\\\p", .{});
     defer literal_backslash_p.deinit();
+}
+
+test "scoped Unicode flags keep scalar matching and ASCII character properties" {
+    const a = testing.allocator;
+    const cases = [_]struct {
+        pattern: []const u8,
+        input: []const u8,
+        replacement: []const u8,
+        expected: []const u8,
+    }{
+        .{ .pattern = "(?-u:^\\W+$)", .input = "é", .replacement = "nonword", .expected = "nonword" },
+        .{ .pattern = "(?iu:k)", .input = "KK", .replacement = "X", .expected = "XK" },
+    };
+    for (cases) |case| {
+        var compiled = try regex.Regex.compile(a, case.pattern, .{});
+        defer compiled.deinit();
+
+        var cache = try compiled.cache(a);
+        defer cache.deinit();
+
+        var output: std.Io.Writer.Allocating = .init(a);
+        defer output.deinit();
+
+        var groups: [1]?Span = undefined;
+        _ = try compiled.replace(&cache, &output.writer, case.input, case.replacement, &groups, null);
+        try testing.expectEqualStrings(case.expected, output.written());
+    }
 }
 
 test "dot matches one scalar value outside bracket classes" {

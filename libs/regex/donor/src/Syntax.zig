@@ -3,6 +3,8 @@
 dialect: Dialect = .rust,
 /// Classes and `.` over code points, and Unicode classes and case folding; false: ASCII's.
 unicode: bool = true,
+/// Rust text mode with scalar values and ASCII shorthands, boundaries and case folding.
+ascii_properties: bool = false,
 case_insensitive: bool = false,
 /// `^` and `$` at line ends too.
 multi_line: bool = false,

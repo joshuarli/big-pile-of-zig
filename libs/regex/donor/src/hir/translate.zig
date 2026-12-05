@@ -70,6 +70,7 @@ pub fn translateCounted(arena: Allocator, ast: *const Ast, syntax: Syntax, limit
         .sets = charged.allocator(),
         .ast = ast,
         .utf8 = syntax.utf8,
+        .ascii_properties = syntax.ascii_properties,
         .diagnostic = diagnostic,
         .dialect = switch (syntax.dialect) {
             .rust => .rust,
@@ -143,6 +144,7 @@ const Translator = struct {
     sets: Allocator,
     ast: *const Ast,
     utf8: bool,
+    ascii_properties: bool,
     diagnostic: ?*Diagnostic,
     dialect: Dialect,
     flags: Flags,
@@ -167,14 +169,17 @@ const Translator = struct {
         return index;
     }
 
-    /// Whether classes hold code points: false is Rust without `u`, whose classes hold bytes.
     fn codePoints(t: *const Translator) bool {
-        return t.dialect != .rust or t.flags.unicode;
+        return t.dialect != .rust or t.flags.unicode or t.ascii_properties;
+    }
+
+    fn unicodeProperties(t: *const Translator) bool {
+        return t.flags.unicode and !t.ascii_properties;
     }
 
     fn folding(t: *const Translator) ranges.Folding {
         return switch (t.dialect) {
-            .rust => if (t.flags.unicode) .simple else .ascii,
+            .rust => if (t.unicodeProperties()) .simple else .ascii,
             .annex_b => .ecma_uppercase,
             .unicode, .sets => .simple,
         };
@@ -392,7 +397,7 @@ const Translator = struct {
     }
 
     fn byte(t: *Translator, b: u8, span: Ast.Span) Error!Hir.Index {
-        if (t.flags.unicode) return t.literal(b, span);
+        if (t.flags.unicode or t.ascii_properties) return t.literal(b, span);
         if (t.utf8) return t.fail(span, .invalid_utf8_class);
         return t.add(.{ .literal = try t.arena.dupe(u8, &.{b}) });
     }
@@ -418,7 +423,7 @@ const Translator = struct {
     }
 
     fn look(t: *const Translator, a: Ast.Assertion) Hir.Look {
-        const uni = t.dialect == .rust and t.flags.unicode;
+        const uni = t.dialect == .rust and t.unicodeProperties();
         return switch (a) {
             .start_text => .start_text,
             .end_text => .end_text,
@@ -478,7 +483,7 @@ const Translator = struct {
             }
             // `v` closes before the complement; what is not negated closes with its class.
             if (t.dialect == .sets and p.negated) try t.close(&set);
-        } else if (t.flags.unicode) {
+        } else if (t.unicodeProperties()) {
             switch (p.class) {
                 .digit => try addAll(t.sets, &set, properties.generalCategoryRanges(.decimal_number)),
                 .space => try addAll(t.sets, &set, properties.whiteSpaceRanges()),
