@@ -121,7 +121,7 @@ pub const Lexer = struct {
             '?' => if (self.eat('?')) .qq else .question,
             '|' => if (self.eat('>')) .pipe_gt else if (self.eat('|')) .pipe_pipe else .pipe,
             '&' => if (self.eat('&')) .amp_amp else .amp,
-            '"' => self.string(),
+            '"' => self.string(false),
             '0'...'9' => self.number(),
             'A'...'Z', 'a'...'z', '_' => self.identOrPrefixedString(start),
             else => .invalid,
@@ -196,7 +196,7 @@ pub const Lexer = struct {
             if (std.mem.eql(u8, prefix, k)) {
                 self.pos += 1;
                 const raw = std.mem.eql(u8, prefix, "r") or std.mem.eql(u8, prefix, "rx");
-                const tag = if (std.mem.eql(u8, prefix, "f") or std.mem.eql(u8, prefix, "fp")) self.fstringBody() else if (raw) self.rawString() else self.string();
+                const tag = if (std.mem.eql(u8, prefix, "f") or std.mem.eql(u8, prefix, "fp")) self.fstringBody() else if (raw) self.rawString() else self.string(false);
                 if (tag == .invalid) return .invalid;
                 return if (tag == .fstring and std.mem.eql(u8, prefix, "f")) .fstring else .string_other;
             }
@@ -206,13 +206,17 @@ pub const Lexer = struct {
 
     /// Scans to the closing quote of an ordinary string; the opening quote is
     /// already consumed. Triple-quoted strings are lexed as `string_other`.
-    fn string(self: *Lexer) Tag {
+    fn string(self: *Lexer, raw: bool) Tag {
         if (self.peekByte(0) == '"' and self.peekByte(1) == '"') {
             self.pos += 2;
-            while (self.pos + 2 < self.limit) : (self.pos += 1) {
-                if (std.mem.eql(u8, self.text[self.pos .. self.pos + 3], "\"\"\"")) {
+            while (self.pos + 2 < self.limit) {
+                if (!raw and self.text[self.pos] == '\\') {
+                    self.pos += 2;
+                } else if (std.mem.eql(u8, self.text[self.pos .. self.pos + 3], "\"\"\"")) {
                     self.pos += 3;
                     return .string_other;
+                } else {
+                    self.pos += 1;
                 }
             }
             self.pos = self.limit;
@@ -234,7 +238,7 @@ pub const Lexer = struct {
 
     /// Scans a raw string body, in which a backslash is ordinary text.
     fn rawString(self: *Lexer) Tag {
-        if (self.peekByte(0) == '"' and self.peekByte(1) == '"') return self.string();
+        if (self.peekByte(0) == '"' and self.peekByte(1) == '"') return self.string(true);
         while (self.pos < self.limit) {
             const b = self.text[self.pos];
             if (b == '"') {
@@ -286,7 +290,7 @@ pub const Lexer = struct {
                 },
                 '"' => {
                     self.pos += 1;
-                    if (self.string() == .invalid) return .invalid;
+                    if (self.string(false) == .invalid) return .invalid;
                     continue;
                 },
                 else => {},
