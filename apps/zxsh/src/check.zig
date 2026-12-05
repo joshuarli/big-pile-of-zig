@@ -3301,6 +3301,9 @@ const Checker = struct {
             try self.diags.add(.{ .code = "check.dynamic-boundary", .message = message, .span = span, .label = message, .help = try self.diags.fmt("validate the dynamic value as {s} -> .require()?", .{name}) });
             return;
         }
+        if (view.desc(found) == .result and uncheckedAnyTarget(view, found, expected, 0) != null) {
+            return self.reportUncheckedBoundary(span, expected, found);
+        }
         if (view.isList(expected) and view.isList(found) and view.isRecord(view.item(expected)) and
             (view.item(found) == .any or (view.isRecord(view.item(found)) and containsAny(self.facts.table, view.item(found), 0)))) {
             const actual = if (view.item(found) == .any) "Any" else "Record";
@@ -6638,7 +6641,10 @@ const Checker = struct {
                     const present = self.facts.table.view().present(wanted);
                     break :blk present == .pure_handle or self.facts.table.desc(present) == .callable;
                 } else false;
-                const result_context = unparen(l.value).kind == .method and std.mem.eql(u8, unparen(l.value).kind.method.name, "context");
+                const result_context = switch (unparen(l.value).kind) {
+                    .method => |method| std.mem.eql(u8, method.name, "context") or std.mem.eql(u8, method.name, "get"),
+                    else => false,
+                };
                 const record_spread_context = if (l.ty != null and unparen(l.value).kind == .record_spread) blk: {
                     const wanted = resolved_annotation orelse try self.resolveType(l.ty.?);
                     resolved_annotation = wanted;
@@ -12952,6 +12958,21 @@ const Checker = struct {
         try self.facts.fs_results.put(self.arena, e.id, try self.facts.table.result(self.arena, item));
     }
 
+    fn reportUncheckedBoundary(self: *Checker, span: Span, expected: Type, actual: Type) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("unchecked {s} cannot establish {s}; validate with `.require(Type)` or use a checked type pattern", .{
+            try self.typeName(actual), try self.typeName(expected),
+        });
+        try self.err("check.dynamic-boundary", message, span, message);
+    }
+
+    fn checkLookupOutput(self: *Checker, span: Span, item: Type, expected: ?Type, propagated: bool) error{OutOfMemory}!void {
+        const context = expected orelse return;
+        if (context == .unit or self.facts.table.isOpen(context)) return;
+        const view = self.facts.table.view();
+        const target = if (propagated) context else resultSuccess(view, context) orelse return;
+        if (uncheckedAnyTarget(view, item, target, 0)) |concrete| try self.reportUncheckedBoundary(span, concrete, .any);
+    }
+
     // The registered API checks its result against the caller's context before
     // the enclosing typed boundary checks the value (and offers a `.require` fix).
     fn checkUncheckedJsonOutput(self: *Checker, span: Span, expected: ?Type, output: enum { value, result, propagated }) error{OutOfMemory}!void {
@@ -13630,6 +13651,7 @@ const Checker = struct {
                     try self.err("check.arity", message, m.args[0].span, message);
                     return .poison;
                 }
+                try self.checkLookupOutput(e.span, self.itemOf(receiver), expected, propagated);
                 var given = m.args.len != 0;
                 for (m.args) |arg| try self.mismatch(arg.span, .int, try self.checkExpr(arg));
                 for (m.named) |arg| {
@@ -13977,6 +13999,7 @@ const Checker = struct {
         if (try self.recordGetType(e, m, receiver)) |result| return result;
         if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
             const map = self.facts.table.desc(receiver).map;
+            try self.checkLookupOutput(e.span, map.value, expected, propagated);
             const key = try self.checkExpr(m.args[0]);
             if (self.facts.table.isOpen(key)) {
                 const function = self.ctx.func orelse return self.unsupportedTypeExpr(m.args[0], "an inferred map key");
@@ -14190,6 +14213,7 @@ const Checker = struct {
                 return if (is_empty) .bool else .int;
             }
             if (std.mem.eql(u8, m.name, "get") and m.args.len == 1) {
+                try self.checkLookupOutput(e.span, self.itemOf(receiver), expected, propagated);
                 try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
                 self.producer_contracts_required = self.producer_contracts_required or direct_producer;
                 self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
@@ -22883,6 +22907,41 @@ fn subtractionResult(operand: Type) ?Type {
     return switch (operand) {
         .int, .uint => .int,
         .float, .duration => operand,
+        else => null,
+    };
+}
+
+fn resultSuccess(view: types.View, ty: Type) ?Type {
+    return switch (view.desc(ty)) {
+        .result => |item| item,
+        .typed_result => |result| result.item,
+        else => null,
+    };
+}
+
+fn uncheckedAnyTarget(view: types.View, actual: Type, expected: Type, depth: usize) ?Type {
+    if (actual == expected or actual == .poison or expected == .poison or expected == .any or depth >= types.max_type_depth) return null;
+    const target = view.desc(expected);
+    if (target == .variable) return null;
+    if (target == .optional) return uncheckedAnyTarget(view, view.present(actual), target.optional, depth + 1);
+    if (actual == .any) return expected;
+    const source = view.desc(actual);
+    if (resultSuccess(view, actual)) |child| {
+        const wanted = resultSuccess(view, expected) orelse return null;
+        return uncheckedAnyTarget(view, child, wanted, depth + 1);
+    }
+    if (std.meta.activeTag(source) != std.meta.activeTag(target)) return null;
+    return switch (source) {
+        .list, .nonempty, .set, .stream => |child| uncheckedAnyTarget(view, child, switch (target) {
+            inline .list, .nonempty, .set, .stream => |wanted| wanted,
+            else => unreachable,
+        }, depth + 1),
+        .map => |map| uncheckedAnyTarget(view, map.key, target.map.key, depth + 1) orelse uncheckedAnyTarget(view, map.value, target.map.value, depth + 1),
+        .record => |fields| for (target.record) |field| {
+            if (view.field(actual, field.name)) |index| {
+                if (uncheckedAnyTarget(view, fields[index].ty, field.ty, depth + 1)) |wanted| break wanted;
+            }
+        } else null,
         else => null,
     };
 }
