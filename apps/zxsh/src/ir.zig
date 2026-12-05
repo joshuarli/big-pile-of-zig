@@ -133,7 +133,13 @@ pub const Op = enum(u16) {
     process_exit_code,
     /// `spawn`: a = Result[ProcessHandle], b = operands (argv words, or
     /// the plan when c is 1).
+    /// a = Result[ProcessHandle] destination, b = operands as for `run`,
+    /// c = RunFlags, or `none` when b holds a single Command operand
     spawn,
+    /// a = operand value, b = SpawnOperandCheck
+    spawn_operand_check,
+    /// a = Str destination, b = List[Path]
+    spawn_env_paths,
     /// A ProcessHandle or `process` module operation: a = result, b =
     /// operands, c = ProcessCall, d = which optional operands are present.
     process_call,
@@ -473,9 +479,25 @@ pub const RunFlags = packed struct(u32) {
     cpumax: bool = false,
     /// Each overlay is a name operand and a value operand after the redirections.
     overlays: u8 = 0,
-    unused: u15 = 0,
+    redirect_order: u6 = 0,
+    unused: u9 = 0,
 
-    pub const Redirect = enum(u2) { none, file, append };
+    pub const Redirect = enum(u2) { none, file, append, bytes };
+    pub const Stream = enum(u2) { none, stdin, stdout, stderr };
+
+    pub fn redirectMode(self: RunFlags, stream: Stream) Redirect {
+        return switch (stream) {
+            .none => .none,
+            .stdin => self.stdin,
+            .stdout => self.stdout,
+            .stderr => self.stderr,
+        };
+    }
+
+    pub fn redirectStream(self: RunFlags, index: u2) Stream {
+        const shift: u3 = @as(u3, index) * 2;
+        return @enumFromInt(@as(u2, @truncate(self.redirect_order >> shift)));
+    }
 
     /// How many operands follow the argv.
     pub fn trailing(self: RunFlags) usize {
@@ -485,6 +507,8 @@ pub const RunFlags = packed struct(u32) {
 };
 
 pub const StatusTest = enum(u32) { condition, ok, exited, signaled, exited_with };
+
+pub const SpawnOperandCheck = enum(u32) { accept, cpumax, word, argv_item };
 
 /// What `run_capture` produces: a Status, stdout as Str or Bytes, or a
 /// record of the status and both streams.

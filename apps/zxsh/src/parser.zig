@@ -3066,10 +3066,6 @@ const Parser = struct {
                 return self.fail("parse.pipeline-run", message, self.tok.span, message);
             }
         }
-        const first = segments.items[0];
-        if (segments.items.len == 1 and first.kind == .plain_or_status) {
-            if (first.command.timeout) |timeout| return self.unsupported(timeout.span, "`--timeout` on `spawn run`");
-        }
         const span = head.join(segments.items[segments.items.len - 1].span);
         return self.newExpr(span, .{ .spawn = .{ .run = try segments.toOwnedSlice(self.arena) } });
     }
@@ -3175,10 +3171,12 @@ const Parser = struct {
                     .accept => "this `--accept` value",
                     .cpumax => "this `--cpumax` value",
                 };
-                if (option.end >= text_all.len or isWordEnd(text_all[option.end]) or text_all[option.end] == '$' or text_all[option.end] == '(') {
+                if (option.end >= text_all.len or isWordEnd(text_all[option.end]) or text_all[option.end] == '$' or
+                    (mode != .spawn and text_all[option.end] == '('))
+                {
                     return self.unsupported(option, what);
                 }
-                const value = try self.parseEmbedded(option.end, @intCast(text_all.len), .prefix);
+                const value = try self.parseEmbedded(option.end, @intCast(text_all.len), if (mode == .spawn) .unary_prefix else .prefix);
                 if (value.span.end < text_all.len and !isWordEnd(text_all[value.span.end])) return self.unsupported(option.join(value.span), what);
                 slot.* = value;
                 pos = value.span.end;
@@ -3417,7 +3415,7 @@ const Parser = struct {
     /// Parses one expression from `start`, stopping at `limit`. With
     /// `.prefix`, the expression is a typed command argument and ends
     /// at the first space outside brackets.
-    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, full, format }) Error!*ast.Expr {
+    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, unary_prefix, full, format }) Error!*ast.Expr {
         const saved_lex = self.lex;
         const saved_tok = self.tok;
         const saved_depth = self.bracket_depth;
@@ -3429,9 +3427,13 @@ const Parser = struct {
         self.lex = .init(self.source.text, start, limit);
         self.bracket_depth = 0;
         self.advance();
-        const e = if (mode == .prefix) try self.parsePostfix() else try self.parseExpr();
+        const e = switch (mode) {
+            .prefix => try self.parsePostfix(),
+            .unary_prefix => try self.parseUnary(.all),
+            .full, .format => try self.parseExpr(),
+        };
         if (mode == .format) self.skipNewlines();
-        if (mode != .prefix and self.tok.tag != .eof) {
+        if ((mode == .full or mode == .format) and self.tok.tag != .eof) {
             if (mode == .format) return self.fail("parse.fmt-interpolation-trailing", "unexpected token in f-string interpolation", self.tok.span, "expected `}` or a `:` width spec");
             return self.expectedExpression();
         }

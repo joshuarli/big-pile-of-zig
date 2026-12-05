@@ -1658,7 +1658,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (pure) return "a pure function runs a command";
             if (s.table().desc(f.ret) == .typed_result) return "a command cannot propagate into a typed return";
             const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
-            if (flags.unused != 0) return "bad run flags";
+            if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .bytes or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
             if (inst.op == .run_capture) {
                 const form = std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad run_capture form";
                 const result = s.table().desc(s.typeOf(inst.a) orelse return "bad run_capture result");
@@ -1671,25 +1671,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 if (!want or inst.span == ir.none) return "bad run_capture result";
             }
             const args = operands(p, if (inst.op == .run) inst.a else inst.b) orelse return "run operands out of bounds";
-            const trailing = flags.trailing();
-            if (args.len <= trailing) return "run has no argv";
-            const argv = args[0 .. args.len - trailing];
-            for (argv) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
-            var next = argv.len;
-            if (flags.timeout) {
-                if (!s.is(args[next], .duration)) return "run timeout is not Duration";
-                next += 1;
-            }
-            if (flags.accept) {
-                const accept = s.table().desc(s.typeOf(args[next]) orelse return "run accept is not List[Int]");
-                if (accept != .list or accept.list != .int) return "run accept is not List[Int]";
-                next += 1;
-            }
-            if (flags.cpumax) {
-                if (!s.is(args[next], .int)) return "run cpumax is not Int";
-                next += 1;
-            }
-            for (args[next..]) |word| if (!s.is(word, .str)) return "run redirection or overlay is not Str";
+            return verifyRunOperands(s, args, flags);
         },
         .status_test => {
             const query = std.enums.fromInt(ir.StatusTest, inst.c) orelse return "bad status test";
@@ -1967,16 +1949,44 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 };
             }
         },
+        .spawn_operand_check => {
+            if (pure or inst.span == ir.none) return "bad spawn operand check";
+            const check = std.enums.fromInt(ir.SpawnOperandCheck, inst.b) orelse return "bad spawn operand check";
+            switch (check) {
+                .accept => {
+                    const value = s.table().desc(s.typeOf(inst.a) orelse return "run accept is not List[Int]");
+                    if (value != .list or value.list != .int) return "run accept is not List[Int]";
+                },
+                .cpumax => if (!s.is(inst.a, .int)) return "run cpumax is not Int",
+                .word, .argv_item => if (!s.is(inst.a, .str)) return "run word is not Str",
+            }
+        },
+        .spawn_env_paths => {
+            const value = s.table().desc(s.typeOf(inst.b) orelse return "run environment is not List[Path]");
+            if (pure or inst.span == ir.none or !s.is(inst.a, .str) or value != .list or value.list != .path) return "bad spawn environment";
+        },
         .spawn => {
             if (pure) return "a pure function spawns a child";
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad spawn result");
-            if (result != .result or result.result != .process_handle or inst.span == ir.none or inst.c > 1) return "bad spawn";
+            if (result != .result or result.result != .process_handle or inst.span == ir.none) return "bad spawn";
             const args = operands(p, inst.b) orelse return "spawn operands out of bounds";
-            if (inst.c == 1) {
+            if (inst.c == ir.none) {
                 if (args.len != 1 or !s.is(args[0], .command)) return "bad spawn plan";
             } else {
-                if (args.len == 0) return "spawn has no argv";
-                for (args) |arg| if (!s.is(arg, .str)) return "spawn argument is not Str";
+                const flags: ir.RunFlags = @bitCast(inst.c);
+                if (flags.unused != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad spawn run flags";
+                var seen: std.EnumSet(ir.RunFlags.Stream) = .empty;
+                for (0..3) |index| {
+                    const stream = flags.redirectStream(@intCast(index));
+                    if (stream == .none) continue;
+                    if (index != 0 and flags.redirectStream(@intCast(index - 1)) == .none) return "bad spawn redirect order";
+                    if (seen.contains(stream) or flags.redirectMode(stream) == .none) return "bad spawn redirect order";
+                    seen.insert(stream);
+                }
+                if (seen.contains(.stdin) != (flags.stdin != .none) or
+                    seen.contains(.stdout) != (flags.stdout != .none) or
+                    seen.contains(.stderr) != (flags.stderr != .none)) return "bad spawn redirect order";
+                return verifyRunOperands(s, args, flags);
             }
         },
         .process_call => {
@@ -2277,6 +2287,33 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.list(inst.a) or (inst.c & ir.main_call_arity == 0 and s.item(inst.a) != .str and s.item(inst.a) != .bytes)) return "bad main_arity";
         },
     }
+    return null;
+}
+
+fn verifyRunOperands(s: Slots, args: []const u32, flags: ir.RunFlags) ?[]const u8 {
+    const trailing = flags.trailing();
+    if (args.len <= trailing) return "run has no argv";
+    const argv = args[0 .. args.len - trailing];
+    for (argv) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
+    var next = argv.len;
+    if (flags.timeout) {
+        if (!s.is(args[next], .duration)) return "run timeout is not Duration";
+        next += 1;
+    }
+    if (flags.accept) {
+        const accept = s.table().desc(s.typeOf(args[next]) orelse return "run accept is not List[Int]");
+        if (accept != .list or accept.list != .int) return "run accept is not List[Int]";
+        next += 1;
+    }
+    if (flags.cpumax) {
+        if (!s.is(args[next], .int)) return "run cpumax is not Int";
+        next += 1;
+    }
+    if (flags.stdin == .bytes) {
+        if (!s.is(args[next], .bytes)) return "run input is not Bytes";
+        next += 1;
+    }
+    for (args[next..]) |word| if (!s.is(word, .str)) return "run redirection or overlay is not Str";
     return null;
 }
 
@@ -2594,6 +2631,14 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
         .run => operands(p, inst.a).?,
         .run_capture, .run_stream => operands(p, inst.b).?,
         .spawn, .process_call => operands(p, inst.b).?,
+        .spawn_operand_check => blk: {
+            buffer[0] = inst.a;
+            break :blk buffer[0..1];
+        },
+        .spawn_env_paths => blk: {
+            buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
         .status_test => blk: {
             buffer[0] = inst.b;
             if (inst.d == ir.none) break :blk buffer[0..1];
@@ -2620,7 +2665,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .const_proc_handle, .proc_call, .glob_literal => inst.a,
-        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test, .spawn, .process_call => inst.a,
+        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test, .spawn, .spawn_env_paths, .process_call => inst.a,
         .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
