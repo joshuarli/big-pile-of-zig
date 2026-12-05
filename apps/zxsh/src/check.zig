@@ -5406,7 +5406,7 @@ const Checker = struct {
                 const anchored = for (info.params) |parameter| {
                     if (self.solver.occurs(success, parameter)) break true;
                 } else false;
-                if (!anchored and self.facts.table.desc(authored.payload) == .failure) {
+                if (!anchored and (self.facts.table.desc(authored.payload) == .failure or self.facts.table.desc(authored.payload) == .error_family)) {
                     try self.unifyTypes(success, .unit, authored.span);
                 } else if (!anchored) {
                     const label = try self.diags.fmt("expected Error, found {s}", .{try self.typeName(authored.payload)});
@@ -19134,8 +19134,10 @@ const Checker = struct {
             return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
         }
         if (std.mem.eql(u8, call.callee, "Err") and call.args.len == 1 and call.named.len == 1 and std.mem.eql(u8, call.named[0].name, "cause")) {
-            if (wanted_desc != .result and wanted_desc != .typed_result) return self.unsupportedTypeExpr(e, "`Err` with cause without a result type");
-            const failure = try self.checkExpr(call.args[0]);
+            const failure = if (wanted_desc == .typed_result)
+                try self.checkArgType(call.args[0], wanted_desc.typed_result.failure, .result_constructor)
+            else try self.checkExpr(call.args[0]);
+            if (failure == .poison) return .poison;
             const failure_desc = self.facts.table.desc(failure);
             if (failure_desc != .failure and failure_desc != .error_family) return self.unsupportedTypeExpr(e, "this error payload");
             if (wanted_desc == .typed_result and !self.facts.table.assignable(failure, wanted_desc.typed_result.failure)) try self.mismatch(call.args[0].span, wanted_desc.typed_result.failure, failure);
@@ -19143,7 +19145,9 @@ const Checker = struct {
             const cause_desc = self.facts.table.desc(cause);
             if (cause_desc != .failure and cause_desc != .error_family) return self.unsupportedTypeExpr(e, "this error cause");
             self.facts.builtins[e.id] = .result_error;
-            return wanted;
+            if (wanted_desc == .result or wanted_desc == .typed_result) return wanted;
+            if (failure_desc == .failure or (self.ctx.inferred_proc and self.ctx.inferred_failure == .ordinary)) return self.facts.table.result(self.arena, .unit);
+            return self.facts.table.typedResult(self.arena, .unit, failure);
         }
         if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len == 1 and self.ctx.kind == .entry and result_expected != null and
             !self.ctx.in_recovery and !self.ctx.in_defer and !self.ctx.in_default)
@@ -19247,6 +19251,7 @@ const Checker = struct {
                 if (!self.ctx.inferred_pure and self.ctx.authored_error == null) {
                     self.ctx.authored_error = .{ .success = success, .payload = payload, .span = e.span };
                 }
+                const ordinary_failure = self.ctx.inferred_failure == .ordinary;
                 if (!self.ctx.inferred_pure) try self.noteInferredFailure(.ordinary, e.span);
                 if (self.ctx.inferred_pure) {
                     try self.ctx.inferred_pure_error_items.append(self.arena, success);
@@ -19256,7 +19261,8 @@ const Checker = struct {
                     else
                         self.facts.table.result(self.arena, success);
                 }
-                try self.facts.generic_constructors.put(self.arena, e.id, if (existing_failure) .result_error else .authored_proc_error);
+                try self.facts.generic_constructors.put(self.arena, e.id, if (existing_failure or nominal_failure) .result_error else .authored_proc_error);
+                if (nominal_failure and !ordinary_failure) return self.facts.table.typedResult(self.arena, success, payload);
                 return self.facts.table.result(self.arena, success);
             }
             if (wanted_desc == .result) {
