@@ -9318,6 +9318,7 @@ const Machine = struct {
         }
         const options: process.SpawnOptions = .{
             .argv = argv.items,
+            .process_group = if (values[15] == .boolean and values[15].boolean) .inherited else .new,
             .cwd = if (values[2] == .path) values[2].path.bytes else null,
             .environ_map = &environment,
             .inherited_file = observation,
@@ -9329,9 +9330,10 @@ const Machine = struct {
             return self.launchHandle(s, inst, options, if (values[4] == .bytes) values[4].bytes.bytes else "", if (values[9] == .duration) values[9].duration else null);
         }
         const clock = if (self.host.scripts) |host| host.clock else null;
-        if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+        const inherited = options.process_group == .inherited;
+        if (clock) |active| if (!(if (inherited) active.beginWorkerLaunch() else active.beginChildLaunch())) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, options) catch |err| {
-            if (clock) |active| active.cancelChildLaunch();
+            if (clock) |active| if (inherited) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
             if (err == error.OutOfMemory) return error.OutOfMemory;
             switch (err) {
                 error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec })),
@@ -9339,10 +9341,11 @@ const Machine = struct {
             }
             return;
         };
-        if (clock) |active| active.publishChild(child.status.pid);
+        var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = false, .next = null };
+        if (clock) |active| if (inherited) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
         defer {
             child.deinit(self.host.io);
-            if (clock) |active| active.finishChild();
+            if (clock) |active| if (inherited) active.removeWorkerGroup(&tracked) else active.finishChild();
         }
         const limit: std.Io.Timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
         const scope = self.nearestWithin();

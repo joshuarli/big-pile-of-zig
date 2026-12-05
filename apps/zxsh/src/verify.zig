@@ -1799,8 +1799,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
             if (!s.is(inst.a, .command) or args.len != ir.process_command_operands or inst.span == ir.none) return "bad process plan";
             if (!(s.is(args[0], .path) or s.is(args[0], .str))) return "bad process plan arguments";
             if (args[4] != ir.none and !s.is(args[4], .bytes) and !s.is(args[4], .path)) return "bad process plan arguments";
-            const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration } };
+            const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 15, .bool } };
             for (optional) |entry| if (args[entry[0]] != ir.none and !s.is(args[entry[0]], entry[1])) return "bad process plan arguments";
+            for (args[10..15]) |option| if (option != ir.none) return "bad process plan option";
             const argv = s.typeOf(args[1]) orelse return "bad process argv";
             if (!s.table().isArgvWordList(argv)) return "bad process arguments";
             if (args[3] != ir.none) {
@@ -2136,7 +2137,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 
 /// Slots an instruction reads. `buffer` holds fixed operands; variable
 /// operand lists come from the extra pool.
-fn reads(p: ir.Program, inst: ir.Inst, buffer: *[10]u32) []const u32 {
+fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32) []const u32 {
     return switch (inst.op) {
         .path_resolve => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
@@ -2477,7 +2478,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
         const inst = code[at];
         current.unsetAll();
         current.setUnion(states[at]);
-        var buffer: [10]u32 = undefined;
+        var buffer: [ir.process_command_operands]u32 = undefined;
         for (reads(p, inst, &buffer)) |slot| {
             if (inst.op == .stream_open and slot == ir.none) continue;
             if (!current.isSet(slot)) return at;

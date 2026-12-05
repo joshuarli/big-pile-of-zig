@@ -131,7 +131,7 @@ pub const Status = struct {
     }
 
     pub fn cancelGroup(self: *Status, io: std.Io, grace: std.Io.Duration) WaitError!?Term {
-        const pgid = self.pgid orelse self.pid;
+        const pgid = self.pgid orelse return self.cancel(io, grace);
         const term_signal: posix.SIG = @fromBackingInt(@as(u32, @intFromEnum(posix.SIG.TERM)));
         const kill_signal: posix.SIG = @fromBackingInt(@as(u32, @intFromEnum(posix.SIG.KILL)));
         _ = c.kill(-pgid, term_signal);
