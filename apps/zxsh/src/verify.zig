@@ -921,12 +921,13 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
                 const ret = s.table().desc(enclosing_return);
                 const failure = s.table().desc(t).typed_result.failure;
                 const entry_failure = (f.kind == .entry or f.kind == .@"test") and inst.d == ir.none and s.table().desc(failure) == .error_family;
+                const plain_proc_failure = f.kind == .proc and f.explicit_plain_return and f.worker_slots == null and ret != .result and ret != .typed_result and inst.d == ir.none and s.table().desc(failure) == .error_family;
                 const recovered_failure = inst.d == 1 and s.table().desc(failure) == .error_family;
                 const worker_recovery = if (f.worker_recovery) |recovery| blk: {
                     const recovery_desc = s.table().desc(recovery);
                     break :blk if (recovery_desc == .result) s.table().desc(failure) == .error_family else recovery_desc.typed_result.failure == failure;
                 } else false;
-                if (!entry_failure and !recovered_failure and !worker_recovery and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
+                if (!entry_failure and !plain_proc_failure and !recovered_failure and !worker_recovery and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
             }
             if (inst.op == .result_unwrap and inst.d == ir.none and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
             if (inst.op == .result_unwrap and f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result or entry";
