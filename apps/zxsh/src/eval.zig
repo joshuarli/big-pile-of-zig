@@ -4192,6 +4192,19 @@ const Machine = struct {
                 }
             },
             .unix_redirect_fd => return self.redirectDescriptor(scratch, args, span),
+            .bytes_squeeze => {
+                const target = std.math.cast(u8, args.int(1)) orelse return self.failureValue("byte must be between 0 and 255", "bytes-squeeze", span);
+                const data = args.get(0).?.bytes.bytes;
+                var output = try std.ArrayList(u8).initCapacity(self.heap, data.len);
+                defer output.deinit(self.heap);
+                var previous: ?u8 = null;
+                for (data) |byte| {
+                    if (byte != target or previous != target) output.appendAssumeCapacity(byte);
+                    previous = byte;
+                }
+                const value = try self.ownStr(try output.toOwnedSlice(self.heap));
+                return self.successValue(.{ .bytes = value.str });
+            },
             .bytes_read_at => {
                 const kind = "bytes-read-at";
                 const offset = args.int(1);

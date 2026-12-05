@@ -164,7 +164,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 }
             },
             .host_call => switch (std.enums.fromInt(host.Call, inst.c) orelse return false) {
-                .fs_lock, .fs_unlock => {},
+                .fs_lock, .fs_unlock, .bytes_squeeze => {},
                 else => return false,
             },
             .resource_enter, .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
