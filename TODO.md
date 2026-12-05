@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 181
+Next: 182
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -37,15 +37,6 @@ Next: 181
 - **Problem:** A macOS arm64 offline aggregate using Zig 0.17.1 failed the hq loopback case that drops two datagrams out of every five in each direction, with build seed 0xd7be2da6. The failure was in exchangeThrough reading the response. Running the QUIC package alone with the same sandbox and caches passed all 18 hq tests. Timing or another shared input is suspected, but the cause is unproven. A second occurrence at dd0af823 (seed 0x6103e5ec): the offline aggregate failed libs/quic/src/io/Core.zig:1344, 'RFC 9002 §6.1.2, a loss timer's STREAM data leaves in the same turn', expected .loss, found .none, consistent with the time threshold already elapsing before the acknowledgement under load. The package alone passed 8 of 8 runs.
 - **Recommendation:** Reproduce the failure with the aggregate under a controlled load, retain the failing relay trace, and repair the test or protocol behavior without removing the packet-loss scenario.
 - **Fix with:** root-cause
-- **Effort:** M
-
-### BPOZ-103 · P2 · Process capture overflow is only visible after collection ends
-
-- **Area:** XSH campaign Z3
-- **Where:** libs/process/src/root.zig; libs/process/README.md (Differences from XSH)
-- **Problem:** BPOZ keeps draining and discarding output past the capture limit and reports truncation when collection finishes. XSH kills the process group and fails with capture-limit, so a zxsh wrapper that checks the final flag never returns for a child that writes forever. Timeout kill policy and the ENOEXEC fallback through /bin/sh are also absent.
-- **Recommendation:** Add an overflow notification or equivalent bounded mechanism that lets the caller apply XSH's group-kill policy promptly, adapt timeout escalation, and decide ENOEXEC fallback, each with an XSH-witnessed test including an unbounded writer.
-- **Fix with:** reference-parity
 - **Effort:** M
 
 ### BPOZ-104 · P2 · SQLite wrapper does not implement XSH's sqlite module contract
@@ -88,7 +79,7 @@ Next: 181
 
 - **Area:** XSH campaign Z3
 - **Where:** core/tests/test-tr.xsh, core/tests/test-echo.xsh; libs/process
-- **Problem:** The tr file passes 15 IDs in Rust but none in zxsh. Its run.text and run.status calls redirect binary stdin and check stdout and failure status. The prior echo slice has 10 native matches, but those do not prove the checked write and flush failure path.
+- **Problem:** The tr file passes 15 IDs in Rust but none in zxsh. Its run.text and run.status calls redirect binary stdin and check stdout and failure status. The prior echo slice has 10 native matches, but those do not prove the checked write and flush failure path. Found by BPOZ-103 at 2c92eebef: plain `run NAME=value ...`, `run --accept=...` and `run --cpumax=...` take that word as the program name where Rust applies the option or overlay; and a file without the execute bit gives `spawn: AccessDenied` where Rust reports `not-executable` from its executable lookup before spawning.
 - **Recommendation:** Match all 15 tr IDs without changing the fixtures. Preserve echo, true, and false matches and pair a checked echo output failure.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -155,6 +146,15 @@ Next: 181
 - **Recommendation:** Match each against Rust XSH 2c92eebef with paired cases, then confirm the owning native IDs match unchanged.
 - **Fix with:** reference-parity
 - **Effort:** L
+
+### BPOZ-181 · P2 · Match run.stream line delivery
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/process-stream-proof.xsh; apps/zxsh/src/parser.zig run forms; eval.zig
+- **Problem:** The Z3 closing file tests/xsh/process-stream-proof.xsh has 2 macOS-reference IDs and no zxsh matches: its nested scripts use `run.stream --text`, which zxsh refuses as a `run` form. No other ticket names this file.
+- **Recommendation:** Implement `run.stream` as Rust XSH 2c92eebef does (incremental delivery, failure and early-exit behavior), paired cases first, and match both IDs unchanged.
+- **Fix with:** reference-parity
+- **Effort:** M
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 

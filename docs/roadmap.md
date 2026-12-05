@@ -733,6 +733,7 @@ The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires u
 | BPOZ-173 applet file and descriptor ownership | `test-bb-cat.xsh`, `test-bb-head.xsh` | BPOZ-172 |
 | BPOZ-174 deadline and child cleanup | `test-timeout.xsh`, `par-map-stop.xsh`, `error-resource-ownership.xsh` | BPOZ-173 |
 | BPOZ-119 SIGTERM relay and cancellation cleanup | paired signal witnesses during `run` | BPOZ-103 |
+| BPOZ-181 `run.stream` line delivery | `process-stream-proof.xsh` | BPOZ-103 |
 | BPOZ-176 try blocks and retry attempts | `assert.xsh`, `defer-blocks.xsh`, `ground-producer-contracts.xsh`, `statement-value-contracts.xsh`, `assertions.xsh` | BPOZ-136 |
 | BPOZ-177 defer, loop-exit and guarded control flow | `defer-blocks.xsh`, `guarded-control.xsh`, `sugar-conditionals.xsh`, `statement-value-contracts.xsh` | BPOZ-176 |
 | BPOZ-178 test declarations and assertion helpers | `test-declarations.xsh`, `assertions.xsh` | BPOZ-177 |
