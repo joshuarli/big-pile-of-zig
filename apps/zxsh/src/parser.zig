@@ -1685,7 +1685,24 @@ const Parser = struct {
             return self.fail("parse.expected-token", "expected `{` to start block", at, "expected `{` to start block");
         }
         self.advance();
-        if (parameters) |pair| {
+        var empty_params: ?Span = null;
+        if (self.tok.tag == .pipe_pipe) {
+            empty_params = self.tok.span;
+            self.advance();
+        } else if (self.tok.tag == .pipe) {
+            var probe = self.lex;
+            const close = probe.next();
+            if (close.tag == .pipe) {
+                empty_params = self.tok.span.join(close.span);
+                self.advance();
+                self.advance();
+            }
+        }
+        if (empty_params) |span| {
+            const message = "a block parameter list needs one name or `_` between the pipes";
+            try self.diags.add(.{ .code = "parse.block-params", .message = message, .span = span, .label = message });
+            self.block_param = null;
+        } else if (parameters) |pair| {
             _ = try self.expect(.pipe, "`|`");
             pair[0] = (try self.expect(.ident, "accumulator parameter")).span;
             _ = try self.expect(.comma, "`,`");
@@ -4555,7 +4572,14 @@ const Parser = struct {
             .lbracket => return self.parseList(),
             .lbrace => {
                 var probe = self.lex;
-                if (probe.next().tag == .pipe) return self.unsupported(t.span, "a block with parameters");
+                const first = probe.next();
+                const empty_params = first.tag == .pipe_pipe or (first.tag == .pipe and probe.next().tag == .pipe);
+                if (empty_params) {
+                    const block = try self.parseBlock();
+                    try self.diags.add(.{ .code = "parse.fallback-block-params", .message = "error fallback block requires an error parameter", .span = block.span, .label = "use one name or `_` between the pipes" });
+                    return self.newExpr(block.span, .{ .block = block });
+                }
+                if (first.tag == .pipe) return self.unsupported(t.span, "a block with parameters");
                 switch (self.braceForm()) {
                     .record => return self.parseRecord(),
                     .set => return self.unsupported(t.span, "set literals"),
