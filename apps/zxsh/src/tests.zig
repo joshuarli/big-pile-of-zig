@@ -3737,6 +3737,14 @@ test "returned and stored function values keep their declaration at each call" {
     }
 }
 
+test "a callback application refuses what zxsh cannot bind yet" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{
+        "pure ident(v, extra = 1) { v }\npure apply(cb, x) { cb(x) }\nprint apply(ident, 4)\n",
+    }) |source| try expectRefusedSource(state.allocator(), source);
+}
+
 test "closed callables travel through declared returns and Result successes" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

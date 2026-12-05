@@ -715,6 +715,21 @@ each call through the alias.
 A positional call at top level or in a proc can pass a named function to
 an inferred callback parameter called with zero or one argument. The
 call can name that argument using the selected target's parameter name.
+An inferred callback parameter can be returned as data. The result is the
+selected function, so a later call through it keeps that function's labels
+and defaults. A callback call can omit parameters that have defaults when
+the selected function is not generic; an omitted default of a generic
+callback and an omitted rest parameter stay unsupported.
+A callback parameter can be compared with `null`. A call inside the matching
+`if callback != null` applies only when the argument is present: a `null`
+argument contributes no application, no effects and no requirements, and
+the guard folds. The guard can also be forwarded through another inferred
+callable. An argument can be a closed callable value such as a local of a
+`proc(...)` type; its declared effect list supplies the application's
+effects. Inside the guard the argument can also be an optional closed
+callable. A closed callable's effects must be declared. A rejection of such
+an application inside a callable body reports only the application site,
+where Rust XSH also reports the declaration and each caller.
 A generic callback with no deferred operations other than
 display conversion specializes separately for each outer call. Repeated
 uses of the same callback parameter within one call share a signature.
