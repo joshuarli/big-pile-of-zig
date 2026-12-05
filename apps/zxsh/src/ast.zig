@@ -598,7 +598,7 @@ pub const Stmt = struct {
         assign: struct { name: []const u8, name_span: Span, target: ?*Expr = null, op: AssignOp, value: *Expr },
         expr: *Expr,
         command: Command,
-        deferred: *Block,
+        deferred: struct { body: *Block, on_error: bool },
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else, comprehension_filter: bool = false },
         if_let: struct {
             pattern: IfPattern,

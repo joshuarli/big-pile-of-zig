@@ -348,7 +348,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
             }
         }
     }
-    for (code, 0..) |inst, i| if (inst.op == .defer_register) {
+    for (code, 0..) |inst, i| if (inst.op == .defer_register and depths[i] != null) {
         const start_depth = depths[inst.a] orelse return @intCast(i);
         if (depths[inst.b]) |end_depth| if (start_depth != end_depth) return @intCast(i);
     };
@@ -663,7 +663,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span";
             if (inst.op == .scope_enter and inst.d != ir.none and !s.is(inst.d, .str)) return "bad context label";
         },
-        .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end) return "bad defer range",
+        .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end or inst.c > ir.defer_on_error) return "bad defer range",
         .recovery_begin => {
             const result = s.typeOf(inst.a) orelse return "bad recovery result";
             const desc = s.table().desc(result);

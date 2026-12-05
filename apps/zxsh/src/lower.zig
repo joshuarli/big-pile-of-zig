@@ -15,6 +15,14 @@ pub const Error = error{ OutOfMemory, Reported };
 
 const SelectedBinding = struct { ref: check.Ref, slot: u32 };
 
+/// The result slot of one `if` in a function's tail, and the span its value
+/// converts at when it flows into the enclosing tail `if`.
+const TailIf = struct { slot: u32, span: Span };
+
+/// The enclosing tail `if`s of a value `if` in a function's tail, outermost
+/// first, and the span its value converts at when it flows into the last.
+const TailIfs = struct { outer: []const TailIf, span: Span };
+
 /// Lowers the modules in `order`. The entry function runs every imported
 /// module's top level, imports first, then the entry script's.
 pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Module, order: []const u32, facts: *const check.Facts, diags: *diag.List, dynamic_module: bool) Error!ir.Program {
@@ -795,6 +803,10 @@ const Lowerer = struct {
                 break;
             }
             if (last and self.current_return != .unit and self.facts.value_ifs.contains(s)) {
+                if (return_item != null) {
+                    _ = try self.ifValueIn(s, .{ .outer = &.{}, .span = s.span });
+                    break;
+                }
                 var slot = try self.ifValue(s);
                 if (return_item != null and (slot == ir.none or self.slots.items[slot] != ret)) {
                     const result = try self.temp(ret);
@@ -2638,9 +2650,10 @@ const Lowerer = struct {
                 } else try self.write(ref, result);
             },
             .command => |cmd| try self.command(s, cmd),
-            .deferred => |body| {
+            .deferred => |cleanup| {
+                const body = cleanup.body;
                 const registration = self.here();
-                try self.emit(.{ .op = .defer_register });
+                try self.emit(.{ .op = .defer_register, .c = if (cleanup.on_error) ir.defer_on_error else 0 });
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 self.body.items[registration].a = self.here();
@@ -2653,7 +2666,7 @@ const Lowerer = struct {
                 self.patchTarget(skip, self.here());
             },
             .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise),
-            .if_let => try self.ifLet(s, null),
+            .if_let => try self.ifLet(s, null, null),
             .@"while" => |w| {
                 const constant = ast.literalBool(w.cond);
                 if (constant == false) return;
@@ -5348,7 +5361,7 @@ const Lowerer = struct {
         for (misses.items) |branch| self.body.items[branch].c = self.here();
     }
 
-    fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32) Error!void {
+    fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32, tail_ifs: ?[]const TailIf) Error!void {
         const pattern = stmt_node.kind.if_let;
         const value = try self.expr(pattern.value);
         const subject_type = self.typeOf(pattern.value);
@@ -5359,8 +5372,8 @@ const Lowerer = struct {
             pattern.pattern;
         if (kind == .present and subject_type == .null) {
             if (pattern.otherwise) |other| {
-                if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }) else try self.block(other);
-            }
+                if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }, tail_ifs) else try self.block(other);
+            } else if (tail_ifs) |chain| try self.returnTailIf(chain);
             return;
         }
         const condition = try self.temp(.bool);
@@ -5440,9 +5453,12 @@ const Lowerer = struct {
             if (alias) |ref| try self.write(ref, item);
             if (pattern.fields) |fields| try self.bindRecord(fields, item);
         }
-        if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = pattern.then }) else try self.block(pattern.then);
-        const skip = self.here();
-        try self.emit(.{ .op = .jump });
+        if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = pattern.then }, tail_ifs) else try self.block(pattern.then);
+        const skip: ?u32 = if (tail_ifs == null) blk: {
+            const at = self.here();
+            try self.emit(.{ .op = .jump });
+            break :blk at;
+        } else null;
         const fallback = self.here();
         if (pattern.failure_binding) |binding| if (self.facts.guard_failure_bindings.get(stmt_node)) |ref| {
             const binding_type = switch (ref) {
@@ -5455,33 +5471,42 @@ const Lowerer = struct {
             try self.write(ref, item);
         };
         if (pattern.otherwise) |other| {
-            if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }) else try self.block(other);
-        }
+            if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }, tail_ifs) else try self.block(other);
+        } else if (tail_ifs) |chain| try self.returnTailIf(chain);
         const matches_true = kind == .text or kind == .err or kind == .error_variant or kind == .list;
         self.body.items[branch].b = if (matches_true) matched else fallback;
         self.body.items[branch].c = if (matches_true) fallback else matched;
-        self.patchTarget(skip, self.here());
+        if (skip) |at| self.patchTarget(at, self.here());
     }
 
     fn ifValue(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
+        return self.ifValueIn(s, null);
+    }
+
+    /// Lowers a value `if`. With `tail`, the `if` is in a function's tail and
+    /// each branch returns its value from inside its own scope, as Rust XSH
+    /// does, so an `Err` leaves that scope with an error and runs its
+    /// `errdefer` actions.
+    fn ifValueIn(self: *Lowerer, s: *const ast.Stmt, tail: ?TailIfs) Error!u32 {
         const ty = if (self.instance) |instance| instance.value_ifs.get(s) orelse self.facts.value_ifs.get(s).? else self.facts.value_ifs.get(s).?;
         std.debug.assert(!self.facts.table.isOpen(ty));
         const dst = if (s.kind != .if_let and irType(ty) == .unit) ir.none else try self.temp(irType(ty));
+        const chain: ?[]const TailIf = if (tail) |enclosing| try std.mem.concat(self.arena, TailIf, &.{ enclosing.outer, &.{.{ .slot = dst, .span = enclosing.span }} }) else null;
         if (s.kind == .if_let) {
-            try self.ifLet(s, dst);
+            try self.ifLet(s, dst, chain);
             return dst;
         }
         const i = s.kind.@"if";
         if (self.foldedNullGuard(i.cond)) |value| {
-            try self.lowerIfValueArm(dst, if (value) .{ .block = i.then } else i.otherwise.?);
+            try self.lowerIfValueArm(dst, if (value) .{ .block = i.then } else i.otherwise.?, chain);
             return dst;
         }
         const cond = try self.expr(i.cond);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });
         self.body.items[branch].b = self.here();
-        const skip = if (blockTransfers(i.then)) blk: {
-            try self.block(i.then);
+        const skip = if (chain != null or blockTransfers(i.then)) blk: {
+            try self.lowerIfValueArm(dst, .{ .block = i.then }, chain);
             break :blk null;
         } else blk: {
             try self.copyIfValue(dst, try self.blockValue(i.then), i.then.span);
@@ -5490,9 +5515,45 @@ const Lowerer = struct {
             break :blk at;
         };
         self.body.items[branch].c = self.here();
-        try self.lowerIfValueArm(dst, i.otherwise.?);
+        try self.lowerIfValueArm(dst, i.otherwise.?, chain);
         if (skip) |at| self.patchTarget(at, self.here());
         return dst;
+    }
+
+    /// Lowers a non-transferring branch block of a tail `if` whose result
+    /// slots are `chain`, ending in a return from inside the block's scope.
+    fn tailIfBlock(self: *Lowerer, b: *const ast.Block, chain: []const TailIf) Error!void {
+        try self.emit(.{ .op = .scope_enter, .span = try self.span(b.span) });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        var value: u32 = ir.none;
+        if (b.stmts.len != 0) {
+            for (b.stmts[0 .. b.stmts.len - 1]) |s| try self.stmt(s);
+            const tail = b.stmts[b.stmts.len - 1];
+            if (self.facts.value_ifs.contains(tail)) {
+                _ = try self.ifValueIn(tail, .{ .outer = chain, .span = b.span });
+                return;
+            }
+            if (self.facts.result_match_value_forms.get(tail)) |expression| {
+                value = try self.expr(expression);
+            } else if (tail.kind != .expr) try self.stmt(tail) else value = try self.expr(tail.kind.expr);
+        }
+        try self.copyIfValue(chain[chain.len - 1].slot, value, b.span);
+        try self.returnTailIf(chain);
+    }
+
+    /// Converts the innermost tail `if` result outward through `chain` and
+    /// returns it, as the function's tail would after the `if`s complete.
+    fn returnTailIf(self: *Lowerer, chain: []const TailIf) Error!void {
+        var index = chain.len - 1;
+        while (index != 0) : (index -= 1) try self.copyIfValue(chain[index - 1].slot, chain[index].slot, chain[index].span);
+        var slot = chain[0].slot;
+        if (slot == ir.none or self.slots.items[slot] != self.current_return) {
+            const result = try self.temp(self.current_return);
+            try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
+            slot = result;
+        }
+        try self.emit(.{ .op = .ret, .a = slot });
     }
 
     fn scalarMatch(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
@@ -5736,14 +5797,18 @@ const Lowerer = struct {
         }
     }
 
-    fn lowerIfValueArm(self: *Lowerer, dst: u32, arm: ast.Else) Error!void {
+    fn lowerIfValueArm(self: *Lowerer, dst: u32, arm: ast.Else, tail: ?[]const TailIf) Error!void {
         switch (arm) {
             .block => |b| if (blockTransfers(b)) {
                 try self.block(b);
+            } else if (tail) |chain| {
+                try self.tailIfBlock(b, chain);
             } else {
                 try self.copyIfValue(dst, try self.blockValue(b), b.span);
             },
-            .@"if" => |nested| try self.copyIfValue(dst, try self.ifValue(nested), nested.span),
+            .@"if" => |nested| if (tail) |chain| {
+                _ = try self.ifValueIn(nested, .{ .outer = chain, .span = nested.span });
+            } else try self.copyIfValue(dst, try self.ifValue(nested), nested.span),
         }
     }
 
