@@ -77,6 +77,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -261,13 +262,24 @@ def case_bytes(case: Case, target: str) -> bytes | None:
 USE = re.compile(rb'(?:^[ \t]*|\br"""[ \t]*)(?:export[ \t]+)?use[ \t]+([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)', re.M)
 # A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
 PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
+XSH_OPERAND = re.compile(rb'(?<![A-Za-z0-9_./-])"?xsh"?[ \t]+"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?')
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir\}/')
+
+
+@contextlib.contextmanager
+def git_objects() -> Iterator[subprocess.Popen[bytes]]:
+    command = ['git', '-C', str(XSH_REPO), 'cat-file', '--batch']
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        yield process
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, command)
 
 
 class TargetTree:
     """Files of the XSH repository at one revision, read through git."""
     trees: dict[str, 'TargetTree'] = {}
+    readers = contextlib.ExitStack()
 
     def __init__(self, target: str):
         self.target = target
@@ -275,6 +287,7 @@ class TargetTree:
                                 capture_output=True, text=True, check=True).stdout
         self.paths = set(listed.splitlines())
         self.blobs: dict[str, bytes] = {}
+        self.objects = self.readers.enter_context(git_objects())
 
     @classmethod
     def at(cls, target: str) -> 'TargetTree':
@@ -286,8 +299,23 @@ class TargetTree:
         if rel not in self.paths:
             return None
         if rel not in self.blobs:
-            self.blobs[rel] = subprocess.run(['git', '-C', str(XSH_REPO), 'show', f'{self.target}:{rel}'],
-                                             capture_output=True, check=True).stdout
+            query = f'{self.target}:{rel}'
+            requests, replies = self.objects.stdin, self.objects.stdout
+            assert requests is not None and replies is not None
+            requests.write(os.fsencode(query) + b'\n')
+            requests.flush()
+            header = replies.readline().split()
+            if len(header) != 3:
+                raise ValueError(f'git could not read {query}: {header!r}')
+            _, kind, raw_size = header
+            size = int(raw_size)
+            contents = replies.read(size)
+            if len(contents) != size or replies.read(1) != b'\n':
+                raise ValueError(f'incomplete git object for {query}')
+            if kind != b'blob':
+                contents = subprocess.run(['git', '-C', str(XSH_REPO), 'show', query],
+                                          capture_output=True, check=True).stdout
+            self.blobs[rel] = contents
         return self.blobs[rel]
 
     def project(self, entry: str) -> tuple[str | None, list[str]]:
@@ -385,6 +413,11 @@ class TargetTree:
                     staged[path] = self.staged(path)
                     if path.endswith('.xsh'):
                         staged.update(self.closure(path))
+        for match in XSH_OPERAND.finditer(source):
+            script = match.group(1).decode('utf-8', 'replace')
+            if script in self.paths and script != source_path and script not in staged:
+                staged[script] = self.staged(script)
+                staged.update(self.closure(script))
         return staged
 
 
@@ -412,6 +445,11 @@ class LocalTree(TargetTree):
         return (self.root / rel).read_bytes()
 
 
+@cache
+def local_tree() -> LocalTree:
+    return LocalTree()
+
+
 def module_path(config: str) -> list[str]:
     """The `module_path` entries of a config's top section: one value, then
     indented continuation lines."""
@@ -437,7 +475,7 @@ def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, Stag
     modules is staged under its basename; one with modules keeps its path
     relative to the repository, with its closure beside it."""
     kind, _, rel = case.source.partition(':')
-    tree = TargetTree.at(target) if kind == 'xsh' else LocalTree()
+    tree = TargetTree.at(target) if kind == 'xsh' else local_tree()
     modules = tree.closure(rel)
     if modules:
         return rel, {**modules, rel: script}
@@ -1093,7 +1131,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         files = tree.native_files(path)
         events = base / 'events.jsonl'
         case = Case(f'native/{path}', f'xsh:{path}', [])
-        observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT)
+        observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
+                                   tools={'xsht': runner, 'xsh': runner.parent / 'zxsh'})
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         reference_time += spent
         for verdict in verdicts.values():
@@ -1316,14 +1355,20 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     return 0
 
 
-def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, Staged], workdir: Path, timeout: float) -> Observation:
-    """`observe` for a tool command line rather than a script operand."""
+def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, Staged], workdir: Path, timeout: float,
+                 tools: dict[str, Path] | None = None) -> Observation:
+    """`observe` for a tool command line rather than a script operand. Each
+    of `tools` is on PATH under its name, as the reference's own tools were
+    when it recorded its outcomes."""
     workdir.mkdir(parents=True)
     (workdir / 'tmp').mkdir()
     stage(workdir, files)
     wires = workdir.parent / f'{workdir.name}-path'
     wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
     tripwires(wires, wire_log)
+    for name, tool in (tools or {}).items():
+        (wires / name).unlink(missing_ok=True)
+        (wires / name).symlink_to(tool.resolve())
     env = {**case.env, 'PATH': f'{wires}:{SYSTEM_PATH}', 'HOME': str(workdir), 'TMPDIR': str(workdir / 'tmp'),
            'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
     problems: list[str] = []
@@ -1838,7 +1883,9 @@ def on_sigterm(signum, frame) -> None:
 def cli() -> int:
     signal.signal(signal.SIGTERM, on_sigterm)
     try:
-        return main()
+        with TargetTree.readers:
+            TargetTree.readers.callback(TargetTree.trees.clear)
+            return main()
     except (KeyboardInterrupt, Terminated) as stopped:
         signum = signal.SIGINT if isinstance(stopped, KeyboardInterrupt) else signal.SIGTERM
         print('zxsh-parity: interrupted; no result recorded', file=sys.stderr)

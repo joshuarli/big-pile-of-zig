@@ -272,7 +272,14 @@ and 8,192 items) and nothing is live at the end.
   `f"..."` and unspaced calls; `run` with the same words, which asserts success.
   `run --timeout=DURATION WORDS` fails with `timeout` at the deadline. In an
   expression, `run.bytes WORDS` (also with `--timeout=`) is the child's
-  stdout as `Bytes`; past 16 MiB it fails with `capture-limit`.
+  stdout as `Bytes`, and `run.text WORDS` returns stdout as UTF-8 text.
+  Capture fails with `capture-limit` past 16 MiB. `run.status WORDS` and
+  plain `run WORDS` in value position return the child's `Status`.
+  `run.capture --text WORDS` and `run.capture --bytes WORDS` return
+  `{status, stdout, stderr}`. `--accept=[...]` validates exit statuses,
+  and `NAME=WORD` sets a value in the child's environment. File redirections
+  are `<`, `>`, `>>`, `2>` and `2>>`. On macOS, `--cpumax=` checks
+  that its value is positive. zxsh refuses the option on Linux.
   `run.stream --text WORDS`, with an optional trailing `?`, is a
   `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
   line ends at `\n`, one `\r` before it is dropped, and a final unterminated
@@ -1019,16 +1026,16 @@ A proc exported from the entry module requires parameter annotations.
   consumer stops early, fails, or is dropped unfinished has that group killed
   with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
   `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
-  unsupported. Other `run` forms and options, redirections and pipelines
-  are unsupported.
-- As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded,
-  not fatal; an inherited ignored disposition stays ignored. While `run` or
-  `run.bytes` waits, the signal is forwarded to the child's process group,
-  which gets `SIGKILL` 150 ms later, or at once on a second signal; once the
-  child is reaped, the command fails with `canceled` and cleanup runs. With
-  no child running, the script stops at its next instruction with status 3
-  and no diagnostic after running its cleanup. Signal hooks (`on SIGINT`)
-  are unsupported.
+  unsupported. Command pipelines and descriptor redirections are unsupported.
+- As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded
+  and an inherited ignored disposition stays ignored. While a statement or
+  capture form waits, zxsh forwards the signal to the child's process group.
+  If it is still waiting 150 ms later or receives a second signal, zxsh
+  sends `SIGKILL`. After the child is reaped, the command fails with
+  `canceled` and cleanup runs. A status form without `--accept` exits
+  silently with status 3 after reaping the child and running cleanup. When
+  no child is running, the next evaluator instruction starts the same
+  silent exit. Signal hooks (`on SIGINT`) are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
 - Rust XSH refuses a generic call argument whose traced literal shape fans
   out past a work budget sized from its own compact IR (for example, 17

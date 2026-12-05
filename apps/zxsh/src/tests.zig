@@ -2811,7 +2811,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "match 1 {\n}\n",
         "let g = g\"*.txt\"\n",
         "type Plugin = module {\n  proc run()\n}\n",
-        "run.text ls\n",
+        "run.stream --text ls\n",
         "print @args\n",
         "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
@@ -3536,19 +3536,24 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         "let out = run.bytes --timeout=1s printf hi\n",
         "run --timeout=200ms true\n",
         "let limit = 1s\nrun --timeout=limit true\n",
+        "let out = run.bytes cat < input\n",
+        "let out = run.bytes --accept=[1] false\n",
+        "let text = run.text printf hi ?\nlet status = run.status --accept=[0, 1] false 2> err.txt\nlet both = run.capture --text cat < in.txt\nlet plain = run true\nprint \"${text} ${status.exited_with(1)} ${both.stdout} ${plain.ok}\"\n",
+        "run --accept=[3] sh -c \"exit 3\" > out.txt\n",
+        "let out = run.bytes FOO=bar printenv FOO\n",
+        "run PATH=bin LC_ALL=C true\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     };
     const cases = [_]struct { source: []const u8, message: []const u8 }{
-        .{ .source = "let out = run.bytes cat < input\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let argv = [\"echo\"]\nlet out = run.bytes @argv\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.text ls\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes FOO=bar printenv FOO\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes --accept=[1] false\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes --timeout=1s --cpumax=50 true\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes FOO= printenv FOO\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --timeout=1s --cpumax=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "run --timeout=$limit true\n", .message = "this `--timeout` value is not supported by zxsh yet" },
         .{ .source = "run --timeout=1s --timeout=2s true\n", .message = "a repeated `run` option is not supported by zxsh yet" },
         .{ .source = "run --timeout=1s\n", .message = "`run` without a command is not supported by zxsh yet" },
@@ -9361,6 +9366,23 @@ test "script path falls back when the host has no script operand" {
     try testing.expectEqualStrings("", err.written());
 }
 
+test "script path failure keeps the host call span across a plain proc return" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc f() -> Int {
+        \\  let r = process.script_path()
+        \\  let _ = r?
+        \\  return 1
+        \\}
+        \\print (f())
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "err[runtime.error]: this process was not started from a script\n  t.xsh:2:11\n"));
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "\nat t.xsh:3:11-3:13\n") != null);
+}
+
 test "the verifier rejects host calls without complete failure spans" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -10730,5 +10752,26 @@ test "rejected programs report one diagnostic per Rust diagnostic" {
         try testing.expect(result == .rejected);
         try testing.expectEqual(case.count, result.rejected.diagnostics.len);
         try testing.expectEqualStrings(case.code, result.rejected.diagnostics[0].code);
+    }
+}
+
+test "byte comprehensions and list growth do not allocate a list for each element" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_]bool{ false, true }) |growth| {
+        var allocations: [3]u64 = undefined;
+        for ([_]u32{ 64, 512, 4096 }, &allocations) |size, *count| {
+            const source = if (growth)
+                try std.fmt.allocPrint(arena, "var chunks: List[Bytes] = []\nfor _ in range({d}) {{ chunks += [b\"a\"] }}\nassert bytes.concat(chunks).len() == {d}\n", .{ size, size })
+            else
+                try std.fmt.allocPrint(arena, "let chunks = [b\"a\" for _ in range({d})]\nassert bytes.concat(chunks).len() == {d}\n", .{ size, size });
+            const ran = try runCounted(arena, source, &.{});
+            try testing.expectEqual(@as(u8, 0), ran.status);
+            try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+            count.* = ran.stats.allocations;
+        }
+        try testing.expect(allocations[1] < allocations[0] + 64);
+        try testing.expect(allocations[2] < allocations[1] + 64);
     }
 }

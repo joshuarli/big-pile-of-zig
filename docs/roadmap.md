@@ -2,6 +2,8 @@
 
 ## Status
 
+Z3 integration on 2026-12-05: local `main` holds BPOZ-103, 119, 171, 173, 176 to 179, 181, 187, 189, 190, 194, 195 and 201, the `within` scope of BPOZ-174, and the runner speedups of BPOZ-182. `origin/main` stays at `3fed510d` until the native gate is clean; `origin/campaign/integration` backs up the local head. The last full native run, taken before BPOZ-171 merged, matched 224 of the 315 Z3 IDs and all 867 Z2 IDs, with 1,500 passing IDs and no ratchet loss (`20261205T173925Z-native-13787.json`). It also reported 27 differing tests and eight rejected files in applet and corpus tests that had never run before (BPOZ-203 to BPOZ-206). The run forms expose 50 further causes (BPOZ-195 to BPOZ-202). The paired selection matched 3,055 of 3,057 cases before the two remaining span cases were fixed. The ratchet files are regenerated at the next clean head. Open Z3 lanes: BPOZ-172 (`with` resource scopes), BPOZ-174 (spawn and process handles), and the tickets above; BPOZ-192 follows BPOZ-174.
+
 Z2 (language and ownership) is done. Z3 (useful local commands) is open at the same compatibility target. The compatibility target advances from `389b6ab57` to `2c92eebef`, the upstream default-branch tip at the time of the update. The foundation oracle stays at `88c37ad65`. All 156 foundation cases reproduced at the new target. The regenerated macOS receipt records 15,877 IDs, including 14 reference failures outside the closing set.
 
 At the previous pin, `c4d581c8` matched 854/856 Z2 IDs and 128/130 closing-set files. Both unmatched tests also pass on Rust XSH `2c92eebef`: the guarded recovery in `full-inference-callables.xsh` and the required-field import in `typing-imported-pure.xsh`. The first paired run at the new target matched 840 of the 867 IDs and 123 of the 130 fixed files. Rust passed all 867 IDs. The default diagnostic repair subsequently matched all 25 unchanged IDs in `default-parameters.xsh`. The paired selection also verified direct indexed and collected list receivers and generic Result success completions, which no longer reproduce old Rust refusals (`61b65ec79`, `535e454ed`).
@@ -770,6 +772,9 @@ The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires u
 | BPOZ-190 `unix.exec_env` | `core/tests/support/uu-launch.xsh` | BPOZ-173 host calls |
 | BPOZ-192 signal relay for every child-owning form | paired signal witnesses per form | BPOZ-119, BPOZ-171, BPOZ-174 |
 | BPOZ-187 `ctx` match arm against an optional-element list | `ground-producer-contracts.xsh` | BPOZ-176 |
+| BPOZ-195 to BPOZ-201 diagnostics and checker divergences exposed by the run forms | the 50 causes classified in the body of `e782212e`; the native gate with no differing test | BPOZ-171 |
+| BPOZ-202 nested `xsht check` refusal recording and operand staging | `effects.xsh`, `lint-notes.xsh`, `parser-diagnostics.xsh` | BPOZ-171 |
+| BPOZ-203 to BPOZ-206 applet and corpus tests that differ once process plans run | the checksum, `expr`, `cut`, `dirname`, `basenc`, `fmt`, `nproc`, `uniq`, `tr` and `pwd` applet tests and six corpus files; the native gate with no differing or rejected test | BPOZ-173, BPOZ-189, BPOZ-190 |
 | BPOZ-176 try blocks and retry attempts | `assert.xsh`, `defer-blocks.xsh`, `ground-producer-contracts.xsh`, `statement-value-contracts.xsh`, `assertions.xsh` | BPOZ-136 |
 | BPOZ-177 defer, loop-exit and guarded control flow | `defer-blocks.xsh`, `guarded-control.xsh`, `sugar-conditionals.xsh`, `statement-value-contracts.xsh` | BPOZ-176 |
 | BPOZ-178 test declarations and assertion helpers | `test-declarations.xsh`, `assertions.xsh` | BPOZ-177 |
@@ -786,6 +791,7 @@ The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `n
 | BPOZ-105 extraction formats, codecs, ownership, special files | Z4 | BPOZ-102 |
 | BPOZ-184 typed error constructor as an `[error]` proc failure | Z5 | BPOZ-179 |
 | BPOZ-193 `if let` value with a `null` arm against an optional annotation | Z5 | BPOZ-179 |
+| BPOZ-194 comprehension and builder allocation cost | Z5 | — |
 | BPOZ-185 typed-error propagation and enum pattern diagnostics | Z5 | BPOZ-179 |
 | BPOZ-186 remaining `run.stream` forms | Z5 | BPOZ-171, BPOZ-181 |
 | BPOZ-191 assertion-surface mismatches | Z5 | BPOZ-178 |
