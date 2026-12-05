@@ -6253,7 +6253,11 @@ const Checker = struct {
                     .typed_result => |result| result.item != .unit,
                     else => false,
                 };
-                const position: ValuePosition = if (desc == .result or contextual_completion) .proc_completion else .expression;
+                const position: ValuePosition = if (desc == .result or contextual_completion or
+                    (desc == .typed_result and desc.typed_result.item == .unit and stmt.kind == .@"if"))
+                    .proc_completion
+                else
+                    .expression;
                 const view = self.facts.table.view();
                 const contextual = contextual_completion or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
                     (stmt.kind == .@"if" and view.isOptional(ret)) or (stmt.kind == .if_let and view.isRecord(ret));
@@ -16345,12 +16349,24 @@ const Checker = struct {
     }
 
     fn checkResultCompletionArm(self: *Checker, expression: *const ast.Expr, result: Type, item: Type) error{OutOfMemory}!Type {
-        const actual = if (contextualResultConstructor(expression))
+        const constructor = contextualResultConstructor(expression);
+        const actual = if (constructor)
             try self.checkExprExpected(expression, result)
         else switch (expression.kind) {
             .list, .record, .map, .variant, .variant_payload => try self.checkArgType(expression, item, .result_constructor),
             else => try self.checkValueExpression(expression, .proc_completion),
         };
+        if (item == .unit and actual == result and result == self.ctx.ret and
+            self.facts.table.desc(result) == .typed_result and !constructor)
+        {
+            const value = unparen(expression);
+            if (value.kind == .call or value.kind == .method) {
+                try self.statementValue(expression, actual);
+                if (value != expression and self.facts.eager_result_uses.contains(value.id)) {
+                    try self.facts.eager_result_uses.put(self.arena, expression.id, {});
+                }
+            }
+        }
         if (self.facts.table.assignable(actual, result)) return result;
 
         const view = self.facts.table.view();
