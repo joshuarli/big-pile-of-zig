@@ -33,7 +33,17 @@ pub const Options = struct {
 
 pub const Prepared = union(enum) {
     program: struct { source: Source, ir: ir.Program },
-    rejected: struct { source: Source, diagnostics: []const diag.Diagnostic },
+    rejected: struct {
+        source: Source,
+        diagnostics: []const diag.Diagnostic,
+
+        pub fn hasUnsupported(self: @This()) bool {
+            for (self.diagnostics) |d| {
+                if (std.mem.eql(u8, d.code, "zxsh.unsupported")) return true;
+            }
+            return false;
+        }
+    },
 };
 
 /// What a prepared program is for. A test file may only declare at its top
@@ -182,10 +192,7 @@ pub fn runScript(options: Options) !u8 {
         .rejected => |r| {
             if (options.preparation_observation) |file| {
                 defer file.close(options.io);
-                const unsupported = for (r.diagnostics) |entry| {
-                    if (!std.mem.eql(u8, entry.code, "zxsh.unsupported")) break false;
-                } else r.diagnostics.len != 0;
-                if (unsupported) {
+                if (r.hasUnsupported()) {
                     try file.writePositionalAll(options.io, "unsupported\n", 0);
                 }
             }

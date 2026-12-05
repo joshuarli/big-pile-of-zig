@@ -8104,6 +8104,41 @@ test "process candidate observation distinguishes preparation refusal from exit 
     try testing.expectEqual(@as(i64, 2), records.items[0].status);
 }
 
+test "failed child status assertion records only an unsupported preparation" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const source =
+        \\test child_status { |ctx|
+        \\  let root = ctx.temp_root
+        \\  let script = fp"{root}/child.xsh"
+        \\  let out = fp"{root}/out"
+        \\  let err = fp"{root}/err"
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin.display(), script.display(), "--"], root, {LC_ALL: "C"}, b"abc", out, err))?
+        \\  assert status.exit_code()? == 0
+        \\}
+    ;
+    for ([_]struct { child: []const u8, refused: bool }{
+        .{ .child = "exit 2\n", .refused = false },
+        .{ .child = "let n: Int = \"bad\"\n", .refused = false },
+        .{ .child = "let n: Int = \"bad\"\nlet name = system.uname()\n", .refused = true },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
+        var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
+        const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
+        try testing.expectEqual(@as(usize, 1), outcomes.len);
+        try testing.expect(outcomes[0] == .failed);
+        if (case.refused) {
+            try testing.expectEqual(@as(usize, 1), records.items.len);
+            try testing.expect(records.items[0].preparation_refused);
+        } else try testing.expectEqual(@as(usize, 0), records.items.len);
+    }
+}
+
 test "nested scripts keep the runner working directory and a sanitized temporary path" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
