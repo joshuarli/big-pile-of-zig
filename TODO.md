@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 222
+Next: 228
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -47,6 +47,51 @@ Next: 222
 - **Recommendation:** Bisect over the merges between 57859281 and 29819665, fix the rule that changed, and pair each regression.
 - **Fix with:** root-cause
 - **Effort:** M
+
+### BPOZ-222 · P1 · `spawn run` passes env overlays, redirection targets and flag values to the child as argv
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/lower.zig:3301-3318, apps/zxsh/src/eval.zig spawnChild (about 10429)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). lower.zig puts every operand of `spawn run` into one list and spawnChild turns each into an argv word; Rust (src/runtime/eval/lower/commands.rs:479-500) lowers spawn through the same operands as a plain run. `spawn run VALUE=underlay /bin/sh -c 'echo $VALUE'`: Rust prints `underlay`, zxsh an empty line. `spawn run /bin/echo hello > log`: Rust writes the file, zxsh prints `hello log`. `--accept=[7]` panics at lower.zig:211 and `--cpumax=1` exits 70 with an internal verifier error. core/xargs.xsh:424 and core/lib/awk.xsh:2914 use these forms.
+- **Recommendation:** Lower spawn through the run operand model (overlays, redirections, flags) and pair each operand kind, including the flags zxsh must refuse as unsupported rather than crash on.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-223 · P1 · Block-scope exit does not release locks, spawned children or stream producers, and releases after the defers
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig (value release about 2117, popFrame about 3321, scope exit)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (src/runtime/eval.rs:7541, 7604-7630) unlocks every lock a scope owns and cancels the scope's children before its deferred actions run, at the exit of every block scope. zxsh frees a lock only on unlock, a `with` scope or interpreter teardown, and stops a spawned child or an unconsumed `run.stream` producer only when its slot is overwritten or the function frame ends, after the defers. Witnesses: a loop taking the same lock each iteration exits 3 with "fs-lock: Resource temporarily unavailable" in zxsh and 0 in Rust; a child spawned in an `if` block is still alive after the block; a defer that probes the child finds it alive; an unconsumed `run.stream` in a block runs to completion and creates its file; a child spawned in a `tempdir` scope outlives the directory.
+- **Recommendation:** Give each block scope ownership of the resources created in it and release them in Rust's order at every exit path (fallthrough, break, continue, return, ?, fail, cancellation); pair each witness and each exit path.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-224 · P1 · Shutdown by signal: a running defer is abandoned, `time.sleep` is not interruptible, and an interrupted `wait h?` exits silently
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig:7731 (shutdown check), 7582-7601 (sleep), waitHandle about 10594
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (eval.rs:4456-4462) lets deferred cleanup run to completion on a non-forced shutdown; zxsh checks for shutdown before every instruction, including inside cleanup, so a TERM during a defer skips the rest of it (Rust prints `cleanup done` and writes the file, zxsh does neither; both exit 3). Rust sleeps in short slices and handles pending signals (lowered_run.rs:5962-5975); zxsh sleeps the whole duration, so `sleep 3s` with TERM exits after 3.0 s instead of 0.27 s, a TERM hook runs late and a spawned child's side effect happens. `wait h?` interrupted by TERM exits 3 with no message; Rust prints "err: canceled: process work was canceled by signal 15" with the location (waitHandle does not mark the cancellation as a shutdown cancellation, unlike eval.zig:10916).
+- **Recommendation:** Match Rust's shutdown state machine: non-forced shutdown defers to cleanup completion, a second signal forces; make every blocking primitive (sleep, wait, wait_timeout) observe pending signals and hooks; pair each with signals delivered at controlled moments.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-225 · P1 · A redirection target is truncated before the executable is resolved, and `unix.exec_env` ignores the enclosing `cd` scope
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig:11216-11240 and 10794-10800 (redirections), 4844 (exec_env cwd)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). `run.status /missing > log` with an existing `log`: Rust (process.rs:4052-4079, 4151) resolves the executable before opening any redirection and leaves the file intact; zxsh opens and truncates it first, in the direct path and the plan path (a comment at eval.zig:10925 claims this matches Rust). `unix.exec_env` inside a `cd` scope: Rust (module_unix.rs:447-449) uses the scope's cwd and prints `inner`; zxsh changes directory only when the plan names a cwd and prints `outer`.
+- **Recommendation:** Resolve before opening in both paths, fix the comment, and apply the scope cwd in exec_env; pair not-found, not-executable and directory targets with truncating and appending redirections.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-226 · P1 · zxsh accepts uses of a released resource and `exit` without the `process` effect, which Rust rejects at check time
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/check.zig (no resource-state tracking; effect check about 7877)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (src/sema/check/resource.rs) reports `check.use-after-release` for a double `wait h`, `wait` after `cancel`, and `lock.path` after `fs.unlock`, and exits 2; zxsh runs the programs and exits 0. Rust also rejects `exit` in a proc without the `process` effect with `check.effect-violation`; zxsh requires the effect only in signal-hook procs and runs the proc.
+- **Recommendation:** Port the resource-state analysis (released, moved, maybe-released across branches and loops) with its diagnostics and spans, and the `exit` effect rule; pair every branch of resource.rs.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -423,6 +468,15 @@ Next: 222
 - **Where:** tests/xsh/command-operation-boundaries.xsh, tests/xsh/par-map-result.xsh
 - **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). command-operation-boundaries::test_display_and_wait_reject_invalid_boundaries_before_execution is refused because `wait` is not supported (the test needs the checker rules: `wait 7`, `wait` in a proc with an empty capability list, `wait` in a pure function). par-map-result::test_par_map_tracing_rejects_an_erased_write runs `xsht trace SCRIPT` on a script whose preparation fails with par-map-captured-write; zxsht has no `trace` command. Tracing a script that prepares cleanly is Z5 work; the preparation-failure path of `xsht trace` is needed now. The native gate fails on any differing, spurious or rejected test.
 - **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-227 · P2 · Group cancellation kills descendants after the leader has exited, and an unclosed temporary root is deleted by pathname
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/process/src/status.zig:133-141 (cancelGroup), apps/zxsh/src/eval.zig:2103-2106 and 3592-3600
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (process.rs:3127-3150) SIGKILLs the process group after the grace period only if the leader is still alive; cancelGroup always does, so a grandchild that ignores TERM survives par-map cancellation and `within` expiry in Rust and is killed by zxsh. A `fs.tempdir()` root that is never closed: Rust (fs.rs:2435-2446) leaves the directory in place if the root was moved or replaced; zxsh deletes whatever now sits at the path, including a new directory holding other files.
+- **Recommendation:** Match the leader check in cancelGroup (libs/process contract test and a zxsh paired case); identify the temporary root by its directory identity before removing it.
 - **Fix with:** reference-parity
 - **Effort:** M
 
