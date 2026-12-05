@@ -142,8 +142,8 @@ pub const Host = struct {
     stdout_file: ?std.Io.File = null,
     stdin_closed: bool = false,
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
-    compile_module: ?ModuleCompiler = null,
     preparation_observation: ?std.Io.File = null,
+    compile_module: ?ModuleCompiler = null,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
@@ -153,6 +153,7 @@ pub const Host = struct {
 
 pub const preparation_observation_env = "ZXSH_TEST_PREPARATION_OBSERVATION";
 pub const preparation_observation_prefix = "zxsh-test-preparation-v1\n";
+pub const preparation_observation_env_limit = 65535;
 
 pub const InvocationEnvironment = struct { name: []const u8, value: []const u8 };
 
@@ -4076,11 +4077,12 @@ const Machine = struct {
 
         const entries = args.get(1).?.map.items.items;
         const sorted = try sortedMapIndices(scratch, entries);
-        const envp = try scratch.allocSentinel(?[*:0]const u8, sorted.len, null);
+        const envp = try scratch.allocSentinel(?[*:0]const u8, sorted.len + 1, null);
+        envp[sorted.len] = null;
         var path: ?[]const u8 = null;
-        var observation_env_index: ?usize = null;
-        var observation_env_value: ?[]const u8 = null;
-        for (sorted, envp, 0..) |index, *entry, env_index| {
+        var observation_index = sorted.len;
+        var observation_value: ?[]const u8 = null;
+        for (sorted, envp[0..sorted.len], 0..) |index, *entry, env_index| {
             const key = entries[2 * index].str.bytes;
             const value = switch (entries[2 * index + 1]) {
                 .str => |str| str.bytes,
@@ -4091,9 +4093,9 @@ const Machine = struct {
                 return self.failureValue("invalid environment key or value", kind, span);
             entry.* = (try std.mem.concatWithSentinel(scratch, u8, &.{ key, "=", value }, 0)).ptr;
             if (std.mem.eql(u8, key, "PATH")) path = value;
-            if (self.host.preparation_observation != null and std.mem.eql(u8, key, preparation_observation_env)) {
-                observation_env_index = env_index;
-                observation_env_value = value;
+            if (std.mem.eql(u8, key, preparation_observation_env)) {
+                observation_index = env_index;
+                observation_value = value;
             }
         }
         const argv0 = if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
@@ -4131,25 +4133,6 @@ const Machine = struct {
                 else => return self.failureValue(try osErrorMessage(scratch, code), "spawn", span),
             },
         };
-        const observation = self.host.preparation_observation;
-        const forwarded_envp = forwarded: {
-            const file = observation orelse break :forwarded null;
-            if (observation_env_value) |value| if (value.len > 65535) break :forwarded null;
-            const own_path = try scratch.dupeSentinel(u8, self.host.executable, 0);
-            if (!std.mem.eql(u8, own_path, executable)) {
-                const own = hostStat(-1, own_path, true);
-                const target_stat = hostStat(-1, executable, true);
-                if (own != .stat or target_stat != .stat or own.stat.dev != target_stat.stat.dev or own.stat.ino != target_stat.stat.ino) break :forwarded null;
-            }
-            const original = observation_env_value orelse "";
-            const data = try std.mem.concat(scratch, u8, &.{ preparation_observation_prefix, if (observation_env_value != null) "1" else "0", original });
-            file.writePositionalAll(self.host.io, data, 0) catch return self.propagate("test-observation", "failed to write replacement environment observation", span);
-            file.setLength(self.host.io, data.len) catch return self.propagate("test-observation", "failed to resize replacement environment observation", span);
-            const forwarded = try scratch.allocSentinel(?[*:0]const u8, envp.len + @intFromBool(observation_env_index == null), null);
-            @memcpy(forwarded[0..envp.len], envp);
-            forwarded[observation_env_index orelse envp.len] = (try std.fmt.allocPrintSentinel(scratch, preparation_observation_env ++ "=fd:{d}", .{file.handle}, 0)).ptr;
-            break :forwarded forwarded;
-        };
 
         const words = plan[1].list.items.items;
         if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
@@ -4161,6 +4144,20 @@ const Machine = struct {
             if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.failureValue("nul byte found in provided data", kind, span);
             arg.* = (try scratch.dupeSentinel(u8, bytes, 0)).ptr;
         }
+
+        const observation = observation: {
+            const file = self.host.preparation_observation orelse break :observation null;
+            const value = observation_value orelse "";
+            if (value.len > preparation_observation_env_limit or !try self.isSelfExecutable(scratch, executable)) break :observation null;
+            const saved = try std.mem.concat(scratch, u8, &.{
+                preparation_observation_prefix,
+                if (observation_value != null) "1" else "0",
+                value,
+            });
+            file.writePositionalAll(self.host.io, saved, 0) catch return self.propagate("test-observation", "failed to write preparation observation", span);
+            file.setLength(self.host.io, saved.len) catch return self.propagate("test-observation", "failed to size preparation observation", span);
+            break :observation file;
+        };
 
         // Rust XSH discards pending output even when its pre-exec flush fails.
         for ([_]*std.Io.Writer{ self.host.out, self.host.err }) |writer| {
@@ -4213,18 +4210,17 @@ const Machine = struct {
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
         }
         std.posix.sigprocmask(std.posix.SIG.SETMASK, &blocked, null);
-        var code = exec: {
-            if (forwarded_envp) |forwarded| {
-                const fd = observation.?.handle;
-                if (std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, 0)) >= 0) {
-                    const result = std.c.errno(std.c.execve(executable, argv[1..argv.len :null], forwarded));
-                    if (std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0)
-                        std.log.err("failed to restore close-on-exec for the preparation observation descriptor", .{});
-                    break :exec result;
-                }
-            }
-            break :exec std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
-        };
+        var code = if (observation) |file| attempt: {
+            const fd = std.c.fcntl(file.handle, std.c.F.DUPFD, @as(c_int, 3));
+            if (fd < 0) break :attempt std.c.errno(fd);
+            defer _ = std.c.close(fd);
+            const original_entry = envp[observation_index];
+            defer envp[observation_index] = original_entry;
+            const format = preparation_observation_env ++ "=fd:{d}";
+            var entry: [std.fmt.count(format, .{std.math.maxInt(std.posix.fd_t)}) + 1]u8 = undefined;
+            envp[observation_index] = (std.mem.printSentinel(&entry, format, .{fd}, 0) catch unreachable).ptr;
+            break :attempt std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
+        } else std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
         if (code == .NOEXEC) {
             argv[1] = executable.ptr;
             code = std.c.errno(std.c.execve("/bin/sh", argv, envp));
@@ -4237,6 +4233,14 @@ const Machine = struct {
         const detail = try self.ownStr(try self.heap.dupe(u8, try osErrorMessage(scratch, restore)));
         defer self.release(detail);
         return .{ .result_fail = try self.annotateFailure(failure.result_fail, null, staticText("restore working directory").str, detail.str) };
+    }
+
+    fn isSelfExecutable(self: *const Machine, scratch: std.mem.Allocator, path: [:0]const u8) Error!bool {
+        if (std.mem.eql(u8, self.host.executable, path)) return true;
+        const own_path = try scratch.dupeSentinel(u8, self.host.executable, 0);
+        const own = hostStat(std.c.AT.FDCWD, own_path, true);
+        const target = hostStat(std.c.AT.FDCWD, path, true);
+        return own == .stat and target == .stat and own.stat.dev == target.stat.dev and own.stat.ino == target.stat.ino;
     }
 
     const ExecResolution = union(enum) {
@@ -9708,7 +9712,7 @@ const Machine = struct {
         const host = self.host.scripts orelse return null;
         if (host.records == null) return null;
         const original = environment.get(preparation_observation_env);
-        if (original != null and original.?.len > 65535) return null;
+        if (original) |value| if (value.len > preparation_observation_env_limit) return null;
         var nonce: [16]u8 = undefined;
         self.host.io.random(&nonce);
         const name = try std.fmt.allocPrint(self.arena, ".zxsh-preparation-{x}", .{std.mem.readInt(u128, &nonce, .little)});
