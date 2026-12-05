@@ -8,5 +8,5 @@
 | `deps/ladar/` | `pedronaugusto/ladar` | `ee89780739434a8a1e1e7a9d94fceedc63ab0238` | MIT |
 
 Each snapshot keeps its unmodified `LICENSE` and `.donor` marker. The wrapper
-in `src/` is first-party code; the donated sources keep their own module
-imports and are never modified by the wrapper.
+in `src/` is first-party code. The spectra snapshot carries a local regex-lite
+mode in `Syntax.zig` and `hir/translate.zig`.
