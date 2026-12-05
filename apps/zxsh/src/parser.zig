@@ -917,6 +917,7 @@ const Parser = struct {
             } else if (self.tok.tag != .rbrace) return self.fail("parse.expected-token", "expected `}`", self.tok.span, "expected `}`");
         }
         const end = self.tok.span;
+        if (variants.items.len == 0) try self.diags.add(.{ .code = "parse.empty-enum", .message = "an enum requires at least one variant", .span = end, .label = "an enum requires at least one variant" });
         self.bracket_depth -= 1;
         self.advance();
         const value = try self.arena.create(ast.TypeExpr);
@@ -4655,9 +4656,18 @@ const Parser = struct {
                     return error.Reported;
                 }
                 var inner = lexer.Lexer.init(t, i + 1, close);
+                var depth: u32 = 0;
+                var width_spec = false;
                 while (inner.pos < close) {
                     const before = inner.pos;
-                    _ = inner.next();
+                    switch (inner.next().tag) {
+                        .lparen, .lbracket, .lbrace => depth += 1,
+                        .rparen, .rbracket, .rbrace => depth -|= 1,
+                        .colon => if (depth == 0) {
+                            width_spec = true;
+                        },
+                        else => {},
+                    }
                     var at = before;
                     while (at < inner.pos and (t[at] == ' ' or t[at] == '\t' or t[at] == '\r' or t[at] == '\n')) : (at += 1) {}
                     if (at < inner.pos and t[at] == '#') {
@@ -4666,9 +4676,7 @@ const Parser = struct {
                         return self.fail("parse.fmt-interpolation-comment", "comments are not allowed inside an f-string interpolation", .{ .start = at, .end = comment_end }, "comment inside `{...}`");
                     }
                 }
-                if (std.mem.indexOfScalar(u8, t[i + 1 .. close], ':') != null) {
-                    return self.unsupported(.{ .start = i, .end = close + 1 }, "interpolation width specs");
-                }
+                if (width_spec) return self.unsupported(.{ .start = i, .end = close + 1 }, "interpolation width specs");
                 if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
                 const e = try self.parseEmbedded(i + 1, close, false);
                 try parts.append(self.arena, .{ .expr = e });

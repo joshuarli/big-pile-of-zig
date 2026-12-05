@@ -4242,11 +4242,16 @@ const Machine = struct {
     }
 
     fn crossedFailureCall(self: *const Machine) bool {
+        return self.crossedCallSpan() != null;
+    }
+
+    fn crossedCallSpan(self: *const Machine) ?u32 {
+        var span: ?u32 = null;
         for (self.frames.items[@min(1, self.frames.items.len)..]) |frame| {
             const f = self.p.functions[frame.func];
-            if (frame.ret_slot != ir.none and self.p.types[@intFromEnum(f.ret)] != .result) return true;
+            if (frame.ret_slot != ir.none and self.p.types[@intFromEnum(f.ret)] != .result) span = frame.call_span;
         }
-        return false;
+        return span;
     }
 
     fn captureWorkerFault(self: *Machine, worker: *const ParallelWorker, primary: Failure, identity: []const u8) error{OutOfMemory}!Failure {
@@ -8467,7 +8472,7 @@ const Machine = struct {
                 const last_frame = self.frames.items.len - 1;
                 if (crossed) {
                     try w.print("err[runtime.error]: {s}\n", .{message});
-                    try diag.excerpt(w, source, self.p.spans[e.origin.?], "");
+                    try diag.excerpt(w, source, self.p.spans[if (e.typed != null) self.crossedCallSpan().? else e.origin.?], "");
                 }
                 if (e.annotations) |annotations| {
                     try w.writeAll("err: ");
