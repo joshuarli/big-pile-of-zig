@@ -15329,8 +15329,17 @@ const Checker = struct {
             if (!pop) {
                 if (m.named.len != 0 and !std.mem.eql(u8, m.named[0].name, "path")) return self.unsupportedTypeExpr(e, "this env.PATH named argument");
                 const argument = if (m.args.len != 0) m.args[0] else m.named[0].value;
-                const arg = try self.checkExpr(argument);
-                if (arg != .path and arg != .str and arg != .bytes and arg != .poison) try self.err("check.type-mismatch", "expected Path", argument.span, "expected Path");
+                const span = if (m.args.len != 0) argument.span else m.named[0].span;
+                const actual = try self.checkExpr(argument);
+                const arg = try self.pathLiteralAs(argument, actual, .path);
+                if (arg == .any) {
+                    try self.mismatch(span, .path, arg);
+                } else if (arg == .str and argument.kind == .string) {
+                    const message = "a Path cannot contain NUL, so this string literal cannot be a Path";
+                    try self.err("check.type-mismatch", message, argument.span, message);
+                } else if (!self.facts.table.assignable(arg, .path)) {
+                    try self.err("check.type-mismatch", "expected Path", span, "expected Path");
+                }
             }
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             const message = try self.diags.fmt("method `{s}` requires the `env` effect", .{m.name});

@@ -6559,7 +6559,7 @@ const Machine = struct {
             popped = try self.ownPath(try self.heap.dupe(u8, item));
             next = try self.heap.dupe(u8, if (split) |at| current[0..at] else "");
         } else {
-            const arg = switch (slots[inst.c]) { .path => |value| value.bytes, .str, .bytes => |value| value.bytes, else => unreachable };
+            const arg = slots[inst.c].path.bytes;
             if (std.mem.indexOfScalar(u8, arg, ':') != null or std.mem.indexOfScalar(u8, arg, 0) != null) return self.fail(.{ .adapter_error = .{ .kind = "invalid-path", .message = "PATH entry contains invalid bytes", .span = inst.span + 1 } });
             next = if (inst.d == 0) try std.mem.concat(self.heap, u8, &.{ arg, ":", current }) else try std.mem.concat(self.heap, u8, &.{ current, ":", arg });
         }
@@ -7389,7 +7389,11 @@ const Machine = struct {
                 },
                 .const_unit => self.store(&s[inst.a], .unit),
                 .const_function_ref => self.store(&s[inst.a], .{ .function_ref = inst.b }),
-                .const_pure_handle, .const_closed_callable => self.store(&s[inst.a], .{ .pure_handle = inst.b }),
+                .const_pure_handle => self.store(&s[inst.a], .{ .pure_handle = inst.b }),
+                .const_closed_callable => {
+                    const value: Slot = if (self.p.functions[inst.b].kind == .proc) .{ .proc_handle = inst.b } else .{ .pure_handle = inst.b };
+                    self.store(&s[inst.a], value);
+                },
                 .const_proc_handle => self.store(&s[inst.a], .{ .proc_handle = inst.b }),
                 .bytes_from_text => {
                     const shared = share(s[inst.b]);
@@ -8595,7 +8599,10 @@ const Machine = struct {
                 .closed_call => {
                     try self.checkTestDeadline();
                     const args = self.operands(inst.b);
-                    const target = s[args[0]].pure_handle;
+                    const target = switch (s[args[0]]) {
+                        .pure_handle, .proc_handle => |callee| callee,
+                        else => unreachable,
+                    };
                     try self.checkCallTarget(target, inst.span);
                     const caller = frame.*;
                     try self.newFrame(target, inst.a, inst.span);
@@ -9640,7 +9647,7 @@ const Machine = struct {
                 .module_handle, .loaded_module => v == .module_handle,
                 .module_callable => v == .module_callable and v.module_callable.ty == t,
                 .function_ref => v == .function_ref,
-                .callable => v == .pure_handle,
+                .callable => |signature| if (signature.pure) v == .pure_handle else v == .proc_handle,
                 .@"union" => |members| for (members) |m| {
                     if (self.holds(v, m)) break true;
                 } else false,
