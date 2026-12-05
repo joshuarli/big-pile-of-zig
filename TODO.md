@@ -84,15 +84,6 @@ Next: 175
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-168 · P2 · Preserve nominal module identity across symlinked static imports
-
-- **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/loader.zig:191–212, check.zig:2522–2536; Rust src/loader.rs:1362–1369
-- **Problem:** Static imports of a file and a symlink to the same file in one resolution context get separate zxsh module indices. With apps/zxsh/parity/cases/enum-match-imported/{aliases,kinds}.xsh, create alias.xsh -> kinds.xsh and change the second import to use alias as right. At XSH 2c92eebef Rust exits 0; zxsh exits 2 with check.pattern-type and expected Kind, found Kind. The same-spelling paired witness cannot catch this.
-- **Recommendation:** Match Rust canonical module identity without collapsing distinct modules or distinct Rust resolution contexts. Add paired enum and error-family symlink cases, with same-spelling and distinct-module controls.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-171 · P2 · Launch unchanged local commands with redirected I/O
 
 - **Area:** XSH campaign Z3
