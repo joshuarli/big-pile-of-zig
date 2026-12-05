@@ -13,11 +13,12 @@
 const std = @import("std");
 const zio = @import("zio");
 const cli = @import("cli.zig");
+const handler_tools = @import("handler_tools.zig");
 const zxsh = @import("zxsh.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
-const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [FILE...]\n       zxsht check FILE...\n       zxsht lint [--only lint.dead-code] FILE...\n       zxsht trace FILE\n";
+const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [FILE...]\n       zxsht check FILE...\n       zxsht lint [--only lint.dead-code] FILE...\n       zxsht lint --fix FILE\n       zxsht fmt FILE\n       zxsht trace FILE\n";
 
 fn interruptNative(signal: std.posix.SIG) callconv(.c) void {
     const errno = std.c._errno();
@@ -128,10 +129,16 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         if (argv.len >= 5 and std.mem.eql(u8, argv[2], "--only") and std.mem.eql(u8, argv[3], "lint.dead-code")) {
             return check(arena, io, env, &err.interface, argv[4..], .lint_dead_code);
         }
+        if (argv.len == 4 and std.mem.eql(u8, argv[2], "--fix") and !std.mem.startsWith(u8, argv[3], "-")) {
+            return editHandlerHeaders(arena, io, env, &err.interface, .lint_fix, argv[3]);
+        }
         for (argv[2..]) |arg| {
             if (std.mem.startsWith(u8, arg, "-")) return refuse(io, env, &err.interface, "`xsht lint` options are not supported by zxsh yet");
         }
         return check(arena, io, env, &err.interface, argv[2..], .lint);
+    }
+    if (argv.len == 3 and std.mem.eql(u8, argv[1], "fmt") and !std.mem.startsWith(u8, argv[2], "-")) {
+        return editHandlerHeaders(arena, io, env, &err.interface, .fmt, argv[2]);
     }
     if (argv.len >= 2 and std.mem.eql(u8, argv[1], "trace")) {
         if (argv.len != 3 or std.mem.startsWith(u8, argv[2], "-")) {
@@ -331,6 +338,12 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         };
         switch (prepared) {
             .rejected => |r| {
+                if (tool == .lint and handler_tools.migrationOnly(r.diagnostics)) {
+                    try handler_tools.renderMigrationWarnings(err, r.source, r.diagnostics);
+                    status = @max(status, 1);
+                    only_unsupported = false;
+                    continue;
+                }
                 try zxsh.diag.renderAll(err, r.source, r.diagnostics);
                 status = 2;
                 if (r.diagnostics.len == 0) only_unsupported = false;
@@ -353,6 +366,13 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     if (status == 0 and tool == .lint) return refuse(io, env, err, "`xsht lint` rules are not supported by zxsh yet");
     if (status == 2 and only_unsupported) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
     return status;
+}
+
+fn editHandlerHeaders(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: handler_tools.Command, path: []const u8) !u8 {
+    return switch (try handler_tools.run(arena, io, env, err, command, path)) {
+        .status => |status| @intFromEnum(status),
+        .unsupported => |reason| refuse(io, env, err, reason),
+    };
 }
 
 const empty_trace_summary =

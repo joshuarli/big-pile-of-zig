@@ -25,6 +25,17 @@ pub fn parse(arena: std.mem.Allocator, source: Source, diags: *diag.List) error{
 /// `first_id`, so the files of one program share one id space; the result's
 /// `expr_count` is the next free id.
 pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List) error{OutOfMemory}!ast.Program {
+    return parseFileImpl(arena, source, file, first_id, diags, null);
+}
+
+pub fn handlerHeaderEdits(arena: std.mem.Allocator, source: Source) error{OutOfMemory}![]diag.SourceEdit {
+    var diagnostics: diag.List = .{ .arena = arena };
+    var edits: std.ArrayList(diag.SourceEdit) = .empty;
+    _ = try parseFileImpl(arena, source, source.files[0], 0, &diagnostics, &edits);
+    return if (diagnostics.has()) &.{} else edits.items;
+}
+
+fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, handler_edits: ?*std.ArrayList(diag.SourceEdit)) error{OutOfMemory}!ast.Program {
     var continuation_spans: std.ArrayList(Span) = .empty;
     var scan = lexer.Lexer.init(source.text, file.start, file.end);
     while (true) {
@@ -40,6 +51,7 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
         .tok = undefined,
         .next_id = first_id,
         .continuations = continuation_spans.items,
+        .handler_edits = handler_edits,
     };
     p.advance();
     var stmts: std.ArrayList(*ast.Stmt) = .empty;
@@ -116,6 +128,7 @@ const Parser = struct {
     lex: lexer.Lexer,
     tok: Token,
     continuations: []Span = &.{},
+    handler_edits: ?*std.ArrayList(diag.SourceEdit) = null,
     next_id: u32 = 0,
     parsing_cli_default: bool = false,
     run_capture_head: ?Span = null,
@@ -394,6 +407,33 @@ const Parser = struct {
                 const message = try self.diags.fmt("XSH declares functions with `proc` (or `pure`), not `{s}`", .{word});
                 try self.diags.add(.{ .code = "parse.foreign-syntax", .message = message, .span = start, .label = "write `proc name(param: Type) { ... }`", .help = "replace with `proc` -> proc" });
                 return error.Reported;
+            }
+            if (eqlAny(word, &.{ "local", "declare", "readonly", "typeset" })) {
+                var probe = self.lex;
+                if (probe.next().tag == .ident and probe.next().tag == .eq) {
+                    try self.diags.add(.{
+                        .code = "parse.foreign-syntax",
+                        .message = try self.diags.fmt("XSH declares variables with `let` or `var`, not `{s}`", .{word}),
+                        .span = start,
+                        .label = "write `let name = value`, or `var` to allow reassignment",
+                        .help = "replace with `let` -> let",
+                    });
+                    return self.parseLet("var");
+                }
+            }
+            if (!isKeyword(word)) {
+                if (self.postfixIncrement()) |operator| {
+                    const increment = self.text(operator)[0] == '+';
+                    const replacement = if (increment) "+= 1" else "-= 1";
+                    try self.diags.add(.{
+                        .code = "parse.foreign-syntax",
+                        .message = try self.diags.fmt("XSH has no `{s}` operator", .{self.text(operator)}),
+                        .span = operator,
+                        .label = try self.diags.fmt("write `{s} {s}`", .{ word, replacement }),
+                        .help = try self.diags.fmt("use `{s}` ->  {s}", .{ replacement, replacement }),
+                    });
+                    return error.Reported;
+                }
             }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
             if (eqlAny(word, &.{ "pure", "proc", "stream" }) or (std.mem.eql(u8, word, "cli") and !self.nextIsDot())) return self.parseFunc(word);
@@ -1113,7 +1153,18 @@ const Parser = struct {
         if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error", "enum" })) {
             if (!eqlAny(word, &.{ "on", "nominal" })) {
                 const message = "`export` applies only to const, let, proc, pure, stream, type, enum, or error definitions";
-                return self.fail("parse.export-target", message, self.tok.span, message);
+                var probe = self.lex;
+                try self.diags.add(.{
+                    .code = "parse.export-target",
+                    .message = message,
+                    .span = self.tok.span,
+                    .label = message,
+                    .note = if (self.tok.tag == .ident and probe.next().tag == .eq)
+                        "XSH `export` publishes module definitions; set an environment variable for commands with `env ({NAME: value}) { ... }`"
+                    else
+                        null,
+                });
+                return error.Reported;
             }
             const what = try self.diags.fmt("`export {s}`", .{word});
             return self.unsupported(start.join(self.tok.span), what);
@@ -2045,7 +2096,24 @@ const Parser = struct {
             }
             return self.parseBlock();
         }
-        if (self.tok.tag != .pipe) return self.parseBlock();
+        if (self.tok.tag != .pipe) {
+            const block = try self.parseBlock();
+            if (self.handler_edits) |edits| {
+                if (block.parameters.len == 1) {
+                    var tokens = lexer.Lexer.init(self.source.text, block.parameters[0].end, block.span.end);
+                    var closing = tokens.next();
+                    while (closing.tag == .newline) closing = tokens.next();
+                    const start = block.span.start + 1;
+                    if (closing.tag == .pipe and std.mem.indexOfScalar(u8, self.source.text[start..closing.span.end], '#') == null) {
+                        try edits.append(self.arena, .{
+                            .span = .{ .start = start, .end = closing.span.end },
+                            .replacement = try self.diags.fmt(" |{s}|", .{self.text(block.parameters[0])}),
+                        });
+                    }
+                }
+            }
+            return block;
+        }
 
         const header = try self.parseBlockHeader();
         const comment = header.comment orelse self.skipBlockHeaderNewlines(header.span.end);
@@ -2056,8 +2124,8 @@ const Parser = struct {
         const next = self.tok;
         const span = header.span.join(next.span);
         const between = self.source.text[header.span.end..next.span.start];
-        const help = if (next.tag == .lbrace and comment == null)
-            try self.diags.fmt("move the header inside the block -> {{ {s}{s}", .{ self.text(header.span), std.mem.trimEnd(u8, between, " \t") })
+        const replacement = if (next.tag == .lbrace and comment == null)
+            try self.diags.fmt("{{ {s}{s}", .{ self.text(header.span), std.mem.trimEnd(u8, between, " \t") })
         else
             null;
         try self.diags.add(.{
@@ -2065,7 +2133,8 @@ const Parser = struct {
             .message = "put error-handler parameters inside the block: `else { |failure| ... }`",
             .span = header.span,
             .label = "move this header after `{`",
-            .help = help,
+            .help = if (replacement) |rewritten| try self.diags.fmt("move the header inside the block -> {s}", .{rewritten}) else null,
+            .migration_edit = if (replacement) |rewritten| .{ .span = span, .replacement = rewritten } else null,
         });
         if (comment) |at| {
             try self.diags.add(.{ .code = "parse.expected-token", .message = brace_message, .span = at, .label = brace_message });
@@ -2218,9 +2287,18 @@ const Parser = struct {
         if (selected == true) self.loop_break = null;
         var end = then.span;
         var otherwise: ?ast.Else = null;
-        if (self.isIdent("else")) {
-            self.advance();
-            if (self.isIdent("if")) {
+        const elif = self.isIdent("elif");
+        if (elif or self.isIdent("else")) {
+            if (elif) {
+                try self.diags.add(.{
+                    .code = "parse.foreign-syntax",
+                    .message = "XSH spells `elif` as `else if`",
+                    .span = self.tok.span,
+                    .label = "write `else if`",
+                    .help = "replace with `else if` -> else if",
+                });
+            } else self.advance();
+            if (elif or self.isIdent("if")) {
                 try self.enter(self.tok.span);
                 defer self.leave();
                 const nested = try self.parseIf();
@@ -5616,10 +5694,56 @@ const Parser = struct {
                 }
                 return self.unsupportedLiteral(t.span);
             },
-            .dollar => return self.unsupported(t.span, "this `$` expression"),
+            .dollar => {
+                var next = self.lex;
+                const name = next.next();
+                if (name.tag == .lparen and name.span.start == t.span.end) return self.rejectCommandSubstitution(t.span);
+                if (name.tag != .ident or name.span.start != t.span.end) return self.unsupported(t.span, "this `$` expression");
+                const label = try self.diags.fmt("use `{s}` here, not `${s}`", .{ self.text(name.span), self.text(name.span) });
+                return self.fail("parse.expected-expression", "`$name` is command-word syntax; in expression context, use `name` directly", t.span.join(name.span), label);
+            },
             .at => return self.unsupported(t.span, "this `@` expression"),
             else => return self.expectedExpression(),
         }
+    }
+
+    fn rejectCommandSubstitution(self: *Parser, dollar: Span) Error {
+        var nesting: u32 = 0;
+        var end = dollar.end;
+        for (self.source.text[dollar.end..self.lex.limit], dollar.end..) |byte, offset| {
+            switch (byte) {
+                '(' => nesting += 1,
+                ')' => {
+                    nesting -= 1;
+                    if (nesting == 0) {
+                        end = @intCast(offset + 1);
+                        break;
+                    }
+                },
+                '\n' => break,
+                else => {},
+            }
+        }
+        try self.diags.add(.{
+            .phase = 0,
+            .code = "lex.unexpected-character",
+            .message = "`$(...)` command substitution is shell syntax",
+            .span = .{ .start = dollar.start, .end = end },
+            .label = "capture a command's output with `run.text COMMAND ?`",
+        });
+        return error.Reported;
+    }
+
+    fn postfixIncrement(self: *Parser) ?Span {
+        var probe = self.lex;
+        const first = probe.next();
+        if (first.span.start != self.tok.span.end or (first.tag != .plus and first.tag != .minus)) return null;
+        const second = probe.next();
+        if (second.span.start != first.span.end or second.tag != first.tag) return null;
+        return switch (probe.next().tag) {
+            .newline, .semicolon, .rbrace, .eof => first.span.join(second.span),
+            else => null,
+        };
     }
 
     fn parseCall(self: *Parser, callee_span: Span) Error!*ast.Expr {
