@@ -3576,14 +3576,39 @@ const Parser = struct {
 
     fn chain(self: *Parser, first: *ast.Expr, op: ast.BinaryOp, last: *ast.Expr, span: Span) Error!*ast.Expr {
         const b = first.kind.binary;
-        const middle = self.source.slice(b.rhs.span);
-        const note = try self.diags.fmt("write `{s} and {s} {s} {s}`", .{
-            self.source.slice(first.span), middle, op.text(), self.source.slice(last.span),
-        });
+        var parts: std.ArrayList([]const u8) = .empty;
+        var plain_middle = true;
+        var left = b.rhs;
+        var right = last;
+        var operator = op;
+        try parts.append(self.arena, try self.diags.fmt("{s} {s} {s}", .{
+            comparisonOperandText(self.source, b.lhs), b.op.text(), comparisonOperandText(self.source, left),
+        }));
+        while (true) {
+            const middle = comparisonOperandText(self.source, left);
+            for (middle) |byte| {
+                if (!std.ascii.isAlphanumeric(byte) and byte != '_' and byte != '.') plain_middle = false;
+            }
+            try parts.append(self.arena, try self.diags.fmt("{s} {s} {s}", .{
+                middle, operator.text(), comparisonOperandText(self.source, right),
+            }));
+            self.continueLine();
+            const next_operator = self.binaryOp() orelse break;
+            if (!next_operator.isOrdering()) break;
+            self.advance();
+            self.skipNewlines();
+            left = right;
+            right = try self.parseBinary(next_operator.level() + 1);
+            operator = next_operator;
+        }
+        const note = if (plain_middle)
+            try self.diags.fmt("write `{s}`", .{try std.mem.join(self.arena, " and ", parts.items)})
+        else
+            "bind each middle operand with `let` so it is evaluated once, then write `a < b and b < c` with the bound names";
         try self.diags.add(.{
             .code = "parse.comparison-chain",
             .message = "an ordering chain is written as comparisons joined by `and`",
-            .span = span,
+            .span = span.join(right.span),
             .label = "this chain compares more than two operands",
             .note = note,
         });
@@ -5024,6 +5049,12 @@ fn orderingOperand(e: *ast.Expr) ?*ast.Expr {
         .binary => |b| if (b.op.isOrdering()) e else null,
         else => null,
     };
+}
+
+fn comparisonOperandText(source: Source, expression: *const ast.Expr) []const u8 {
+    var operand = expression;
+    while (operand.kind == .paren) operand = operand.kind.paren;
+    return source.slice(operand.span);
 }
 
 fn mixedComparison(e: *ast.Expr) bool {
