@@ -9921,11 +9921,15 @@ const Checker = struct {
     }
 
     fn checkExprExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
+        return self.checkExprAt(e, result_expected, .none);
+    }
+
+    fn checkExprAt(self: *Checker, e: *const ast.Expr, result_expected: ?Type, position: Position) error{OutOfMemory}!Type {
         if (self.ctx.in_recovery and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
             try self.unsupported(e.span, "a proc call in a try block");
             return .poison;
         }
-        try self.redundantParens(e, .none);
+        try self.redundantParens(e, position);
         return self.checkOperandExpected(e, result_expected);
     }
 
@@ -17841,7 +17845,8 @@ const Checker = struct {
             const saved_stream_iterator = self.stream_result_iterator;
             defer self.stream_result_iterator = saved_stream_iterator;
             self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and expression.kind == .call) expression.id else null;
-            break :value try self.checkExpr(iterable);
+            const position: Position = if (stmt != null and !stmt.?.kind.@"for".pipeline) .for_body else .none;
+            break :value try self.checkExprAt(iterable, null, position);
         };
         if (collected) |id| if (try self.collectValueItem(id, iterable, ty)) |item| return item;
         if (self.ctx.kind == .pure and expression.kind == .method and std.mem.eql(u8, expression.kind.method.name, "lines")) {
@@ -22643,6 +22648,7 @@ const Checker = struct {
 
     const Position = union(enum) {
         none,
+        for_body,
         unary,
         postfix,
         lhs: ast.BinaryOp,
@@ -22650,7 +22656,7 @@ const Checker = struct {
     };
 
     fn ambiguousGrouping(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
-        if (position == .none) return;
+        if (position == .none or position == .for_body) return;
         switch (e.kind) {
             .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match => {},
             else => return,
@@ -22916,6 +22922,14 @@ fn isValueCallPipeline(expr: *const ast.Expr) bool {
 }
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
+    if (position == .for_body) return switch (inner.kind) {
+        .pipeline => |stage| stage.named_callback != null and stage.suffix == .none,
+        .sort_pipeline => |stage| if (stage.key) |key| key.named != null else false,
+        .count_pipeline => |stage| stage.key.named != null,
+        .key_pipeline => |stage| stage.key.named != null,
+        .parallel_pipeline => |stage| stage.callback.named != null,
+        else => false,
+    };
     if (inner.kind == .run_capture or (inner.kind == .@"try" and inner.kind.@"try".kind == .run_capture)) return true;
     if (inner.kind == .method and inner.kind.method.pipeline_count) return position != .none;
     if (inner.kind == .method and !inner.kind.method.conversion) {
@@ -22938,7 +22952,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
     if (inner.kind == .is_type or inner.kind == .is_result) return switch (position) {
-        .none => false,
+        .none, .for_body => false,
         .unary, .postfix => true,
         .lhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() < op.level(),
         .rhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() <= op.level(),
@@ -22948,7 +22962,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         else => return false,
     };
     switch (position) {
-        .none => return false,
+        .none, .for_body => return false,
         .unary, .postfix => return true,
         .lhs, .rhs => |op| {
             if (op.isOrdering() and b.op.isOrdering()) return true;
