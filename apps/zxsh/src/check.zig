@@ -13058,16 +13058,30 @@ const Checker = struct {
             inference.open.deinit(self.arena);
             inference.empty.deinit(self.arena);
         }
-        const first = try self.listItemType(items[0], null, scope);
+        var inferred = try self.listItemType(items[0], null, scope);
         for (items[1..]) |item| {
-            if (item.kind == .list) self.list_expected = first;
-            const actual = try self.listItemType(item, first, scope);
-            if (self.facts.table.isOpen(first) or self.facts.table.isOpen(actual)) {
-                try self.unifyTypes(first, actual, item.span);
-            } else if (first != actual and (self.hasErasedRecordField(first) or self.hasErasedRecordField(actual))) {
+            if (item.kind == .list) self.list_expected = inferred;
+            const actual = try self.listItemType(item, inferred, scope);
+            if (inferred != actual and self.facts.table.view().isRecord(inferred) and self.facts.table.view().isRecord(actual)) {
+                if (scope.empty.items.len != 0) try self.refineRecordListFields(inferred, actual, item.span, 0);
+                const previous = try self.solver.substitute(inferred, &.{}, &.{});
+                const next = try self.solver.substitute(actual, &.{}, &.{});
+                const view = self.facts.table.view();
+                if (view.recordListItemFits(next, previous)) {
+                    inferred = previous;
+                    continue;
+                }
+                if (view.recordListItemFits(previous, next)) {
+                    inferred = next;
+                    continue;
+                }
+            }
+            if (self.facts.table.isOpen(inferred) or self.facts.table.isOpen(actual)) {
+                try self.unifyTypes(inferred, actual, item.span);
+            } else if (inferred != actual and (self.hasErasedRecordField(inferred) or self.hasErasedRecordField(actual))) {
                 try self.unsupported(item.span, "a list of records whose field types differ");
                 return .poison;
-            } else try self.mismatch(item.span, first, actual);
+            } else try self.mismatch(item.span, inferred, actual);
         }
         if (inference.empty.items.len != 0) {
             for (inference.open.items) |part| {
@@ -13079,11 +13093,25 @@ const Checker = struct {
                 }
             }
         }
-        if (first == .poison) return .poison;
-        return try self.listOf(try self.solver.substitute(first, &.{}, &.{})) orelse {
+        if (inferred == .poison) return .poison;
+        return try self.listOf(try self.solver.substitute(inferred, &.{}, &.{})) orelse {
             try self.unsupported(items[0].span, "a list of this type");
             return .poison;
         };
+    }
+
+    fn refineRecordListFields(self: *Checker, first: Type, next: Type, span: Span, depth: usize) error{OutOfMemory}!void {
+        if (first == next or depth > types.max_type_depth) return;
+        const left = self.facts.table.desc(first);
+        const right = self.facts.table.desc(next);
+        if (left == .record and right == .record) {
+            for (left.record) |field| {
+                const peer = self.facts.table.view().field(next, field.name) orelse continue;
+                try self.refineRecordListFields(field.ty, right.record[peer].ty, span, depth + 1);
+            }
+        } else if (left == .list and right == .list and (self.facts.table.isOpen(first) or self.facts.table.isOpen(next))) {
+            try self.unifyTypes(first, next, span);
+        }
     }
 
     fn hasErasedRecordField(self: *Checker, ty: Type) bool {

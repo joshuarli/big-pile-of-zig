@@ -301,8 +301,10 @@ and 8,192 items) and nothing is live at the end.
 - Lists: literals (an empty one takes its type from a declaration or a
   sibling list item, including through nested lists and record fields),
   `+`, `+=`, `==`, `xs[i]` with negative indexes from
-  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. On a typed
-  list, `.push(item)` returns a new list with the item appended. A string
+  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. An inferred
+  list can use the narrower of two compatible concrete record shapes as its
+  item type. Wider values keep their extra fields, including nested fields.
+  On a typed list, `.push(item)` returns a new list with the item appended. A string
   list's `.join()` concatenates its items. Supply a positional separator
   or use `separator:` to put text between items. Lists are values: changing
   one never changes an alias of it. Slices `value[start..end]` accept List,
@@ -1123,7 +1125,9 @@ A proc exported from the entry module requires parameter annotations.
   those labels count features. `--update-baseline` records a run and refuses
   to record a lost pass or a file that no longer checks clean. `zxsht` runs
   nested scripts with the `zxsh` beside it, so `--native` refuses a
-  `zxsht` with no `zxsh` in its directory. The self-test's ratchet
+  `zxsht` with no `zxsh` in its directory. Preparation refusals remain
+  observable when a launcher replaces itself with the same interpreter
+  through `unix.exec_env`. The self-test's ratchet
   controls prove each failure. `docs/roadmap.md` "Progress ratchet" gives
   the workflow.
 - `./zig build gate-z0` builds zxsh from its exported package closure in a
