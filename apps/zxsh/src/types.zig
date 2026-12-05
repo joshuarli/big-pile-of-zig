@@ -145,6 +145,18 @@ pub const Callable = struct {
     pure: bool,
 };
 
+pub const CliResetList = struct {
+    members: *const [2]Type,
+
+    pub fn list(self: CliResetList) Type {
+        return self.members[0];
+    }
+
+    fn storage(self: CliResetList, comptime Descriptor: type) Descriptor {
+        return if (self.members[1] == .null) .{ .optional = self.list() } else .{ .@"union" = self.members };
+    }
+};
+
 pub const Desc = union(enum) {
     scalar,
     variable: u32,
@@ -165,6 +177,8 @@ pub const Desc = union(enum) {
     /// `T?`, whose `T` is not `Null`. `T` is optional only where a type
     /// argument bound to an optional fills a `T?` (see `nestedOptional`).
     optional: Type,
+    /// GNU conflicts reset lists of values to Null and lists of flags to false.
+    cli_reset_list: CliResetList,
     nominal_record: NominalRecord,
     /// An anonymous record; fields sorted by name, names unique.
     record: []const Field,
@@ -176,6 +190,7 @@ pub const Desc = union(enum) {
 };
 
 pub const RuntimeDesc = union(enum) {
+    cli_reset_list: CliResetList,
     scalar,
     module_handle: u32,
     loaded_module,
@@ -231,9 +246,7 @@ pub const Table = struct {
     }
 
     pub fn desc(self: Table, t: Type) Desc {
-        const index = @intFromEnum(t);
-        const raw = if (index & open_bit != 0) self.open_descs.items[index & ~open_bit] else self.descs.items[index];
-        return if (raw == .nominal_record) self.desc(raw.nominal_record.base) else raw;
+        return self.view().desc(t);
     }
 
     pub fn containsUnitData(self: Table, t: Type) bool {
@@ -244,6 +257,7 @@ pub const Table = struct {
     fn descriptorUsesUnitData(self: Table, d: Desc) bool {
         return switch (d) {
             .nominal_record => |nominal_type| self.containsUnitData(nominal_type.base),
+            .cli_reset_list => |option| self.containsUnitData(option.list()),
             .list, .nonempty, .optional => |child| self.containsUnitData(child),
             .result => |child| self.containsUnitData(child),
             .typed_result => |pair| self.containsUnitData(pair.item),
@@ -272,6 +286,7 @@ pub const Table = struct {
     fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
         var depth: usize = 0;
         switch (d) {
+            .cli_reset_list => |option| depth = self.depthOf(option.list()) + 1,
             .list, .nonempty, .set, .stream, .result, .optional => |t| {
                 if (t == .poison) return .poison;
                 depth = self.depthOf(t) + 1;
@@ -460,6 +475,14 @@ pub const Table = struct {
     }
 
     /// `t?`. Optionality is idempotent, and `Null?` is `Null`.
+    pub fn cliResetList(self: *Table, arena: std.mem.Allocator, list_type: Type, reset_type: Type) error{OutOfMemory}!Type {
+        std.debug.assert(!self.isOpen(list_type) and self.desc(list_type) == .list);
+        std.debug.assert(reset_type == .bool or reset_type == .null);
+        const members = try arena.create([2]Type);
+        members.* = .{ list_type, reset_type };
+        return self.intern(arena, .{ .cli_reset_list = .{ .members = members } });
+    }
+
     pub fn optional(self: *Table, arena: std.mem.Allocator, t: Type) error{OutOfMemory}!Type {
         if (t == .null or t == .poison or self.desc(t) == .optional) return t;
         return self.intern(arena, .{ .optional = t });
@@ -536,6 +559,7 @@ fn ViewFor(comptime Descriptor: type) type {
     fn asDesc(d: Descriptor) Desc {
         if (Descriptor == Desc) return d;
         return switch (d) {
+            .cli_reset_list => |option| .{ .cli_reset_list = option },
             .scalar => .scalar,
             .failure => .failure,
             .module_handle => |contract| .{ .module_handle = contract },
@@ -649,6 +673,8 @@ fn ViewFor(comptime Descriptor: type) type {
                 .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
+                .cli_reset_list => |option| if (!earlier(option.list(), i) or self.desc(option.list()) != .list or
+                    (option.members[1] != .null and option.members[1] != .bool)) return "invalid resettable CLI list",
                 .optional => |t| {
                     if (!earlier(t, i) or t == .null) return "an optional of an invalid type";
                     if (self.descs[@intFromEnum(t)] == .module_handle or self.descs[@intFromEnum(t)] == .loaded_module) return "an optional module handle";
@@ -689,6 +715,11 @@ fn ViewFor(comptime Descriptor: type) type {
         return if (index & open_bit != 0) self.open_descs[index & ~open_bit] else self.descs[index];
     }
 
+    pub fn methodReceiver(self: Self, t: Type) Type {
+        const raw = self.rawDesc(t);
+        return if (raw == .cli_reset_list) raw.cli_reset_list.list() else t;
+    }
+
     pub fn nominal(self: Self, t: Type) ?NominalRecord {
         const raw = self.rawDesc(t);
         return if (raw == .nominal_record) raw.nominal_record else null;
@@ -696,6 +727,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn desc(self: Self, t: Type) Descriptor {
         const raw = self.rawDesc(t);
+        if (raw == .cli_reset_list) return raw.cli_reset_list.storage(Descriptor);
         return if (raw == .nominal_record) self.rawDesc(raw.nominal_record.base) else raw;
     }
 
@@ -1017,6 +1049,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn descriptorContainsTypedError(self: Self, descriptor: Descriptor) bool {
         return switch (asDesc(descriptor)) {
+            .cli_reset_list => |option| self.containsTypedError(option.list()),
             .nominal_record => |nominal_type| self.containsTypedError(nominal_type.base),
             .error_family, .typed_result, .failure => true,
             .list, .nonempty, .set, .stream, .result, .optional => |child| self.containsTypedError(child),
@@ -1176,7 +1209,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                     const descriptor = asDesc(self.desc(ty));
                     switch (descriptor) {
-                        .scalar, .nominal_record => unreachable,
+                        .scalar, .nominal_record, .cli_reset_list => unreachable,
                         .failure => try w.writeAll("Error"),
                         .variable => try w.writeAll("<type needs an annotation>"),
                         .module_handle, .loaded_module => try w.writeAll("Module"),
@@ -1314,6 +1347,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
         .error_family => |e| e.module == b.error_family.module and std.mem.eql(u8, e.name, b.error_family.name),
         .enumeration => |e| e.module == b.enumeration.module and std.mem.eql(u8, e.name, b.enumeration.name),
         .optional => |t| t == b.optional,
+        .cli_reset_list => |option| std.mem.eql(Type, option.members, b.cli_reset_list.members),
         .nominal_record => |record| record.module == b.nominal_record.module and std.mem.eql(u8, record.name, b.nominal_record.name),
         .record => |fields| fields.len == b.record.len and for (fields, b.record) |x, y| {
             if (x.ty != y.ty or !std.mem.eql(u8, x.name, y.name)) break false;

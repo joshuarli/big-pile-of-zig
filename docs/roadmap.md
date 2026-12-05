@@ -2,7 +2,7 @@
 
 ## Status
 
-Z3 integration on 2026-12-05: local `main` holds BPOZ-103, 119, 171, 173, 176 to 179, 181, 187, 189, 190, 194, 195 and 201, the `within` scope of BPOZ-174, and the runner speedups of BPOZ-182. `origin/main` stays at `3fed510d` until the native gate is clean; `origin/campaign/integration` backs up the local head. The last full native run, taken before BPOZ-171 merged, matched 224 of the 315 Z3 IDs and all 867 Z2 IDs, with 1,500 passing IDs and no ratchet loss (`20261205T173925Z-native-13787.json`). It also reported 27 differing tests and eight rejected files in applet and corpus tests that had never run before (BPOZ-203 to BPOZ-206). The run forms expose 50 further causes (BPOZ-195 to BPOZ-202). The paired selection matched 3,055 of 3,057 cases before the two remaining span cases were fixed. The ratchet files are regenerated at the next clean head. Open Z3 lanes: BPOZ-172 (`with` resource scopes), BPOZ-174 (spawn and process handles), and the tickets above; BPOZ-192 follows BPOZ-174.
+Z3 integration on 2026-12-05: local `main` holds BPOZ-103, 119, 171, 173, 176 to 179, 181, 187, 189, 190, 194, 195 and 201, the `within` scope of BPOZ-174, and the runner speedups of BPOZ-182. `origin/main` stays at `3fed510d` until the native gate is clean; `origin/campaign/integration` backs up the local head. The full native run on `d4813b70`, which holds BPOZ-171, BPOZ-172 and BPOZ-195 to BPOZ-206 except BPOZ-196, matched 249 of the 315 Z3 IDs in 22 of 31 files and all 867 Z2 IDs, with 1,833 passing IDs against a baseline of 1,206 and no ratchet loss (`20261205T190118Z-native-94958.json`). It took seven minutes with the BPOZ-182 runner changes. It still reported 28 differing tests, four rejected files and one spurious pass, again in tests that ran for the first time: eight belong to BPOZ-196 and the rest to BPOZ-207 to BPOZ-211 and the reopened BPOZ-189. The frontier scan found 426 files that check clean (baseline 213) and 2,719 gaps (baseline 4,930). The ratchet files are regenerated at the next clean head. What still holds the Z3 closing set: `spawn`, `wait` and deferred method calls (BPOZ-174: `test-timeout.xsh`, `error-resource-ownership.xsh`, `par-map-stop.xsh`, `command-operation-boundaries.xsh`), a `run` form in `test-tr.xsh` (BPOZ-171), and single refusals in four files (BPOZ-207, BPOZ-208). BPOZ-192 follows BPOZ-174.
 
 Z2 (language and ownership) is done. Z3 (useful local commands) is open at the same compatibility target. The compatibility target advances from `389b6ab57` to `2c92eebef`, the upstream default-branch tip at the time of the update. The foundation oracle stays at `88c37ad65`. All 156 foundation cases reproduced at the new target. The regenerated macOS receipt records 15,877 IDs, including 14 reference failures outside the closing set.
 
@@ -774,6 +774,7 @@ The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires u
 | BPOZ-187 `ctx` match arm against an optional-element list | `ground-producer-contracts.xsh` | BPOZ-176 |
 | BPOZ-195 to BPOZ-201 diagnostics and checker divergences exposed by the run forms | the 50 causes classified in the body of `e782212e`; the native gate with no differing test | BPOZ-171 |
 | BPOZ-202 nested `xsht check` refusal recording and operand staging | `effects.xsh`, `lint-notes.xsh`, `parser-diagnostics.xsh` | BPOZ-171 |
+| BPOZ-207 to BPOZ-211 last closing-set refusals and the differs found on `d4813b70` | `par-map-result.xsh`, `test-declarations.xsh`, `operand-order-collections.xsh`, `assertions.xsh`; tooling check sessions, project module paths, guarded statements, showcase and repository-contract tests | BPOZ-195 to BPOZ-206 |
 | BPOZ-203 to BPOZ-206 applet and corpus tests that differ once process plans run | the checksum, `expr`, `cut`, `dirname`, `basenc`, `fmt`, `nproc`, `uniq`, `tr` and `pwd` applet tests and six corpus files; the native gate with no differing or rejected test | BPOZ-173, BPOZ-189, BPOZ-190 |
 | BPOZ-176 try blocks and retry attempts | `assert.xsh`, `defer-blocks.xsh`, `ground-producer-contracts.xsh`, `statement-value-contracts.xsh`, `assertions.xsh` | BPOZ-136 |
 | BPOZ-177 defer, loop-exit and guarded control flow | `defer-blocks.xsh`, `guarded-control.xsh`, `sugar-conditionals.xsh`, `statement-value-contracts.xsh` | BPOZ-176 |
@@ -805,6 +806,7 @@ The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `n
 | --- | --- | --- |
 | BPOZ-182 lane build and test loop across worktrees | measured first build, rebuild after one edit, and gate times | — |
 | BPOZ-183 load timeouts on slow test files | `test-uniq.xsh` and `diagnostic-rendering.xsh` within the runner limits under load | BPOZ-182 |
+| BPOZ-212 app test suite duration | the suite under two minutes with the same test names | BPOZ-182 |
 
 ## Milestones
 

@@ -17,7 +17,7 @@ If the CLI's stdout pipe closes, script output is discarded and execution
 continues, including deferred actions. Other output errors remain errors;
 embedded writers retain their own error behavior.
 
-`zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
+`zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [FILE...]` runs the
 native tests the files declare, each in a fresh evaluator after its file's
 top level. `--events-jsonl` creates a new file and writes each event as it
 occurs. An existing path is refused before the tests start. The default test
@@ -37,12 +37,16 @@ also observes a launcher that replaces itself with the same zxsh through
 meaning.
 
 `--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht check FILE...` checks files without running them. Discovery
-through `xsht-config.ini` and xsht's other options are not implemented.
+without explicit files walks `tests/` when the starting directory has no
+project config. Configured discovery and ignore rules remain unsupported.
+`zxsht lint FILE...` reports source and checker errors. Lint rules remain
+unsupported.
 
 `Regex.captures` returns the full match followed by its capture groups, with
 empty strings for unmatched groups and an empty list for no match. Capture
-patterns use `libs/regex`. Some Unicode scalar patterns, such as `^.$`, are
-available only to `Regex.matches`; inline flags remain unsupported.
+patterns use `libs/regex`. Some Unicode scalar patterns, such as
+`[\x{300}-\x{36f}]` and `^.$`, are available only to `Regex.matches`.
+Inline flags remain unsupported.
 
 | Exit status | Meaning |
 | --- | --- |
@@ -299,9 +303,11 @@ and 8,192 items) and nothing is live at the end.
   contexts apply to children launched within the body and are restored on
   exit. Environment overrides accept strings, paths, path lists and scalar
   values. `tempdir name { ... }` owns a temporary directory and removes it
-  after the body defers run. As expressions, these scopes return a
-  `Result` with the body's tail as the success value. A propagated scope
-  can also supply the tail value of a function.
+  after the body defers run. In a value position, including a callable
+  tail, `with`, `cd`, `env`, and `tempdir` produce a `Result` whose
+  success value comes from the body. A trailing `?` unwraps that result.
+  An early `return` exits the enclosing callable and leaves the scope
+  with no inferred success type when the body always exits.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
   and `T?`. A `Unit` value can be bound, passed, returned, compared, held
   in a list, `Unit?` or `Ok`, and read as `Any`; a record field, map value,
@@ -594,11 +600,11 @@ and 8,192 items) and nothing is live at the end.
   `POSIXLY_CORRECT` ends scanning at the first operand. A declared stop
   option returns immediately, before assigning operands. GNU usage errors
   print the program name and help hint to stderr and exit with `gnu.status`
-  (default `1`). When a conflict can clear a repeated value option with no
-  explicit default, both parsers return `null` for the cleared field.
-  zxsh infers an optional list for that field and requires a presence check
-  before `.len()`. XSH accepts the call and fails at run time if the field
-  was cleared. The `exists`, `file` and `dir` constraints, `cli.usage` and
+  (default `1`). Clearing a repeated value option with no explicit default
+  sets its field to `null`. A cleared repeated flag holds `false`.
+  List methods such as `.len()` resolve on the
+  declared option and report a runtime type error when called on a cleared
+  field. The `exists`, `file` and `dir` constraints, `cli.usage` and
   `cli.tokens` are unsupported.
 - `cli main` accepts `Str`, `Path`, `Int`, `UInt` and `Bool` parameters and defaulted
   lists of those types as options, and a final rest list of strings or paths.
@@ -857,6 +863,8 @@ integers toward the exclusive end without pulling the source.
 `shuffle(seed: Int)` returns a deterministic permutation.
 The `text.lines()` and `bytes.lines()` methods split Str and Bytes values
 into lines without their line endings. `bytes.concat(chunks)` joins a list of byte strings in order.
+`bytes.squeeze(data, byte)` returns the bytes with consecutive copies of the
+selected byte collapsed. Values outside 0 through 255 return a `bytes-squeeze` error.
 `Bytes.slice(offset, length:)` takes a byte range and reports invalid offsets
 and negative lengths; `Bytes.base64()` encodes with standard padding.
 `bytes.chunks(size)` splits Bytes into pieces of up to the

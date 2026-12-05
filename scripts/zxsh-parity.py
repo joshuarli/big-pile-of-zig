@@ -153,6 +153,7 @@ class Case:
     source: str
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
+    missing_module: bool = False
 
 
 @dataclass(frozen=True)
@@ -207,8 +208,8 @@ def load_selection(path: Path) -> list[Case]:
         if not line or line.startswith('#'):
             continue
         fields = line.split('\t')
-        if len(fields) not in (3, 4):
-            die(f'{path}:{number}: expected 3 or 4 tab-separated fields')
+        if len(fields) not in (3, 4, 5):
+            die(f'{path}:{number}: expected 3 to 5 tab-separated fields')
         case_id, source, args = fields[:3]
         if case_id in seen:
             die(f'{path}:{number}: duplicate case id {case_id}')
@@ -216,7 +217,7 @@ def load_selection(path: Path) -> list[Case]:
         parsed = json.loads(args)
         if not isinstance(parsed, list) or not all(isinstance(a, str) for a in parsed):
             die(f'{path}:{number}: args must be a JSON array of strings')
-        env = json.loads(fields[3]) if len(fields) == 4 else {}
+        env = json.loads(fields[3]) if len(fields) >= 4 else {}
         if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
             die(f'{path}:{number}: env must be a JSON object of strings')
         if any(k in RESERVED_ENV for k in env):
@@ -226,7 +227,10 @@ def load_selection(path: Path) -> list[Case]:
         kind, _, source_path = source.partition(':')
         if kind == 'local' and posixpath.isabs(source_path):
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
-        cases.append(Case(case_id, source, parsed, env))
+        missing_module = len(fields) == 5
+        if missing_module and (kind != 'local' or fields[4] != 'missing-module'):
+            die(f'{path}:{number}: expected missing-module on an authored case')
+        cases.append(Case(case_id, source, parsed, env, missing_module))
     if not cases:
         die(f'{path}: no cases selected')
     return cases
@@ -370,9 +374,9 @@ class TargetTree:
                             pending.append(path)
                             if isinstance(data, Link):
                                 linked = posixpath.normpath(posixpath.join(posixpath.dirname(path), data.target))
-                                if linked not in self.paths:
-                                    die(f'{path}: link target {data.target} is not a file of the case tree')
-                                if linked != entry and linked not in staged:
+                                if linked not in self.paths and linked != posixpath.dirname(path):
+                                    die(f'{path}: link target {data.target} is neither a file of the case tree nor the staged parent')
+                                if linked in self.paths and linked != entry and linked not in staged:
                                     staged[linked] = self.staged(linked)
                                     pending.append(linked)
                         break
@@ -733,14 +737,14 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     return Observation(termination, stdout, stderr, effects, problems)
 
 
-def reference_invalid(reference: Observation) -> list[str]:
+def reference_invalid(reference: Observation, missing_module: bool = False) -> list[str]:
     """Why the reference run cannot serve as an oracle, if it cannot."""
     reasons = [f'reference {problem}' for problem in reference.problems]
     if reference.termination is not None and reference.termination.kind == 'signal':
         reasons.append(f'reference crashed: killed by signal {reference.termination.value}')
     if reference.exited(101) and b'panicked at' in reference.stderr:
         reasons.append('reference crashed: it panicked')
-    if b'err[check.unknown-module]' in reference.stderr and b'module search tried' in reference.stderr:
+    if not missing_module and b'err[check.unknown-module]' in reference.stderr and b'module search tried' in reference.stderr:
         reasons.append('reference setup failure: a module the case imports was not staged')
     return reasons
 
@@ -809,11 +813,20 @@ def refused_unsupported(candidate: Observation) -> bool:
     )
 
 
-def judge(reference: Observation, candidate: Observation, allow_unsupported: bool) -> Outcome:
-    invalid = reference_invalid(reference)
+def module_searches(stderr: bytes) -> list[bytes]:
+    return re.findall(rb'^ +[-]+ (module search tried [^\r\n]+)', stderr, flags=re.M)
+
+
+def judge(reference: Observation, candidate: Observation, allow_unsupported: bool, missing_module: bool = False) -> Outcome:
+    invalid = reference_invalid(reference, missing_module)
+    if missing_module and (not reference.exited(2) or b'err[check.unknown-module]' not in reference.stderr
+                           or not module_searches(reference.stderr)):
+        invalid.append('reference did not report the expected missing module and search paths')
     if invalid:
         return Outcome('invalid', invalid, reference, candidate)
     found = differences(reference, candidate)
+    if missing_module and module_searches(reference.stderr) != module_searches(candidate.stderr):
+        found.append(f'module search differs: {module_searches(reference.stderr)!r} != {module_searches(candidate.stderr)!r}')
     if not found:
         return Outcome('match', [], reference, candidate)
     if allow_unsupported and refused_unsupported(candidate):
@@ -829,7 +842,7 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
     operand, files = staging(case, target, script)
     ref = observe(reference, case, operand, files, base / 'reference', timeout)
     cand = observe(candidate, case, operand, files, base / 'candidate', timeout)
-    return judge(ref, cand, allow_unsupported)
+    return judge(ref, cand, allow_unsupported, case.missing_module)
 
 
 @dataclass(frozen=True)
@@ -1686,6 +1699,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
                                             f'printf "%s\\n" "$out" | sed -E \'{expression}\' >&2\nexit 2\n')
     modules = Case('control/modules', 'xsh:bench/codemode/contexts/checks/candidate/modules.xsh', [])
     no_module = Case('control/missing-module', 'local:controls/missing-module.xsh', [])
+    expected_missing = Case('control/expected-missing-module', 'local:controls/missing-module.xsh', [], missing_module=True)
+    directory_module = Case('control/directory-module', 'local:cases/bpoz209/blocked-import/entry.xsh', [])
     refusal = 'echo "err[zxsh.unsupported]: refused" >&2; exit 2\n'
     exited_143 = fake(controls, 'exit143', 'exit 143\n')
     crash = fake(controls, 'crash', 'kill -SEGV $$\n')
@@ -1715,6 +1730,10 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         'missing-case': (reference, reference, missing, False, 'invalid', 'missing'),
         'module-closure': (reference, reference, modules, False, 'match', None),
         'missing-module': (reference, reference, no_module, False, 'invalid', 'reference setup failure'),
+        'expected-missing-module': (reference, reference, expected_missing, False, 'match', None),
+        'missing-module-search-paths': (reference, rewrite('missing-search', '/module search tried/d'),
+                                        expected_missing, False, 'differ', 'module search differs'),
+        'directory-module': (reference, reference, directory_module, False, 'match', None),
         'clean-refusal': (reference, fake(controls, 'refuse', refusal), probe, True, 'unsupported', None),
         'output-before-refusal': (reference, fake(controls, 'refuse-late', 'echo partial\n' + refusal), probe, True,
                                   'differ', 'stdout differs'),
@@ -1744,6 +1763,9 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         elapsed = time.monotonic() - started
         joined = '\n'.join(outcome.differences)
         ok = outcome.verdict == expected and (text is None or text in joined)
+        if label == 'directory-module':
+            observed = outcome.reference
+            ok = ok and observed is not None and observed.exited(2) and b'err[parse.module-read]' in observed.stderr
         # Every case is bounded: two watchdogs, two settle periods and the
         # final drain, with slack for a loaded host.
         if elapsed > 2 * (timeout + 2 * SETTLE) + 2:

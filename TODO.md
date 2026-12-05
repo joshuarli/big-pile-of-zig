@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 207
+Next: 213
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -11,6 +11,15 @@ Next: 207
 - **Recommendation:** Measure the loop (first build, rebuild after one edit, test binary, app tests, paired selection, progress gate), find why a second worktree misses and make it hit, evaluate the self-hosted backend and incremental compilation for the development loop, evaluate kache for Zig, and parallelize or reuse runner work where that is safe. Gates keep building and checking exactly what they do now.
 - **Fix with:** make-it-fast
 - **Effort:** L
+
+### BPOZ-212 · P1 · The zxsh app test suite takes ten minutes per run
+
+- **Area:** Campaign tooling
+- **Where:** apps/zxsh/build.zig test step; apps/zxsh/src/tests.zig and the other test roots
+- **Problem:** Measured by the BPOZ-182 lane: `(cd apps/zxsh && ../../zig build test --summary all)` took 636 s wall and 206 s CPU for 465 tests, of which the test runner spent nine minutes executing and one minute compiling. Every lane runs the suite at least once per slice and the integrator once per batch, so it is the largest fixed cost in the lane loop after the gates.
+- **Recommendation:** Profile the suite per test (wall and CPU), find what dominates (child processes started serially, sleeps and timeouts waited out, Debug allocator cost, a few very slow tests), and cut it without removing or weakening any test: run independent tests in parallel if the runner allows, replace waited-out timeouts with event-driven waits, share expensive fixtures. Report before and after per-test distributions.
+- **Fix with:** make-it-fast
+- **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -287,6 +296,51 @@ Next: 207
 - **Area:** XSH campaign Z3
 - **Where:** tests/xsh/expression-route-oracles.xsh, full-inference-procedures.xsh, statement-value-contracts.xsh, stdlib/fs_root_symlink_labels.xsh, display-strings.xsh, stdlib/bytes_views.xsh, dev/tests/test-archive-discovery.xsh
 - **Problem:** Exposed at 2c92eebef when process.command_argv plans (BPOZ-173), unix.exec_env (BPOZ-190) and cli GNU mode (BPOZ-189) let these native files run: test_expr_dynamic_call, test_expr_fs_remove, test_expr_target_variant, test_full_inference_generic_proc_builds_a_process_command_from_literals, try_error_only_rejected, test_required_argument_label_diagnostic_offers_a_concrete_edit differ; display-strings.xsh, bytes_views.xsh and test-archive-discovery.xsh are rejected whole (find why the runner rejects each: a zxsht crash, a timeout, or a check failure Rust does not have). The native gate fails on any differing or rejected test, so these block the next green integration head.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-207 · P2 · par-map-result.xsh refuses assignment targets Rust accepts
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/par-map-result.xsh (Z3 closing set)
+- **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): four of its eleven tests fail: zxsh refuses "assignment to this target" and "assignment whose target type could not be checked", and one test fails without a diagnostic. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-208 · P2 · Last refusals in test-declarations, operand-order-collections and assertions
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/test-declarations.xsh, tests/xsh/operand-order-collections.xsh, tests/xsh/assertions.xsh (all in the Z3 closing set)
+- **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): test-declarations: one test refused with "propagating this typed error" (the typed-error propagation rule of BPOZ-185: implement what this file needs and pair the rule's other branches); operand-order-collections: one test refused for a `g"` string literal (implement the literal as Rust defines it: find its lexer and semantics in the Rust source); assertions: one test refused for `range`, and tests/xsh/assertions.xsh::test_assertion_aliases_dynamic_boundaries_and_integer_status passes spuriously (zxsh reports check.redundant-parens at 2:1 where Rust reports check.ignored-result at 2:2 for the nested script). The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-209 · P2 · Tooling check sessions, project module paths and script paths differ from Rust
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/tooling-check-session.xsh, tests/xsh/project-module-path.xsh, tests/xsh/stdlib/process_script_path.xsh
+- **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): tooling-check-session: test_existing_unreadable_candidate_cannot_fall_through_to_a_later_file, test_invalid_utf8_import_keeps_its_source_boundary_code, test_invalid_utf8_stops_parsing_and_import_loading_in_every_tool, test_source_errors_stay_before_checking, test_unreadable_candidate_is_a_load_error_in_every_tool; project-module-path: a_malformed_project_config_stops_the_run, a_script_without_a_project_config_has_no_project_roots, the_starting_directory_is_not_a_module_root; process_script_path: test_module_initializer_sees_the_invoking_script. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-210 · P2 · Guarded statements, scope spellings, capability witnesses and boolean guards differ from Rust
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/guarded-statements.xsh, tests/xsh/parser-diagnostics.xsh, tests/xsh/typing-capability-witnesses.xsh, tests/xsh/operand-order-host.xsh, tests/xsh/boolean-guards.xsh
+- **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): guarded-statements: test_a_guarded_statement_with_an_ignored_value_has_no_discard_fix, test_guard_else_fail_without_braces_names_the_braced_form; parser-diagnostics: test_command_scope_spellings_are_rejected_with_the_call_line only (its other differing tests belong to BPOZ-196, in flight); typing-capability-witnesses: test_typing_recursive_parameter_conflicts_in_both_orders; operand-order-host: test_tempdir_scope_captures_output_and_tempdir_cleans_up; boolean-guards.xsh is rejected whole (11 tests: find why the runner rejects the file). The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-211 · P2 · Showcase and repository-contract tests differ or are rejected
+
+- **Area:** XSH campaign Z3
+- **Where:** showcase/tests/test-jq.xsh, showcase/tests/test-release-pack.xsh, showcase/tests/test-wait-for.xsh, dev/tests/test-repository-contracts.xsh
+- **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): test-jq.xsh (15 tests) and test-release-pack.xsh (4 tests) are rejected whole (find why: a zxsht crash, a timeout, or a check failure Rust does not have); test_wait_for_total_timeout_caps_long_poll_interval differs; test-repository-contracts: test_command_inventory_matches_sources_and_pinned_scope, test_core_kernel_state_uses_typed_domain_apis, test_core_options_do_not_gain_discard_buckets, test_native_origin_exclusions_are_exact_and_explained, test_native_origins_cover_the_frozen_behavior. The native gate fails on any differing, spurious or rejected test.
 - **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
 - **Fix with:** reference-parity
 - **Effort:** M
