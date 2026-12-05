@@ -17130,7 +17130,8 @@ const Checker = struct {
             .fpath, .name, .field, .index, .call, .method, .@"try", .paren => if (ty == .path or ty == .rel_path) written else return null,
             else => if (ty == .path or ty == .rel_path) try self.diags.fmt("({s})", .{written}) else return null,
         };
-        return try self.diags.fmt("call the `Path` method `write` -> {s}.write({s}", .{ shown, gap });
+        const help = try self.diags.fmt("call the `Path` method `write` -> {s}.write({s}", .{ shown, gap });
+        return help;
     }
 
     fn rewrappedFailure(self: *Checker, argument: *const ast.Expr) bool {
