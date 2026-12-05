@@ -282,18 +282,28 @@ fn projectRoots(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, entry: []
             const config = std.Io.Dir.cwd().readFileAlloc(io, config_path, arena, .limited(1024 * 1024)) catch |err| switch (err) {
                 error.FileNotFound => return null,
                 error.OutOfMemory => return error.OutOfMemory,
-                else => return try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': {s}", .{ shown_path, @errorName(err) }),
+                else => {
+                    const message = try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': {s}", .{ shown_path, @errorName(err) });
+                    return message;
+                },
             };
             if (!std.unicode.utf8ValidateSlice(config)) {
-                return try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': stream did not contain valid UTF-8", .{shown_path});
+                const message = try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': stream did not contain valid UTF-8", .{shown_path});
+                return message;
             }
             switch (try modulePath(arena, config)) {
                 .entries => |roots| {
                     for (roots) |root| try out.append(arena, if (std.fs.path.isAbsolutePosix(root)) root else try std.fs.path.join(arena, &.{ shown_dir, root }));
                     return null;
                 },
-                .invalid_ini => |reason| return try std.fmt.allocPrint(arena, "invalid xsht-config.ini '{s}': {s}", .{ shown_path, reason }),
-                .module_path_section => return try std.fmt.allocPrint(arena, "invalid xsht-config.ini module_path: expected a list of directories, not a section in '{s}'", .{shown_path}),
+                .invalid_ini => |reason| {
+                    const message = try std.fmt.allocPrint(arena, "invalid xsht-config.ini '{s}': {s}", .{ shown_path, reason });
+                    return message;
+                },
+                .module_path_section => {
+                    const message = try std.fmt.allocPrint(arena, "invalid xsht-config.ini module_path: expected a list of directories, not a section in '{s}'", .{shown_path});
+                    return message;
+                },
             }
         }
         const parent = std.fs.path.dirname(dir) orelse return null;
