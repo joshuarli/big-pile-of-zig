@@ -2639,7 +2639,7 @@ const Parser = struct {
             var at = head.end;
             while (at < text_all.len and text_all[at] == ' ') at += 1;
             if (head.end < text_all.len and text_all[head.end] == '.') return self.unsupported(head, "`run` forms");
-            if (at < text_all.len and text_all[at] == '(') return self.unsupported(head, "`run` blocks");
+            if (at < text_all.len and text_all[at] == '(' and !groupedRunStart(text_all, at)) return self.unsupported(head, "`run` blocks");
         }
         const scanned = try self.scanCommand(kind, head, head.end);
         const command = try self.newStmt(head.join(scanned.end), .{ .command = scanned.command });
@@ -2676,12 +2676,24 @@ const Parser = struct {
         var cpumax: ?*ast.Expr = null;
         var overlays: std.ArrayList(ast.Overlay) = .empty;
         var redirects: std.ArrayList(ast.Redirect) = .empty;
+        var grouped = false;
+        var closed = false;
         while (true) {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
             if (pos >= text_all.len) break;
             const c = text_all[pos];
-            if (c == '\n' or c == ';' or c == '}') break;
-            if (c == '\r' and pos + 1 < text_all.len and text_all[pos + 1] == '\n') break;
+            if (c == ';' or c == '}') break;
+            if (c == '\n' or (c == '\r' and pos + 1 < text_all.len and text_all[pos + 1] == '\n')) {
+                if (!grouped) break;
+                pos += if (c == '\r') @as(u32, 2) else 1;
+                continue;
+            }
+            if (grouped and c == ')') {
+                end = .{ .start = pos, .end = pos + 1 };
+                pos += 1;
+                closed = true;
+                break;
+            }
             if (self.run_stream_form and c == '?' and (pos + 1 >= text_all.len or isWordEnd(text_all[pos + 1]))) {
                 pos += 1;
                 break;
@@ -2689,6 +2701,7 @@ const Parser = struct {
             if (self.run_capture_head != null and !self.run_stream_form and (c == '?' or ((c == ')' or c == ']') and self.bracket_depth > 0))) break;
             if (c == '#') {
                 while (pos < text_all.len and text_all[pos] != '\n') pos += 1;
+                if (grouped) continue;
                 break;
             }
             if (c == '\\') {
@@ -2698,7 +2711,7 @@ const Parser = struct {
                 }
                 return self.unsupported(.{ .start = pos, .end = pos + 1 }, "this backslash");
             }
-            if (kind == .run and words.items.len == 0 and overlays.items.len == 0) if (runOption(text_all[pos..])) |option_kind| {
+            if (kind == .run and !grouped and words.items.len == 0 and overlays.items.len == 0) if (runOption(text_all[pos..])) |option_kind| {
                 if (self.run_stream_form) return self.unsupported(head, "`run`");
                 const name = switch (option_kind) {
                     .timeout => timeout_option,
@@ -2736,29 +2749,41 @@ const Parser = struct {
                 if (pos >= text_all.len or isWordEnd(text_all[pos]) or text_all[pos] == '&' or text_all[pos] == '>' or text_all[pos] == '<' or text_all[pos] == '|') {
                     return self.unsupported(at, "redirections and pipelines");
                 }
-                const target = try self.parseWord(&pos);
+                if (grouped and text_all[pos] == ')') return self.unsupported(at, "redirections and pipelines");
+                const target = try self.parseWord(&pos, grouped);
                 end = target.span;
                 try redirects.append(self.arena, .{ .stream = operator.stream, .append = operator.append, .target = target });
                 continue;
             };
-            if (kind == .run and words.items.len == 0) if (overlayName(text_all[pos..])) |len| {
+            if (kind == .run and !grouped and words.items.len == 0) if (overlayName(text_all[pos..])) |len| {
                 if (self.run_stream_form) return self.unsupported(head, "`run`");
                 const name: Span = .{ .start = pos, .end = pos + len };
                 pos = name.end + 1;
                 if (pos >= text_all.len or isWordEnd(text_all[pos])) return self.unsupported(name, "an empty environment overlay value");
-                const value = try self.parseWord(&pos);
+                const value = try self.parseWord(&pos, false);
                 end = value.span;
                 try overlays.append(self.arena, .{ .name = self.text(name), .value = value });
                 continue;
             };
+            if (kind == .run and !grouped and !self.run_stream_form and words.items.len == 0 and groupedRunStart(text_all, pos)) {
+                grouped = true;
+                pos += 1;
+                continue;
+            }
             if ((kind == .print or kind == .eprint) and guardWordAt(text_all, pos)) break;
-            const word = try self.parseWord(&pos);
+            const word = try self.parseWord(&pos, grouped);
             end = word.span;
             if (kind != .run and words.items.len == 0 and !flush and std.mem.eql(u8, self.text(word.span), "--flush")) {
                 flush = true;
                 continue;
             }
             try words.append(self.arena, word);
+        }
+        if (grouped and !closed) {
+            self.lex = .init(text_all, pos, @intCast(text_all.len));
+            self.advance();
+            const message = "expected `)` after grouped run invocation";
+            return self.fail("parse.expected-token", message, self.tok.span, message);
         }
         if (kind == .run and words.items.len == 0) return self.unsupported(head, "`run` without a command");
         self.lex = .init(text_all, pos, @intCast(text_all.len));
@@ -2789,7 +2814,7 @@ const Parser = struct {
         }
     }
 
-    fn parseWord(self: *Parser, pos: *u32) Error!ast.Word {
+    fn parseWord(self: *Parser, pos: *u32, grouped: bool) Error!ast.Word {
         const t = self.source.text[0..self.lex.limit];
         const start = pos.*;
         var parts: std.ArrayList(ast.WordPart) = .empty;
@@ -2809,7 +2834,7 @@ const Parser = struct {
                 .paren => |inner| inner,
                 else => typed,
             };
-            if (pos.* < t.len and !isWordEnd(t[pos.*])) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
+            if (pos.* < t.len and !isWordEnd(t[pos.*]) and !(grouped and t[pos.*] == ')')) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
             try parts.append(self.arena, .{ .value = e });
             return .{ .span = typed.span, .parts = try parts.toOwnedSlice(self.arena), .bare = .other };
         }
@@ -2859,6 +2884,7 @@ const Parser = struct {
                 },
                 '>', '<', '|', '&' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "redirections and pipelines"),
                 ')', ']' => {
+                    if (grouped and c == ')') break;
                     if (self.run_capture_head != null and !self.run_stream_form and self.bracket_depth > 0) break;
                     return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument");
                 },
@@ -5643,6 +5669,12 @@ fn isWordEnd(c: u8) bool {
         ' ', '\t', '\n', '\r', ';', '}', '#' => true,
         else => false,
     };
+}
+
+fn groupedRunStart(text: []const u8, at: u32) bool {
+    if (text[at] != '(') return false;
+    const next = std.mem.trimStart(u8, text[at + 1 ..], " \t");
+    return std.mem.startsWith(u8, next, "\n") or std.mem.startsWith(u8, next, "\r\n");
 }
 
 /// A command argument that is an expression: a display string, a

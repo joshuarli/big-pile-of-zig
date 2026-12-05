@@ -264,7 +264,9 @@ def case_bytes(case: Case, target: str) -> bytes | None:
 USE = re.compile(rb'(?:^[ \t]*|\br"""[ \t]*)(?:export[ \t]+)?use[ \t]+([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)', re.M)
 # A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
 PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
-XSH_OPERAND = re.compile(rb'(?<![A-Za-z0-9_./-])"?xsh"?[ \t]+"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?')
+XSH_OPERAND = re.compile(
+    rb'(?<![A-Za-z0-9_./-])"?xsh"?(?:[ \t]+|[ \t]*\r?\n[ \t]+)"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?'
+)
 XSHT_INVOCATION = re.compile(
     rb'(?<![A-Za-z0-9_./-])"?xsht"?[ \t]+(check|lint|fmt|test|trace|ast|highlight|desugar|profile)[ \t]+([^\n;|]*)'
 )
@@ -1651,6 +1653,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
 def fixture_controls(target: str, directory: Path) -> tuple[int, int]:
     tree = TargetTree.at(target)
     cases = [
+        ('showcase/tests/test-jq.xsh', 'showcase/jq.xsh'),
         ('tests/xsh/parser-diagnostics.xsh', 'tests/fixtures/sema/named-argument-pun-missing.xsh'),
         ('tests/xsh/tooling-fmt.xsh', 'tests/fixtures/runtime/cli-args.xsh'),
         ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/run-trace-argv.xsh'),
