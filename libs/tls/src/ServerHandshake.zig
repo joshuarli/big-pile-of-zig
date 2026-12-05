@@ -13276,9 +13276,12 @@ test "wire goldens: record output for a deterministic handshake" {
     var sbuf: [4096]u8 = undefined;
 
     const offers_x25519 = comptime root.capabilities.supportsGroup(.client, .x25519);
+    const native = comptime backend.native_selected;
     const ch = try client.start(&cbuf);
     client.completeWrite();
-    try expectHex(ch, if (offers_x25519) golden_client_hello else golden_client_hello_p256);
+    try expectHex(ch, if (native)
+        golden_client_hello_native
+    else if (offers_x25519) golden_client_hello else golden_client_hello_p256);
 
     var server_config = try testConfig(server_keypair);
     server_config.keypairs.p256 = try .generateDeterministic(.init(@splat(0x54)));
@@ -13289,10 +13292,14 @@ test "wire goldens: record output for a deterministic handshake" {
     try expectHex(sh, if (offers_x25519) golden_server_hello else golden_server_hello_p256);
 
     const flight = try server.sendAnonymousFlightForTest(&sbuf);
-    try expectHex(flight, if (offers_x25519) golden_server_flight else golden_server_flight_p256);
+    try expectHex(flight, if (native)
+        golden_server_flight_native
+    else if (offers_x25519) golden_server_flight else golden_server_flight_p256);
 
     const al = try server.sendAlert(.close_notify, &sbuf);
-    try expectHex(al, if (offers_x25519) golden_alert else golden_alert_p256);
+    try expectHex(al, if (native)
+        golden_alert_native
+    else if (offers_x25519) golden_alert else golden_alert_p256);
 }
 
 fn expectHex(actual: []const u8, comptime expected_hex: []const u8) !void {
@@ -13322,6 +13329,27 @@ const golden_server_flight =
 
 const golden_alert =
     "17030300139e335ac86b4345cd6a3f057bca14ad5a75ed64";
+
+// The native backend also offers ed25519 and rsa_pss_rsae_sha512 in
+// signature_algorithms. Its ServerHello matches golden_server_hello; the
+// encrypted flight and alert differ because the transcript covers the
+// ClientHello.
+const golden_client_hello_native =
+    "16030300e3010000df0303000000000000000000000000000000000000000000" ++
+    "0000000000000000000000000006130113021303010000b0002b000302030400" ++
+    "0a00060004001d0017000d000e000c0807040305030804080508060032001400" ++
+    "12040105010601040305030804080508060807002d000201010033006b006900" ++
+    "1d0020ad908a8a708aca07588cda7c4ed3e44d4966a80a9abb2f1e4bbac53c67" ++
+    "414e340017004104d797737d4081542dfe111a9a6cba6a52e91118f27a814f8e" ++
+    "831e8f72d5165f9308da9652224eaf39f459098b545d520900d372da6e73cf33" ++
+    "c4032a8264e7bae4";
+
+const golden_server_flight_native =
+    "170303003b83f872229a0548b0549fffbc846af38dd13c72219bbcc5115bbd8a" ++
+    "75c507f060159da82800bf2efa14f1417119be3c6f4a5c4bd45bf039478cc625";
+
+const golden_alert_native =
+    "1703030013da422de7df1414ea02081d520809b5c9859139";
 
 const golden_client_hello_p256 =
     "16030300b7010000b30303000000000000000000000000000000000000000000" ++
