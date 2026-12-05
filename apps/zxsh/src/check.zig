@@ -14210,7 +14210,8 @@ const Checker = struct {
         }
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
-            const receiver = try self.checkExpr(m.receiver);
+            const receiver_type = try self.checkExpr(m.receiver);
+            const receiver = self.facts.table.view().methodReceiver(receiver_type);
             if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
             if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
@@ -14372,7 +14373,8 @@ const Checker = struct {
             return .poison;
         }
         try self.redundantParens(m.receiver, .postfix);
-        var receiver = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
+        const receiver_type = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
+        var receiver = self.facts.table.view().methodReceiver(receiver_type);
         if (receiver == .fs_root) return self.checkRootMethod(e, m);
         if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (!propagated and self.facts.table.desc(receiver) == .map and !self.facts.table.isOpen(receiver)) {
@@ -15604,7 +15606,10 @@ const Checker = struct {
         const fields = try self.cliOptionFields(descriptor.specs);
         for (descriptor.specs, fields) |spec, *field| {
             if (try descriptor.mayResetWithoutDefault(self.arena, spec)) {
-                field.ty = if (spec.flag) .any else try self.facts.table.optional(self.arena, field.ty);
+                field.ty = if (spec.repeated)
+                    try self.facts.table.cliResetList(self.arena, field.ty, if (spec.flag) .bool else .null)
+                else
+                    try self.facts.table.optional(self.arena, field.ty);
             }
         }
         return self.cliRecordType(fields);
@@ -16575,7 +16580,7 @@ const Checker = struct {
                 const name = names[index];
                 if (std.mem.eql(u8, name, "env")) {
                     const actual = try self.checkExpr(arg);
-                    if (actual != .poison and !self.facts.table.view().isRecord(actual)) {
+                    if (actual != .poison and actual != .erased_record and !self.facts.table.view().isRecord(actual)) {
                         const label = try self.diags.fmt("expected Record, found {s}", .{try self.typeName(actual)});
                         try self.err("check.type-mismatch", "type mismatch", span, label);
                     }
