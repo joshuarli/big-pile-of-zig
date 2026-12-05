@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 221
+Next: 222
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -36,6 +36,15 @@ Next: 221
 - **Where:** scripts/zxsh-parity.py (native file watchdog), core/tests/test-gnu-od.xsh
 - **Problem:** core/tests/test-gnu-od.xsh::test_gnu_od_big_w_log pipes 12,148,002,021 bytes through Darwin `tr -s`. Measured by the BPOZ-183 follow-up lane on 2026-12-05: Debug zxsh writes the bytes in 3.35 s and pinned Rust XSH in 4.69 s, but `tr` needs about 313 CPU seconds, so the Rust reference itself was still running after 70 s and no interpreter can finish the file inside the 120 s per-file watchdog on this host. Since BPOZ-215 made the test executable in zxsh, the runner times the file out and rejects its seven tests, which fails the native gate. The watchdog also killed only zxsht: the zxsh child and `tr` kept running and used CPU until they were killed by hand.
 - **Recommendation:** Keep the watchdog as the hang guard, but judge slowness against the reference: when a file exceeds the limit, time the reference xsht on the same file under the same harness; if the reference needs more than half the limit, rerun the candidate with a limit of three times the reference wall time and record the file as slow in the reference in the receipt and the summary. A candidate that exceeds the scaled limit is still rejected. Kill the whole process group when a watchdog fires. Add self-test controls for a slow reference that the candidate matches, a slow reference the candidate still outlasts, and a child left behind by a killed run.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-221 · P1 · Regressions on the merged head: two spurious passes in assertions.xsh, a deferred-result differ and a doubled diagnostic
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/assertions.xsh, tests/xsh/ceremonial-propagation.xsh, apps/zxsh/parity/cases/try-retry
+- **Problem:** Found by the full native and paired runs on 29819665 at 2c92eebef (receipts 20261205T215624Z-native-76312.json and 20261205T221329Z-selection-50607.json). tests/xsh/assertions.xsh::test_assertion_defers_preserve_primary_failure and ::test_unit_tail_and_non_tail_asserts_fail matched their recorded outcome at 57859281 and are now spurious passes (Z3 closing set). tests/xsh/ceremonial-propagation.xsh::test_a_deferred_result_fails_the_same_with_and_without_propagation differs. The paired case local/try-retry-module-proc differs: zxsh prints an extra `err[runtime.error]: invalid integer` diagnostic before the uncaught-error report that Rust prints alone. The lanes merged between the two heads are BPOZ-192, 213 (second commit), 215, 216 and 219 (second commit). The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Bisect over the merges between 57859281 and 29819665, fix the rule that changed, and pair each regression.
 - **Fix with:** root-cause
 - **Effort:** M
 
