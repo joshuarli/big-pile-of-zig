@@ -4305,9 +4305,7 @@ const Parser = struct {
                         .{ .collect_stream = lhs };
                     lhs = try self.newExpr(lhs.span.join(end), kind);
                     if (aggregate != null and self.tok.tag == .question and self.tok.span.start == end.end) {
-                        const mark = self.tok.span;
-                        self.advance();
-                        lhs = try self.newExpr(lhs.span.join(mark), .{ .@"try" = lhs });
+                        lhs = try self.parsePostfixOn(lhs);
                     }
                     continue;
                 }
