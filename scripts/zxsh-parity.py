@@ -1052,6 +1052,8 @@ def captured_preparation_refusals(captures: list[tuple[Path, dict]]) -> set[str]
 def native_case_verdict(expected: str, event: dict | None, preparation_refusals: set[str]) -> str:
     if event is None:
         return 'missing'
+    if event['outcome'] == 'timed_out':
+        return 'differ'
     if event['case_id'] in preparation_refusals:
         return 'unsupported'
     outcome = event['outcome']
@@ -1131,7 +1133,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         files = tree.native_files(path)
         events = base / 'events.jsonl'
         case = Case(f'native/{path}', f'xsh:{path}', [])
-        observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
+        observation = observe_tool(runner, ['test', '--keep-temp', '--stop-on-unsupported', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
                                    tools={'xsht': runner, 'xsh': runner.parent / 'zxsh'})
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         reference_time += spent
@@ -1530,6 +1532,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         ('passed', 'passed', [{'preparation_refused': True}], 'unsupported'),
         ('failed', 'failed', [{'preparation_refused': True}], 'unsupported'),
         ('wrong-status', 'failed', [], 'differ'),
+        ('timeout-after-refusal', 'timed_out', [{'preparation_refused': True}], 'differ'),
     ]
     for name, outcome, records, expected in preparation_cases:
         root = directory / f'preparation-{name}' / 'xsh-test-123-456-0-test'
