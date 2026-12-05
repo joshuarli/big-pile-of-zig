@@ -6,6 +6,8 @@
     .dependencies = .{
         .json = .{ .path = "../../libs/json" },
         .process = .{ .path = "../../libs/process" },
+        .regex = .{ .path = "../../libs/regex" },
+        .rootfs = .{ .path = "../../libs/rootfs" },
         .sqlite = .{ .path = "../../libs/sqlite" },
         .text = .{ .path = "../../libs/text" },
         .zio = .{ .path = "../../vendor/zio" },

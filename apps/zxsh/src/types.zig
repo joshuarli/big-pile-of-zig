@@ -18,6 +18,7 @@ pub const Type = enum(u32) {
     bytes,
     path,
     sqlite_db,
+    fs_root,
     command,
     process_status,
     float,
@@ -892,14 +893,17 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     /// Whether a value of type `from` may be used where `to` is expected:
-    /// equal types, `null` or a `T` where a `T?` is expected, a member or a
-    /// union of members where a union is expected.
+    /// equal types, optional widening (including a Result's success type
+    /// when its failure type is unchanged), and members of a union.
     pub fn assignable(self: Self, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
         const source = self.desc(from);
         const target = self.desc(to);
         const wanted = if (target == .optional) self.desc(target.optional) else target;
         if (from == .null and target == .optional) return true;
+        if (source == .result and target == .result and self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
+        if (source == .typed_result and target == .typed_result and source.typed_result.failure == target.typed_result.failure and
+            self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
         if (source == .callable and wanted == .callable) {
             const actual = source.callable;
             const expected = wanted.callable;
@@ -1085,7 +1089,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const scalar: ?[]const u8 = switch (ty) {
                         .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
-                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .command => "Command", .process_status => "Status", .float => "Float",
+                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .command => "Command", .process_status => "Status", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
                         .any => "Any", .erased_record => "Record", .pure_handle => "Pure", .proc_handle => "Proc", .env_path_list => "EnvPathList", _ => null,
                     };

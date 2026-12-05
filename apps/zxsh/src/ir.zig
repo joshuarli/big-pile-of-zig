@@ -28,7 +28,9 @@ pub const fatal_propagation: u32 = 3;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 
-pub const Op = enum(u8) {
+pub const IntBitset = enum(u32) { bit_and, bit_or, clear_bits };
+
+pub const Op = enum(u16) {
     /// a = dst, b = int pool index
     const_int,
     enum_new,
@@ -77,6 +79,7 @@ pub const Op = enum(u8) {
     /// a = dst, b = string pool index
     const_str,
     regex_matches,
+    regex_captures,
     str_byte_len,
     str_count_chars,
     str_count_lines,
@@ -86,6 +89,7 @@ pub const Op = enum(u8) {
     str_wrap,
     str_transform,
     float_atan2,
+    int_bitset,
     float_format_number,
     str_byte_at,
     bytes_get,
@@ -130,14 +134,23 @@ pub const Op = enum(u8) {
     env_path_change,
     env_get,
     fs_cwd,
+    fs_open_root,
+    fs_root_read,
+    fs_root_metadata,
+    fs_root_readlink,
     path_read_text,
     path_read_bytes,
     path_read_lines,
     path_touch_from,
+    path_resolve,
     path_stream,
     path_lines_open,
     path_exists,
+    /// a = dst (`Result[Unit]`), b = path, c = data, d = mode or none
     path_write,
+    /// As `path_write`, replacing the file atomically; d is none.
+    path_write_atomic,
+    /// a = dst (`Result[Unit]`), b = path
     path_mkdir,
     /// a = dst, b = 0 or 1
     const_bool,
@@ -348,6 +361,8 @@ pub const Op = enum(u8) {
     json_lines,
     json_get,
     json_encode,
+    json_decode,
+    json_edit, // d is the replacement slot, or none for remove.
     pipeline_list,
     observer_propagate,
     is_result_error_variant,

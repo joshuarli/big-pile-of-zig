@@ -4,6 +4,7 @@ stream values(value) {
   yield value
 }
 proc make() -> Result[Stream[Int]] {
+  print "make ran"
   let create = values
   Ok(create(42))
 }

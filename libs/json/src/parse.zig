@@ -134,7 +134,7 @@ pub const Parser = struct {
     }
 
     fn numberValue(self: *Parser, text: []const u8) t.Error!void {
-        const event = classifyNumber(text) catch |err| return self.fail(.overflow, numberMessage(err));
+        const event = classifyNumber(text) catch return self.fail(.overflow, if (hasFractionOrExponent(text)) "number out of range" else "integer exceeds i64");
         try self.deliver(event);
         self.markValue();
     }
@@ -232,16 +232,12 @@ fn scannerMessage(err: anyerror) []const u8 {
     };
 }
 
-fn numberMessage(err: anyerror) []const u8 {
-    return switch (err) {
-        error.Overflow => "number is outside the supported range",
-        else => "invalid number",
-    };
+fn hasFractionOrExponent(text: []const u8) bool {
+    return std.mem.indexOfAny(u8, text, ".eE") != null;
 }
 
 fn classifyNumber(text: []const u8) t.Error!t.Event {
-    const has_fraction_or_exponent = std.mem.indexOfAny(u8, text, ".eE") != null;
-    if (!has_fraction_or_exponent) {
+    if (!hasFractionOrExponent(text)) {
         const exact = std.fmt.parseInt(i128, text, 10) catch return error.Overflow;
         if (exact < std.math.minInt(i64) or exact > std.math.maxInt(i64)) return error.Overflow;
         return .{ .integer = @intCast(exact) };

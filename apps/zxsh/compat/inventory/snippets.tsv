@@ -192,6 +192,7 @@ docs/snippets/spec/71-with-resource.xsh	example	-
 docs/snippets/spec/72-retry-backoff.xsh	example	-
 docs/snippets/spec/72-wait-until.xsh	example	-
 docs/snippets/spec/73-collect.xsh	example	-
+docs/snippets/spec/74-work-list.xsh	example	-
 docs/snippets/spec/rejected/02-nesting-depth.xsh	rejected	parse.nesting-depth
 docs/snippets/spec/rejected/10-bare-path-literal.xsh	rejected	parse.bare-path-literal
 docs/snippets/spec/rejected/12-any-iteration.xsh	rejected	check.dynamic-boundary

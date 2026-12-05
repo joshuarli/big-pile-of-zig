@@ -265,9 +265,9 @@ full run; `gate`, `gate-m1`, `gate-m2`, `gate-m3` and `gate-m4` record their bui
 jobs in `results.json` like the other lanes.
 
 `./scripts/gate.sh Z0` (or `./zig build gate-z0`) builds `apps/zxsh` from its
-exported closure (`process`, `zio`, `zxsh`) with the same snapshot isolation,
-sandbox and fresh/relocated cache proof, then runs a script that checks,
-verifies, runs a command and prints the success line.
+exported dependency closure with the same snapshot isolation, sandbox and
+fresh/relocated cache proof. The exported binary checks, verifies and runs a
+smoke script that uses regex captures and prints the success line.
 
 `scripts/zxsh-parity.py` needs Python 3.11 or later as `python3`; macOS's
 `/usr/bin/python3` (3.9) is refused with a message.
