@@ -1296,6 +1296,7 @@ const Context = struct {
     result_branch: ?struct { expression: u32, span: Span } = null,
     result_match_subject: ?u32 = null,
     pipeline_tail: ?*const ast.Stmt = null,
+    unit_tail: ?*const ast.Stmt = null,
     sorted_initializer: ?struct { binding: *const ast.Stmt, list: Type } = null,
     completion_pipeline: ?struct { expression: u32, binding: enum { discarded, inferred, annotated } } = null,
     in_defer: bool = false,
@@ -6301,7 +6302,8 @@ const Checker = struct {
                 try self.checkTailGuard(stmt, ret);
                 continue;
             }
-            try self.checkListedStmt(stmt, if (last) .tail else .command);
+            const declared_unit = ret == .unit and self.facts.funcs[self.ctx.func.?].decl.ret != null;
+            try self.checkListedStmt(stmt, if (!last) .command else if (declared_unit) .unit_tail else .tail);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
             if (last and stmt.kind == .@"with" and self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result != .unit) {
                 const scope = stmt.kind.@"with".body;
@@ -6341,6 +6343,10 @@ const Checker = struct {
     // Statements -------------------------------------------------------------
 
     fn checkBlock(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
+        return self.checkBlockWithTail(block, .tail);
+    }
+
+    fn checkBlockWithTail(self: *Checker, block: *const ast.Block, tail: enum { tail, unit_tail }) error{OutOfMemory}!void {
         const saved_bounds = try self.enterEffectBounds(block);
         defer self.ctx.excluded = saved_bounds;
         try self.pushScope();
@@ -6349,7 +6355,10 @@ const Checker = struct {
         const reachable = self.ctx.return_reachable;
         defer self.ctx.return_reachable = reachable;
         for (block.stmts, 0..) |stmt, i| {
-            try self.checkListedStmt(stmt, if (i + 1 == block.stmts.len) .tail else .command);
+            try self.checkListedStmt(stmt, if (i + 1 == block.stmts.len)
+                (if (tail == .unit_tail) .unit_tail else .tail)
+            else
+                .command);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
         }
     }
@@ -6436,10 +6445,13 @@ const Checker = struct {
         }
     }
 
-    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail }) error{OutOfMemory}!void {
+    fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail, unit_tail }) error{OutOfMemory}!void {
         const saved = self.ctx.command_statement;
         defer self.ctx.command_statement = saved;
         self.ctx.command_statement = if (position == .command and stmt.kind == .expr) stmt.kind.expr.id else null;
+        const saved_unit_tail = self.ctx.unit_tail;
+        defer self.ctx.unit_tail = saved_unit_tail;
+        self.ctx.unit_tail = if (position == .unit_tail) stmt else null;
         try self.checkStmt(stmt);
     }
 
@@ -6530,7 +6542,7 @@ const Checker = struct {
                     return;
                 }
                 if (e.kind == .block) {
-                    try self.checkBlock(e.kind.block);
+                    try self.checkBlockWithTail(e.kind.block, if (self.ctx.unit_tail == stmt) .unit_tail else .tail);
                     self.facts.types[e.id] = .unit;
                     return;
                 }
@@ -6540,7 +6552,11 @@ const Checker = struct {
                 self.ctx.statement_root = e.id;
                 defer self.ctx.statement_root = previous_root;
                 self.ctx.statement_expr = unparen(e).id;
-                const ty = try self.checkExpr(e);
+                const unit_tail = self.ctx.unit_tail == stmt;
+                const ty = if (unit_tail and e.kind == .paren and unparen(e).kind == .name)
+                    try self.checkOperand(e)
+                else
+                    try self.checkExpr(e);
                 self.ctx.statement_expr = saved_statement;
                 if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and !self.ctx.return_reachable) return;
                 if (self.ctx.pipeline_tail == stmt and ty != .unit and ty != .bool and ty != .poison and self.facts.table.desc(ty) != .result and self.facts.table.desc(ty) != .typed_result) {
@@ -6550,7 +6566,11 @@ const Checker = struct {
                 // `test.expect(...)?`'s record is discardable.
                 if (e.kind == .@"try" and self.facts.builtins[e.kind.@"try".id] == .test_script) return;
                 if (self.ctx.command_statement == e.id and try self.unitBindingCommand(e, ty)) return;
-                try self.statementValue(e, ty);
+                if (unit_tail and e.kind == .name and ty != .unit and ty != .bool and ty != .poison and !self.isResultType(ty)) {
+                    try self.ignoredValue(e.span, ty, null);
+                } else if (unit_tail and ty != .bool and e.kind != .run_capture and !self.isResultType(ty)) {
+                    try self.mismatch(unparen(e).span, .unit, ty);
+                } else try self.statementValue(e, ty);
             },
             .let => |l| {
                 if (l.pipeline_input) {
