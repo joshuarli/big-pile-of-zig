@@ -30,7 +30,7 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
     while (true) {
         const token = scan.next();
         if (token.tag == .eof) break;
-        if (token.tag == .backslash and token.span.end < file.end and source.text[token.span.end] == '\n') try continuation_spans.append(arena, token.span);
+        if (token.tag == .backslash and continuationEnd(source.text[0..file.end], token.span.start) != null) try continuation_spans.append(arena, token.span);
     }
     var p: Parser = .{
         .arena = arena,
@@ -68,6 +68,13 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
         try diags.add(.{ .code = "parse.line-continuation", .message = "line continuation outside a command", .span = span, .label = "a `\\` joins lines only between the parts of a command, with more of the command on the next line", .note = "an expression continues when the next line begins with an operator, `.name`, or `|>`, or inside an open bracket" });
     };
     return .{ .stmts = try stmts.toOwnedSlice(arena), .expr_count = p.next_id, .place_assignments = try p.place_assignments.toOwnedSlice(arena) };
+}
+
+fn continuationEnd(text: []const u8, slash: u32) ?u32 {
+    const rest = text[slash..];
+    if (std.mem.startsWith(u8, rest, "\\\r\n")) return slash + 3;
+    if (std.mem.startsWith(u8, rest, "\\\n")) return slash + 2;
+    return null;
 }
 
 /// Whether the bare word `when` or `unless` starts at `pos` in command
@@ -128,7 +135,7 @@ const Parser = struct {
 
     fn advance(self: *Parser) void {
         self.tok = self.lex.next();
-        while (self.tok.tag == .backslash and self.tok.span.end < self.lex.limit and self.source.text[self.tok.span.end] == '\n') {
+        while (self.tok.tag == .backslash and continuationEnd(self.source.text[0..self.lex.limit], self.tok.span.start) != null) {
             _ = self.lex.next();
             self.tok = self.lex.next();
         }
@@ -2352,12 +2359,12 @@ const Parser = struct {
                 break;
             }
             if (c == '\\') {
-                if (pos + 1 < text_all.len and text_all[pos + 1] == '\n') {
-                    var next = pos + 2;
+                if (continuationEnd(text_all, pos)) |after| {
+                    var next = after;
                     while (true) {
                         while (next < text_all.len and (text_all[next] == ' ' or text_all[next] == '\t' or text_all[next] == '\r')) next += 1;
-                        if (next + 1 >= text_all.len or text_all[next] != '\\' or text_all[next + 1] != '\n') break;
-                        next += 2;
+                        if (next >= text_all.len) break;
+                        next = continuationEnd(text_all, next) orelse break;
                     }
                     if (next < text_all.len and text_all[next] != '\n' and text_all[next] != '#' and text_all[next] != '}' and text_all[next] != ';') {
                         for (self.continuations) |*span| if (span.start == pos) {
@@ -2365,7 +2372,7 @@ const Parser = struct {
                             break;
                         };
                     }
-                    pos += 2;
+                    pos = after;
                     continue;
                 }
                 return self.unsupported(.{ .start = pos, .end = pos + 1 }, "this backslash");
