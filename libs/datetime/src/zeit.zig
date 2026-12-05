@@ -36,26 +36,18 @@ pub const utc: TimeZone = .{ .fixed = .{
 } };
 
 pub fn local(alloc: std.mem.Allocator, io: std.Io, env: EnvConfig) !TimeZone {
-    switch (builtin.os.tag) {
-        .windows => {
-            const win = try timezone.Windows.local(alloc);
-            return .{ .windows = win };
-        },
-        else => {
-            if (env.tz) |tz| {
-                // Following glibc convention, which uses UTC if the TZ envvar
-                // is set, but the value is empty string.
-                if (tz.len == 0) return utc; // 'utc' being .fixed, utc.deinit() is a no-op
-                return localFromEnv(alloc, io, tz, env);
-            }
-
-            const f = try std.Io.Dir.cwd().openFile(io, "/etc/localtime", .{});
-            defer f.close(io);
-            var io_buffer: [2048]u8 = undefined;
-            var reader = f.reader(io, &io_buffer);
-            return .{ .tzinfo = try timezone.TZInfo.parse(alloc, &reader.interface) };
-        },
+    if (env.tz) |tz| {
+        // Following glibc convention, which uses UTC if the TZ envvar
+        // is set, but the value is empty string.
+        if (tz.len == 0) return utc; // 'utc' being .fixed, utc.deinit() is a no-op
+        return localFromEnv(alloc, io, tz, env);
     }
+
+    const f = try std.Io.Dir.cwd().openFile(io, "/etc/localtime", .{});
+    defer f.close(io);
+    var io_buffer: [2048]u8 = undefined;
+    var reader = f.reader(io, &io_buffer);
+    return .{ .tzinfo = try timezone.TZInfo.parse(alloc, &reader.interface) };
 }
 
 // Returns the local time zone from the given TZ environment variable
@@ -95,14 +87,6 @@ pub fn loadTimeZone(
     loc: Location,
     env: EnvConfig,
 ) !TimeZone {
-    switch (builtin.os.tag) {
-        .windows => {
-            const tz = try timezone.Windows.loadFromName(alloc, loc.asText());
-            return .{ .windows = tz };
-        },
-        else => {},
-    }
-
     var dir: std.Io.Dir = blk: {
         // If we have an env and a TZDIR, use that
         if (env.tzdir) |tzdir| {
@@ -1981,8 +1965,6 @@ test {
 }
 
 test "local returns UTC when TZ is empty" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
-
     const local_tz = try local(std.testing.allocator, std.testing.io, .{ .tz = "" });
     defer local_tz.deinit();
 
@@ -2259,8 +2241,8 @@ test Instant {
     try dt.gofmt(&discarding.writer, "2006-01-02 15:04:05 MST");
 
     // Load an arbitrary location using IANA location syntax. The location name
-    // comes from an enum which will automatically map IANA location names to
-    // Windows names, as needed. Pass an optional EnvConfig to support TZDIR
+    // comes from an enum of IANA location names. Pass an optional EnvConfig to
+    // support TZDIR
     const vienna = try zeit.loadTimeZone(alloc, std.testing.io, .@"Europe/Vienna", .{});
     defer vienna.deinit();
 

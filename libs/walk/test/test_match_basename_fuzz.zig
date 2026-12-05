@@ -5,7 +5,6 @@
 //! faults instead of passing silently.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const testing = std.testing;
 const zlob = @import("zlob");
 const zlob_flags = @import("zlob_flags");
@@ -205,7 +204,6 @@ fn expectSameIndices(api: []const u8, pattern: []const u8, flags: ZlobFlags, pat
 }
 
 test "basename fuzz: every matcher agrees with the plain matcher on the last component" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
 
     const guard = try GuardedArena.init();
     defer guard.deinit();

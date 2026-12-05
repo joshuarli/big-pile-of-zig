@@ -874,10 +874,9 @@ test "matchPathIndicesAtCompiled - base path" {
 }
 
 // ===========================================================================
-// Path-separator handling: `/` always, `\\` on Windows only.
+// Path-separator handling: only `/` separates; `\\` is a literal byte.
 // ===========================================================================
 
-const builtin = @import("builtin");
 const zlob_core = @import("zlob_core");
 const path_matcher_mod = zlob_core.compiled_pattern;
 
@@ -895,46 +894,27 @@ test "getBasenameNormalized - forward slash always" {
     try testing.expectEqualStrings("file.txt", path_matcher_mod.getBasenameNormalized("file.txt"));
 }
 
-test "splitPathComponentsNormalized - backslash splits only on Windows" {
+test "splitPathComponentsNormalized - backslash is a literal byte" {
     var buf: [16][]const u8 = undefined;
     const out = path_matcher_mod.splitPathComponentsNormalized("a\\b\\c", &buf).?;
-    if (builtin.os.tag == .windows) {
-        try testing.expectEqual(@as(usize, 3), out.len);
-        try testing.expectEqualStrings("a", out[0]);
-        try testing.expectEqualStrings("b", out[1]);
-        try testing.expectEqualStrings("c", out[2]);
-    } else {
-        try testing.expectEqual(@as(usize, 1), out.len);
-        try testing.expectEqualStrings("a\\b\\c", out[0]);
-    }
+    try testing.expectEqual(@as(usize, 1), out.len);
+    try testing.expectEqualStrings("a\\b\\c", out[0]);
 }
 
-test "getBasenameNormalized - backslash splits only on Windows" {
+test "getBasenameNormalized - backslash is a literal byte" {
     const got = path_matcher_mod.getBasenameNormalized("dir\\sub\\file.txt");
-    if (builtin.os.tag == .windows) {
-        try testing.expectEqualStrings("file.txt", got);
-    } else {
-        try testing.expectEqualStrings("dir\\sub\\file.txt", got);
-    }
+    try testing.expectEqualStrings("dir\\sub\\file.txt", got);
 }
 
-test "splitPathComponentsNormalized - mixed separators on Windows" {
+test "splitPathComponentsNormalized - mixed separators split on slash only" {
     var buf: [16][]const u8 = undefined;
     const out = path_matcher_mod.splitPathComponentsNormalized("a/b\\c/d", &buf).?;
-    if (builtin.os.tag == .windows) {
-        try testing.expectEqual(@as(usize, 4), out.len);
-        try testing.expectEqualStrings("a", out[0]);
-        try testing.expectEqualStrings("b", out[1]);
-        try testing.expectEqualStrings("c", out[2]);
-        try testing.expectEqualStrings("d", out[3]);
-    } else {
-        // On POSIX `\` is a literal byte, so the input splits on `/` only:
-        // "a", "b\\c", "d".
-        try testing.expectEqual(@as(usize, 3), out.len);
-        try testing.expectEqualStrings("a", out[0]);
-        try testing.expectEqualStrings("b\\c", out[1]);
-        try testing.expectEqualStrings("d", out[2]);
-    }
+    // On POSIX `\` is a literal byte, so the input splits on `/` only:
+    // "a", "b\\c", "d".
+    try testing.expectEqual(@as(usize, 3), out.len);
+    try testing.expectEqualStrings("a", out[0]);
+    try testing.expectEqualStrings("b\\c", out[1]);
+    try testing.expectEqualStrings("d", out[2]);
 }
 
 test "splitPathComponentsNormalized - returns null on component overflow" {
@@ -1059,48 +1039,34 @@ test "matchPaths over chunked C-string array (> 256 paths)" {
 // must agree.
 // ===========================================================================
 
-test "unified separators: literal pattern + Windows-style path" {
+test "unified separators: literal pattern + backslash path" {
     const paths = [_][]const u8{ "src\\main.zig", "src/main.zig", "src\\lib.zig" };
     var result = try matchPaths(testing.allocator, "src/main.zig", &paths, .{});
     defer result.deinit();
 
-    if (builtin.os.tag == .windows) {
-        // On Windows: both src\\main.zig and src/main.zig should match the
-        // POSIX pattern `src/main.zig`.
-        try testing.expectEqual(@as(usize, 2), result.len());
-    } else {
-        // On POSIX: `\\` is literal, only the exact `/` form matches.
-        try testing.expectEqual(@as(usize, 1), result.len());
-    }
+    // On POSIX: `\\` is literal, only the exact `/` form matches.
+    try testing.expectEqual(@as(usize, 1), result.len());
 }
 
-test "unified separators: backslash pattern matches forward-slash path on Windows" {
+test "unified separators: backslash pattern is a literal" {
     const paths = [_][]const u8{ "src/main.zig", "test/main.zig" };
-    // Pattern uses `\\` — on Windows this normalises to `src/main.zig` at compile.
+    // Pattern uses `\\`, which is a literal byte.
     var result = try matchPaths(testing.allocator, "src\\main.zig", &paths, .{});
     defer result.deinit();
 
-    if (builtin.os.tag == .windows) {
-        try testing.expectEqual(@as(usize, 1), result.len());
-    } else {
-        // On POSIX `src\\main.zig` is literal-byte, no path matches it.
-        try testing.expectEqual(@as(usize, 0), result.len());
-    }
+    // On POSIX `src\\main.zig` is literal-byte, no path matches it.
+    try testing.expectEqual(@as(usize, 0), result.len());
 }
 
-test "unified separators: general pattern with `*` against Windows path" {
+test "unified separators: general pattern with `*` against backslash paths" {
     const paths = [_][]const u8{ "src\\main.zig", "src\\lib.zig", "test\\foo.zig" };
     var result = try matchPaths(testing.allocator, "src/*.zig", &paths, .{});
     defer result.deinit();
 
-    if (builtin.os.tag == .windows) {
-        try testing.expectEqual(@as(usize, 2), result.len());
-    } else {
-        try testing.expectEqual(@as(usize, 0), result.len());
-    }
+    try testing.expectEqual(@as(usize, 0), result.len());
 }
 
-test "unified separators: doublestar pattern against Windows path" {
+test "unified separators: doublestar pattern against backslash paths" {
     const paths = [_][]const u8{
         "src\\main.zig",
         "src\\sub\\dir\\foo.zig",
@@ -1109,11 +1075,7 @@ test "unified separators: doublestar pattern against Windows path" {
     var result = try matchPaths(testing.allocator, "src/**/*.zig", &paths, .{ .doublestar_recursive = true });
     defer result.deinit();
 
-    if (builtin.os.tag == .windows) {
-        try testing.expectEqual(@as(usize, 2), result.len());
-    } else {
-        try testing.expectEqual(@as(usize, 0), result.len());
-    }
+    try testing.expectEqual(@as(usize, 0), result.len());
 }
 
 test "unified separators: simple suffix matches regardless of separators" {
@@ -1130,13 +1092,9 @@ test "unified separators: brace pattern against mixed paths" {
     var result = try matchPaths(testing.allocator, "src/*.{zig,toml}", &paths, .{ .brace = true });
     defer result.deinit();
 
-    if (builtin.os.tag == .windows) {
-        try testing.expectEqual(@as(usize, 2), result.len());
-    } else {
-        // On POSIX `src/*.toml` matches `src/lib.toml`, `src/*.zig` doesn't
-        // match `src\\main.zig` (literal byte mismatch).
-        try testing.expectEqual(@as(usize, 1), result.len());
-    }
+    // On POSIX `src/*.toml` matches `src/lib.toml`, `src/*.zig` doesn't
+    // match `src\\main.zig` (literal byte mismatch).
+    try testing.expectEqual(@as(usize, 1), result.len());
 }
 
 test "unified separators: CompiledPattern.matches per-path API" {
@@ -1144,9 +1102,5 @@ test "unified separators: CompiledPattern.matches per-path API" {
     defer p.deinit();
 
     try testing.expect(p.matches("src/main.zig", .{}));
-    if (builtin.os.tag == .windows) {
-        try testing.expect(p.matches("src\\main.zig", .{}));
-    } else {
-        try testing.expect(!p.matches("src\\main.zig", .{}));
-    }
+    try testing.expect(!p.matches("src\\main.zig", .{}));
 }

@@ -199,8 +199,6 @@ pub const WalkerConfig = struct {
 pub const InodeKey = struct { dev: u64, ino: u64 };
 
 const has_libc_for_stat = builtin.link_libc and (builtin.os.tag == .macos or
-    builtin.os.tag == .freebsd or builtin.os.tag == .netbsd or
-    builtin.os.tag == .openbsd or builtin.os.tag == .dragonfly or
     builtin.os.tag == .linux);
 
 // File-mode masks (POSIX) for stat.mode dir-check.
@@ -1913,8 +1911,8 @@ pub const SingleDirIterator = struct {
 };
 
 pub const DirIterator = struct {
-    // std.c is only available on POSIX systems
-    const has_libc = builtin.os.tag != .windows and builtin.link_libc;
+    // std.c is only available when linking libc
+    const has_libc = builtin.link_libc;
     const c = if (has_libc) std.c else struct {
         // Stubs for non-libc platforms
         pub const DIR = opaque {};
@@ -1944,7 +1942,7 @@ pub const DirIterator = struct {
 
     io: Io,
     /// Internal state - getdents64 (Linux), C readdir (other POSIX),
-    /// std.Io (Windows/no-libc fallback), or ALTDIRFUNC callbacks.
+    /// std.Io (no-libc fallback), or ALTDIRFUNC callbacks.
     mode: union(enum) {
         /// Raw getdents64 syscalls (Linux only). Avoids opendir's per-directory
         /// buffer malloc and the per-entry readdir call.
@@ -1953,7 +1951,7 @@ pub const DirIterator = struct {
         real_fs: struct {
             dir: ?*c.DIR,
         },
-        /// Zig std.Io based iteration (Windows and fallback)
+        /// Zig std.Io based iteration (fallback)
         std_fs: struct {
             dir: std.Io.Dir,
             iter: std.Io.Dir.Iterator,
@@ -1975,23 +1973,18 @@ pub const DirIterator = struct {
     /// Platform-specific d_name buffer size:
     /// - Linux: 256 bytes
     /// - macOS (64-bit inodes): 1024 bytes (__DARWIN_MAXPATHLEN)
-    /// - FreeBSD: 256 bytes (255 + sentinel)
-    /// - NetBSD: 512 bytes (511 + sentinel)
-    /// - Windows: 256 bytes (not used, but defined for consistency)
     const DIRENT_NAME_LEN: usize = switch (builtin.os.tag) {
         .macos => 1024,
-        .netbsd => 512,
         else => 256,
     };
 
-    /// BSD-derived systems (macOS, FreeBSD, NetBSD, OpenBSD) embed the actual
-    /// name length in the dirent `namlen` field, so we can return the slice in
-    /// O(1). On glibc Linux the field is absent, so fall back to a SIMD scan
+    /// macOS embeds the actual name length in the dirent `namlen` field, so we
+    /// can return the slice in O(1). On glibc Linux the field is absent, so fall back to a SIMD scan
     /// for the terminating NUL.
     const has_namlen = has_libc and @hasField(c.dirent, "namlen");
 
     /// Extract the name slice from a dirent entry. Uses `namlen` when present
-    /// (BSD-family) to skip the trailing-NUL scan entirely — avoids scanning
+    /// (macOS) to skip the trailing-NUL scan entirely — avoids scanning
     /// a fresh 1024-byte buffer on every macOS readdir().
     inline fn direntNameFromEntry(entry: *const c.dirent) []const u8 {
         if (has_namlen) {
@@ -2104,9 +2097,9 @@ pub const DirIterator = struct {
             return;
         }
 
-        // When base_dir is set (need relative opens) or on Windows or when libc
-        // is not available, use std.Io
-        if (base_dir != null or builtin.os.tag == .windows or !has_libc) {
+        // When base_dir is set (need relative opens) or when libc is not
+        // available, use std.Io
+        if (base_dir != null or !has_libc) {
             const root = base_dir orelse std.Io.Dir.cwd();
             var dir = try root.openDir(io, path, .{ .iterate = true });
             out.* = .{
@@ -2268,8 +2261,7 @@ pub const DirIterator = struct {
 
                 while (c.readdir(dir)) |entry_raw| {
                     const entry: *const c.dirent = @ptrCast(@alignCast(entry_raw));
-                    // Uses the dirent's own name-length field on BSD-family
-                    // systems (macOS/FreeBSD/NetBSD/OpenBSD) to skip a 1024-byte
+                    // Uses the dirent's own name-length field on macOS to skip a 1024-byte
                     // SIMD NUL scan per entry.
                     const name = direntNameFromEntry(entry);
 

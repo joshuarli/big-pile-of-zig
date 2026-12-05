@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 
 pub const post_fork = @import("post_fork.zig");
 pub const Status = @import("status.zig").Status;
@@ -16,7 +15,8 @@ const fd_t = posix.fd_t;
 const pid_t = posix.pid_t;
 
 comptime {
-    if (builtin.os.tag == .windows) @compileError("libs/process supports POSIX targets only");
+    const os = @import("builtin").os.tag;
+    if (os != .linux and os != .macos) @compileError("libs/process supports Linux and macOS only");
 }
 
 pub const Pid = pid_t;
@@ -139,7 +139,6 @@ pub const Child = struct {
     stderr: ?Io.File,
 
     pub fn spawn(gpa: Allocator, io: Io, options: SpawnOptions) SpawnError!Child {
-        if (builtin.os.tag == .windows) return error.Unsupported;
         if (options.argv.len == 0) return error.EmptyArgv;
         try refuseNul(options);
         if (options.new_session and options.process_group != .new) return error.Unsupported;

@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const zeit = @import("zeit.zig");
 
 const assert = std.debug.assert;
@@ -16,10 +15,6 @@ pub const TimeZone = union(enum) {
     fixed: Fixed,
     posix: Posix,
     tzinfo: TZInfo,
-    windows: switch (builtin.os.tag) {
-        .windows => Windows,
-        else => Noop,
-    },
 
     pub fn adjust(self: TimeZone, timestamp: Seconds) AdjustedTime {
         return switch (self) {
@@ -32,7 +27,6 @@ pub const TimeZone = union(enum) {
             .fixed => {},
             .posix => {},
             .tzinfo => |tz| tz.deinit(),
-            .windows => |tz| tz.deinit(),
         };
     }
 };
@@ -41,19 +35,6 @@ pub const AdjustedTime = struct {
     designation: []const u8,
     timestamp: Seconds,
     is_dst: bool,
-};
-
-/// A Noop timezone we use for the windows struct when not on windows
-pub const Noop = struct {
-    pub fn adjust(_: Noop, timestamp: Seconds) AdjustedTime {
-        return .{
-            .designation = "noop",
-            .timestamp = timestamp,
-            .is_dst = false,
-        };
-    }
-
-    pub fn deinit(_: Noop) void {}
 };
 
 /// A fixed timezone
@@ -621,233 +602,6 @@ pub const TZInfo = struct {
             .designation = transition.timetype.name(),
             .timestamp = timestamp + transition.timetype.offset,
             .is_dst = transition.timetype.isDst(),
-        };
-    }
-};
-
-pub const Windows = struct {
-    const windows = struct {
-        const BOOL = std.os.windows.BOOL;
-        const BOOLEAN = std.os.windows.BOOLEAN;
-        const DWORD = std.os.windows.DWORD;
-        const FILETIME = std.os.windows.FILETIME;
-        const LONG = std.os.windows.LONG;
-        const USHORT = std.os.windows.USHORT;
-        const WCHAR = std.os.windows.WCHAR;
-        const WORD = std.os.windows.WORD;
-
-        const epoch = std.time.epoch.windows;
-        const ERROR_SUCCESS = 0x00;
-        const ERROR_NO_MORE_ITEMS = 0x103;
-        pub const TIME_ZONE_ID_INVALID = @as(DWORD, std.math.maxInt(DWORD));
-
-        const DYNAMIC_TIME_ZONE_INFORMATION = extern struct {
-            Bias: LONG,
-            StandardName: [32]WCHAR,
-            StandardDate: SYSTEMTIME,
-            StandardBias: LONG,
-            DaylightName: [32]WCHAR,
-            DaylightDate: SYSTEMTIME,
-            DaylightBias: LONG,
-            TimeZoneKeyName: [128]WCHAR,
-            DynamicDaylightTimeDisabled: BOOLEAN,
-        };
-
-        const SYSTEMTIME = extern struct {
-            wYear: WORD,
-            wMonth: WORD,
-            wDayOfWeek: WORD,
-            wDay: WORD,
-            wHour: WORD,
-            wMinute: WORD,
-            wSecond: WORD,
-            wMilliseconds: WORD,
-        };
-
-        const TIME_ZONE_INFORMATION = extern struct {
-            Bias: LONG,
-            StandardName: [32]WCHAR,
-            StandardDate: SYSTEMTIME,
-            StandardBias: LONG,
-            DaylightName: [32]WCHAR,
-            DaylightDate: SYSTEMTIME,
-            DaylightBias: LONG,
-        };
-
-        pub extern "advapi32" fn EnumDynamicTimeZoneInformation(dwIndex: DWORD, lpTimeZoneInformation: *DYNAMIC_TIME_ZONE_INFORMATION) callconv(.winapi) DWORD;
-        pub extern "kernel32" fn GetDynamicTimeZoneInformation(pTimeZoneInformation: *DYNAMIC_TIME_ZONE_INFORMATION) callconv(.winapi) DWORD;
-        pub extern "kernel32" fn GetTimeZoneInformationForYear(wYear: USHORT, pdtzi: ?*const DYNAMIC_TIME_ZONE_INFORMATION, ptzi: *TIME_ZONE_INFORMATION) callconv(.winapi) BOOL;
-        pub extern "kernel32" fn SystemTimeToTzSpecificLocalTimeEx(lpTimeZoneInfo: ?*const DYNAMIC_TIME_ZONE_INFORMATION, lpUniversalTime: *const SYSTEMTIME, lpLocalTime: *SYSTEMTIME) callconv(.winapi) BOOL;
-    };
-
-    zoneinfo: windows.DYNAMIC_TIME_ZONE_INFORMATION,
-    allocator: std.mem.Allocator,
-    standard_name: []const u8,
-    dst_name: []const u8,
-
-    /// retrieves the local timezone settings for this machine
-    pub fn local(allocator: std.mem.Allocator) !Windows {
-        var info: windows.DYNAMIC_TIME_ZONE_INFORMATION = undefined;
-        const result = windows.GetDynamicTimeZoneInformation(&info);
-        if (result == windows.TIME_ZONE_ID_INVALID) return error.TimeZoneIdInvalid;
-        const std_idx = std.mem.indexOfScalar(u16, &info.StandardName, 0x00) orelse info.StandardName.len;
-        const dst_idx = std.mem.indexOfScalar(u16, &info.DaylightName, 0x00) orelse info.DaylightName.len;
-        const standard_name = try std.unicode.utf16LeToUtf8Alloc(allocator, info.StandardName[0..std_idx]);
-        const dst_name = try std.unicode.utf16LeToUtf8Alloc(allocator, info.DaylightName[0..dst_idx]);
-        return .{
-            .zoneinfo = info,
-            .allocator = allocator,
-            .standard_name = standard_name,
-            .dst_name = dst_name,
-        };
-    }
-
-    pub fn deinit(self: Windows) void {
-        self.allocator.free(self.standard_name);
-        self.allocator.free(self.dst_name);
-    }
-
-    /// Adjusts the time to the timezone
-    /// 1. Convert timestamp to windows.SYSTEMTIME using internal methods
-    /// 2. Convert SYSTEMTIME to target timezone using windows api
-    /// 3. Get the relevant TIME_ZONE_INFORMATION for the year
-    /// 4. Determine if we are in DST or not
-    /// 5. Return result
-    pub fn adjust(self: Windows, timestamp: Seconds) AdjustedTime {
-        const instant = zeit.instant(.{ .unix_timestamp = timestamp }, &zeit.utc);
-        const time = instant.time();
-
-        const systemtime: windows.SYSTEMTIME = .{
-            .wYear = @intCast(time.year),
-            .wMonth = @backingInt(time.month),
-            .wDayOfWeek = 0, // not used in calculation
-            .wDay = time.day,
-            .wHour = time.hour,
-            .wMinute = time.minute,
-            .wSecond = time.second,
-            .wMilliseconds = time.millisecond,
-        };
-
-        var localtime: windows.SYSTEMTIME = undefined;
-        if (windows.SystemTimeToTzSpecificLocalTimeEx(&self.zoneinfo, &systemtime, &localtime) == .FALSE) {
-            const err = std.os.windows.GetLastError();
-            std.log.err("{}", .{err});
-            @panic("TODO");
-        }
-        var tzi: windows.TIME_ZONE_INFORMATION = undefined;
-        if (windows.GetTimeZoneInformationForYear(localtime.wYear, &self.zoneinfo, &tzi) == .FALSE) {
-            const err = std.os.windows.GetLastError();
-            std.log.err("{}", .{err});
-            @panic("TODO");
-        }
-        const is_dst = isDST(timestamp, &tzi, &localtime);
-        return .{
-            .designation = if (is_dst) self.dst_name else self.standard_name,
-            .timestamp = systemtimeToUnixTimestamp(localtime),
-            .is_dst = is_dst,
-        };
-    }
-
-    fn systemtimeToUnixTimestamp(sys: windows.SYSTEMTIME) Seconds {
-        const lzt = systemtimetoZeitTime(sys);
-        return lzt.instant().unixTimestamp();
-    }
-
-    fn systemtimetoZeitTime(sys: windows.SYSTEMTIME) zeit.Time {
-        return .{
-            .year = sys.wYear,
-            .month = @fromBackingInt(@intCast(sys.wMonth)),
-            .day = @intCast(sys.wDay),
-            .hour = @intCast(sys.wHour),
-            .minute = @intCast(sys.wMinute),
-            .second = @intCast(sys.wSecond),
-            .millisecond = @intCast(sys.wMilliseconds),
-        };
-    }
-
-    fn isDST(timestamp: Seconds, tzi: *const windows.TIME_ZONE_INFORMATION, time: *const windows.SYSTEMTIME) bool {
-        // If wMonth on StandardDate is 0, the timezone doesn't have DST
-        if (tzi.StandardDate.wMonth == 0) return false;
-        const start = tzi.DaylightDate;
-        const end = tzi.StandardDate;
-
-        // Before DST starts
-        if (time.wMonth < start.wMonth) return false;
-        // After DST ends
-        if (time.wMonth > end.wMonth) return false;
-        // In the months between
-        if (time.wMonth > start.wMonth and time.wMonth < end.wMonth) return true;
-
-        const days_from_epoch: zeit.Days = @intCast(@divFloor(timestamp, s_per_day));
-        // first_of_month is the weekday on the first of the month
-        const first_of_month = zeit.weekdayFromDays(
-            days_from_epoch - @as(zeit.Days, @intCast(time.wDay)) + 1,
-        );
-
-        // In the start transition month
-        if (time.wMonth == start.wMonth) {
-            // days is the first "rule day" of the month (ie the first
-            // Sunday of the month)
-            var days: u9 = first_of_month.daysUntil(@fromBackingInt(@intCast(start.wDayOfWeek))) + 1;
-            var i: usize = 1;
-            while (i < start.wDay) : (i += 1) {
-                const month: zeit.Month = @fromBackingInt(@intCast(start.wMonth));
-                if (days + 7 >= month.lastDay(time.wYear)) break;
-                days += 7;
-            }
-            if (time.wDay == days) {
-                if (time.wHour == start.wHour) {
-                    return time.wMinute >= start.wMinute;
-                }
-                return time.wHour >= start.wHour;
-            }
-            return time.wDay >= days;
-        }
-        // In the end transition month
-        if (time.wMonth == end.wMonth) {
-            // days is the first "rule day" of the month (ie the first
-            // Sunday of the month)
-            var days: u9 = first_of_month.daysUntil(@fromBackingInt(@intCast(end.wDayOfWeek))) + 1;
-            var i: usize = 1;
-            while (i < end.wDay) : (i += 1) {
-                const month: zeit.Month = @fromBackingInt(@intCast(end.wMonth));
-                if (days + 7 >= month.lastDay(time.wYear)) break;
-                days += 7;
-            }
-            if (time.wDay == days) {
-                if (time.wHour == end.wHour) {
-                    return time.wMinute < end.wMinute;
-                }
-                return time.wHour < end.wHour;
-            }
-            return time.wDay < days;
-        }
-        return false;
-    }
-
-    pub fn loadFromName(allocator: std.mem.Allocator, name: []const u8) !Windows {
-        var buf: [128]u16 = undefined;
-        const n = try std.unicode.utf8ToUtf16Le(&buf, name);
-        const target = buf[0..n];
-
-        var result: windows.DWORD = windows.ERROR_SUCCESS;
-        var i: windows.DWORD = 0;
-        var dtzi: windows.DYNAMIC_TIME_ZONE_INFORMATION = undefined;
-        while (result == windows.ERROR_SUCCESS) : (i += 1) {
-            result = windows.EnumDynamicTimeZoneInformation(i, &dtzi);
-            const name_idx = std.mem.indexOfScalar(u16, &dtzi.TimeZoneKeyName, 0x00) orelse dtzi.TimeZoneKeyName.len;
-            if (std.mem.eql(u16, target, dtzi.TimeZoneKeyName[0..name_idx])) break;
-        } else return error.TimezoneNotFound;
-
-        const std_idx = std.mem.indexOfScalar(u16, &dtzi.StandardName, 0x00) orelse dtzi.StandardName.len;
-        const dst_idx = std.mem.indexOfScalar(u16, &dtzi.DaylightName, 0x00) orelse dtzi.DaylightName.len;
-        const standard_name = try std.unicode.utf16LeToUtf8Alloc(allocator, dtzi.StandardName[0..std_idx]);
-        const dst_name = try std.unicode.utf16LeToUtf8Alloc(allocator, dtzi.DaylightName[0..dst_idx]);
-        return .{
-            .zoneinfo = dtzi,
-            .allocator = allocator,
-            .standard_name = standard_name,
-            .dst_name = dst_name,
         };
     }
 };

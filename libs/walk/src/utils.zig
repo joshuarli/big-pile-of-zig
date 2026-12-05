@@ -42,45 +42,24 @@ inline fn indexOfDoubleSlash(s: []const u8) ?usize {
     return null;
 }
 
-const is_windows = builtin.os.tag == .windows;
-
 /// Collapse runs of `/` in `src` into a single `/` (output <= `src.len`, so
 /// `dst.len >= src.len` suffices; in-place `dst.ptr == src.ptr` is safe).
-/// On Windows `\\` is also treated as a separator and rewritten to `/`
-/// (POSIX comptime-elides that branch). Fast path: no `//` run (and no `\\`
-/// on Windows) → plain `@memcpy` / no-op.
+/// Fast path: no `//` run → plain `@memcpy` / no-op.
 pub fn normalizeSlashes(src: []const u8, dst: []u8) []const u8 {
     std.debug.assert(dst.len >= src.len);
 
-    const first_dup = indexOfDoubleSlash(src);
-    const first_back: ?usize = if (is_windows)
-        std.mem.indexOfScalar(u8, src, '\\')
-    else
-        null;
-
-    if (first_dup == null and first_back == null) {
+    const start = indexOfDoubleSlash(src) orelse {
         if (dst.ptr != src.ptr) @memcpy(dst[0..src.len], src);
         return dst[0..src.len];
-    }
-
-    // Slow path: copy the clean prefix, then process the rest with
-    // combined `//` collapse and (Windows-only) `\\` → `/` rewrite.
-    const start: usize = blk: {
-        const d = first_dup orelse src.len;
-        const b = first_back orelse src.len;
-        break :blk @min(d, b);
     };
 
     if (dst.ptr != src.ptr and start > 0) {
         @memcpy(dst[0..start], src[0..start]);
     }
 
-    // Prime prev_slash from the byte before `start` so a `\\` immediately
-    // after a `/` (Windows) is treated as a continuation of the slash run.
     var w: usize = start;
     var prev_slash = if (start > 0) src[start - 1] == '/' else false;
-    for (src[start..]) |c| {
-        const ch: u8 = if (is_windows and c == '\\') '/' else c;
+    for (src[start..]) |ch| {
         const is_slash = ch == '/';
         const skip = is_slash and prev_slash;
         dst[w] = ch;
@@ -90,26 +69,8 @@ pub fn normalizeSlashes(src: []const u8, dst: []u8) []const u8 {
     return dst[0..w];
 }
 
-/// Rewrite `\\` → `/` in `src` on Windows, returning either `src` itself
-/// (if the input is already `\\`-free) or a freshly-rewritten slice in
-/// `scratch`. POSIX always returns `src` (comptime no-op).
-pub fn normalizePathSeparators(src: []const u8, scratch: []u8) []const u8 {
-    if (comptime !is_windows) return src;
-    if (std.mem.indexOfScalar(u8, src, '\\') == null) return src;
-    if (src.len > scratch.len) return src;
-    @memcpy(scratch[0..src.len], src);
-    for (scratch[0..src.len]) |*c| {
-        if (c.* == '\\') c.* = '/';
-    }
-    return scratch[0..src.len];
-}
-
-// Named-user lookup requires libc and a supported passwd layout. Zig can
-// force libc on for Apple mobile targets, where we skip named-user lookup.
-const has_pwd = switch (builtin.os.tag) {
-    .windows, .ios, .tvos, .watchos, .visionos => false,
-    else => builtin.link_libc and std.c.passwd != void,
-};
+// Named-user lookup requires libc and a supported passwd layout.
+const has_pwd = builtin.link_libc and std.c.passwd != void;
 
 /// Build a path from directory and name components into the provided buffer.
 pub fn buildPathInBuffer(buf: []u8, dir: []const u8, name: []const u8) []const u8 {
@@ -143,7 +104,6 @@ pub fn expandTilde(allocator: Allocator, pattern: [:0]const u8, flags: ZlobFlags
         // Simple ~ expansion - get current user's home directory
         const home_dir = getHomeDirectory(allocator);
         if (home_dir) |home| {
-            defer if (builtin.os.tag == .windows) allocator.free(home);
             const rest = pattern[username_end..];
             const new_pattern = try allocator.allocSentinel(u8, home.len + rest.len, 0);
             @memcpy(new_pattern[0..home.len], home);
@@ -193,25 +153,8 @@ fn getEnvVarBorrowed(allocator: Allocator, name: []const u8) ?[]const u8 {
     return mem.sliceTo(ptr, 0);
 }
 
-/// Get the current user's home directory.
-/// On Windows, returns an allocated string that must be freed.
-/// On POSIX, returns a borrowed slice from the environment.
+/// Get the current user's home directory as a borrowed slice from the
+/// environment.
 fn getHomeDirectory(allocator: Allocator) ?[]const u8 {
-    if (builtin.os.tag == .windows) {
-        // On Windows, try USERPROFILE first, then HOMEDRIVE+HOMEPATH
-        if (getEnvVarBorrowed(allocator, "USERPROFILE")) |user_profile| {
-            return allocator.dupe(u8, user_profile) catch null;
-        }
-
-        const home_drive = getEnvVarBorrowed(allocator, "HOMEDRIVE") orelse return null;
-        const home_path = getEnvVarBorrowed(allocator, "HOMEPATH") orelse return null;
-
-        // Concatenate HOMEDRIVE and HOMEPATH
-        const combined = allocator.alloc(u8, home_drive.len + home_path.len) catch return null;
-        @memcpy(combined[0..home_drive.len], home_drive);
-        @memcpy(combined[home_drive.len..], home_path);
-        return combined;
-    } else {
-        return getEnvVarBorrowed(allocator, "HOME");
-    }
+    return getEnvVarBorrowed(allocator, "HOME");
 }

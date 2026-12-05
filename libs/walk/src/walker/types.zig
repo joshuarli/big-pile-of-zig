@@ -4,20 +4,18 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const darwin = @import("scan_darwin.zig");
-const win = @import("scan_windows.zig");
 
-const winos = std.os.windows;
 const posix = std.posix;
 const linux = std.os.linux;
 
 pub const MAX_PATH = switch (builtin.os.tag) {
     .macos => 1024,
-    else => 4096, // keep 4096 for windows cause it's unclear if we should use 260 or 32768
+    else => 4096,
 };
 
 pub const NAME_MAX: usize = switch (builtin.os.tag) {
     .linux => linux.NAME_MAX,
-    .windows, .macos => 255,
+    .macos => 255,
     else => if (@hasDecl(std.c, "NAME_MAX")) std.c.NAME_MAX else 255,
 };
 
@@ -33,39 +31,32 @@ pub const ZlobFlags = @import("../zlob.zig").ZlobFlags;
 pub const EntryKind = std.Io.File.Kind;
 pub const ErrCallbackFn = *const fn (epath: [*:0]const u8, eerrno: c_int) callconv(.c) c_int;
 
-pub const Backend = enum { linux_getdents, darwin_bulk, windows_ntdll, std_fs };
+pub const Backend = enum { linux_getdents, darwin_bulk, std_fs };
 
 pub const backend: Backend = if (builtin.os.tag == .linux)
     .linux_getdents
 else if (darwin.supported)
     .darwin_bulk
-else if (win.supported)
-    .windows_ntdll
 else
     .std_fs;
 
 pub const is_posix_backend = backend == .linux_getdents or backend == .darwin_bulk;
-pub const is_windows_backend = backend == .windows_ntdll;
 
-/// Per-platform open directory handle: a raw fd on POSIX, an NT handle on
-/// Windows, a `std.Io.Dir` on the portable fallback.
+/// Per-platform open directory handle: a raw fd on POSIX, a `std.Io.Dir` on
+/// the portable fallback.
 pub const Handle = if (is_posix_backend)
     posix.fd_t
-else if (is_windows_backend)
-    winos.HANDLE
 else
     std.Io.Dir;
 
 pub const AT_FDCWD: posix.fd_t = switch (builtin.os.tag) {
     .linux => linux.AT.FDCWD,
-    .windows => undefined, // POSIX-only; the Windows backend uses NT handles
     else => std.c.AT.FDCWD,
 };
 
 pub inline fn closeFd(fd: posix.fd_t) void {
     switch (builtin.os.tag) {
         .linux => _ = linux.close(fd),
-        .windows => {}, // POSIX-only; the Windows backend closes NT handles
         else => _ = std.c.close(fd),
     }
 }
@@ -73,8 +64,6 @@ pub inline fn closeFd(fd: posix.fd_t) void {
 pub inline fn closeHandle(h: Handle, io: std.Io) void {
     if (is_posix_backend) {
         closeFd(h);
-    } else if (is_windows_backend) {
-        winos.CloseHandle(h);
     } else {
         var d = h;
         d.close(io);
@@ -221,7 +210,6 @@ pub const Options = struct {
     /// Maximum entry depth to yield/descend (root children = 1). 0 = unlimited.
     max_depth: u16 = 0,
     /// Descend into symlinked directories (cycles are detected and broken).
-    /// Not supported by the Windows ntdll backend.
     follow_symlinks: bool = false,
     /// Report entries whose name starts with '.'. Hidden directories are not
     /// descended into when false.

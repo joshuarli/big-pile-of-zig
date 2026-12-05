@@ -7,8 +7,6 @@
 //!   (inode comes free from the dirent).
 //! - macOS: getattrlistbulk when metadata is requested (one syscall returns
 //!   names AND attributes); otherwise the leaner getdirentries64 path.
-//! - Windows: NtQueryDirectoryFile batches carry sizes, all four timestamps
-//!   and the file id, so metadata is free (see scan_windows.zig).
 //! - Fallback: std.Io.Dir + per-entry statFile.
 
 const std = @import("std");
@@ -18,7 +16,6 @@ const worker = @import("worker.zig");
 
 const linux = @import("scan_linux.zig");
 const darwin = @import("scan_darwin.zig");
-const winows = @import("scan_windows.zig");
 
 const posix = std.posix;
 const backend = types.backend;
@@ -39,8 +36,6 @@ pub fn scanDir(sh: *SharedWorkerState, w: *Worker, handle: Handle) WalkError!voi
         return linux.scanDir(sh, w, handle);
     } else if (backend == .darwin_bulk) {
         return scanDarwin(sh, w, handle);
-    } else if (backend == .windows_ntdll) {
-        return scanWindows(sh, w, handle);
     } else {
         return scanStdFs(sh, w, handle);
     }
@@ -190,23 +185,6 @@ fn fillMetaFromCStat(meta: *Metadata, st: *const std.c.Stat, want: MetaMask) voi
         const ts = st.birthtime();
         meta.btime_ns = @as(i64, ts.sec) *% std.time.ns_per_s +% ts.nsec;
         meta.valid.btime = true;
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Windows: NtQueryDirectoryFile
-// ---------------------------------------------------------------------------
-
-fn scanWindows(sh: *SharedWorkerState, w: *Worker, handle: std.os.windows.HANDLE) WalkError!void {
-    if (comptime !winows.supported) unreachable;
-    var scanner = winows.Scanner.init(handle, w.io_buf, sh.options.meta);
-    while (true) {
-        const raw = scanner.next() catch |err| switch (err) {
-            error.PermissionDenied => return error.PermissionDenied,
-            error.ReadFailed => return error.ReadFailed,
-        };
-        const entry = raw orelse return;
-        try worker.appendScratch(sh, w, entry);
     }
 }
 

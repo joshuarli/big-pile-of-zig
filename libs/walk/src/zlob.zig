@@ -9,10 +9,10 @@ const walker = @import("walker");
 const fnmatch_impl = @import("fnmatch.zig");
 const utils = @import("utils.zig");
 
-// std.c is only available on POSIX systems with libc
-const has_libc = builtin.os.tag != .windows and builtin.link_libc;
+// std.c is only available when linking libc
+const has_libc = builtin.link_libc;
 const c = if (has_libc) std.c else struct {
-    // Stubs for non-libc platforms (Windows)
+    // Stubs for non-libc builds
     pub const dirent = extern struct {
         name: [256]u8,
         type: u8,
@@ -27,23 +27,9 @@ const mem = std.mem;
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const is_windows = builtin.os.tag == .windows;
-
 /// Check if a character is a path separator.
-/// On Windows, both '/' and '\\' are valid path separators.
 inline fn isSep(ch: u8) bool {
-    return ch == '/' or (is_windows and ch == '\\');
-}
-
-/// Find the last path separator in a slice.
-/// On Windows, this checks for both '/' and '\\'.
-fn lastSepPos(s: []const u8) ?usize {
-    var i: usize = s.len;
-    while (i > 0) {
-        i -= 1;
-        if (isSep(s[i])) return i;
-    }
-    return null;
+    return ch == '/';
 }
 
 const c_zlob = @import("zlob_header");
@@ -57,7 +43,6 @@ pub const hasWildcardsBasic = pattern_context_internal.hasWildcardsBasic;
 pub const hasWildcards = pattern_context_internal.hasWildcards;
 pub const indexOfCharSIMD = pattern_context_internal.indexOfCharSIMD;
 pub const lastIndexOfCharSIMD = pattern_context_internal.lastIndexOfCharSIMD;
-pub const lastIndexOfAnyTwoSIMD = pattern_context_internal.lastIndexOfAnyTwoSIMD;
 pub const isPathSep = pattern_context_internal.isPathSep;
 pub const containsExtglob = fnmatch_impl.containsExtglob;
 pub const simdFindChar = fnmatch_impl.simdFindChar;
@@ -436,20 +421,14 @@ pub fn analyzePattern(pattern: []const u8, flags: ZlobFlags) PatternInfo {
         .has_recursive = false,
         .wildcard_suffix = pattern,
         .max_depth = null,
-        .is_absolute = if (is_windows)
-            // Windows absolute paths: "C:\...", "\\...", or "/..."
-            (pattern.len >= 3 and pattern[1] == ':' and (pattern[2] == '\\' or pattern[2] == '/')) or
-                (pattern.len > 0 and (pattern[0] == '/' or pattern[0] == '\\'))
-        else
-            pattern.len > 0 and pattern[0] == '/',
+        .is_absolute = pattern.len > 0 and pattern[0] == '/',
         .fixed_component_count = 0,
         .simple_extension = null,
         .has_dir_wildcards = false,
         .directories_only = flags.onlydir,
     };
 
-    // On Windows, backslash is a path separator, not an escape character.
-    const enable_escape = !flags.noescape and !is_windows;
+    const enable_escape = !flags.noescape;
     var i: usize = 0;
     var last_slash: usize = 0;
     var component_count: usize = 0;
@@ -514,10 +493,7 @@ pub fn analyzePattern(pattern: []const u8, flags: ZlobFlags) PatternInfo {
     }
 
     if (info.wildcard_suffix.len > 0) {
-        const sep_pos = if (is_windows)
-            lastSepPos(info.wildcard_suffix)
-        else
-            mem.lastIndexOf(u8, info.wildcard_suffix, "/");
+        const sep_pos = mem.lastIndexOf(u8, info.wildcard_suffix, "/");
         if (sep_pos) |pos| {
             const dir_part = info.wildcard_suffix[0..pos];
             info.has_dir_wildcards = pattern_context_internal.hasWildcards(dir_part, flags);
@@ -528,11 +504,7 @@ pub fn analyzePattern(pattern: []const u8, flags: ZlobFlags) PatternInfo {
         info.wildcard_suffix.len >= 2 and info.wildcard_suffix[0] == '*')
     {
         const suffix = info.wildcard_suffix[1..];
-        const has_fwd_sep = indexOfCharSIMD(suffix, '/') != null;
-        const has_sep = if (is_windows)
-            has_fwd_sep or (indexOfCharSIMD(suffix, '\\') != null)
-        else
-            has_fwd_sep;
+        const has_sep = indexOfCharSIMD(suffix, '/') != null;
         if (!hasWildcardsBasic(suffix) and !has_sep) {
             info.simple_extension = suffix;
         }
@@ -542,13 +514,7 @@ pub fn analyzePattern(pattern: []const u8, flags: ZlobFlags) PatternInfo {
         var depth: usize = info.fixed_component_count;
         var remaining = info.wildcard_suffix;
         while (true) {
-            const sep = indexOfCharSIMD(remaining, '/');
-            const bsep = if (is_windows) indexOfCharSIMD(remaining, '\\') else null;
-            const pos = if (sep != null and bsep != null)
-                @min(sep.?, bsep.?)
-            else
-                (sep orelse bsep);
-            if (pos) |p| {
+            if (indexOfCharSIMD(remaining, '/')) |p| {
                 depth += 1;
                 remaining = remaining[p + 1 ..];
             } else break;
@@ -1091,7 +1057,7 @@ const expandTilde = utils.expandTilde;
 
 /// Glob within a specific base directory.
 /// base_path must be an absolute path, otherwise returns error.Aborted.
-/// Absoluteness is platform-aware: POSIX `/foo`, Windows `C:\foo` / `\\server`.
+/// Absoluteness is POSIX: the path starts with `/`.
 pub fn globAt(allocator: std.mem.Allocator, io: Io, base_path: []const u8, pattern: [*:0]const u8, flags: c_int, errfunc: zlob_errfunc_t, pzlob: *zlob_t) !?void {
     // Validate that base_path is absolute
     if (base_path.len == 0 or !std.fs.path.isAbsolute(base_path)) {
@@ -1476,10 +1442,7 @@ fn globRecursive(allocator: std.mem.Allocator, pattern: []const u8, dirname: []c
         }
 
         // Parse dir components from after_double_star
-        const last_slash_in_ads = if (is_windows)
-            lastSepPos(after_double_star)
-        else
-            mem.lastIndexOf(u8, after_double_star, "/");
+        const last_slash_in_ads = mem.lastIndexOf(u8, after_double_star, "/");
         if (last_slash_in_ads) |last_slash| {
             file_pattern = after_double_star[last_slash + 1 ..];
             const dir_path = after_double_star[0..last_slash];
@@ -1618,29 +1581,21 @@ fn globWithBracedComponents(
     var start_dir: []const u8 = ".";
     var start_component_idx: usize = 0;
 
-    // on POSIX  "/tmp/foo/{a,b}.txt"
+    // "/tmp/foo/{a,b}.txt"
     //   split -> ["", "tmp", "foo", "{a,b}.txt"]
     //   The empty leading element is discarded, so the leading '/' is LOST
-    // on Windows "C:/tmp/foo/{a,b}.txt"
-    //   split -> ["C:", "tmp", "foo", "{a,b}.txt"]
-    //   The drive letter survives as its own component
-    const has_drive_letter = is_windows and info.is_absolute and
-        parsed.components.len > 0 and
-        parsed.components[0].text.len >= 2 and
-        parsed.components[0].text[1] == ':';
 
     if (literal_prefix_end > 0) {
         var path_len: usize = 0;
 
-        // For POSIX-style absolute paths, start with "/".
-        // Drive-letter Windows absolutes preserve the drive prefix as-is.
-        if (info.is_absolute and !has_drive_letter) {
+        // Absolute paths start with "/".
+        if (info.is_absolute) {
             start_dir_buf[0] = '/';
             path_len = 1;
         }
 
         for (parsed.components[0..literal_prefix_end], 0..) |comp, i| {
-            if (i > 0 or (i == 0 and info.is_absolute and !has_drive_letter)) {
+            if (i > 0 or (i == 0 and info.is_absolute)) {
                 if (path_len > 1 or (path_len == 1 and !info.is_absolute)) {
                     start_dir_buf[path_len] = '/';
                     path_len += 1;
@@ -1651,7 +1606,7 @@ fn globWithBracedComponents(
         }
         start_dir = start_dir_buf[0..path_len];
         start_component_idx = literal_prefix_end;
-    } else if (info.is_absolute and !has_drive_letter) {
+    } else if (info.is_absolute) {
         // No literal prefix but POSIX-absolute path - start from "/".
         start_dir = "/";
     }

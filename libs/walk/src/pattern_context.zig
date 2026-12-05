@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const mem = std.mem;
 const suffix_match = @import("suffix_match.zig");
 const zlob_flags = @import("zlob_flags");
@@ -467,24 +466,15 @@ pub fn indexOfCharSIMD(s: []const u8, needle: u8) ?usize {
     return mem.indexOfScalar(u8, s, needle);
 }
 
-const path_sep_is_windows = builtin.os.tag == .windows;
-
-/// True when `ch` is a path separator on the current platform.
-///
-/// `/` is always treated as a separator. On Windows `\\` is too. The Windows
-/// branch is gated comptime so non-Windows builds compile to a single byte
-/// compare with no extra branches.
+/// True when `ch` is a path separator: only `/`.
 pub inline fn isPathSep(ch: u8) bool {
-    return ch == '/' or (path_sep_is_windows and ch == '\\');
+    return ch == '/';
 }
 
 /// SIMD-accelerated last-occurrence scan that matches either of two bytes
 /// in a single reverse pass. Only useful when you genuinely need a two-needle
-/// scan (the canonical case is "last path separator on Windows", where both
-/// `/` and `\\` are valid).
-///
-/// On non-Windows targets prefer `lastIndexOfCharSIMD(s, '/')` directly —
-/// it does the same work with one fewer compare per chunk.
+/// scan; prefer `lastIndexOfCharSIMD(s, '/')` for a single byte, which does
+/// the same work with one fewer compare per chunk.
 pub inline fn lastIndexOfAnyTwoSIMD(s: []const u8, a: u8, b: u8) ?usize {
     return lastIndexOfImpl(s, a, b);
 }
@@ -604,8 +594,7 @@ test "lastIndexOfCharSIMD / lastIndexOfAnyTwoSIMD agree with std for every lengt
 }
 
 pub fn firstWildcardPos(pattern: []const u8, flags: ZlobFlags) usize {
-    // On Windows backslash is a path separator, not an escape character.
-    const enable_escape = !flags.noescape and !path_sep_is_windows;
+    const enable_escape = !flags.noescape;
     var i: usize = 0;
     while (i < pattern.len) : (i += 1) {
         const ch = pattern[i];
