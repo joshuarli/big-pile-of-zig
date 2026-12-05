@@ -7274,6 +7274,8 @@ const Machine = struct {
                         .boolean => |v| .{ .str = .{ .bytes = if (v) "true" else "false", .obj = null } },
                         .str => share(s[inst.b]),
                         .path => |value| blk: {
+                            if (!std.unicode.utf8ValidateSlice(value.bytes))
+                                break :blk try self.ownStr(try lossyUtf8(self.heap, value.bytes));
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
