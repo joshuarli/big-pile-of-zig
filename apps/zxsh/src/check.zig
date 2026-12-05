@@ -3917,7 +3917,7 @@ const Checker = struct {
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.iterable) or
                 stage.named_callback != null or self.recoveryCallbackCallsProc(stage.body),
-            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream, .spawn => true,
+            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream, .spawn, .wait => true,
             .parallel_pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.source) or
                 (if (stage.jobs) |jobs| self.callsProc(jobs) else false) or stage.callback.named != null or
                 self.recoveryCallbackCallsProc(stage.callback.body),
@@ -6307,7 +6307,7 @@ const Checker = struct {
         if (tail.kind == .@"while") return ast.literalBool(tail.kind.@"while".cond) == true;
         if (tail.kind == .@"return") {
             const value = unparen(tail.kind.@"return" orelse return false);
-            return value.kind == .name and self.module_funcs[info.module].contains(value.kind.name);
+            return value.kind == .wait or (value.kind == .name and self.module_funcs[info.module].contains(value.kind.name));
         }
         if (tail.kind == .@"if") {
             const branch = tail.kind.@"if";
@@ -6318,13 +6318,14 @@ const Checker = struct {
         return switch (unparen(tail.kind.expr).kind) {
             .@"try" => |operand| direct: {
                 const call = unparen(operand);
+                if (call.kind == .wait) break :direct true;
                 if (call.kind != .call) break :direct false;
                 const callee = self.module_funcs[info.module].get(call.kind.call.callee) orelse break :direct false;
                 const target = self.facts.funcs[callee].decl.ret orelse break :direct false;
                 break :direct target.module == null and std.mem.eql(u8, target.name, "Result");
             },
             .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
-            .sort_pipeline, .name, .int, .boolean, .null, .record => true,
+            .sort_pipeline, .name, .int, .boolean, .null, .record, .wait => true,
             .binary => |binary| binary.op.isEquality() or binary.op.isOrdering(),
             .scalar_match => |match| for (match.arms) |arm| {
                 if (unparen(arm.value).kind != .boolean) break false;
@@ -10002,7 +10003,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn, .wait => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
             .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
@@ -11551,6 +11552,40 @@ const Checker = struct {
                 }
                 try self.requireEffect(.process, e.span, "`spawn` requires the `process` effect");
                 return self.facts.table.result(self.arena, .process_handle);
+            },
+            .wait => |target| {
+                var denied = false;
+                if (self.ctx.kind == .pure) {
+                    const message = "`wait` forms are not allowed in pure functions";
+                    try self.err("check.pure-run", message, e.span, message);
+                    denied = true;
+                } else {
+                    const message = "`wait` requires the `process` effect";
+                    denied = self.ctx.kind == .proc and if (self.facts.funcs[self.ctx.func.?].declared) |effects| !allows(effects, .process) else false;
+                    if (denied) try self.err("check.effect-violation", message, e.span, message);
+                    try self.recordEffect(.{ .effect = .process, .span = e.span, .message = message, .reported = denied });
+                }
+                if (unparen(target).kind == .list) self.list_expected = try self.listOf(.process_handle);
+                const ty = try self.checkExpr(target);
+                if (self.isList(ty)) {
+                    try self.mismatch(target.span, .process_handle, self.itemOf(ty));
+                    if (denied) return .poison;
+                    return self.facts.table.result(self.arena, try self.facts.table.list(self.arena, .process_status));
+                }
+                switch (ty) {
+                    .process_handle, .poison => {},
+                    .any => {
+                        const message = "unchecked Any used as a wait target must be validated; validate with `.require(Type)` or use a checked type pattern";
+                        try self.err("check.dynamic-boundary", message, target.span, message);
+                        return .poison;
+                    },
+                    else => {
+                        const message = "`wait` expects ProcessHandle or List[ProcessHandle]";
+                        try self.err("check.wait-target", message, target.span, message);
+                    },
+                }
+                if (denied) return .poison;
+                return self.facts.table.result(self.arena, .process_status);
             },
             .record => |fields| {
                 if (opaqueRecordLiteralMessage(result_expected orelse .poison)) |message| {
@@ -17452,9 +17487,9 @@ const Checker = struct {
             }
         }
         if (self.ctx.in_recovery) {
-            if (inner.kind == .spawn or inner.kind == .call or inner.kind == .name or inner.kind == .method or operand.kind == .@"try" or operand.kind == .recovery) {
+            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or operand.kind == .@"try" or operand.kind == .recovery) {
                 const ty = switch (inner.kind) {
-                    .spawn, .call, .name => try self.checkExpr(inner),
+                    .spawn, .wait, .call, .name => try self.checkExpr(inner),
                     .method => try self.recoveryMethodOperand(inner, e.span),
                     else => try self.groupedPropagationOperand(inner),
                 };
@@ -17520,7 +17555,7 @@ const Checker = struct {
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;
-        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .spawn or (static_module != null and static_module.?.ref == .module)) {
+        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .spawn or inner.kind == .wait or (static_module != null and static_module.?.ref == .module)) {
             const saved_callback_try = self.ctx.callback_try;
             self.ctx.callback_try = if (inner.kind == .call) inner.id else null;
             defer self.ctx.callback_try = saved_callback_try;

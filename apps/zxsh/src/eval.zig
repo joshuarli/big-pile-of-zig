@@ -529,6 +529,7 @@ const FsRoot = struct {
 /// reaped it; the last reference stops a child still running.
 const ProcessHandle = struct {
     refs: usize = 1,
+    id: u64 = 0,
     pid: std.posix.pid_t,
     child: ?process.Child,
     clock: ?*TestClock,
@@ -1884,6 +1885,7 @@ const Machine = struct {
     hook_escalated: bool = false,
     interrupted_command: ?ProcessHandle = null,
     live_handles: std.DoublyLinkedList = .{},
+    next_process_handle_id: u64 = 1,
     capture_return: bool = false,
     returned: ?Slot = null,
     /// Reuse one released success box for the next result.
@@ -9974,10 +9976,11 @@ const Machine = struct {
             return;
         };
         handle.* = .{
-            .pid = child.status.pid, .child = child, .clock = clock,
+            .id = self.next_process_handle_id, .pid = child.status.pid, .child = child, .clock = clock,
             .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
             .relay = .{ .io = io }, .deadline = timeoutDeadline(io, timeout),
         };
+        self.next_process_handle_id += 1;
         handle.owner = self;
         handle.hook_owned = self.hook_frame != null;
         self.live_handles.append(&handle.node);
@@ -10036,7 +10039,85 @@ const Machine = struct {
         } };
     }
 
-    fn processCall(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+    fn finishHandle(self: *Machine, handle: *ProcessHandle) void {
+        if (handle.clock) |clock| clock.removeWorkerGroup(&handle.group);
+        handle.child.?.deinit(self.host.io);
+        handle.child = null;
+        handle.unlink();
+    }
+
+    fn waitHandle(self: *Machine, handle: *ProcessHandle, span: u32) (Error || error{ Failed, WithinExpired })!?Slot {
+        const io = self.host.io;
+        const child = &handle.child.?;
+        errdefer self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
+        const term = while (true) {
+            if (self.pendingHook() != null) return null;
+            if (self.hook_frame != null) self.forwardOverdueHook();
+            try self.checkWithin();
+            try self.checkTestDeadline();
+            try self.checkWorkerStop();
+            if (!self.shutdown_handled) Relay.relay(&handle.relay, child.status);
+            if (child.tryWait()) |term| break term;
+            if (deadlineReached(io, handle.deadline)) {
+                self.stopHandle(handle, @intFromEnum(std.posix.SIG.KILL), 0);
+                const failure = try self.failureValue("process timed out", "timeout", span);
+                return failure;
+            }
+            const poll = earlierDeadline(io, timeoutDeadline(io, 10), if (handle.deadline) |end| .{ .deadline = end } else .none);
+            if (child.wait(io, poll) catch |err| {
+                self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
+                const failure = try self.failureValue(@errorName(err), "wait", span);
+                return failure;
+            }) |term| break term;
+        };
+        self.finishHandle(handle);
+        if (handle.relay.signal != 0) {
+            const detail = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{handle.relay.signal});
+            const failure = try self.failureValue(detail, "canceled", span);
+            return failure;
+        }
+        return statusSlot(term);
+    }
+
+    fn waitHandles(self: *Machine, target: Slot, span: u32) (Error || error{ Failed, WithinExpired })!?Slot {
+        try self.host.out.flush();
+        try self.host.err.flush();
+        if (target == .process_handle) {
+            const handle = target.process_handle;
+            if (handle.owner != self) {
+                const detail = try std.fmt.allocPrint(self.arena, "process handle {d} is no longer live", .{handle.id});
+                const failure = try self.failureValue(detail, "unknown", span);
+                return failure;
+            }
+            const result = (try self.waitHandle(handle, span)) orelse return null;
+            return if (result == .result_fail) result else try self.successValue(result);
+        }
+
+        const handles = target.list.items.items;
+        const values = try self.newList(&.{}, handles.len);
+        defer self.release(.{ .list = values });
+        var seen: std.AutoHashMapUnmanaged(*ProcessHandle, void) = .empty;
+        defer seen.deinit(self.heap);
+        try seen.ensureTotalCapacity(self.heap, @intCast(handles.len));
+        var first_failure: Slot = .none;
+        defer self.release(first_failure);
+        for (handles) |value| {
+            const handle = value.process_handle;
+            const entry = seen.getOrPutAssumeCapacity(handle);
+            const result = if (entry.found_existing)
+                try self.failureValue("process handle was already requested", "unknown", span)
+            else if (handle.owner != self)
+                try self.failureValue("process handle is no longer live", "unknown", span)
+            else
+                (try self.waitHandle(handle, span)) orelse return null;
+            if (result == .result_fail) {
+                if (first_failure == .none) first_failure = result else self.release(result);
+            } else values.items.appendAssumeCapacity(result);
+        }
+        return if (first_failure != .none) share(first_failure) else try self.successValue(share(.{ .list = values }));
+    }
+
+    fn processCall(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{ Failed, WithinExpired })!void {
         const io = self.host.io;
         const args = self.operands(inst.b);
         const view: ir.types.View = .{ .descs = self.p.types };
@@ -10110,10 +10191,7 @@ const Machine = struct {
                             if (deadlineReached(io, handle.deadline)) child.status.sendGroupKill();
                             continue;
                         };
-                        if (handle.clock) |clock| clock.removeWorkerGroup(&handle.group);
-                        child.deinit(io);
-                        handle.child = null;
-                        handle.unlink();
+                        self.finishHandle(handle);
                         const record = try self.newRecord(fields, &.{ .{ .int = @intCast(index) }, .{ .int = handle.pid }, statusSlot(term) });
                         self.store(&s[inst.a], try self.successValue(.{ .record = record }));
                         return;
@@ -10123,6 +10201,7 @@ const Machine = struct {
                 }
                 self.store(&s[inst.a], try self.successValue(.none));
             },
+            .wait => if (try self.waitHandles(s[args[0]], inst.span)) |result| self.store(&s[inst.a], result),
             .list => {
                 var scratch = std.heap.ArenaAllocator.init(self.heap);
                 defer scratch.deinit();

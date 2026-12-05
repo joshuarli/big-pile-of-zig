@@ -83,7 +83,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NoReturn
 
 if sys.version_info < (3, 11):
     sys.exit(f'zxsh-parity: needs Python 3.11 or later; {sys.executable} is {platform.python_version()}')
@@ -153,7 +153,7 @@ class Case:
     source: str
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
-    missing_module: bool = False
+    mode: Literal['script', 'missing-module', 'xsht-trace'] = 'script'
 
 
 @dataclass(frozen=True)
@@ -187,7 +187,7 @@ class Outcome:
     candidate: Observation | None = None
 
 
-def die(message: str) -> None:
+def die(message: str) -> NoReturn:
     print(f'zxsh-parity: {message}', file=sys.stderr)
     raise SystemExit(2)
 
@@ -227,10 +227,13 @@ def load_selection(path: Path) -> list[Case]:
         kind, _, source_path = source.partition(':')
         if kind == 'local' and posixpath.isabs(source_path):
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
-        missing_module = len(fields) == 5
-        if missing_module and (kind != 'local' or fields[4] != 'missing-module'):
-            die(f'{path}:{number}: expected missing-module on an authored case')
-        cases.append(Case(case_id, source, parsed, env, missing_module))
+        if len(fields) == 5:
+            mode = fields[4]
+            if kind != 'local' or (mode != 'missing-module' and mode != 'xsht-trace'):
+                die(f'{path}:{number}: expected missing-module or xsht-trace on an authored case')
+        else:
+            mode = 'script'
+        cases.append(Case(case_id, source, parsed, env, mode))
     if not cases:
         die(f'{path}: no cases selected')
     return cases
@@ -733,7 +736,7 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
         'LC_ALL': 'C.UTF-8',
     }
     child = subprocess.Popen(
-        [str(binary), operand, *case.args],
+        [str(binary), *(['trace'] if case.mode == 'xsht-trace' else []), operand, *case.args],
         cwd=workdir,
         env=env,
         stdin=subprocess.DEVNULL,
@@ -804,7 +807,7 @@ def diagnostic_skeleton(stderr: bytes) -> tuple[bytes, list[tuple]]:
     return b'\n'.join(lines[:start]), skeleton
 
 
-def differences(reference: Observation, candidate: Observation) -> list[str]:
+def differences(reference: Observation, candidate: Observation, *, trace: bool = False) -> list[str]:
     found = [f'candidate {problem}' for problem in candidate.problems]
     if reference.termination != candidate.termination:
         found.append(f'termination {reference.termination} != {candidate.termination}')
@@ -814,7 +817,8 @@ def differences(reference: Observation, candidate: Observation) -> list[str]:
         if want == got:
             continue
         if name == 'stderr' and DIAGNOSTICS == 'structure' and diagnostic_skeleton(want) == diagnostic_skeleton(got):
-            continue
+            if not trace or want.partition(b'\ntrace summary\n')[1:] == got.partition(b'\ntrace summary\n')[1:]:
+                continue
         found.append(f'{name} differs:\n--- reference\n{want.decode(errors="replace")}--- candidate\n{got.decode(errors="replace")}')
     if reference.effects != candidate.effects:
         found.append(f'effects differ: {reference.effects} != {candidate.effects}')
@@ -837,14 +841,15 @@ def module_searches(stderr: bytes) -> list[bytes]:
     return re.findall(rb'^ +[-]+ (module search tried [^\r\n]+)', stderr, flags=re.M)
 
 
-def judge(reference: Observation, candidate: Observation, allow_unsupported: bool, missing_module: bool = False) -> Outcome:
+def judge(reference: Observation, candidate: Observation, allow_unsupported: bool, missing_module: bool = False,
+          *, trace: bool = False) -> Outcome:
     invalid = reference_invalid(reference, missing_module)
     if missing_module and (not reference.exited(2) or b'err[check.unknown-module]' not in reference.stderr
                            or not module_searches(reference.stderr)):
         invalid.append('reference did not report the expected missing module and search paths')
     if invalid:
         return Outcome('invalid', invalid, reference, candidate)
-    found = differences(reference, candidate)
+    found = differences(reference, candidate, trace=trace)
     if missing_module and module_searches(reference.stderr) != module_searches(candidate.stderr):
         found.append(f'module search differs: {module_searches(reference.stderr)!r} != {module_searches(candidate.stderr)!r}')
     if not found:
@@ -862,7 +867,7 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
     operand, files = staging(case, target, script)
     ref = observe(reference, case, operand, files, base / 'reference', timeout)
     cand = observe(candidate, case, operand, files, base / 'candidate', timeout)
-    return judge(ref, cand, allow_unsupported, case.missing_module)
+    return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace')
 
 
 @dataclass(frozen=True)
@@ -964,10 +969,20 @@ def print_outcome(label: str, outcome: Outcome) -> None:
 
 
 def run_selection(reference: Path, candidate: Path, cases: list[Case], target: str, run_dir: Path, timeout: float,
-                  receipt: Receipt) -> int:
+                  receipt: Receipt, trace_tool: Path | None) -> int:
+    trace_binaries = (reference.with_name('xsht'), trace_tool or candidate.with_name('zxsht'))
+    if any(case.mode == 'xsht-trace' for case in cases):
+        for tool in trace_binaries:
+            if not tool.is_file():
+                die(f'xsht-trace cases need the trace tool at {tool}')
+        receipt.data['trace_tools'] = {
+            label: {'path': str(tool), 'sha256': digest(tool)}
+            for label, tool in zip(('reference', 'candidate'), trace_binaries, strict=True)
+        }
     counts = {'match': 0, 'differ': 0, 'invalid': 0}
     for case in cases:
-        outcome = run_case(reference, candidate, case, target, run_dir / case.case_id.replace('/', '__'), timeout, False)
+        ref, cand = trace_binaries if case.mode == 'xsht-trace' else (reference, candidate)
+        outcome = run_case(ref, cand, case, target, run_dir / case.case_id.replace('/', '__'), timeout, False)
         counts[outcome.verdict] += 1
         receipt.record(case.case_id, outcome)
         print_outcome(case.case_id, outcome)
@@ -1484,7 +1499,7 @@ def sweep_paths(target: str) -> list[str]:
             and not path.startswith('core/tests/data/')]
 
 
-def reference_binary(target: str) -> Path:
+def reference_binary(target: str, *, build_trace: bool) -> Path:
     """Rust XSH built in a dedicated worktree at the compatibility target."""
     worktree = ROOT / '.work' / 'tmp' / 'xsh-oracle' / f'rev-{target}'
     if not (worktree / '.git').exists():
@@ -1499,8 +1514,10 @@ def reference_binary(target: str) -> Path:
     rustc = subprocess.run(['rustc', '-vV'], cwd=worktree, capture_output=True, text=True, check=True).stdout
     host = next(line.split(': ', 1)[1] for line in rustc.splitlines() if line.startswith('host: '))
     # The verification profile is the one XSH's own native suite runs.
-    subprocess.run(['cargo', 'build', '--locked', '--profile', 'verification', '--target', host, '-p', 'xsh', '--bin', 'xsh'],
-                   cwd=worktree, check=True, stdout=subprocess.DEVNULL)
+    command = ['cargo', 'build', '--locked', '--profile', 'verification', '--target', host, '-p', 'xsh', '--bin', 'xsh']
+    if build_trace:
+        command.extend(('-p', 'xsht', '--bin', 'xsht'))
+    subprocess.run(command, cwd=worktree, check=True, stdout=subprocess.DEVNULL)
     return worktree / 'target' / host / 'verification' / 'xsh'
 
 
@@ -1785,7 +1802,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
                                             f'printf "%s\\n" "$out" | sed -E \'{expression}\' >&2\nexit 2\n')
     modules = Case('control/modules', 'xsh:bench/codemode/contexts/checks/candidate/modules.xsh', [])
     no_module = Case('control/missing-module', 'local:controls/missing-module.xsh', [])
-    expected_missing = Case('control/expected-missing-module', 'local:controls/missing-module.xsh', [], missing_module=True)
+    expected_missing = Case('control/expected-missing-module', 'local:controls/missing-module.xsh', [], mode='missing-module')
     directory_module = Case('control/directory-module', 'local:cases/bpoz209/blocked-import/entry.xsh', [])
     refusal = 'echo "err[zxsh.unsupported]: refused" >&2; exit 2\n'
     exited_143 = fake(controls, 'exit143', 'exit 143\n')
@@ -2015,6 +2032,8 @@ def main() -> int:
     parser.add_argument('--reference-provenance', type=Path)
     parser.add_argument('--selection', type=Path, default=SELECTION)
     parser.add_argument('--case', action='append', default=[])
+    parser.add_argument('--trace-tool', type=Path, metavar='ZXSHT',
+                        help='candidate for xsht-trace selection cases (default: zxsht beside --candidate)')
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--sweep', action='store_true')
     parser.add_argument('--native', type=Path, metavar='ZXSHT',
@@ -2052,8 +2071,17 @@ def main() -> int:
             return frontier(options.frontier.resolve(), target, run_dir, options.update_baseline, native_paths(), allowed_clean_regressions=set(options.allow_check_regression))
         finally:
             shutil.rmtree(run_dir, ignore_errors=True)
+    native_only = options.native is not None and not options.self_test
+    cases = [] if native_only else load_selection(options.selection)
+    wanted = set(options.case)
+    if wanted and not native_only:
+        unknown = wanted - {case.case_id for case in cases}
+        if unknown:
+            die(f'unknown case id(s): {", ".join(sorted(unknown))}')
+        cases = [case for case in cases if case.case_id in wanted]
     if options.reference is None:
-        reference = reference_binary(target).resolve()
+        build_trace = not options.self_test and not options.sweep and any(case.mode == 'xsht-trace' for case in cases)
+        reference = reference_binary(target, build_trace=build_trace).resolve()
         provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
     else:
         reference = options.reference.resolve()
@@ -2081,18 +2109,12 @@ def main() -> int:
         die('--candidate is required')
     if options.self_test and tool is not None:
         candidate = tool
-    cases = load_selection(options.selection)
     mode = 'self-test' if options.self_test else 'sweep' if options.sweep else 'selection'
     if mode == 'sweep':
         case_set = hashlib.sha256('\n'.join(sweep_paths(target)).encode()).hexdigest()
     else:
         case_set = digest(options.selection)
-    if options.case:
-        wanted = set(options.case)
-        unknown = wanted - {c.case_id for c in cases}
-        if unknown:
-            die(f'unknown case id(s): {", ".join(sorted(unknown))}')
-        cases = [c for c in cases if c.case_id in wanted]
+    if wanted:
         case_set += ' restricted to ' + ','.join(sorted(wanted))
     SCRATCH.mkdir(parents=True, exist_ok=True)
     origin: CandidateOrigin = 'none' if candidate is None else 'build' if options.candidate_from_build else 'supplied'
@@ -2104,7 +2126,8 @@ def main() -> int:
         if options.sweep:
             return sweep(reference, candidate, target, run_dir, max(options.timeout, SWEEP_TIMEOUT), cases, receipt)
         print(f'zxsh-parity: target {target}; reference {reference}; candidate {candidate}')
-        return run_selection(reference, candidate, cases, target, run_dir, options.timeout, receipt)
+        trace_tool = options.trace_tool.resolve() if options.trace_tool else None
+        return run_selection(reference, candidate, cases, target, run_dir, options.timeout, receipt, trace_tool)
     finally:
         shutil.rmtree(run_dir, ignore_errors=True)
 

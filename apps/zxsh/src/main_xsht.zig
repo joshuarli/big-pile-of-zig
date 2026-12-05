@@ -17,7 +17,7 @@ const zxsh = @import("zxsh.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
-const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [FILE...]\n       zxsht check FILE...\n       zxsht lint [--only lint.dead-code] FILE...\n";
+const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [FILE...]\n       zxsht check FILE...\n       zxsht lint [--only lint.dead-code] FILE...\n       zxsht trace FILE\n";
 
 fn interruptNative(signal: std.posix.SIG) callconv(.c) void {
     const errno = std.c._errno();
@@ -83,7 +83,7 @@ fn refuse(io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, 
 }
 
 fn unsupportedCommand(command: []const u8) bool {
-    const commands = [_][]const u8{ "help", "fmt", "ast", "grammar", "highlight", "desugar", "trace", "profile", "runtime-stats", "api", "ir-tags", "grep", "refactor" };
+    const commands = [_][]const u8{ "help", "fmt", "ast", "grammar", "highlight", "desugar", "profile", "runtime-stats", "api", "ir-tags", "grep", "refactor" };
     for (commands) |name| if (std.mem.eql(u8, command, name)) return true;
     return false;
 }
@@ -132,6 +132,12 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
             if (std.mem.startsWith(u8, arg, "-")) return refuse(io, env, &err.interface, "`xsht lint` options are not supported by zxsh yet");
         }
         return check(arena, io, env, &err.interface, argv[2..], .lint);
+    }
+    if (argv.len >= 2 and std.mem.eql(u8, argv[1], "trace")) {
+        if (argv.len != 3 or std.mem.startsWith(u8, argv[2], "-")) {
+            return refuse(io, env, &err.interface, "`xsht trace` options or script arguments are not supported by zxsh yet");
+        }
+        return trace(arena, io, env, &err.interface, argv[2]);
     }
     if (argv.len >= 2 and unsupportedCommand(argv[1])) {
         return refuse(io, env, &err.interface, try std.fmt.allocPrint(arena, "`xsht {s}` is not supported by zxsh yet", .{argv[1]}));
@@ -347,6 +353,80 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     if (status == 0 and tool == .lint) return refuse(io, env, err, "`xsht lint` rules are not supported by zxsh yet");
     if (status == 2 and only_unsupported) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
     return status;
+}
+
+const empty_trace_summary =
+    \\trace summary
+    \\┌─────────────────┬─────────┐
+    \\│ metric          │   value │
+    \\├─────────────────┼─────────┤
+    \\│ events          │       0 │
+    \\├─────────────────┼─────────┤
+    \\│ timed events    │       0 │
+    \\├─────────────────┼─────────┤
+    \\│ script duration │       - │
+    \\└─────────────────┴─────────┘
+    \\
+    \\function calls (duration µs)
+    \\┌────────┐
+    \\│ status │
+    \\├────────┤
+    \\│ none   │
+    \\└────────┘
+    \\
+    \\hot commands (top 10 by total ms)
+    \\┌────────┐
+    \\│ status │
+    \\├────────┤
+    \\│ none   │
+    \\└────────┘
+    \\
+;
+
+fn trace(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8) !u8 {
+    const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |failure| {
+        const os_error: ?struct { number: std.posix.E, message: []const u8 } = switch (failure) {
+            error.FileNotFound => .{ .number = .NOENT, .message = "No such file or directory" },
+            error.AccessDenied => .{ .number = .ACCES, .message = "Permission denied" },
+            error.IsDir => .{ .number = .ISDIR, .message = "Is a directory" },
+            error.NotDir => .{ .number = .NOTDIR, .message = "Not a directory" },
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        };
+        if (os_error) |detail| {
+            try err.print("xsht trace: failed to read '{s}': {s} (os error {d})\n", .{ path, detail.message, @intFromEnum(detail.number) });
+        } else try err.print("xsht trace: failed to read '{s}': {s}\n", .{ path, @errorName(failure) });
+        return 2;
+    };
+    const preparation = zxsh.prepareScript(arena, io, env, path, text, .run) catch |failure| switch (failure) {
+        error.VerificationFailed => {
+            try err.print("zxsht: internal error: {s} failed verification\n", .{path});
+            return 2;
+        },
+        else => |other| return other,
+    };
+    const prepared = switch (preparation) {
+        .project_error => |message| {
+            try err.print("xsht: {s}\n", .{message});
+            return 2;
+        },
+        .prepared => |prepared| prepared,
+    };
+    switch (prepared) {
+        .program => return refuse(io, env, err, "`xsht trace` execution is not supported by zxsh yet"),
+        .rejected => |rejected| {
+            try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
+            if (rejected.hasUnsupported()) {
+                notePreparationRefusal(io, env, "child xsht trace preparation is not supported by zxsh yet");
+                return 2;
+            }
+            for (rejected.diagnostics) |diagnostic| {
+                if (std.mem.startsWith(u8, diagnostic.code, "source.") or std.mem.startsWith(u8, diagnostic.code, "parse.")) return 2;
+            }
+            try err.writeAll(empty_trace_summary);
+            return 2;
+        },
+    }
 }
 
 const Run = struct {

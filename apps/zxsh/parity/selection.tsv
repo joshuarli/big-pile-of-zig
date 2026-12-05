@@ -2,7 +2,8 @@
 # xsh:PATH is read unchanged from the compatibility target in compat/pins.json;
 # local:PATH is under apps/zxsh/parity/. Every case must match Rust XSH.
 # Optional columns set JSON environment overrides and, for an authored case,
-# the missing-module expectation, which also compares the module search paths.
+# a mode. missing-module also compares module search paths. xsht-trace runs
+# xsht trace and zxsht trace and compares any trace summary exactly.
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
@@ -3729,3 +3730,18 @@ local/bpoz214-cancellation	local:cases/bpoz214/cancellation.xsh	[]
 local/bpoz214-stream-stop	local:cases/bpoz214/stream-stop.xsh	[]
 local/bpoz218-pipeline-guarded-member	local:cases/bpoz218/pipeline-guarded-member.xsh	[]
 local/bpoz218-pipeline-guarded-member-empty	local:cases/bpoz218/pipeline-guarded-member-empty.xsh	[]
+local/bpoz219-wait-dynamic-target	local:cases/bpoz219/wait-dynamic-target.xsh	[]
+local/bpoz219-wait-excluded-effect	local:cases/bpoz219/wait-excluded-effect.xsh	[]
+local/bpoz219-wait-failure-status	local:cases/bpoz219/wait-failure-status.xsh	[]
+local/bpoz219-wait-invalid-list	local:cases/bpoz219/wait-invalid-list.xsh	[]
+local/bpoz219-wait-invalid-target	local:cases/bpoz219/wait-invalid-target.xsh	[]
+local/bpoz219-wait-list	local:cases/bpoz219/wait-list.xsh	[]
+local/bpoz219-wait-missing-effect	local:cases/bpoz219/wait-missing-effect.xsh	[]
+local/bpoz219-wait-pure	local:cases/bpoz219/wait-pure.xsh	[]
+local/bpoz219-wait-success	local:cases/bpoz219/wait-success.xsh	[]
+local/bpoz219-wait-twice	local:cases/bpoz219/wait-twice.xsh	[]
+local/bpoz219-wait-timeout	local:cases/bpoz219/wait-timeout.xsh	[]
+local/bpoz219-wait-negative	local:cases/bpoz219/wait-negative.xsh	[]
+local/bpoz219-wait-grouped-empty	local:cases/bpoz219/wait-grouped-empty.xsh	[]
+local/bpoz219-trace-parse-error	local:cases/bpoz219/trace-parse-error.xsh	[]	{}	xsht-trace
+local/bpoz219-trace-check-error	local:cases/bpoz219/trace-check-error.xsh	[]	{}	xsht-trace
