@@ -3824,7 +3824,7 @@ const Lowerer = struct {
                     const item = self.facts.table.item(self.slots.items[guard.present]);
                     const index = try self.expr(x.index);
                     const selected = try self.temp(item);
-                    try self.emit(.{ .op = .list_index, .a = selected, .b = guard.present, .c = index, .span = try self.span(e.span) });
+                    try self.emit(.{ .op = .list_index, .a = selected, .b = guard.present, .c = index, .d = if (ast.negativeLiteralIndex(x.index) != null) ir.list_index_from_end else ir.none, .span = try self.span(e.span) });
                     return self.finishGuardedSelection(guard, selected);
                 }
                 if (self.facts.table.desc(self.slots.items[target]) == .map) {
@@ -3848,7 +3848,7 @@ const Lowerer = struct {
                 }
                 const index = try self.expr(x.index);
                 const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .list_index, .a = dst, .b = target, .c = index, .span = try self.span(e.span) });
+                try self.emit(.{ .op = .list_index, .a = dst, .b = target, .c = index, .d = if (ast.negativeLiteralIndex(x.index) != null) ir.list_index_from_end else ir.none, .span = try self.span(e.span) });
                 return dst;
             },
             .record => |fields| {
@@ -4664,8 +4664,9 @@ const Lowerer = struct {
                 }
                 if (method_builtin == .nonempty_first or method_builtin == .nonempty_last) {
                     const dst = try self.temp(self.typeOf(e));
-                    const index = try self.constInt(if (method_builtin == .nonempty_first) 0 else -1);
-                    try self.emit(.{ .op = .list_index, .a = dst, .b = receiver, .c = index, .span = try self.span(e.span) });
+                    const from_end = method_builtin == .nonempty_last;
+                    const index = try self.constInt(if (from_end) -1 else 0);
+                    try self.emit(.{ .op = .list_index, .a = dst, .b = receiver, .c = index, .d = if (from_end) ir.list_index_from_end else ir.none, .span = try self.span(e.span) });
                     return dst;
                 }
                 if (method_builtin == .str_find) {
@@ -5918,7 +5919,11 @@ const Lowerer = struct {
                 value = try self.envScopeValue(tail);
             } else if (self.facts.result_match_value_forms.get(tail)) |expression| {
                 value = try self.expr(expression);
-            } else if (tail.kind != .expr) try self.stmt(tail) else value = try self.expr(tail.kind.expr);
+            } else if (tail.kind != .expr or self.facts.eager_result_uses.contains(tail.kind.expr.id)) {
+                try self.stmt(tail);
+            } else {
+                value = try self.expr(tail.kind.expr);
+            }
         }
         try self.copyIfValue(chain[chain.len - 1].slot, value, b.span);
         try self.returnTailIf(chain);

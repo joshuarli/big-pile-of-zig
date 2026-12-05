@@ -1,6 +1,7 @@
 //! The arena program the parser builds. Every expression carries a dense
 //! `id` so the checker can publish facts in tables keyed by it.
 
+const std = @import("std");
 const Span = @import("source.zig").Span;
 
 pub const TypeExpr = struct {
@@ -81,6 +82,13 @@ pub fn literalBool(expr: *const Expr) ?bool {
         .unary => |unary| if (unary.op == .not) if (literalBool(unary.operand)) |value| !value else null else null,
         else => null,
     };
+}
+
+pub fn negativeLiteralIndex(expr: *const Expr) ?u32 {
+    if (expr.kind != .unary or expr.kind.unary.op != .neg) return null;
+    const operand = expr.kind.unary.operand;
+    if (operand.kind != .int or operand.kind.int <= 0) return null;
+    return std.math.cast(u32, operand.kind.int);
 }
 
 pub const BinaryOp = enum {

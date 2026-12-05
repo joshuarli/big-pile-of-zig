@@ -1794,6 +1794,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         },
         .list_get, .list_get_try, .list_index => {
             if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_get";
+            if (inst.op == .list_index and inst.d != ir.none and inst.d != ir.list_index_from_end) return "bad list_index mode";
         },
         .list_get_result => {
             const output = s.typeOf(inst.a) orelse return "bad list_get_result";
