@@ -350,7 +350,7 @@ const Lowerer = struct {
         self.slots = .empty;
         self.loops = .empty;
         self.cleanup_depth = 0;
-        for (locals) |t| try self.slots.append(self.arena, if (t == .poison) .unit else irType(t));
+        try self.slots.appendSlice(self.arena, locals);
     }
 
     fn finish(self: *Lowerer, name: []const u8, kind: ir.FuncKind, params: u32, ret: ir.Type) Error!void {

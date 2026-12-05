@@ -945,7 +945,54 @@ pub const Facts = struct {
     record_indexes: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     record_gets: std.AutoHashMapUnmanaged(u32, RecordGet) = .empty,
     guarded_method_receivers: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
+
+    fn validateRuntimeTypes(self: *const Facts, entry_operands: []const u32) error{VerificationFailed}!void {
+        for (entry_operands) |id| if (self.types[id] == .poison) return error.VerificationFailed;
+        if (std.mem.indexOfScalar(Type, self.globals.items, .poison) != null) return error.VerificationFailed;
+        if (std.mem.indexOfScalar(Type, self.entry_locals.items, .poison) != null) return error.VerificationFailed;
+        var values = self.value_ifs.valueIterator();
+        while (values.next()) |ty| if (ty.* == .poison) return error.VerificationFailed;
+        var fields = self.binding_fields.valueIterator();
+        while (fields.next()) |field| if (field.ty == .poison) return error.VerificationFailed;
+        var arms = self.constructor_arms.valueIterator();
+        while (arms.next()) |arm| if (arm.ty == .poison) return error.VerificationFailed;
+        for (self.dynamic_contracts.items) |contract| {
+            for (contract.values) |value| if (value.ty == .poison) return error.VerificationFailed;
+            for (contract.methods) |method| {
+                if (method.ret == .poison or method.let_type == .poison or std.mem.indexOfScalar(Type, method.params, .poison) != null) return error.VerificationFailed;
+            }
+        }
+        for (self.instances.items) |instance| {
+            if (instance.ret == .poison or std.mem.indexOfScalar(Type, instance.params, .poison) != null) return error.VerificationFailed;
+            if (std.mem.indexOfScalar(Type, instance.locals, .poison) != null) return error.VerificationFailed;
+            var operands = instance.types.valueIterator();
+            while (operands.next()) |ty| if (ty.* == .poison) return error.VerificationFailed;
+            var branches = instance.value_ifs.valueIterator();
+            while (branches.next()) |ty| if (ty.* == .poison) return error.VerificationFailed;
+        }
+    }
 };
+
+test "poison in a checked operand or instantiated return stops preparation" {
+    var operands = [_]Type{ .int, .poison };
+    var facts: Facts = .{ .types = &operands, .table = .{}, .refs = &.{}, .calls = &.{}, .builtins = &.{}, .error_variants = &.{}, .tested = &.{}, .funcs = &.{} };
+    try facts.validateRuntimeTypes(&.{0});
+    try std.testing.expectError(error.VerificationFailed, facts.validateRuntimeTypes(&.{1}));
+
+    var instance: Instance = .{ .func = 0, .arguments = &.{}, .params = &.{}, .locals = &.{}, .ret = .poison };
+    try facts.instances.append(std.testing.allocator, instance);
+    defer facts.instances.deinit(std.testing.allocator);
+    try std.testing.expectError(error.VerificationFailed, facts.validateRuntimeTypes(&.{}));
+    instance.ret = .int;
+    instance.locals = &.{.poison};
+    facts.instances.items[0] = instance;
+    try std.testing.expectError(error.VerificationFailed, facts.validateRuntimeTypes(&.{}));
+    instance.locals = &.{};
+    try instance.types.put(std.testing.allocator, 0, .poison);
+    defer instance.types.deinit(std.testing.allocator);
+    facts.instances.items[0] = instance;
+    try std.testing.expectError(error.VerificationFailed, facts.validateRuntimeTypes(&.{}));
+}
 
 const ResultValueMatch = struct {
     literal_indexes: []const u32,
@@ -1051,7 +1098,7 @@ const no_call = std.math.maxInt(u32);
 
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
-pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List) error{OutOfMemory}!Facts {
+pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List) error{ OutOfMemory, VerificationFailed }!Facts {
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
         .arena = arena,
@@ -1082,6 +1129,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         const message = "indexed IR could not encode `full_ir_verification`: generic call argument nesting is too deep";
         try c.err("compact.indexed-build", message, span, message);
     };
+    if (!diags.has()) try c.facts.validateRuntimeTypes(c.entry_operands.items);
     return c.facts;
 }
 
@@ -1408,6 +1456,7 @@ const Checker = struct {
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    entry_operands: std.ArrayList(u32) = .empty,
     collection_method_without_contract: bool = false,
     /// A generic call argument nests deeper than Rust XSH's IR verifier
     /// traces; reported when the program has no other error, as Rust
@@ -6803,7 +6852,7 @@ const Checker = struct {
                         const local: Ref = .{ .local = try self.newLocal(ty) };
                         try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = ty, .mutable = false, .entry_stream = true });
                         break :blk local;
-                    } else try self.declare(name, ty, l.mutable, stmt.span);
+                    } else try self.declare(name, if (unproduced_pipeline_list and ty == .poison) .unit else ty, l.mutable, stmt.span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
                     const binding = &scope.items[scope.items.len - 1];
@@ -7758,7 +7807,7 @@ const Checker = struct {
         const enum_desc = self.facts.table.desc(subject);
         const covered = try self.arena.alloc(bool, switch (enum_desc) { .enumeration => |value| value.variants.len, .error_family => |value| value.variants.len, else => 0 });
         @memset(covered, false);
-        var joined: Type = .poison;
+        var joined: ?Type = null;
         for (match.arms) |*arm| {
             if (constructed != null and (has_else or (ok_covered and err_covered) or (if (arm.constructor) |constructor| (if (constructor.side == .ok) ok_covered else err_covered) else false)))
                 return self.unsupportedTypeExpr(expression, "an unreachable match arm");
@@ -7881,21 +7930,24 @@ const Checker = struct {
             if (saved_open_tail == expression.id) self.ctx.open_proc_tail = armTail(arm.value);
             const actual = try self.checkScalarMatchArm(arm.value, expected, success, statement);
             if (expected != null or statement or actual == .poison) continue;
-            if (joined == .poison) {
+            const prior = joined orelse {
                 joined = actual;
-            } else if (actual == .null and joined != .unit and !self.facts.table.view().isOptional(joined)) {
-                joined = try self.facts.table.optional(self.arena, joined);
-            } else if (joined == .null and actual != .unit and !self.facts.table.view().isOptional(actual)) {
+                continue;
+            };
+            if (actual == .null and prior != .unit and !self.facts.table.view().isOptional(prior)) {
+                joined = try self.facts.table.optional(self.arena, prior);
+            } else if (prior == .null and actual != .unit and !self.facts.table.view().isOptional(actual)) {
                 joined = try self.facts.table.optional(self.arena, actual);
-            } else if (self.facts.table.isOpen(joined) or self.facts.table.isOpen(actual)) {
-                try self.unifyTypes(joined, actual, arm.value.span);
-                joined = try self.solver.substitute(joined, &.{}, &.{});
-            } else if (joined != .unit and actual != .unit and self.facts.table.assignable(joined, actual)) {
+            } else if (self.facts.table.isOpen(prior) or self.facts.table.isOpen(actual)) {
+                try self.unifyTypes(prior, actual, arm.value.span);
+                joined = try self.solver.substitute(prior, &.{}, &.{});
+            } else if (prior != .unit and actual != .unit and self.facts.table.assignable(prior, actual)) {
                 joined = actual;
-            } else if (joined != actual) {
-                try self.mismatch(arm.value.span, joined, actual);
+            } else if (prior != actual) {
+                try self.mismatch(arm.value.span, prior, actual);
             }
         }
+        const value_type = expected orelse joined orelse .unit;
         if ((enum_desc == .enumeration or enum_desc == .error_family) and !has_else) {
             var missing: std.ArrayList([]const u8) = .empty;
             if (enum_desc == .enumeration) {
@@ -7912,17 +7964,17 @@ const Checker = struct {
                 try self.diags.add(.{ .code = if (partial) "check.non-exhaustive-match" else "check.match-value-exhaustive", .message = message, .span = match.subject.span, .label = if (!partial) message else if (enum_desc == .enumeration) "not every variant of this enum is handled" else "not every variant of this error family is handled", .note = if (partial) "handle each missing variant, or end the match with `else =>` as the deliberate catch-all" else null });
                 return .poison;
             }
-            if (!statement) return expected orelse joined;
+            if (!statement) return value_type;
         }
         if (statement) return .unit;
-        if (partial) return expected orelse joined;
+        if (partial) return value_type;
         if (constructed != null) {
             if (!has_else and !(ok_covered and err_covered)) return self.nonExhaustiveValueMatch(expression.span);
-            return expected orelse joined;
+            return value_type;
         }
         if (mixed_error_families) return if (has_else) .poison else self.nonExhaustiveValueMatch(match.subject.span);
         if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression.span);
-        return expected orelse joined;
+        return value_type;
     }
 
     fn checkConstructorArm(self: *Checker, arm: *const ast.ScalarMatchArm, payload: *Type) error{OutOfMemory}!bool {
@@ -8263,7 +8315,7 @@ const Checker = struct {
             const block = expression.kind.block;
             if (diverges(block)) {
                 try self.checkBlock(block);
-                self.facts.types[expression.id] = .poison;
+                self.facts.types[expression.id] = .unit;
                 return .poison;
             }
             if (success == .unit and !endsInValue(block)) {
@@ -10010,7 +10062,9 @@ const Checker = struct {
         if (inference) |scope| {
             if (scope.argument == null and self.facts.table.isOpen(ty)) try scope.open.append(self.arena, e);
         }
-        if (self.ctx.func) |index| try self.facts.funcs[index].expressions.append(self.arena, e.id);
+        if (self.ctx.func) |index| {
+            try self.facts.funcs[index].expressions.append(self.arena, e.id);
+        } else try self.entry_operands.append(self.arena, e.id);
         return ty;
     }
 
