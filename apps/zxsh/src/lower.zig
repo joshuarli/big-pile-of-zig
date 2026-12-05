@@ -6164,6 +6164,7 @@ const Lowerer = struct {
             const variant = self.facts.scalar_match_variants.get(arm);
             const facets = self.facts.scalar_error_facets.get(arm);
             const dynamic_enum = self.facts.scalar_dynamic_enums.get(arm);
+            const dynamic_type = self.facts.scalar_type_patterns.get(arm);
             const constructed = if (arm.constructor != null) try self.constructorArm(arm, matched, dst == ir.none or index + 1 < match.arms.len) else null;
             const subject = if (constructed) |value| value.subject else matched;
             const subject_type = self.slots.items[subject];
@@ -6173,6 +6174,14 @@ const Lowerer = struct {
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 break :blk skip;
+            } else if (dynamic_type) |ty| test_type: {
+                const matches = try self.temp(.bool);
+                try self.emit(.{ .op = .is_type, .a = matches, .b = subject, .c = @intFromEnum(ty) });
+                const test_at = self.here();
+                try self.emit(.{ .op = .branch, .a = matches, .b = test_at + 2, .c = test_at + 1 });
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                break :test_type skip;
             } else if (needs_test) test_patterns: {
                 const tests = try self.arena.alloc(u32, if (facets) |items| items.len else arm.alternatives.len + 1);
                 for (tests, 0..) |*test_at, pattern_index| {
@@ -6276,7 +6285,14 @@ const Lowerer = struct {
                 }
                 break :test_patterns skip;
             } else null;
-            if (self.facts.scalar_match_bindings.get(arm)) |ref| try self.write(ref, subject);
+            if (self.facts.scalar_match_bindings.get(arm)) |ref| {
+                const bound = if (dynamic_type) |ty| narrowed: {
+                    const slot = try self.temp(ty);
+                    try self.emit(.{ .op = .any_require, .a = slot, .b = subject, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
+                    break :narrowed slot;
+                } else subject;
+                try self.write(ref, bound);
+            }
             if (self.facts.scalar_match_aliases.get(arm)) |ref| try self.write(ref, subject);
             if (self.facts.scalar_error_fields.get(arm)) |fields| {
                 if (arm.alternatives.len == 0) {
@@ -6353,7 +6369,7 @@ const Lowerer = struct {
         if (dst == ir.none) {
             var sides: [2]bool = @splat(false);
             const catches_all = for (match.arms) |*arm| {
-                if (arm.guard == null and (arm.wildcard or (arm.pattern == null and arm.facet == null and self.facts.scalar_match_variants.get(arm) == null))) {
+                if (arm.guard == null and (arm.wildcard or (arm.pattern == null and arm.facet == null and arm.type_pattern == null and self.facts.scalar_match_variants.get(arm) == null))) {
                     const constructor = arm.constructor orelse break true;
                     sides[@intFromEnum(constructor.side)] = true;
                 }

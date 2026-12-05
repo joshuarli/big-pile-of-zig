@@ -1437,6 +1437,7 @@ const Parser = struct {
             var binding: ?ast.ErrorBinding = null;
             var alias: ?ast.ErrorBinding = null;
             var facet: ?Span = null;
+            var type_pattern: ?*ast.TypeExpr = null;
             var error_fields: ?[]const ast.BindingField = null;
             var error_literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
             const current_else = self.isIdent("else");
@@ -1456,6 +1457,10 @@ const Parser = struct {
             }) {
                 binding = .{ .name = self.text(self.tok.span), .span = self.tok.span };
                 self.advance();
+                if (self.isIdent("is")) {
+                    self.advance();
+                    type_pattern = try self.parseType();
+                }
             } else {
                 while (true) {
                     if (self.isIdent("_")) {
@@ -1507,7 +1512,7 @@ const Parser = struct {
             } else null;
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
-            try arms.append(self.arena, .{ .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
+            try arms.append(self.arena, .{ .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
             self.skipTerminators();
         }
@@ -2238,12 +2243,12 @@ const Parser = struct {
             self.advance();
             break :blk try self.parseBlock();
         } else blk: {
+            if (kind == .value) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
             const empty = try self.arena.create(ast.Block);
             empty.* = .{ .span = matched.span, .stmts = &.{} };
             break :blk empty;
         };
         const values = try patterns.toOwnedSlice(self.arena);
-            if (kind == .value) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
         if (values.len > 1) if (field_patterns.items[0]) |first| {
             for (field_patterns.items[1..]) |maybe_fields| {
                 const fields = maybe_fields orelse return self.unsupported(start, "alternative error field patterns");
