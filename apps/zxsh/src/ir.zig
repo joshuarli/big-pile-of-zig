@@ -246,6 +246,8 @@ pub const Op = enum(u16) {
     run,
     /// a = dst Bytes, b = extra index laid out as `run`'s, timeout when c = 1
     run_capture,
+    /// a = dst Stream[Str], b = extra index (count, Str slots): argv
+    run_stream,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
     /// lowering reaches it only on the path where the condition was false.
     assert,

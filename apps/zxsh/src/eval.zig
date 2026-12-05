@@ -755,7 +755,22 @@ const StreamCursor = struct {
             cleanups: std.ArrayList(Cleanup) = .empty,
         },
         file_lines: *FileLines,
+        process_lines: *ProcessLines,
     },
+};
+
+/// The child of a `run.stream --text` and the stdout it has not yet split
+/// into lines. `child` is null once the child has been reaped.
+const ProcessLines = struct {
+    child: ?process.Child,
+    stdout: ?std.Io.File,
+    foreground: ?std.Io.File,
+    name: []u8,
+    pending: std.ArrayList(u8) = .empty,
+    start: usize = 0,
+    captured: usize = 0,
+    /// A failed exit XSH reports on the pull after the final unterminated line.
+    deferred: ?process.Term = null,
 };
 
 const FileLines = struct {
@@ -1059,6 +1074,9 @@ const Failure = union(enum) {
     /// A process failure XSH reports without the command line, such as a
     /// timeout or an overflowing capture.
     process: struct { kind: []const u8, message: []const u8, span: u32 },
+    /// A `run.stream` child that exited nonzero, reported where the stream
+    /// was started.
+    stream_exit: struct { name: []const u8, code: u32, span: u32 },
     stack_overflow: struct { span: u32, callee: u32 },
     /// A call found a global it captures uninitialized.
     uninitialized: struct { global: u32, span: u32 },
@@ -1163,7 +1181,7 @@ const WorkerFault = struct {
             },
             .rendered => |rendered| .{ .rendered = try arena.dupe(u8, rendered) },
             .cli_stop => |stop| .{ .cli_stop = .{ .exit = stop.exit, .message = try arena.dupe(u8, stop.message), .rendered = try arena.dupe(u8, stop.rendered) } },
-            .command, .test_stop, .expectation, .nested_refusal, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
+            .command, .stream_exit, .test_stop, .expectation, .nested_refusal, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
@@ -1647,6 +1665,12 @@ const Machine = struct {
                 },
                 .file_lines => |lines| {
                     self.closeFileLines(stream);
+                    self.heap.destroy(lines);
+                },
+                .process_lines => |lines| {
+                    self.closeProcessLines(stream);
+                    lines.pending.deinit(self.heap);
+                    self.heap.free(lines.name);
                     self.heap.destroy(lines);
                 },
             }
@@ -3020,6 +3044,7 @@ const Machine = struct {
                 break :blk self.cleanupDiagnostic(worker, kind, message.written(), failure.span);
             },
             .process => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span),
+            .stream_exit => |failure| self.cleanupDiagnostic(worker, "nonzero-exit", try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ failure.name, failure.code }), failure.span),
             .list_index => |failure| self.cleanupDiagnostic(worker, "index-out-of-range", "list index", failure.span),
             .index => |failure| self.cleanupDiagnostic(worker, "index-out-of-bounds", try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{failure.index}), failure.span),
             .uint_conversion => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.mode == 0) "expected UInt, found Int" else if (failure.mode == 1) "assignment violates UInt constraint in UInt" else if (failure.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[failure.mode - 2], failure.span),
@@ -4883,6 +4908,7 @@ const Machine = struct {
                             var owned = true;
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source == .file_lines) self.closeFileLines(stream);
+                            if (stream.source == .process_lines) self.closeProcessLines(stream);
                             if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
                                 owned = false;
@@ -6502,6 +6528,10 @@ const Machine = struct {
                         self.store(&s[inst.a], try self.nextFileLine(cursor, inst.span));
                         continue;
                     }
+                    if (cursor.source == .process_lines) {
+                        self.store(&s[inst.a], try self.nextProcessLine(cursor));
+                        continue;
+                    }
                     const producer_state = &cursor.source.producer;
                     const exhausted = cursor.remaining == 0;
                     if (cursor.finished or (exhausted and producer_state.pc == 0)) {
@@ -6585,6 +6615,7 @@ const Machine = struct {
                 },
                 .run => try self.runCommand(s, inst),
                 .run_capture => try self.runCapture(s, inst),
+                .run_stream => try self.runStream(s, inst),
                 .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
                 .assert_capture => {
                     var temporary: std.heap.ArenaAllocator = .init(self.heap);
@@ -8103,6 +8134,168 @@ const Machine = struct {
         self.store(&s[inst.a], .{ .bytes = value.str });
     }
 
+    /// As in XSH, the child leads its own process group and takes the
+    /// terminal's foreground when the script holds it; lines are read as the
+    /// stream is pulled.
+    fn runStream(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        const io = self.host.io;
+        const args = self.operands(inst.b);
+        const argv = try self.heap.alloc([]const u8, args.len);
+        defer self.heap.free(argv);
+        for (args, argv) |slot, *arg| arg.* = s[slot].str.bytes;
+        try self.host.out.flush();
+        try self.host.err.flush();
+        const foreground = foregroundTerminal();
+        var child = process.Child.spawn(self.host.gpa, io, .{
+            .argv = argv,
+            .environ_map = self.activeEnv(),
+            .argv0 = .resolved_executable,
+            .stdin = .inherit,
+            .stdout = .pipe,
+            .stderr = .inherit,
+            .process_group = .new,
+            .foreground_tty = foreground,
+        }) catch |err| return switch (err) {
+            error.FileNotFound => self.fail(.{ .process = .{ .kind = "not-found", .message = try std.fmt.allocPrint(self.arena, "executable not found: \"{s}\"", .{argv[0]}), .span = inst.span } }),
+            error.InvalidExe => self.fail(.{ .process = .{ .kind = "exec-format", .message = "executable format error", .span = inst.span } }),
+            else => self.commandFailed(.{ .spawn = err }, argv, inst.span),
+        };
+        var owned = true;
+        errdefer if (owned) {
+            _ = child.killGroup(io) catch {};
+            restoreForeground(foreground);
+            child.deinit(io);
+        };
+        const name = try self.heap.dupe(u8, argv[0]);
+        errdefer self.heap.free(name);
+        const lines = try self.heap.create(ProcessLines);
+        errdefer self.heap.destroy(lines);
+        const cursor = try self.heap.create(StreamCursor);
+        const stdout = child.takeStdout();
+        lines.* = .{ .child = child, .stdout = stdout, .foreground = foreground, .name = name };
+        owned = false;
+        cursor.* = .{ .refs = 1, .origin = inst.span, .source = .{ .process_lines = lines } };
+        self.store(&s[inst.a], .{ .stream = cursor });
+    }
+
+    fn restoreForeground(foreground: ?std.Io.File) void {
+        const tty = foreground orelse return;
+        const group = process.job.processGroup(0) orelse return;
+        // ziglint-ignore: Z026 -- as in XSH, a terminal the script can no longer reclaim stays where it is
+        process.job.setTerminalProcessGroup(tty.handle, group) catch {};
+    }
+
+    /// Reaps the child, killing its process group first when it may still be
+    /// running, as XSH does when a consumer stops early.
+    fn closeProcessLines(self: *Machine, cursor: *StreamCursor) void {
+        if (cursor.finished) return;
+        const io = self.host.io;
+        const lines = cursor.source.process_lines;
+        if (lines.stdout) |file| file.close(io);
+        lines.stdout = null;
+        if (lines.child) |*child| {
+            child.status.sendGroupKill();
+            restoreForeground(lines.foreground);
+            child.deinit(io);
+            lines.child = null;
+        }
+        cursor.finished = true;
+    }
+
+    fn nextProcessLine(self: *Machine, cursor: *StreamCursor) (Error || error{Failed})!Slot {
+        const io = self.host.io;
+        const lines = cursor.source.process_lines;
+        if (cursor.finished or cursor.remaining == 0) {
+            self.closeProcessLines(cursor);
+            return .none;
+        }
+        if (lines.deferred) |term| {
+            self.closeProcessLines(cursor);
+            return self.processStreamFailed(lines.name, term, cursor.origin);
+        }
+        while (true) {
+            const unread = lines.pending.items[lines.start..];
+            if (std.mem.indexOfScalar(u8, unread, '\n')) |end| {
+                lines.start += end + 1;
+                return self.processLine(cursor, if (std.mem.endsWith(u8, unread[0..end], "\r")) unread[0 .. end - 1] else unread[0..end]);
+            }
+            const stdout = lines.stdout orelse break;
+            if (lines.start != 0) {
+                std.mem.copyForwards(u8, lines.pending.items, unread);
+                lines.pending.shrinkRetainingCapacity(unread.len);
+                lines.start = 0;
+            }
+            try lines.pending.ensureUnusedCapacity(self.heap, 8192);
+            const count = stdout.readStreaming(io, &.{lines.pending.unusedCapacitySlice()}) catch |err| switch (err) {
+                error.EndOfStream => {
+                    stdout.close(io);
+                    lines.stdout = null;
+                    continue;
+                },
+                error.Canceled => {
+                    self.closeProcessLines(cursor);
+                    return error.Canceled;
+                },
+                else => {
+                    self.closeProcessLines(cursor);
+                    return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = cursor.origin } });
+                },
+            };
+            lines.captured += count;
+            if (lines.captured > capture_limit) {
+                self.closeProcessLines(cursor);
+                return self.fail(.{ .adapter_error = .{ .kind = "capture-limit", .message = "streamed stdout exceeded the capture limit", .span = cursor.origin } });
+            }
+            lines.pending.items.len += count;
+        }
+        var child = lines.child orelse {
+            self.closeProcessLines(cursor);
+            return .none;
+        };
+        const waited = child.wait(io, .none) catch |err| {
+            self.closeProcessLines(cursor);
+            return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = cursor.origin } });
+        };
+        restoreForeground(lines.foreground);
+        child.deinit(io);
+        lines.child = null;
+        const term = waited orelse unreachable;
+        const rest = lines.pending.items[lines.start..];
+        lines.start = lines.pending.items.len;
+        if (!term.succeeded()) {
+            if (rest.len != 0) {
+                lines.deferred = term;
+                return self.processLine(cursor, rest);
+            }
+            self.closeProcessLines(cursor);
+            return self.processStreamFailed(lines.name, term, cursor.origin);
+        }
+        if (rest.len != 0) return self.processLine(cursor, rest);
+        self.closeProcessLines(cursor);
+        return .none;
+    }
+
+    fn processLine(self: *Machine, cursor: *StreamCursor, line: []const u8) (Error || error{Failed})!Slot {
+        if (!std.unicode.utf8ValidateSlice(line)) {
+            self.closeProcessLines(cursor);
+            return self.fail(.{ .adapter_error = .{ .kind = "invalid-utf8", .message = "streamed stdout was not valid UTF-8", .span = cursor.origin } });
+        }
+        if (cursor.remaining) |*remaining| remaining.* -= 1;
+        return self.ownStr(try self.heap.dupe(u8, line));
+    }
+
+    fn processStreamFailed(self: *Machine, name: []const u8, term: process.Term, span: u32) (Error || error{Failed}) {
+        const kept = try self.arena.dupe(u8, name);
+        return switch (term) {
+            .exited => |code| self.fail(.{ .stream_exit = .{ .name = kept, .code = code, .span = span } }),
+            .signal, .stopped => |signal| self.fail(.{ .adapter_error = .{
+                .kind = "signal",
+                .message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ kept, signal }),
+                .span = span,
+            } }),
+        };
+    }
+
     fn commandTimedOut(self: *Machine, span: u32) error{Failed} {
         return self.fail(.{ .process = .{ .kind = "timeout", .message = "process timed out", .span = span } });
     }
@@ -8433,6 +8626,12 @@ const Machine = struct {
                 try w.writeAll(details.written());
                 span = c.span;
                 call_path = true;
+            },
+            .stream_exit => |x| {
+                const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ x.name, x.code });
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[x.span], .label = "" });
+                try w.print("err: `{s}` exited {d}\n", .{ x.name, x.code });
+                span = x.span;
             },
             .process => |p| {
                 if (crossed) {
