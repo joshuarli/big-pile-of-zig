@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 168
+Next: 175
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -66,15 +66,6 @@ Next: 168
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-107 · P2 · Z2 collection values and alias-preserving updates
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.5, 6.4, 6.6, 7
-- **Problem:** Implemented: lists, maps, records, typed sets, indexing, slices and value-preserving updates. Map brackets fail with map-missing for an absent key, while get returns a Result. Remaining: frontier-owned collection forms, computed record indexing subject to the pinned verifier (laputa-systems/xsh#33), and multi-worker par-map partial aggregation in numeric-aggregate-regressions.xsh.
-- **Recommendation:** Acceptance: no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, and the value-semantics witness in docs/roadmap.md passes through ./zig build zxsh-parity.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-119 · P2 · zxsh does not relay SIGTERM to a running command or clean up on cancellation
 
 - **Area:** XSH campaign Z3
@@ -92,6 +83,51 @@ Next: 168
 - **Recommendation:** Trace data and EOF delivery for the named FIFO in the streaming reader. Add a bounded macOS regression that checks the bytes and normal process exit after the writer closes, and retains the no-writer timeout test.
 - **Fix with:** root-cause
 - **Effort:** M
+
+### BPOZ-168 · P2 · Preserve nominal module identity across symlinked static imports
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/loader.zig:191–212, check.zig:2522–2536; Rust src/loader.rs:1362–1369
+- **Problem:** Static imports of a file and a symlink to the same file in one resolution context get separate zxsh module indices. With apps/zxsh/parity/cases/enum-match-imported/{aliases,kinds}.xsh, create alias.xsh -> kinds.xsh and change the second import to use alias as right. At XSH 2c92eebef Rust exits 0; zxsh exits 2 with check.pattern-type and expected Kind, found Kind. The same-spelling paired witness cannot catch this.
+- **Recommendation:** Match Rust canonical module identity without collapsing distinct modules or distinct Rust resolution contexts. Add paired enum and error-family symlink cases, with same-spelling and distinct-module controls.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-171 · P2 · Launch unchanged local commands with redirected I/O
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-tr.xsh, core/tests/test-echo.xsh; libs/process
+- **Problem:** The tr file passes 15 IDs in Rust but none in zxsh. Its run.text and run.status calls redirect binary stdin and check stdout and failure status. The prior echo slice has 10 native matches, but those do not prove the checked write and flush failure path.
+- **Recommendation:** Match all 15 tr IDs without changing the fixtures. Preserve echo, true, and false matches and pair a checked echo output failure.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-172 · P2 · Match scoped directories and environments in local commands
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-pwd.xsh; tests/xsh/generic-env-values.xsh; tests/xsh/optional-access-diagnostics.xsh
+- **Problem:** pwd has three recorded macOS passes and no zxsh matches; the suite checks logical and physical cwd and behavior from a deleted cwd. Scoped cd and env remain explicit refusals in several carryovers.
+- **Recommendation:** Match the three pwd IDs, then verify the unchanged scoped directory and environment consumers. Check cleanup and restoration on errors and return.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-173 · P2 · Match applet file and descriptor ownership
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-bb-cat.xsh, core/tests/test-bb-head.xsh, core/tests/support/uu.xsh
+- **Problem:** The two unchanged applet suites share a helper and have nine passing reference IDs but no recorded zxsh passes. Frontier labels include process.command_argv, raw Unix file I/O, descriptor redirection, and filesystem observations.
+- **Recommendation:** Match all nine applet IDs; preserve byte order, short reads, and descriptor cleanup while keeping the shared helper unchanged.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-174 · P2 · Match child deadline and worker cancellation cleanup
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-timeout.xsh, tests/xsh/par-map-stop.xsh, tests/xsh/error-resource-ownership.xsh; libs/process
+- **Problem:** The three unchanged suites have 42 reference IDs and no zxsh matches. The frontier names spawn, run, within, and deferred expressions. Language-only worker witnesses do not cover child teardown.
+- **Recommendation:** Match all 42 IDs with the original child status, escalation, and cleanup observations; start with the first missing capability in the timeout consumer.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
@@ -137,4 +173,22 @@ Next: 168
 - **Recommendation:** Give Unit a value representation in the typed IR and verifier (a zero-size value with a destination), then drop BPOZ-132's refusal. This changes the IR/verifier contract, so land it with verifier unit tests for each newly admitted shape. Start only when a closing-set file's frontier row names the refusal; until then it blocks nothing.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-169 · P3 · Match the pinned generic argument nesting limit
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/check.zig:19110–19119, types.zig:188; Rust src/runtime/eval/indexed/full/verify_schemes.rs:5404–5415
+- **Problem:** At XSH 2c92eebef, make v0 = 0, nest list bindings let vN = [vN-1] through v139, then bind v140 = wrap(v139) with pure wrap(x) { [x] } and use v140. Rust exits 2 with compact.indexed-build: generic call argument nesting is too deep; zxsh exits 0. The 119-layer control passes both. The checked-argument walk limit (depth > 128) is distinct from the general type-depth or retired materialization-work witness.
+- **Recommendation:** Find the accepted/rejected boundary with live-result controls, match the pinned refusal, and avoid narrowing the independent general type-depth contract.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-170 · P3 · Bind parity receipts to the exact reviewed source tree
+
+- **Area:** XSH campaign Z3
+- **Where:** scripts/zxsh-parity.py:718–732, docs/roadmap.md milestone gates
+- **Problem:** Receipts record revision, dirty status and binary digest, but not the dirty tree or which tree produced each binary. The first final Z2 native/selection/sweep receipts name dirty 55a62369, so the receipts alone cannot qualify the exact reviewed tree.
+- **Recommendation:** Record the reviewed tree ID, input manifest identities and candidate binary digests together, or require a clean-checkpoint gate run for milestone qualification. Add controls that distinguish a stale or different source tree.
+- **Fix with:** none
+- **Effort:** S
 

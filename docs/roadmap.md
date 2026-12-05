@@ -2,23 +2,24 @@
 
 ## Status
 
-Z2 (language and ownership) is active. The compatibility target is being updated from `389b6ab57` to `2c92eebef`, the upstream default-branch tip at the time of the update. The foundation oracle stays at `88c37ad65`; all 156 foundation cases reproduced at the new target. The regenerated macOS receipt records all 15,877 IDs, including 14 reference failures outside the closing set. The full parity gate and ratchet verification are still pending.
+Z2 (language and ownership) is done. Z3 is proposed. The compatibility target advances from `389b6ab57` to `2c92eebef`, the upstream default-branch tip at the time of the update. The foundation oracle stays at `88c37ad65`. All 156 foundation cases reproduced at the new target. The regenerated macOS receipt records 15,877 IDs, including 14 reference failures outside the closing set.
 
 At the previous pin, `c4d581c8` matched 854/856 Z2 IDs and 128/130 closing-set files. Both unmatched tests also pass on Rust XSH `2c92eebef`: the guarded recovery in `full-inference-callables.xsh` and the required-field import in `typing-imported-pure.xsh`. The first paired run at the new target matched 840 of the 867 IDs and 123 of the 130 fixed files. Rust passed all 867 IDs. The default diagnostic repair subsequently matched all 25 unchanged IDs in `default-parameters.xsh`. The paired selection also verified direct indexed and collected list receivers and generic Result success completions, which no longer reproduce old Rust refusals (`61b65ec79`, `535e454ed`).
 
 After the regex capture change, the paired selection matched 2,696 cases, including all focused regex comparisons. All 13 unchanged IDs in `stdlib/text.xsh` match. With `Path.resolve()`, the closing-set probe matched 862 of 867 IDs across 125 of 130 files, without a ratchet loss. The subsequent Int bitset and closed callable-list changes match all four unchanged IDs in `full-inference-callable-lists.xsh`; the closing-set probe then matched 863 of 867 IDs across 126 of 130 files. Checking captured script arguments at the dynamic-call boundary matches all eight unchanged IDs in `full-inference-ground-captures.xsh`, plus three paired controls for empty arguments, rejection after argument evaluation, and a branch that does not make the call. The closing-set probe now matches 864 of 867 IDs across 127 of 130 files, without a ratchet loss. Specializing an implicit `main` with text arguments matches all nine unchanged IDs in `main-callable-path.xsh` and the focused supplied, empty-rest, and missing-argument cases. The guarded-recovery projection change matches all 33 unchanged IDs in `full-inference-callables.xsh`. The full native run matched 866 of 867 closing IDs across 129 of 130 files, without a ratchet loss. The remaining closing-set gap at that checkpoint was the required-field import in `typing-imported-pure.xsh`. Keep all 130 closing-set files.
 
-The explicit native Z2 gate passes: all 867 closing IDs across all 130 files match, with no native mismatches and no ratchet changes on the verification run (`20261205T081353Z-native-41618.json`). Staging working-directory-relative fixtures and correcting the record-schema diagnostic removed four mismatches outside the closing set. Recursive `.require` conversion for wire enums in records, lists, maps, and optional values removed the remaining three in `tests/xsh/wire-enums.xsh`. The app suite passes 456 tests, including allocation-failure coverage for partial conversion and input alias preservation. The runner regenerated both ratchets; the full parity gate and closure audit remain pending.
+The explicit native Z2 gate passes: all 867 closing IDs across all 130 files match, with no native mismatches and no ratchet changes on the verification run (`20261205T081353Z-native-41618.json`). Staging working-directory-relative fixtures and correcting the record-schema diagnostic removed four mismatches outside the closing set. Recursive `.require` conversion for wire enums in records, lists, maps, and optional values removed the remaining three in `tests/xsh/wire-enums.xsh`. The app suite passes 456 tests, including allocation-failure coverage for partial conversion and input alias preservation. The runner regenerated both ratchets at that checkpoint.
 Parked lane branches, each pushed with a `wip(zxsh)` tip whose gate did not pass or did not finish; their earlier commits are already on `main` by cherry-pick:
 - `campaign/z2-imported` `640fd179`, `365b0648`: optional spread fields, record-valued `if` branches, and `require` of Str-backed enums are now in the working tree. Focused parity passes and the unchanged import reproduction no longer reports the 20 spread-field refusals or three enum-schema refusals. Result success widening now matches the paired ordinary and typed cases, including rejection when the failure type changes. The paired selection matched 2,716 cases after `json.decode` and positional three-argument `json.get`. Later focused comparisons match `json.set`, `json.remove`, and optional schemas such as `require(Int?)`; the import reproduction no longer reports errors in `system_report.xsh`. The native runner now stages imports at the start of embedded raw scripts, with a control for `core/lib/sys_source.xsh`. The full paired selection then matched 2,720 cases. The candidate now recognizes `FsRoot` and opens a reference-counted directory descriptor through `libs/rootfs`; the focused `fs.open_root` comparison matches success, aliasing, and an open failure. The bounded, confined `FsRoot.read_result` matches normal reads, truncation, missing files, and invalid limits. Contextual typing for same-shape record literals in `if let` fixes both type mismatches in `sys_source.xsh` without changing width projection. `FsRoot.metadata` and `FsRoot.readlink_result` now observe the opened object or link parent through confined descriptors. Contextual `RelPath` interpolation admits whole, slash-delimited `RelPath` components and refuses unchecked or joined fragments. The unchanged native `typing-imported-pure.xsh` now matches all eight tests. This was a single-file probe; the full Z2 gate is separate.
-- `campaign/z2-tooling` `6f7d7a6d`: the BPOZ-165 filesystem Result propagation patch is integrated in the working tree. All eight paired filesystem cases match at the current pin, including fatal propagation outside a Result-returning frame. The app suite passes 458 tests, including malformed mutation destinations, and the explicit native Z2 gate passes (`20261205T082614Z-native-8810.json`). Publication and the full gate on this revision are pending.
+- `campaign/z2-tooling` `6f7d7a6d`: the BPOZ-165 filesystem Result propagation patch is integrated in the working tree. All eight paired filesystem cases match at the current pin, including fatal propagation outside a Result-returning frame. The app suite passes 458 tests, including malformed mutation destinations, and the explicit native Z2 gate passes (`20261205T082614Z-native-8810.json`). The clean Z2 qualification supersedes the lane checkpoint.
 - `campaign/z2-streams` is fully on `main` by cherry-pick and can be deleted.
 BPOZ-113 closes on paired SQLite ownership and cleanup-order tests, including unchanged `examples/sqlite-settings.xsh`. The unchanged `tests/xsh/par-map-stop.xsh` remains outside Z2: it starts real children with `run`, stops them under `within`, and launches `xsht` within a `cd` scope. Keep this consumer for process-milestone verification; the paired language witnesses do not count as passes in that file.
 
 BPOZ-136 is blocked by its closing-set trigger: Unit as data is still refused, but no fixed Z2 file needs it. BPOZ-139 closes as superseded at `2c92eebef`: Rust and zxsh both accept the original 119-layer materialization witness, even when the result is used. A separate 140-layer probe still diverges on Rust's generic argument nesting limit (`checked_argument_type`, depth greater than 128); review that difference separately from the old work bound.
 
-BPOZ-107 still needs the full `./zig build zxsh-parity` pass for its value-semantics witness. The repaired native stage matches all 867 IDs in all 130 fixed files, with both ratchets preserved; finish the full run before closing the milestone.
-Keep `full-inference-membership.xsh` in Z2; the owner authorized its scoped PATH behavior. The four prior file moves to Z3 stand. Upstream XSH defects filed: laputa-systems/xsh#54 and #59-#62 (BPOZ-163); zxsh matches the pin on each. The independent Z2 closure review and the Z3 proposal are due only after the explicit gate passes; only the owner opens Z3.
+The clean reviewed tree `3aaee2bc` passed `./zig build zxsh-parity`. Qualifying receipts: `20261205T092639Z-native-46249.json`, `20261205T093010Z-selection-58528.json`, and `20261205T093623Z-sweep-76181.json`. The native gate matched all 867 IDs in 130 fixed files. The selection matched all 2,743 cases. The sweep reported no divergences or invalid cases, 1,096 unsupported files, and six unchanged unmeasured files. The check and lint gates, 459 app tests, and the fresh and relocated offline export also passed. BPOZ-107 closes on the collection and live-resource witnesses. The independent review confirmed the closing scope and filed BPOZ-168 through BPOZ-170 for Z3. The clean rerun addresses the review's Z2 receipt-provenance question.
+
+Keep `full-inference-membership.xsh` in Z2. The owner authorized its scoped PATH behavior. The four prior file moves to Z3 stand. Upstream XSH issues laputa-systems/xsh#54 and #59–#62 record the BPOZ-163 defects. zxsh matches the pin on each. Only the owner opens Z3.
 The other unmerged local and remote `campaign/*` and `archive/zxsh-dec03-*` branches come from earlier sessions. `dec3-set-inference` (`ce37f763`), `dec3-generic-membership` (`4f11ba8e`) and `dec3-value-blocks-current` (`e5c78aa5`) hold overlapping prototypes; compare before reimplementing. The rest preserve earlier revisions only.
 
 ## Repository and pins
@@ -46,7 +47,7 @@ Two XSH pins, moved only by the owner:
 | Pin | Revision | Governs |
 | --- | --- | --- |
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
-| `zxsh` compatibility target | `2c92eebef38921a7177569b86d12e3c5a4bd7936` (verification pending) | The Rust implementation, standard library, commands and tests being ported |
+| `zxsh` compatibility target | `2c92eebef38921a7177569b86d12e3c5a4bd7936` (Z2 qualified) | The Rust implementation, standard library, commands and tests being ported |
 
 The initial target was XSH `95e01dd7`, 108 commits past the foundation oracle with a
 SQLite module, plus 11 commits that made its own suite pass on macOS (Z0, at
@@ -579,7 +580,7 @@ recorded.
 | --- | --- |
 | BPOZ-102 check, lower, verify and execute a first instruction set | BPOZ-100, BPOZ-101 |
 
-**Z2 — language and ownership.** Status: open. Gate:
+**Z2 — language and ownership.** Status: done. Gate:
 `python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht
 --milestone Z2` passes, every Z2 ticket is closed or blocked, and the early
 semantic witnesses each have a passing test. The closing set,
@@ -717,11 +718,22 @@ real dependency closure.
 
 The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires unchanged `core/echo.xsh`, its complete unchanged `core/lib/gnu.xsh` import, all ten original `core/tests/test-echo.xsh` test bodies, and a paired checked write/flush failure. Preserve raw argv, invoked name, environment, module resolution and process status. GNU output policy lives in the XSH helper. Z2 keeps its fixed closing set and independent review. Propose the remaining Z3 scope at that gate.
 
-**Z3–Z7.** Each is proposed at the previous milestone's
-[gate](#milestone-gates), from the target inventory and what the earlier
-slices taught, and starts when the owner opens it. Z3's closing set
-includes the files Z2's set moved to it. Integration gaps already
-known are filed now and run in their milestone:
+**Z3 — useful local commands.** Status: proposed. Gate: run the full parity gate and the native runner with `--milestone Z3`. The [closing set](../apps/zxsh/compat/progress/Z3.closing.txt) has 31 files and 315 test IDs. Of those IDs, 175 already match. Every ID passed on macOS at the pinned reference. Z3 adds local `fs`, `io`, `process`, `unix` descriptor operations, `json` used by command fixtures, and the Darwin `system.uname` surface used by `timeout`. The `echo` slice retains the earlier owner authorization; the remaining scope is not open.
+
+| Ticket | Consumer or gate | After |
+| --- | --- | --- |
+| BPOZ-168 symlinked import identity | paired enum and error-family fixtures | Z2 |
+| BPOZ-169 generic argument nesting | pinned boundary probes | BPOZ-168 |
+| BPOZ-170 receipt provenance | clean-checkpoint and stale-source controls | BPOZ-169 |
+| BPOZ-103 capture and process policy | bounded capture, timeout, and launch-policy witnesses | BPOZ-170 |
+| BPOZ-171 launch and redirected I/O | `test-tr.xsh`; retain `echo`, `true` and `false` | BPOZ-103 |
+| BPOZ-172 scoped directories and environments | `test-pwd.xsh` and the moved environment and directory fixtures | BPOZ-171 |
+| BPOZ-173 applet file and descriptor ownership | `test-bb-cat.xsh`, `test-bb-head.xsh` | BPOZ-172 |
+| BPOZ-174 deadline and child cleanup | `test-timeout.xsh`, `par-map-stop.xsh`, `error-resource-ownership.xsh` | BPOZ-173 |
+
+The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `net.start` and belongs to Z4. `try-capture.xsh` and `typed-causes.xsh` need `test.run_xsht_trace` with raw JSONL output and belong to Z5. These files remain in the native inventory. Revisit BPOZ-136 when the owner opens Z3: `sugar-conditionals.xsh` exposes the Unit-as-data refusal.
+
+**Z4–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory. Only the owner opens a proposal. Other integration gaps are already filed:
 
 | Ticket | Milestone | After |
 | --- | --- | --- |

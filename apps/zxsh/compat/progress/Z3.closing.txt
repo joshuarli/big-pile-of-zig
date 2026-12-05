@@ -1,0 +1,33 @@
+# Proposed Z3 closing set at XSH 2c92eebef. See docs/roadmap.md.
+# 31 files, 315 macOS-reference IDs, 175 matching at proposal.
+core/tests/test-bb-cat.xsh
+core/tests/test-bb-head.xsh
+core/tests/test-echo.xsh
+core/tests/test-false.xsh
+core/tests/test-pwd.xsh
+core/tests/test-timeout.xsh
+core/tests/test-tr.xsh
+core/tests/test-true.xsh
+tests/xsh/assert.xsh
+tests/xsh/assertions.xsh
+tests/xsh/command-operation-boundaries.xsh
+tests/xsh/defer-blocks.xsh
+tests/xsh/enum-declarations.xsh
+tests/xsh/error-resource-ownership.xsh
+tests/xsh/generic-env-values.xsh
+tests/xsh/generic-proc-statement-bodies.xsh
+tests/xsh/ground-producer-contracts.xsh
+tests/xsh/guarded-control.xsh
+tests/xsh/guarded-row-null-input.xsh
+tests/xsh/operand-order-collections.xsh
+tests/xsh/optional-access-diagnostics.xsh
+tests/xsh/par-map-result.xsh
+tests/xsh/par-map-stop.xsh
+tests/xsh/process-stream-proof.xsh
+tests/xsh/resource-scope-failure-tail.xsh
+tests/xsh/resource-scope-return.xsh
+tests/xsh/root-binding-publication.xsh
+tests/xsh/statement-route-oracles.xsh
+tests/xsh/statement-value-contracts.xsh
+tests/xsh/sugar-conditionals.xsh
+tests/xsh/test-declarations.xsh
