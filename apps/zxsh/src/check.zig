@@ -14591,7 +14591,9 @@ const Checker = struct {
                 return receiver;
             }
         }
-        if (self.facts.table.isOpen(receiver) and !((self.isList(receiver) or self.facts.table.desc(receiver) == .map) and std.mem.eql(u8, m.name, "len") and m.args.len == 0 and m.named.len == 0 and !propagated)) {
+        const open_list_query = self.isList(receiver) and (std.mem.eql(u8, m.name, "is_empty") or std.mem.eql(u8, m.name, "len"));
+        const open_map_query = self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len");
+        if (self.facts.table.isOpen(receiver) and !((open_list_query or open_map_query) and m.args.len == 0 and m.named.len == 0 and !propagated)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
             try self.unsupported(e.span, try self.diags.fmt("method `{s}` on an inferred type", .{m.name}));
@@ -17867,6 +17869,15 @@ const Checker = struct {
         return .poison;
     }
 
+    fn constrainOrderedListIndex(self: *Checker, operand: *const ast.Expr, inferred: Type, other: Type) error{OutOfMemory}!Type {
+        const value = unparen(operand);
+        if (value.kind != .index or self.facts.table.desc(inferred) != .variable or !orderingOperand(other)) return inferred;
+        const collection = self.facts.types[value.kind.index.target.id];
+        if (!self.isList(collection)) return inferred;
+        try self.unifyTypes(other, inferred, operand.span);
+        return self.solver.resolve(inferred);
+    }
+
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
         if (b.op == .fallback and b.rhs.kind == .block and b.rhs.kind.block.fallback_handler) return self.transferFallbackType(b.lhs, b.rhs);
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
@@ -18076,6 +18087,10 @@ const Checker = struct {
                 rhs = .int;
                 self.facts.types[b.rhs.id] = .int;
             }
+        }
+        if (b.op.isOrdering()) {
+            lhs = try self.constrainOrderedListIndex(b.lhs, lhs, rhs);
+            rhs = try self.constrainOrderedListIndex(b.rhs, rhs, lhs);
         }
         if (b.op == .fallback and try self.solveNullableFallback(b.lhs, rhs, b.rhs.span)) lhs = try self.solver.substitute(lhs, &.{}, &.{});
         if (b.op == .fallback) {
