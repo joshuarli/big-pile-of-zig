@@ -766,6 +766,9 @@ The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires u
 | BPOZ-174 deadline and child cleanup | `test-timeout.xsh`, `par-map-stop.xsh`, `error-resource-ownership.xsh` | BPOZ-173 |
 | BPOZ-119 SIGTERM relay and cancellation cleanup | paired signal witnesses during `run` | BPOZ-103 |
 | BPOZ-181 `run.stream` line delivery | `process-stream-proof.xsh` | BPOZ-103 |
+| BPOZ-189 cli GNU mode | `core/cat.xsh`, `core/head.xsh` behind `test-bb-cat.xsh`, `test-bb-head.xsh` | BPOZ-173 host calls |
+| BPOZ-190 `unix.exec_env` | `core/tests/support/uu-launch.xsh` | BPOZ-173 host calls |
+| BPOZ-192 signal relay for every child-owning form | paired signal witnesses per form | BPOZ-119, BPOZ-171, BPOZ-174 |
 | BPOZ-187 `ctx` match arm against an optional-element list | `ground-producer-contracts.xsh` | BPOZ-176 |
 | BPOZ-176 try blocks and retry attempts | `assert.xsh`, `defer-blocks.xsh`, `ground-producer-contracts.xsh`, `statement-value-contracts.xsh`, `assertions.xsh` | BPOZ-136 |
 | BPOZ-177 defer, loop-exit and guarded control flow | `defer-blocks.xsh`, `guarded-control.xsh`, `sugar-conditionals.xsh`, `statement-value-contracts.xsh` | BPOZ-176 |
@@ -782,8 +785,10 @@ The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `n
 | BPOZ-104 XSH `sqlite` module adapter | Z4 | BPOZ-102 |
 | BPOZ-105 extraction formats, codecs, ownership, special files | Z4 | BPOZ-102 |
 | BPOZ-184 typed error constructor as an `[error]` proc failure | Z5 | BPOZ-179 |
+| BPOZ-193 `if let` value with a `null` arm against an optional annotation | Z5 | BPOZ-179 |
 | BPOZ-185 typed-error propagation and enum pattern diagnostics | Z5 | BPOZ-179 |
 | BPOZ-186 remaining `run.stream` forms | Z5 | BPOZ-171, BPOZ-181 |
+| BPOZ-191 assertion-surface mismatches | Z5 | BPOZ-178 |
 | BPOZ-188 try-block shape Rust refuses with `compact.indexed-build` | Z5 | BPOZ-176 |
 | BPOZ-180 bare name, parenthesized and word statement diagnostics | Z5 | BPOZ-136 |
 | BPOZ-106 `libs/sys` partition writers, block devices, supervisor | Z6 | BPOZ-102 |
