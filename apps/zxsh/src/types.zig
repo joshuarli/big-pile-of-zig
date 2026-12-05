@@ -812,6 +812,18 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.pureHandleArgumentFits(ty, 0);
     }
 
+    pub fn supportsPureErasure(self: Self, signature: Callable) bool {
+        if (!signature.pure or !self.assignable(signature.ret, .any)) return false;
+        for (signature.params) |param| if (!self.supportsPureHandleArgument(param.ty)) return false;
+        return true;
+    }
+
+    pub fn isDisplayable(self: Self, ty: Type) bool {
+        if (ty.isDisplayable()) return true;
+        const descriptor = self.desc(ty);
+        return descriptor == .enumeration and descriptor.enumeration.wire_values != null;
+    }
+
     fn pureHandleArgumentFits(self: Self, ty: Type, depth: usize) bool {
         if (depth > max_type_depth) return false;
         if (ty.isScalar() or ty == .null or ty == .pure_handle or ty == .any or ty == .erased_record) return true;
@@ -943,6 +955,7 @@ fn ViewFor(comptime Descriptor: type) type {
         }
         if (source == .typed_result and target == .typed_result and source.typed_result.failure == target.typed_result.failure and
             self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
+        if (source == .callable and self.present(to) == .pure_handle) return self.supportsPureErasure(source.callable);
         if (source == .callable and wanted == .callable) {
             const actual = source.callable;
             const expected = wanted.callable;

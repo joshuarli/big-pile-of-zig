@@ -104,6 +104,7 @@ const Parser = struct {
     field_before_block: bool = false,
     depth: u32 = 0,
     block_depth: u32 = 0,
+    match_arm_body: ?struct { block_depth: u32, bracket_depth: u32 } = null,
     collect_depth: u32 = 0,
     /// Where the next block stores a leading `|name|` parameter, when it
     /// may have one.
@@ -768,6 +769,13 @@ const Parser = struct {
             try cli_path.append(self.arena, self.text(self.tok.span));
             self.advance();
         };
+        if (self.tok.tag != .lparen and !std.mem.eql(u8, word, "cli")) {
+            const message = if (std.mem.eql(u8, word, "stream"))
+                "stream producer signatures are required"
+            else
+                "function signatures are required";
+            return self.fail("parse.required-signature", message, self.tok.span, message);
+        }
         _ = try self.expect(.lparen, "`(`");
         var params: std.ArrayList(ast.Param) = .empty;
         self.skipNewlines();
@@ -1280,6 +1288,17 @@ const Parser = struct {
         var saw_else = false;
         while (self.tok.tag != .rbrace) {
             const constructor_start = self.tok.span;
+            const inferred_head = self.tok.tag == .dot and self.nextIsIdent();
+            if (inferred_head) {
+                var probe = self.lex;
+                try self.diags.add(.{
+                    .code = "parse.inferred-variant-arm",
+                    .message = "a match arm head must qualify its variant",
+                    .span = constructor_start.join(probe.next().span),
+                    .label = "spell the variant in full, as `Variant`, `module.Variant`, or `Family.Variant`",
+                    .note = "a line that begins with `.name` continues the line before it, so an arm cannot start with a target-typed variant; inside a pattern, as in `Err(.Name)`, it can",
+                });
+            }
             if (self.tok.tag == .lbrace) {
                 const saved = self.snapshot();
                 if (self.parseBindingFields(null)) |_| {} else |err| {
@@ -1358,7 +1377,7 @@ const Parser = struct {
                     self.advance();
                 }
             }
-            if (self.tok.tag == .lbrace and patterns.items.len == 1 and patterns.items[0].kind == .field) {
+            if (self.tok.tag == .lbrace and patterns.items.len == 1 and (patterns.items[0].kind == .field or inferred_head)) {
                 error_fields = (try self.parseBindingFields(&error_literals)).fields;
             }
             if (self.isIdent("as")) {
@@ -1394,6 +1413,9 @@ const Parser = struct {
     }
 
     fn parseMatchArm(self: *Parser, context: MatchArmContext) Error!*ast.Expr {
+        const saved = self.match_arm_body;
+        defer self.match_arm_body = saved;
+        self.match_arm_body = .{ .block_depth = self.block_depth, .bracket_depth = self.bracket_depth };
         if (context == .expression) return self.parseExpr();
         const statement = try self.parseResultArmStatement();
         if (statement.kind == .expr) return statement.kind.expr;
@@ -2569,7 +2591,7 @@ const Parser = struct {
                 if (option.end >= text_all.len or isWordEnd(text_all[option.end]) or text_all[option.end] == '$' or text_all[option.end] == '(') {
                     return self.unsupported(option, what);
                 }
-                const value = try self.parseEmbedded(option.end, @intCast(text_all.len), true);
+                const value = try self.parseEmbedded(option.end, @intCast(text_all.len), .prefix);
                 if (value.span.end < text_all.len and !isWordEnd(text_all[value.span.end])) return self.unsupported(option.join(value.span), what);
                 slot.* = value;
                 pos = value.span.end;
@@ -2645,8 +2667,13 @@ const Parser = struct {
         var buffer: std.ArrayList(u8) = .empty;
         var only_bare = true;
 
+        if (std.mem.startsWith(u8, t[start..], "rx\"")) {
+            var probe = lexer.Lexer.init(t, start, @intCast(t.len));
+            const literal = probe.next();
+            if (literal.tag == .invalid) return self.unterminatedLiteral(literal.span);
+        }
         if (startsTypedArgument(t, start)) {
-            const typed = try self.parseEmbedded(start, @intCast(t.len), true);
+            const typed = try self.parseEmbedded(start, @intCast(t.len), .prefix);
             try self.rejectCommandCall(typed);
             pos.* = typed.span.end;
             const e = switch (typed.kind) {
@@ -2731,7 +2758,7 @@ const Parser = struct {
         if (start + 1 < t.len and t[start + 1] == '{') {
             const close = matchBrace(t, start + 1, true) orelse
                 return self.fail("parse.expected-token", "expected `}`", .{ .start = start, .end = start + 2 }, "expected `}`");
-            const e = try self.parseEmbedded(start + 2, close, false);
+            const e = try self.parseEmbedded(start + 2, close, .full);
             pos.* = close + 1;
             return e;
         }
@@ -2741,7 +2768,7 @@ const Parser = struct {
             return self.unsupported(.{ .start = start, .end = start + 1 }, "this `$` form");
         }
         if (end < t.len and t[end] == '(') {
-            const call = try self.parseEmbedded(start + 1, self.lex.limit, true);
+            const call = try self.parseEmbedded(start + 1, self.lex.limit, .prefix);
             pos.* = call.span.end;
             return call;
         }
@@ -2755,7 +2782,7 @@ const Parser = struct {
                 return self.unsupported(.{ .start = start, .end = field_end }, "this `$name.` form");
             }
             if (field_end < t.len and t[field_end] == '(') {
-                const call = try self.parseEmbedded(start + 1, self.lex.limit, true);
+                const call = try self.parseEmbedded(start + 1, self.lex.limit, .prefix);
                 pos.* = call.span.end;
                 return call;
             }
@@ -2768,9 +2795,9 @@ const Parser = struct {
     }
 
     /// Parses one expression from `start`, stopping at `limit`. With
-    /// `prefix_only`, the expression is a typed command argument and ends
+    /// `.prefix`, the expression is a typed command argument and ends
     /// at the first space outside brackets.
-    fn parseEmbedded(self: *Parser, start: u32, limit: u32, prefix_only: bool) Error!*ast.Expr {
+    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, full, format }) Error!*ast.Expr {
         const saved_lex = self.lex;
         const saved_tok = self.tok;
         const saved_depth = self.bracket_depth;
@@ -2782,8 +2809,12 @@ const Parser = struct {
         self.lex = .init(self.source.text, start, limit);
         self.bracket_depth = 0;
         self.advance();
-        const e = if (prefix_only) try self.parsePostfix() else try self.parseExpr();
-        if (!prefix_only and self.tok.tag != .eof) return self.expectedExpression();
+        const e = if (mode == .prefix) try self.parsePostfix() else try self.parseExpr();
+        if (mode == .format) self.skipNewlines();
+        if (mode != .prefix and self.tok.tag != .eof) {
+            if (mode == .format) return self.fail("parse.fmt-interpolation-trailing", "unexpected token in f-string interpolation", self.tok.span, "expected `}` or a `:` width spec");
+            return self.expectedExpression();
+        }
         return e;
     }
 
@@ -2802,11 +2833,15 @@ const Parser = struct {
         const t = self.source.text;
         var end = open;
         while (end < t.len and t[end] != '\n') end += 1;
+        return self.unterminatedLiteral(.{ .start = open, .end = end });
+    }
+
+    fn unterminatedLiteral(self: *Parser, span: Span) Error {
         try self.diags.add(.{
             .phase = 0,
             .code = "lex.unterminated-string",
             .message = "unterminated string literal",
-            .span = .{ .start = open, .end = end },
+            .span = span,
             .label = "string literal starts here",
         });
         return error.Reported;
@@ -3972,6 +4007,23 @@ const Parser = struct {
         return self.parsePostfixOn(try self.parsePrimary());
     }
 
+    fn startsMatchArmOnNextLine(self: *Parser, probe_start: lexer.Lexer) bool {
+        const body = self.match_arm_body orelse return false;
+        if (body.block_depth != self.block_depth or body.bracket_depth != self.bracket_depth) return false;
+        var probe = probe_start;
+        var depth: u32 = 0;
+        while (true) switch (probe.next().tag) {
+            .lparen, .lbracket, .lbrace => depth += 1,
+            .rparen, .rbracket, .rbrace => if (depth == 0) return false else {
+                depth -= 1;
+            },
+            .fat_arrow => if (depth == 0) return true,
+            .newline => if (depth == 0) return false,
+            .eof => return false,
+            else => {},
+        };
+    }
+
     fn parsePostfixOn(self: *Parser, primary: *ast.Expr) Error!*ast.Expr {
         var e = primary;
         while (true) {
@@ -3980,7 +4032,10 @@ const Parser = struct {
                 const dot = probe.next();
                 if (dot.tag == .dot) {
                     const name = probe.next();
-                    if (name.tag == .ident and name.span.start == dot.span.end) self.advance();
+                    if (name.tag == .ident and name.span.start == dot.span.end) {
+                        if (self.startsMatchArmOnNextLine(probe)) return e;
+                        self.advance();
+                    }
                 }
             }
             switch (self.tok.tag) {
@@ -4721,6 +4776,7 @@ const Parser = struct {
                 const first = self.source.text[t.span.start];
                 if (first == '"') return self.unterminated(t.span.start);
                 if (first == '\'') return self.singleQuoted(t.span.start);
+                if (std.mem.startsWith(u8, self.text(t.span), "rx\"")) return self.unterminatedLiteral(t.span);
                 return self.expectedExpression();
             },
             .slash => return self.barePath(t.span.start),
@@ -5148,6 +5204,9 @@ const Parser = struct {
                 i += 1;
             }
         }
+        const content_start = i;
+        const first_brace_escape = std.mem.indexOf(u8, t[content_start..end], "{{");
+        var has_lone_brace = false;
         var line_start = margin != null;
         while (i < end) {
             if (line_start) {
@@ -5165,34 +5224,51 @@ const Parser = struct {
                 try buffer.append(self.arena, '}');
                 i += 2;
             } else if (c == '{') {
-                const close = matchBrace(t, i, triple) orelse return self.unsupported(.{ .start = i, .end = i + 1 }, "this interpolation");
-                const expression = t[i + 1 .. close];
-                if (std.mem.trim(u8, expression, " \t\r\n").len == 0) {
-                    try self.diags.add(.{ .code = "parse.fmt-empty-interpolation", .message = "empty interpolation in f-string", .span = .{ .start = i, .end = close + 1 }, .label = "expected an expression inside `{}`", .note = "literal braces are written `{{}}`" });
-                    return error.Reported;
-                }
-                var inner = lexer.Lexer.init(t, i + 1, close);
+                var inner = lexer.Lexer.init(t, i + 1, end);
                 var depth: usize = 0;
+                var braces: usize = 0;
                 var spec_colon: ?u32 = null;
-                while (inner.pos < close) {
+                const close = close: while (inner.pos < end) {
                     const before = inner.pos;
                     const token = inner.next();
+                    var at = before;
+                    while (at < token.span.start and std.ascii.isWhitespace(t[at])) : (at += 1) {}
+                    if (at < token.span.start and t[at] == '#') {
+                        var comment_end = at;
+                        while (comment_end < end and t[comment_end] != '\n' and t[comment_end] != '\r') : (comment_end += 1) {}
+                        return self.fail("parse.fmt-interpolation-comment", "comments are not allowed inside an f-string interpolation", .{ .start = at, .end = comment_end }, "comment inside `{...}`");
+                    }
                     switch (token.tag) {
-                        .lparen, .lbracket, .lbrace => depth += 1,
-                        .rparen, .rbracket, .rbrace => depth -|= 1,
+                        .lbrace => {
+                            depth += 1;
+                            braces += 1;
+                        },
+                        .rbrace => {
+                            if (braces == 0) break :close token.span.start;
+                            braces -= 1;
+                            depth -|= 1;
+                        },
+                        .lparen, .lbracket => depth += 1,
+                        .rparen, .rbracket => depth -|= 1,
                         .colon => if (depth == 0 and spec_colon == null) {
                             spec_colon = token.span.start;
                         },
                         else => {},
                     }
-                    var at = before;
-                    while (at < inner.pos and (t[at] == ' ' or t[at] == '\t' or t[at] == '\r' or t[at] == '\n')) : (at += 1) {}
-                    if (at < inner.pos and t[at] == '#') {
-                        var comment_end = at;
-                        while (comment_end < close and t[comment_end] != '\n') : (comment_end += 1) {}
-                        return self.fail("parse.fmt-interpolation-comment", "comments are not allowed inside an f-string interpolation", .{ .start = at, .end = comment_end }, "comment inside `{...}`");
-                    }
+                } else {
+                    try self.diags.add(.{ .code = "parse.unterminated-interpolation", .message = "unclosed `{` in f-string", .span = .{ .start = i, .end = i + 1 }, .label = "this `{` has no matching `}`", .note = "a literal brace is written `{{`" });
+                    return error.Reported;
+                };
+                const expression = t[i + 1 .. close];
+                if (std.mem.trim(u8, expression, " \t\r\n").len == 0) {
+                    try self.diags.add(.{ .code = "parse.fmt-empty-interpolation", .message = "empty interpolation in f-string", .span = .{ .start = i, .end = close + 1 }, .label = "expected an expression inside `{}`", .note = "literal braces are written `{{}}`" });
+                    return error.Reported;
                 }
+                if (!triple) if (std.mem.indexOfAny(u8, expression, "\r\n")) |relative| {
+                    const at = i + 1 + @as(u32, @intCast(relative));
+                    try self.diags.add(.{ .code = "parse.fmt-interpolation-line-break", .message = "line break inside an interpolation of a single-line f-string", .span = .{ .start = at, .end = at + 1 }, .label = "the interpolation continues on the next line", .note = "bind the value first, or use a block `f\"\"\"...\"\"\"` string" });
+                    return error.Reported;
+                };
                 const expression_end = spec_colon orelse close;
                 const pad: ?ast.Pad = if (spec_colon) |colon| pad: {
                     if (path) return self.unsupported(.{ .start = i, .end = close + 1 }, "interpolation width specs");
@@ -5204,13 +5280,18 @@ const Parser = struct {
                     };
                 } else null;
                 if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
-                const e = try self.parseEmbedded(i + 1, expression_end, false);
+                const e = try self.parseEmbedded(i + 1, expression_end, .format);
                 try parts.append(self.arena, .{ .expr = e });
                 if (pad) |spec| try parts.append(self.arena, .{ .pad = spec });
                 i = close + 1;
             } else if (c == '}') {
-                try self.diags.add(.{ .code = "parse.fmt-lone-brace", .message = "unmatched `}` in f-string", .span = .{ .start = i, .end = i + 1 }, .label = "a literal brace is written `}}`", .help = "write `}}` -> }}" });
-                return error.Reported;
+                const note: ?[]const u8 = if (first_brace_escape != null and content_start + first_brace_escape.? < i)
+                    "an interpolation that starts with `{` needs a space: `{ {a: 1}.a }`"
+                else
+                    null;
+                try self.diags.add(.{ .code = "parse.fmt-lone-brace", .message = "unmatched `}` in f-string", .span = .{ .start = i, .end = i + 1 }, .label = "a literal brace is written `}}`", .note = note, .help = "write `}}` -> }}" });
+                has_lone_brace = true;
+                i += 1;
             } else if (c == '$') {
                 if (i + 1 < end and t[i + 1] == '{' and !(i + 2 < end and t[i + 2] == '{')) {
                     try self.diags.add(.{ .code = "parse.fmt-dollar-interpolation", .message = "f-strings interpolate with `{expr}`, not `${expr}`", .span = .{ .start = i, .end = i + 2 }, .label = "`${` is command-word interpolation", .note = "a literal `$` before a brace is written `${{`", .help = "write `{` -> {" });
@@ -5236,6 +5317,7 @@ const Parser = struct {
                 if (c == '\n' and margin != null) line_start = true;
             }
         }
+        if (has_lone_brace) return error.Reported;
         if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
         const result = try parts.toOwnedSlice(self.arena);
         return self.newExpr(span, if (path) .{ .fpath = result } else .{ .fstring = result });
