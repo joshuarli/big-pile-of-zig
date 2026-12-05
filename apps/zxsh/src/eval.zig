@@ -5766,6 +5766,18 @@ const Machine = struct {
         return .{ .worker_fault = fault };
     }
 
+    fn recoverWorkerFailure(self: *Machine, fault: *const WorkerFault, base: usize) error{OutOfMemory}!?RecoverableError {
+        return switch (fault.failure) {
+            .command => |command| blk: {
+                var summary = try self.commandSummary(command.argv, command.kind);
+                summary.payload_span = command.span;
+                break :blk summary;
+            },
+            .assertion => try self.captureOrdinary(.assertion_failed, std.mem.trimEnd(u8, fault.assertion_body, "\n"), base),
+            else => null,
+        };
+    }
+
     fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
         const primary = self.failure.?;
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
@@ -5780,6 +5792,7 @@ const Machine = struct {
             break :recovery null;
         };
         const recoverable: ?RecoverableError = if (recovery) |base| switch (primary) {
+            .worker_fault => |fault| try self.recoverWorkerFailure(fault, base),
             .propagated => |failure| switch (failure.kind) {
                 .ordinary => |kind| try self.captureOrdinary(kind, failure.message, base),
                 .runtime => |label| .{ .detail = .fromText(try self.contextMessage(failure.message, base)), .label = label },
@@ -5826,6 +5839,7 @@ const Machine = struct {
             break :observer null;
         };
         const observed_error: ?RecoverableError = if (observer) |base| switch (primary) {
+            .worker_fault => |fault| try self.recoverWorkerFailure(fault, base),
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .propagated => |failure| if (failure.kind == .ordinary)
                 try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
