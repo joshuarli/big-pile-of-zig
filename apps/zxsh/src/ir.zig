@@ -23,6 +23,8 @@ pub const retry_recovery: u32 = 1;
 pub const retry_propagation: u32 = 2;
 /// A `defer_register` that runs its action only when the scope exits with an error.
 pub const defer_on_error: u32 = 1;
+/// Result propagation that fails the program even where the enclosing pure function returns no Result.
+pub const fatal_propagation: u32 = 3;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 

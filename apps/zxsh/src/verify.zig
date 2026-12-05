@@ -254,6 +254,15 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
     return null;
 }
 
+fn resultHoldsStream(p: ir.Program, ty: ir.Type) bool {
+    const item = switch (p.types[@intFromEnum(ty)]) {
+        .result => |payload| payload,
+        .typed_result => |result| result.item,
+        else => return false,
+    };
+    return p.types[@intFromEnum(item)] == .stream;
+}
+
 fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
     const code = p.code[f.code.start..f.code.end()];
     var boundary: ?ir.Inst = null;
@@ -280,10 +289,13 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
             if (boundary == null or boundary.?.b != i) return @intCast(i);
             boundary = null;
         },
+        .result_ok => if (boundary != null and resultHoldsStream(p, p.slot_types[f.slots.start + inst.a])) return @intCast(i),
         .result_unwrap, .result_propagate => {
             const retry = boundary != null and boundary.?.c == ir.retry_recovery;
             if (retry) {
                 if (inst.d != ir.retry_propagation or boundary.?.a != inst.c) return @intCast(i);
+            } else if (inst.d == ir.fatal_propagation) {
+                if (boundary != null or inst.op != .result_unwrap or f.kind != .pure) return @intCast(i);
             } else if (inst.d != ir.none and (inst.d != 1 or boundary == null)) return @intCast(i);
         },
         .assert_capture => {
@@ -412,7 +424,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
     }
     for (p.functions) |f| {
         if (!table.valid(f.ret)) return .{ .function = 0, .inst = ir.none, .reason = "a return type outside the type table" };
-        if (table.desc(f.ret) == .stream) return .{ .function = 0, .inst = ir.none, .reason = "a stream return" };
+        if (table.desc(f.ret) == .stream and f.kind != .pure and f.kind != .proc) return .{ .function = 0, .inst = ir.none, .reason = "a stream return" };
     }
     if (p.functions.len == 0) return .{ .function = 0, .inst = ir.none, .reason = "program has no entry function" };
     const entry = p.functions[0];
@@ -797,7 +809,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (item == .unit) {
                 if (inst.b != ir.none) return "bad result success";
             } else if (s.table().desc(item) == .stream) {
-                if (!s.is(inst.b, item) or f.kind != .proc or inst.span == ir.none or inst.span >= p.spans.len) return "bad result stream success";
+                if (!s.is(inst.b, item) or (f.kind != .proc and f.kind != .entry) or inst.span == ir.none or inst.span >= p.spans.len) return "bad result stream success";
             } else if (!s.flows(inst.b, item)) return "bad result success";
         },
         .result_fail => {
@@ -878,6 +890,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const enclosing_return = f.worker_return orelse f.ret;
             if (item == .unit or !s.is(inst.a, item) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result unwrapping";
             if (inst.op == .result_unwrap and inst.d == ir.retry_propagation) return checkRetryFailure(s, t, inst.c);
+            if (inst.op == .result_unwrap and inst.d == ir.fatal_propagation) return if (pure) null else "fatal propagation outside a pure function";
             if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
                 const ret = s.table().desc(enclosing_return);
                 const failure = s.table().desc(t).typed_result.failure;
@@ -1323,6 +1336,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const result_type = if (inst.d == 1) f.worker_return.? else f.ret;
             if (result_type == .unit) {
                 if (inst.a != ir.none) return "a Unit function returns a value";
+            } else if (s.table().desc(result_type) == .stream) {
+                if (!s.is(inst.a, result_type)) return "return value does not match the return type";
             } else if (!s.flows(inst.a, result_type)) return "return value does not match the return type";
         },
         .stream_open => {
@@ -1362,7 +1377,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .stream_own => {
             const cursor_type = s.typeOf(inst.a) orelse return "bad stream cursor";
-            if (pure or s.table().desc(cursor_type) != .stream) return "bad stream cursor";
+            if (s.table().desc(cursor_type) != .stream) return "bad stream cursor";
         },
         .stream_yield => if (f.kind != .stream or !s.flows(inst.a, f.ret)) return "bad stream yield",
         .stream_propagate => {
@@ -1758,7 +1773,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const fields = s.table().desc(t).record;
             const values = operands(p, inst.b) orelse return "record_new operands out of bounds";
             if (values.len != fields.len) return "record_new does not give every field";
-            for (values, fields) |v, field| if (!s.flows(v, field.ty)) return "record_new field of the wrong type";
+            for (values, fields) |v, field| if (!(if (s.table().desc(field.ty) == .stream) s.is(v, field.ty) else s.flows(v, field.ty))) return "record_new field of the wrong type";
         },
         .record_get => {
             const input = s.typeOf(inst.b) orelse return "bad record_get";

@@ -183,7 +183,8 @@ and 8,192 items) and nothing is live at the end.
   false operand and reports each skipped right operand.
   A `for` loop over Str yields Unicode scalars as Str; Bytes yields Int
   octets. Each loop retains its original source across reassignment. A
-  Result-wrapped Str or Bytes source propagates its failure before iteration.
+  Result-wrapped Str, Bytes or List source propagates its failure before
+  iteration.
   A `for` loop can consume `range(end)` or `range(start, end)` directly.
   The loop captures the bounds once and steps toward the exclusive end.
   It enforces XSH's size limit before the first iteration.
@@ -208,8 +209,24 @@ and 8,192 items) and nothing is live at the end.
   requires the `error` effect. A wrapper shares the cursor with its caller,
   and closing the wrapper after a pull also closes the delegated cursor.
   A bound cursor can feed `collect()` to drain its remaining items.
-  Recursive delegation and cursors that escape through returned or
-  aggregate values are unsupported.
+  An inferred parameter of a pure function accepts a direct stream call
+  from an entry or proc caller, and the function can return the cursor to
+  that caller.
+  A proc can return `Result[Stream[T]]`, typed or not, by ending in
+  `Ok(producer(...))`. A caller iterates the call directly, or binds the
+  cursor with `let cursor = call()?` in an entry or proc. An immutable entry
+  `let` annotated with `Result[Stream[T]]`, or with nested Result layers,
+  can hold `Ok(producer(...))` (`Ok(Ok(producer()))` for two layers) and pass it to a
+  proc parameter of that type or to an inferred parameter that a `|> collect`
+  consumes. A producer opens when `Ok` is evaluated and runs only when it is
+  pulled. Recursive delegation, a Result-wrapped cursor stored anywhere else,
+  and cursors in other aggregate values are unsupported.
+  `source |> collect` accepts a List, Set, Stream, or a Result around one of
+  these, including a parameter whose type the callers supply. A Result source
+  peels one layer; a failed Result stops the program with its failure where a
+  pure function returns no Result. Nested Result layers are rejected with
+  `check.stream-input`. A generic caller that passes Map, Str, Bytes or Any
+  is rejected.
   A list loop can bind record fields with `for {name, size: bytes} in entries`.
   Nested patterns and discards use the same syntax as record bindings.
   Assignment targets may be record fields and list indexes rooted in a
@@ -327,7 +344,9 @@ and 8,192 items) and nothing is live at the end.
   expressions for user callables. Supplied arguments evaluate once in source
   order, then omitted defaults evaluate in parameter order. In a call to
   a nongeneric function with fixed parameters, `build(...options)` takes
-  named arguments from the visible fields of a typed record. An immutable
+  named arguments from the visible fields of a typed record. A generic
+  callee also accepts the spread of a record whose fields are inferred,
+  and each field unifies with its parameter. An immutable
   function alias also accepts `.call(...options)`. A private proc
   parameter can infer its concrete type from its default. The proc's effect
   clause also applies to the default expression. An inferred Unit default

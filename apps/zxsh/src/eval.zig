@@ -7721,7 +7721,7 @@ const Machine = struct {
                 }
                 const message = try self.contextMessage(detail, 0);
                 const last_frame = self.frames.items.len - 1;
-                if (crossed and self.frames.items[last_frame].stream != null) {
+                if (crossed) {
                     try w.print("err[runtime.error]: {s}\n", .{message});
                     try diag.excerpt(w, source, self.p.spans[e.origin.?], "");
                 }

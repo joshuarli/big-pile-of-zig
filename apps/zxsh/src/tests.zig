@@ -1635,6 +1635,35 @@ test "the verifier checks returned stream construction" {
     try expectRejected(arena, m.program(), "bad result stream success");
 }
 
+test "the verifier rejects a stream result constructed inside a try block" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\stream input() [] -> Stream[Int] { yield 1 }
+        \\proc source() [error] -> Result[Stream[Int]] {
+        \\  let caught: Result[Int] = try { let n = 1; n }
+        \\  Ok(input())
+        \\}
+        \\for item in source() { print $item }
+    );
+    var m = try Mutable.init(arena, p);
+    const constructor = for (m.code, 0..) |inst, i| {
+        if (inst.op == .result_ok and inst.span != ir.none) break i;
+    } else return error.TestUnexpectedResult;
+    const function = for (m.functions, 0..) |f, i| {
+        if (constructor >= f.code.start and constructor < f.code.end()) break i;
+    } else return error.TestUnexpectedResult;
+    const begin = m.find(@intCast(function), .recovery_begin);
+    const end = m.find(@intCast(function), .recovery_end);
+    const inside = for (begin + 1..end) |i| {
+        if (m.code[i].op == .const_int) break i;
+    } else return error.TestUnexpectedResult;
+    try testing.expect((try verify.verify(arena, m.program())) == .ok);
+    m.code[inside] = m.code[constructor];
+    try expectRejected(arena, m.program(), "bad recovery control flow");
+}
+
 test "the verifier rejects a set operation with different input or output domains" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -3240,7 +3269,7 @@ test "a rejected literal, sigil or operator is named by its form" {
         .{ .source = "pure f() -> Int { 1 }\nlet a = [f]\n", .message = "a function used as a value is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a?[0..1]\n", .code = "check.null-safe-index", .message = "guarded indexing requires a checked Optional or Result receiver" },
         .{ .source = "let a = {a: 1, key: key for key in [1]}\n", .message = "map comprehensions with earlier entries is not supported by zxsh yet" },
-        .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
+        .{ .source = "let a = 1\n  |> sum()\n", .message = "the `|>` operator is not supported by zxsh yet" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {

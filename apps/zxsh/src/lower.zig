@@ -262,6 +262,7 @@ const Lowerer = struct {
 
     instance: ?*const check.Instance = null,
     current_return: ir.Type = .unit,
+    fatal_propagation: bool = false,
     statement_span: ?Span = null,
     body: std.ArrayList(ir.Inst) = .empty,
     slots: std.ArrayList(ir.Type) = .empty,
@@ -341,7 +342,7 @@ const Lowerer = struct {
     /// out-of-range final status.
     fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt, first: ?*const ast.Stmt) Error!void {
         try self.begin(self.facts.entry_locals.items);
-        for (self.facts.entry_locals.items) |ty| if (self.facts.table.desc(ty) == .stream) {
+        for (self.facts.entry_locals.items) |ty| if (self.holdsStream(ty)) {
             try self.emit(.{ .op = .scope_enter, .span = try self.span(if (first) |statement| statement.span else .{ .start = 0, .end = 0 }) });
             self.cleanup_depth += 1;
             break;
@@ -748,8 +749,13 @@ const Lowerer = struct {
         defer self.instance = null;
         try self.begin(instance.locals);
         const returned = self.facts.table.desc(instance.ret);
-        const owns_stream = (returned == .typed_result and self.facts.table.desc(returned.typed_result.item) == .stream) or for (instance.locals) |ty| {
-            if (self.facts.table.desc(ty) == .stream) break true;
+        const returned_item: ir.Type = switch (returned) {
+            .result => |item| item,
+            .typed_result => |typed| typed.item,
+            else => .unit,
+        };
+        const owns_stream = self.facts.table.desc(returned_item) == .stream or for (instance.locals) |ty| {
+            if (self.holdsStream(ty)) break true;
         } else false;
         if (owns_stream) {
             try self.emit(.{ .op = .scope_enter, .span = try self.span(info.decl.body.span) });
@@ -1875,7 +1881,8 @@ const Lowerer = struct {
                 break :blk result;
             },
             .spread_field => |field| blk: {
-                const result = try self.temp(irType(field.ty));
+                const record = self.slots.items[given[field.argument]];
+                const result = try self.temp(self.facts.table.desc(record).record[field.field].ty);
                 try self.emit(.{ .op = .field_get, .a = result, .b = given[field.argument], .c = field.field });
                 break :blk result;
             },
@@ -2577,6 +2584,10 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .require_uint_record, .a = converted, .b = value, .c = message, .span = try self.span(l.value.span) });
                         value = converted;
                     }
+                    if (ref == .local and self.facts.table.desc(wanted) == .stream) {
+                        try self.emit(.{ .op = .stream_copy, .a = ref.local, .b = value });
+                        return;
+                    }
                     try self.write(ref, value);
                 }
             },
@@ -2785,8 +2796,12 @@ const Lowerer = struct {
                         else => source_type,
                     };
                     const input = try self.expr(f.iterable);
+                    const wrapped_list = switch (self.facts.table.desc(value_type)) {
+                        .list, .nonempty => true,
+                        else => false,
+                    };
                     const value = if (source_type != value_type)
-                        try self.propagateResult(input, value_type, try self.spanPair(f.iterable.span, f.iterable.span), f.iterable.span)
+                        try self.propagateResult(input, value_type, try self.spanPair(f.iterable.span, if (wrapped_list) s.span else f.iterable.span), f.iterable.span)
                     else input;
                     if (self.facts.for_map_entries.get(s)) |entry_list_type| {
                         const entries = try self.temp(entry_list_type);
@@ -4851,6 +4866,7 @@ const Lowerer = struct {
                 return result;
             },
             .collect_stream => |iterable| {
+                if (self.facts.value_collections.contains(e.id)) return self.collectValue(e, iterable);
                 if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
                 const where = try self.span(iterable.span);
                 try self.emit(.{ .op = .scope_enter, .span = where });
@@ -5083,7 +5099,7 @@ const Lowerer = struct {
         } else if (item == .unit) {
             try self.emit(.{ .op = .result_propagate, .a = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = boundary, .span = origin });
         } else {
-            try self.emit(.{ .op = .result_unwrap, .a = dest, .b = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = boundary, .span = origin });
+            try self.emit(.{ .op = .result_unwrap, .a = dest, .b = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = if (self.fatal_propagation) ir.fatal_propagation else boundary, .span = origin });
         }
         return dest;
     }
@@ -5114,6 +5130,62 @@ const Lowerer = struct {
         const item = try self.temp(item_type);
         try self.emit(.{ .op = .unwrap, .a = item, .b = next, .span = where });
         return .{ .end_branch = branch, .item = item };
+    }
+
+    fn holdsStream(self: *Lowerer, ty: ir.Type) bool {
+        return switch (self.facts.table.desc(ty)) {
+            .stream => true,
+            .result => |item| self.holdsStream(item),
+            .typed_result => |result| self.holdsStream(result.item),
+            else => false,
+        };
+    }
+
+    fn collectValue(self: *Lowerer, e: *const ast.Expr, iterable: *const ast.Expr) Error!u32 {
+        const source_type = self.typeOf(iterable);
+        var value = try self.expr(iterable);
+        var payload = source_type;
+        switch (self.facts.table.desc(source_type)) {
+            .result => |item| payload = item,
+            .typed_result => |result| payload = result.item,
+            else => {},
+        }
+        if (payload != source_type) {
+            const saved = self.fatal_propagation;
+            defer self.fatal_propagation = saved;
+            self.fatal_propagation = if (self.instance) |instance| blk: {
+                const returns_result = switch (self.facts.table.desc(self.current_return)) {
+                    .result, .typed_result => true,
+                    else => false,
+                };
+                break :blk self.facts.funcs[instance.func].decl.kind == .pure and !returns_result;
+            } else false;
+            value = try self.propagateResult(value, payload, try self.spanPair(iterable.span, e.span), iterable.span);
+        }
+        const result_type = self.typeOf(e);
+        switch (self.facts.table.desc(payload)) {
+            .set => {
+                const items = try self.temp(result_type);
+                try self.emit(.{ .op = .set_to_list, .a = items, .b = value });
+                return items;
+            },
+            .stream => {
+                const where = try self.span(iterable.span);
+                try self.emit(.{ .op = .scope_enter, .span = where });
+                self.cleanup_depth += 1;
+                defer self.cleanup_depth -= 1;
+                try self.emit(.{ .op = .stream_own, .a = value, .span = where });
+                const rows = try self.collectStream(value, self.facts.aggregate_stream_next.get(payload).?, result_type, where);
+                try self.emit(.{ .op = .scope_leave, .span = where });
+                return rows;
+            },
+            else => {
+                if (payload == result_type) return value;
+                const items = try self.temp(result_type);
+                try self.copyInto(items, value);
+                return items;
+            },
+        }
     }
 
     fn collectStream(self: *Lowerer, cursor: u32, next_type: ir.Type, list_type: ir.Type, where: u32) Error!u32 {
