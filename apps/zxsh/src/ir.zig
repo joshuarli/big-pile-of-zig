@@ -242,10 +242,15 @@ pub const Op = enum(u16) {
     io_write_stdout_bytes,
     io_flush_stdout,
     /// a = extra index (count, slots): the Str argv, then the Duration
-    /// timeout when b = 1
+    /// timeout, the List[Int] accepted exit codes and the Str stdin, stdout
+    /// and stderr redirection paths that the RunFlags in b mark present
     run,
-    /// a = dst Bytes, b = extra index laid out as `run`'s, timeout when c = 1
+    /// a = dst, b = extra index laid out as `run`'s, c = RunFlags,
+    /// d = ast.RunForm
     run_capture,
+    /// a = dst Bool, b = Status, c = StatusTest, d = the Int exit code for
+    /// `exited_with`
+    status_test,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
     /// lowering reaches it only on the path where the condition was false.
     assert,
@@ -413,6 +418,29 @@ pub const call_observe_result: u32 = 0;
 pub const constraint_caller_span: u32 = 0;
 pub const stream_delegate_pull: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
+
+pub const RunFlags = packed struct(u32) {
+    timeout: bool = false,
+    accept: bool = false,
+    stdin: Redirect = .none,
+    stdout: Redirect = .none,
+    stderr: Redirect = .none,
+    unused: u24 = 0,
+
+    pub const Redirect = enum(u2) { none, file, append };
+
+    /// How many operands follow the argv.
+    pub fn trailing(self: RunFlags) usize {
+        return @as(usize, @intFromBool(self.timeout)) + @intFromBool(self.accept) + @intFromBool(self.stdin != .none) +
+            @intFromBool(self.stdout != .none) + @intFromBool(self.stderr != .none);
+    }
+};
+
+pub const StatusTest = enum(u32) { ok, exited, signaled, exited_with };
+
+/// What `run_capture` produces: a Status, stdout as Str or Bytes, or a
+/// record of the status and both streams.
+pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes };
 
 pub const Inst = struct {
     op: Op,

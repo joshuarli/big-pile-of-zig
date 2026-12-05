@@ -367,8 +367,8 @@ pub const Expr = struct {
         method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false },
         /// Postfix `?`.
         @"try": *Expr,
-        /// `run.bytes WORDS`: the child's stdout.
-        run_capture: Command,
+        /// `run.FORM WORDS`, or `run WORDS` in value position.
+        run_capture: RunCapture,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
         slice: struct { target: *Expr, start: ?*Expr, end: ?*Expr, access: SelectorAccess },
         record: []const RecordField,
@@ -505,7 +505,23 @@ pub const Command = struct {
     flush: bool = false,
     /// `run --timeout=EXPR`: evaluated before the words.
     timeout: ?*Expr = null,
+    /// `run --accept=EXPR`: the exit codes that complete the run.
+    accept: ?*Expr = null,
+    redirects: []const Redirect = &.{},
 };
+
+pub const Redirect = struct {
+    stream: Stream,
+    append: bool = false,
+    target: Word,
+
+    pub const Stream = enum { stdin, stdout, stderr };
+};
+
+/// What a value-position run produces.
+pub const RunForm = enum { status, text, bytes, capture_text, capture_bytes };
+
+pub const RunCapture = struct { form: RunForm, command: Command };
 
 pub const Param = struct {
     name: []const u8,

@@ -260,6 +260,7 @@ def case_bytes(case: Case, target: str) -> bytes | None:
 USE = re.compile(rb'(?:^[ \t]*|\br"""[ \t]*)(?:export[ \t]+)?use[ \t]+([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)', re.M)
 # A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
 PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
+XSH_OPERAND = re.compile(rb'(?<![A-Za-z0-9_./-])"?xsh"?[ \t]+"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?')
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 
 
@@ -342,7 +343,8 @@ class TargetTree:
         """Files a native test reads through repository-relative path
         literals, which XSH's runner finds because it runs from the
         repository root: each named file, every file under a directory a
-        literal names or interpolates into, and the modules each imports."""
+        literal names or interpolates into, each script it runs as an `xsh`
+        operand, and the modules each imports."""
         staged: dict[str, bytes] = {}
         source = self.read(entry) or b''
         cwd_prefixes = ('{fs.cwd()?}/', *(f'{{{name.decode()}}}/' for name in CWD_BINDING.findall(source)))
@@ -374,6 +376,11 @@ class TargetTree:
                     staged[path] = self.read(path)
                     if path.endswith('.xsh'):
                         staged.update(self.closure(path))
+        for match in XSH_OPERAND.finditer(source):
+            script = match.group(1).decode('utf-8', 'replace')
+            if script in self.paths and script != entry and script not in staged:
+                staged[script] = self.read(script)
+                staged.update(self.closure(script))
         return staged
 
 
@@ -1017,7 +1024,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         files = {**tree.fixtures(path), **tree.closure(path), path: script}
         events = base / 'events.jsonl'
         case = Case(f'native/{path}', f'xsh:{path}', [])
-        observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT)
+        observation = observe_tool(runner, ['test', '--keep-temp', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT,
+                                   tools={'xsht': runner, 'xsh': runner.parent / 'zxsh'})
         got: dict[str, str] = {}
         finished: list[dict] = []
         refused_inside: set[str] = set()
@@ -1287,14 +1295,20 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     return 0
 
 
-def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, Staged], workdir: Path, timeout: float) -> Observation:
-    """`observe` for a tool command line rather than a script operand."""
+def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, Staged], workdir: Path, timeout: float,
+                 tools: dict[str, Path] | None = None) -> Observation:
+    """`observe` for a tool command line rather than a script operand. Each
+    of `tools` is on PATH under its name, as the reference's own tools were
+    when it recorded its outcomes."""
     workdir.mkdir(parents=True)
     (workdir / 'tmp').mkdir()
     stage(workdir, files)
     wires = workdir.parent / f'{workdir.name}-path'
     wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
     tripwires(wires, wire_log)
+    for name, tool in (tools or {}).items():
+        (wires / name).unlink(missing_ok=True)
+        (wires / name).symlink_to(tool.resolve())
     env = {**case.env, 'PATH': f'{wires}:{SYSTEM_PATH}', 'HOME': str(workdir), 'TMPDIR': str(workdir / 'tmp'),
            'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
     problems: list[str] = []

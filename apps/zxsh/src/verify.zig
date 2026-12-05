@@ -1462,14 +1462,41 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, inst: ir.Ins
         .run, .run_capture => {
             if (pure) return "a pure function runs a command";
             if (s.table().desc(f.ret) == .typed_result) return "a command cannot propagate into a typed return";
-            if (inst.op == .run_capture and (!s.is(inst.a, .bytes) or inst.span == ir.none)) return "bad run_capture result";
-            const timed = if (inst.op == .run) inst.b else inst.c;
-            if (timed > 1) return "bad run timeout flag";
+            const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
+            if (flags.unused != 0) return "bad run flags";
+            if (inst.op == .run_capture) {
+                const form = std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad run_capture form";
+                const result = s.table().desc(s.typeOf(inst.a) orelse return "bad run_capture result");
+                const want: bool = switch (form) {
+                    .status => s.is(inst.a, .process_status),
+                    .text => s.is(inst.a, .str),
+                    .bytes => s.is(inst.a, .bytes),
+                    .capture_text, .capture_bytes => result == .record and result.record.len == 3,
+                };
+                if (!want or inst.span == ir.none) return "bad run_capture result";
+            }
             const args = operands(p, if (inst.op == .run) inst.a else inst.b) orelse return "run operands out of bounds";
-            if (args.len <= timed) return "run has no argv";
-            const argv = args[0 .. args.len - timed];
+            const trailing = flags.trailing();
+            if (args.len <= trailing) return "run has no argv";
+            const argv = args[0 .. args.len - trailing];
             for (argv) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
-            if (timed == 1 and !s.is(args[args.len - 1], .duration)) return "run timeout is not Duration";
+            var next = argv.len;
+            if (flags.timeout) {
+                if (!s.is(args[next], .duration)) return "run timeout is not Duration";
+                next += 1;
+            }
+            if (flags.accept) {
+                const accept = s.table().desc(s.typeOf(args[next]) orelse return "run accept is not List[Int]");
+                if (accept != .list or accept.list != .int) return "run accept is not List[Int]";
+                next += 1;
+            }
+            for (args[next..]) |path| if (!s.is(path, .str)) return "run redirection is not Str";
+        },
+        .status_test => {
+            const query = std.enums.fromInt(ir.StatusTest, inst.c) orelse return "bad status test";
+            if (!s.is(inst.a, .bool) or !s.is(inst.b, .process_status)) return "bad status test";
+            if ((query == .exited_with) != (inst.d != ir.none)) return "bad status test code";
+            if (inst.d != ir.none and !s.is(inst.d, .int)) return "bad status test code";
         },
         .assert, .assert_capture => {
             if (inst.op == .assert and s.table().desc(f.ret) == .typed_result) return "an assertion cannot propagate into a typed return";
@@ -2258,6 +2285,12 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         .print => operands(p, inst.b).?,
         .run => operands(p, inst.a).?,
         .run_capture => operands(p, inst.b).?,
+        .status_test => blk: {
+            buffer[0] = inst.b;
+            if (inst.d == ir.none) break :blk buffer[0..1];
+            buffer[1] = inst.d;
+            break :blk buffer[0..2];
+        },
         .assert, .assert_capture => blk: {
             const a = p.assertions[inst.b];
             var n: usize = 0;
@@ -2277,7 +2310,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .path_mkdir, .path_write, .path_write_atomic, .run_capture => inst.a,
+        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .status_test => inst.a,
         .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
