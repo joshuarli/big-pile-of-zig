@@ -167,14 +167,18 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 .fs_lock, .fs_unlock => {},
                 else => return false,
             },
+            .process_call => switch (std.enums.fromInt(ir.ProcessCall, inst.c) orelse return false) {
+                .kill, .current_pid => {},
+                else => return false,
+            },
             .resource_enter, .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
             .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback,
-            .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_path_change, .env_get, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
+            .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_path_change, .env_get, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_mkdir, .path_is_dir,
             .path_write_atomic,
             .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .main_arity,
-            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture, .run_stream, .tempdir_enter, .scope_entered, .spawn, .process_call => return false,
+            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture, .run_stream, .tempdir_enter, .scope_entered, .spawn => return false,
             else => {},
         };
     }

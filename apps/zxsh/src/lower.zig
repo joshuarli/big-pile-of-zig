@@ -3457,6 +3457,15 @@ const Lowerer = struct {
     }
 
     fn exprValue(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.range_collections.get(e.id)) |bounds| {
+            const start = try self.temp(.int);
+            if (bounds.start) |value| try self.copyInto(start, try self.expr(value)) else try self.copyInto(start, try self.constInt(0));
+            const end = try self.temp(.int);
+            try self.copyInto(end, try self.expr(bounds.end));
+            const dst = try self.temp(self.typeOf(e));
+            try self.emit(.{ .op = .list_range, .a = dst, .b = start, .c = end, .span = try self.span(if (e.kind == .method) e.kind.method.receiver.span else e.span) });
+            return dst;
+        }
         if (self.facts.poly_calls.get(e.id)) |choice| {
             const selected = try self.read(choice.selector, e.span);
             const alternates = if (self.instance) |instance| instance.poly_targets.get(e.id).? else self.facts.entry_poly_targets.get(e.id).?;
@@ -4188,15 +4197,6 @@ const Lowerer = struct {
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
-                if (self.facts.range_collections.get(e.id)) |bounds| {
-                    const start = try self.temp(.int);
-                    if (bounds.start) |value| try self.copyInto(start, try self.expr(value)) else try self.copyInto(start, try self.constInt(0));
-                    const end = try self.temp(.int);
-                    try self.copyInto(end, try self.expr(bounds.end));
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .list_range, .a = dst, .b = start, .c = end, .span = try self.span(m.receiver.span) });
-                    return dst;
-                }
                 if (self.facts.empty_map_calls.contains(e.id)) {
                     if (self.typeOf(e) == .unit) return ir.none;
                     const dst = try self.temp(self.typeOf(e));

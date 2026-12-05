@@ -6718,7 +6718,7 @@ const Checker = struct {
             };
         }
         if (self.ctx.parallel_worker) switch (stmt.kind) {
-            .@"fail", .@"break", .break_value, .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
+            .@"break", .break_value, .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
             else => {},
         };
         if (self.ctx.retry_attempt != null) switch (stmt.kind) {
@@ -6741,7 +6741,7 @@ const Checker = struct {
             .let, .assign, .assert, .expr, .env_scope => {},
             .@"if", .@"while", .result_match, .@"break", .break_value, .@"continue" => {},
             .deferred => {},
-            .command => |command| if (!self.ctx.in_defer and self.ctx.within_scope == null and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
+            .command => |command| if (!self.ctx.in_defer and !self.ctx.parallel_worker and self.ctx.within_scope == null and command.kind == .run) return self.unsupported(stmt.span, "this statement in a try block"),
             .@"for" => {},
             .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
             else => return self.unsupported(stmt.span, "this statement in a try block"),
@@ -12588,7 +12588,12 @@ const Checker = struct {
         const identity = statements.len == 1 and tail.kind == .name and std.mem.eql(u8, tail.kind.name, callback.binding);
         const jobs = if (stage.jobs) |value| unparen(value) else null;
         const workers = !identity and (jobs == null or jobs.?.kind != .int or jobs.?.kind.int != 1);
-        const list = if (self.namedStreamProducer(stage.source)) |index| blk: {
+        const list = if (stage.source.kind == .call and self.builtinRange(stage.source.kind.call.callee)) blk: {
+            if (try self.checkRangeBounds(stage.source, stage.source.kind.call)) |bounds| try self.facts.range_collections.put(self.arena, stage.source.id, bounds);
+            const collected = (try self.listOf(.int)).?;
+            self.facts.types[stage.source.id] = collected;
+            break :blk collected;
+        } else if (self.namedStreamProducer(stage.source)) |index| blk: {
             if (workers) return self.unsupportedTypeExpr(expression, "a multi-worker par-map over a stream");
             if (unparen(stage.source).kind == .take_stream) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             var stream = (try self.checkNamedStream(index, stage.source, .value_pipeline)) orelse return .poison;
@@ -23849,7 +23854,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
     const stmts = body.stmts;
     if (stmts.len == 0 or stmts[stmts.len - 1].kind != .expr) return false;
     for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
-        .let, .assign, .expr, .command, .@"if", .@"return" => {},
+        .let, .assign, .expr, .command, .deferred, .@"if", .@"return" => {},
         else => return false,
     };
     return true;
