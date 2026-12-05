@@ -10053,18 +10053,21 @@ const Machine = struct {
             if (child.tryWait()) |term| break term;
             if (deadlineReached(io, handle.deadline)) {
                 self.stopHandle(handle, @intFromEnum(std.posix.SIG.KILL), 0);
-                return try self.failureValue("process timed out", "timeout", span);
+                const failure = try self.failureValue("process timed out", "timeout", span);
+                return failure;
             }
             const poll = earlierDeadline(io, timeoutDeadline(io, 10), if (handle.deadline) |end| .{ .deadline = end } else .none);
             if (child.wait(io, poll) catch |err| {
                 self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
-                return try self.failureValue(@errorName(err), "wait", span);
+                const failure = try self.failureValue(@errorName(err), "wait", span);
+                return failure;
             }) |term| break term;
         };
         self.finishHandle(handle);
         if (handle.relay.signal != 0) {
             const detail = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{handle.relay.signal});
-            return try self.failureValue(detail, "canceled", span);
+            const failure = try self.failureValue(detail, "canceled", span);
+            return failure;
         }
         return statusSlot(term);
     }
@@ -10076,7 +10079,8 @@ const Machine = struct {
             const handle = target.process_handle;
             if (handle.owner != self) {
                 const detail = try std.fmt.allocPrint(self.arena, "process handle {d} is no longer live", .{handle.id});
-                return try self.failureValue(detail, "unknown", span);
+                const failure = try self.failureValue(detail, "unknown", span);
+                return failure;
             }
             const result = (try self.waitHandle(handle, span)) orelse return null;
             return if (result == .result_fail) result else try self.successValue(result);
