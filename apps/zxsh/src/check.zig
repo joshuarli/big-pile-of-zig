@@ -442,6 +442,7 @@ const ProjectionRequirement = struct {
     error_anchor: ?Span = null,
     selection: union(enum) {
         field: struct { name: []const u8, access: ProjectionAccess },
+        target_variant: struct { name: []const u8, families: []const Type },
         present_payload,
         guarded_optional,
         guarded_field: []const u8,
@@ -1421,6 +1422,7 @@ const Checker = struct {
     producer_contracts_required: bool = false,
     callback_effects: std.AutoArrayHashMapUnmanaged(u32, CallbackEffectApplication) = .empty,
     variant_expected: ?Type = null,
+    equality_variant: ?u32 = null,
     module_statements: []const *const ast.Stmt = &.{},
     statement_index: usize = 0,
     forward_missing: ?*bool = null,
@@ -9933,11 +9935,15 @@ const Checker = struct {
     }
 
     fn checkExprExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
+        return self.checkExprAt(e, result_expected, .none);
+    }
+
+    fn checkExprAt(self: *Checker, e: *const ast.Expr, result_expected: ?Type, position: Position) error{OutOfMemory}!Type {
         if (self.ctx.in_recovery and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
             try self.unsupported(e.span, "a proc call in a try block");
             return .poison;
         }
-        try self.redundantParens(e, .none);
+        try self.redundantParens(e, position);
         return self.checkOperandExpected(e, result_expected);
     }
 
@@ -10303,6 +10309,15 @@ const Checker = struct {
                 if (expected) |want| {
                     const actual = self.facts.table.view().present(want);
                     const desc = self.facts.table.desc(actual);
+                    if (self.equality_variant == e.id and desc == .variable) {
+                        const families = try self.targetVariantFamilies(name, e.span);
+                        if (families.len != 0) {
+                            if (try self.inferProjection(want, e.span, .{ .target_variant = .{ .name = name, .families = families } })) |ty| return ty;
+                        }
+                        const message = try self.diags.fmt("`.{s}` needs an expected type that is already known", .{name});
+                        try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = "annotate the binding or qualify the variant" });
+                        return .poison;
+                    }
                     if (desc == .enumeration) {
                         for (desc.enumeration.variants) |variant| if (std.mem.eql(u8, name, variant)) return actual;
                         var note: std.Io.Writer.Allocating = .init(self.diags.arena);
@@ -17021,6 +17036,14 @@ const Checker = struct {
             try self.control_conditions.put(self.arena, unparen(b.rhs).id, {});
         }
         const equality = b.op.isEquality();
+        const previous_variant = self.equality_variant;
+        defer self.equality_variant = previous_variant;
+        self.equality_variant = if (equality and b.lhs.kind == .variant)
+            b.lhs.id
+        else if (equality and b.rhs.kind == .variant)
+            b.rhs.id
+        else
+            null;
         const right_first: ?Type = if (equality and (b.lhs.kind == .variant or (freshTextErr(b.lhs) and !freshTextErr(b.rhs)) or (resultConstructor(b.lhs) and !resultConstructor(b.rhs))))
             try self.checkOperand(b.rhs)
         else
@@ -17995,7 +18018,11 @@ const Checker = struct {
             const saved_stream_iterator = self.stream_result_iterator;
             defer self.stream_result_iterator = saved_stream_iterator;
             self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and expression.kind == .call) expression.id else null;
-            break :value try self.checkExpr(iterable);
+            const position: Position = if (stmt) |statement| position: {
+                const iteration = statement.kind.@"for";
+                break :position if (iteration.pipeline or iteration.comprehension) .none else .for_body;
+            } else .none;
+            break :value try self.checkExprAt(iterable, null, position);
         };
         if (collected) |id| if (try self.collectValueItem(id, iterable, ty)) |item| return item;
         if (self.ctx.kind == .pure and expression.kind == .method and std.mem.eql(u8, expression.kind.method.name, "lines")) {
@@ -18142,6 +18169,31 @@ const Checker = struct {
         ambiguous,
         found: struct { ty: Type, index: u32 },
     };
+
+    fn targetVariantFamilies(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}![]const Type {
+        var families: std.ArrayList(Type) = .empty;
+        try self.appendVariantFamilies(&families, self.module, name, span);
+        const bindings = if (self.module == self.scope_module) self.scopes.items[0].items else self.module_top[self.module];
+        for (bindings) |binding| {
+            if (binding.ref == .module) try self.appendVariantFamilies(&families, binding.ref.module, name, span);
+        }
+        return families.items;
+    }
+
+    fn appendVariantFamilies(self: *Checker, families: *std.ArrayList(Type), module: u32, name: []const u8, span: Span) error{OutOfMemory}!void {
+        var declarations = self.module_types[module].valueIterator();
+        while (declarations.next()) |index| {
+            const declaration = self.type_decls.items[index.*];
+            if (module != self.module and !declaration.exported) continue;
+            const syntax = declaration.stmt.kind.type_decl.value;
+            for (syntax.variants orelse continue, 0..) |variant, i| {
+                if (!std.mem.eql(u8, name, variant)) continue;
+                if (syntax.variant_payloads) |payloads| if (payloads[i].len != 0) continue;
+                const ty = try self.resolveDecl(index.*, span);
+                if (ty != .poison and std.mem.indexOfScalar(Type, families.items, ty) == null) try families.append(self.arena, ty);
+            }
+        }
+    }
 
     fn nullaryEnumVariant(self: *Checker, module: u32, name: []const u8, span: Span) error{OutOfMemory}!NullaryVariant {
         var result: NullaryVariant = .missing;
@@ -20614,6 +20666,10 @@ const Checker = struct {
                 .guarded_field => |field| if (std.mem.eql(u8, field, requirement.selection.guarded_field)) return requirement.types.field_type,
                 .recovered_field => |field| if (std.mem.eql(u8, field, requirement.selection.recovered_field)) return requirement.types.field_type,
                 .guarded_result_field => |field| if (std.mem.eql(u8, field.name, requirement.selection.guarded_result_field.name) and field.failure == requirement.selection.guarded_result_field.failure) return requirement.types.field_type,
+                .target_variant => |variant| {
+                    const previous = requirement.selection.target_variant;
+                    if (std.mem.eql(u8, variant.name, previous.name) and std.mem.eql(Type, variant.families, previous.families)) return requirement.types.field_type;
+                },
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
                 .fallback_value => |item| if (requirement.selection.fallback_value == item) return requirement.types.field_type,
                 .fallback_handler => |item| if (requirement.selection.fallback_handler == item) return requirement.types.field_type,
@@ -20812,7 +20868,11 @@ const Checker = struct {
         var rejected_permission = false;
         for (projections, 0..) |template, index| {
             var requirement = template;
-            if ((requirement.selection == .present_payload or requirement.selection == .field) and try self.inactiveNullRequirement(info, .projection, index, scheme.variables, call.arguments)) {
+            const skips_for_null = switch (requirement.selection) {
+                .present_payload, .field, .target_variant => true,
+                else => false,
+            };
+            if (skips_for_null and try self.inactiveNullRequirement(info, .projection, index, scheme.variables, call.arguments)) {
                 const guard = for (info.guarded_requirements.items) |entry| {
                     if (entry.kind == .projection and entry.index == index and entry.present and try self.applicationType(entry.source, scheme.variables, call.arguments) == .null) break entry.source;
                 } else unreachable;
@@ -20948,6 +21008,7 @@ const Checker = struct {
                 const owner = call.owner orelse {
                     try self.unsupported(call.span, switch (requirement.selection) {
                         .field => "a field projection with an unbound receiver",
+                        .target_variant => "target-typed variant selection with an unbound subject",
                         .present_payload => "a presence pattern with an unbound subject",
                         .guarded_optional => "a null guard with an unbound subject",
                         .guarded_field => "guarded field access with an unbound subject",
@@ -21039,7 +21100,7 @@ const Checker = struct {
                     .{ .application = call.span },
                 .guarded_field, .guarded_result_field, .recovered_field => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
                 .collect_source => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
-                .guarded_optional, .fallback_value, .binary_arithmetic, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
+                .guarded_optional, .fallback_value, .binary_arithmetic, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list, .target_variant => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -21417,6 +21478,18 @@ const Checker = struct {
     fn resolveProjection(self: *Checker, requirement: ProjectionRequirement, receiver: Type, expected: Type, site: ProjectionSite) error{OutOfMemory}!bool {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
+        if (requirement.selection == .target_variant) {
+            const variant = requirement.selection.target_variant;
+            const present = self.facts.table.view().present(receiver);
+            if (std.mem.indexOfScalar(Type, variant.families, present) == null) {
+                const prefix = if (site == .declaration) "" else "callable application requirement failed: ";
+                const message = try self.diags.fmt("{s}{s} has no visible zero-field variant `{s}`", .{ prefix, try self.typeName(receiver), variant.name });
+                try self.err("check.inferred-variant", message, at, message);
+                return false;
+            }
+            try self.unifyTypes(expected, present, at);
+            return true;
+        }
         if (requirement.selection == .present_payload) return self.resolvePresentPayload(receiver, expected, at, site);
         if (requirement.selection == .result_part) {
             const part = requirement.selection.result_part;
@@ -22808,6 +22881,7 @@ const Checker = struct {
 
     const Position = union(enum) {
         none,
+        for_body,
         unary,
         postfix,
         lhs: ast.BinaryOp,
@@ -22815,7 +22889,7 @@ const Checker = struct {
     };
 
     fn ambiguousGrouping(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
-        if (position == .none) return;
+        if (position == .none or position == .for_body) return;
         switch (e.kind) {
             .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match => {},
             else => return,
@@ -23081,6 +23155,14 @@ fn isValueCallPipeline(expr: *const ast.Expr) bool {
 }
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
+    if (position == .for_body) return switch (inner.kind) {
+        .pipeline => |stage| stage.named_callback != null and stage.suffix == .none,
+        .sort_pipeline => |stage| if (stage.key) |key| key.named != null else false,
+        .count_pipeline => |stage| stage.key.named != null,
+        .key_pipeline => |stage| stage.key.named != null,
+        .parallel_pipeline => |stage| stage.callback.named != null,
+        else => false,
+    };
     if (inner.kind == .run_capture or (inner.kind == .@"try" and inner.kind.@"try".kind == .run_capture)) return true;
     if (inner.kind == .method and inner.kind.method.pipeline_count) return position != .none;
     if (inner.kind == .method and !inner.kind.method.conversion) {
@@ -23103,7 +23185,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
     if (inner.kind == .is_type or inner.kind == .is_result) return switch (position) {
-        .none => false,
+        .none, .for_body => false,
         .unary, .postfix => true,
         .lhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() < op.level(),
         .rhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() <= op.level(),
@@ -23113,7 +23195,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         else => return false,
     };
     switch (position) {
-        .none => return false,
+        .none, .for_body => return false,
         .unary, .postfix => return true,
         .lhs, .rhs => |op| {
             if (op.isOrdering() and b.op.isOrdering()) return true;
