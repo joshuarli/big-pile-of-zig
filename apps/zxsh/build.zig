@@ -1,7 +1,29 @@
 const std = @import("std");
 
+/// A cross target named without a CPU, or with the baseline CPU, builds for the fleet floor, armv8-a+crypto or
+/// x86-64-v3 with AES, PCLMUL and ADX. Below it std.crypto selects its software AES,
+/// whose parallel block functions do not compile with the pinned Zig.
+fn cpuFloor(b: *std.Build, target: std.Build.ResolvedTarget) std.Build.ResolvedTarget {
+    var query = target.query;
+    const unspecified = query.cpu_model == .determined_by_arch_os or query.cpu_model == .baseline;
+    if (!unspecified or !query.cpu_features_add.isEmpty() or !query.cpu_features_sub.isEmpty()) return target;
+    switch (target.result.cpu.arch) {
+        .aarch64 => {
+            if (target.result.cpu.has(.aarch64, .aes)) return target;
+            query.cpu_features_add = std.Target.aarch64.featureSet(&.{ .aes, .sha2 });
+        },
+        .x86_64 => {
+            if (target.result.cpu.has(.x86, .aes) and target.result.cpu.has(.x86, .avx)) return target;
+            query.cpu_model = .{ .explicit = &std.Target.x86.cpu.x86_64_v3 };
+            query.cpu_features_add = std.Target.x86.featureSet(&.{ .aes, .pclmul, .adx });
+        },
+        else => return target,
+    }
+    return b.resolveTargetQuery(query);
+}
+
 pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
+    const target = cpuFloor(b, b.standardTargetOptions(.{}));
     const optimize = b.standardOptimizeOption(.{});
     const args = .{ .target = target, .optimize = optimize };
     const process = b.dependency("process", args).module("process");
