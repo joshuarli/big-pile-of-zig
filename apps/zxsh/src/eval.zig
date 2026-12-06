@@ -40,6 +40,7 @@ const host_scalar = @import("host_scalar.zig");
 const host_shlex = @import("host_shlex.zig");
 const host_mime = @import("host_mime.zig");
 const patch_lib = @import("patch");
+const ini_lib = @import("ini");
 const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
@@ -3410,6 +3411,127 @@ const Machine = struct {
         const values = [_]Slot{ .{ .list = exts }, mime };
         return .{ .record = try self.newRecord(view.desc(view.present(result_type)).record, &values) };
     }
+
+    fn iniCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        switch (call) {
+            .ini_decode => return self.iniDecode(scratch, args.get(0).?.str.bytes, span),
+            .ini_read => {
+                const host = try self.scopedPath(args.path(0));
+                defer host.deinit(self.heap);
+                const limit = (json_codec.Options{}).input_limit;
+                const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .limited(limit + 1)) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.StreamTooLong => return self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span),
+                    else => return self.pathFailure("fs-read", err, args.path(0), span),
+                };
+                return self.iniDecode(scratch, bytes, span);
+            },
+            .ini_encode => return self.iniEncode(scratch, args.get(0).?, span),
+            .ini_write => {
+                const encoded = try self.iniEncode(scratch, args.get(1).?, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                if (!args.flag(2, true)) switch (hostStat(-1, try self.hostPath(scratch, args.path(0)), false)) {
+                    .stat => return self.failureValue("destination exists", "ini-write", span),
+                    .errno => {},
+                };
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn iniFailureKind(err: ini_lib.xsh.Error) []const u8 {
+        return switch (err) {
+            error.Syntax, error.LineTooLong, error.ReadFailed => "CodecError.Syntax",
+            error.DuplicateKey => "CodecError.DuplicateKey",
+            error.UnsupportedValue, error.WriteFailed => "CodecError.UnsupportedValue",
+            error.Limit => "CodecError.Limit",
+            error.Encoding => "CodecError.Encoding",
+            error.OutOfMemory => unreachable,
+        };
+    }
+
+    fn iniDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!Slot {
+        var failure: ini_lib.xsh.Failure = .{};
+        const limit = (json_codec.Options{}).input_limit;
+        const doc = ini_lib.xsh.decode(scratch, text, .{ .max_line_bytes = limit, .max_document_bytes = limit, .failure = &failure }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.failureValue(if (failure.message.len != 0) failure.message else @errorName(err), iniFailureKind(err), span),
+        };
+        var entries: std.ArrayList(JsonEntry) = .empty;
+        defer entries.deinit(self.heap);
+        defer for (entries.items) |entry| self.release(entry.value);
+        for (doc.globals.keys(), doc.globals.values()) |name, value| {
+            try entries.append(self.heap, .{ .name = name, .value = try self.ownStr(try self.heap.dupe(u8, value.string)) });
+        }
+        for (doc.sections.keys(), doc.sections.values()) |name, section| {
+            var fields: std.ArrayList(JsonEntry) = .empty;
+            defer fields.deinit(self.heap);
+            defer for (fields.items) |entry| self.release(entry.value);
+            for (section.fields.keys(), section.fields.values()) |field, value| {
+                try fields.append(self.heap, .{ .name = field, .value = try self.ownStr(try self.heap.dupe(u8, value.string)) });
+            }
+            const record = try self.newJsonRecord(fields.items);
+            try entries.append(self.heap, .{ .name = name, .value = .{ .record = record } });
+        }
+        return self.successValue(.{ .record = try self.newJsonRecord(entries.items) });
+    }
+
+    fn iniValue(slot: Slot, nested: bool) ini_lib.xsh.Value {
+        return switch (slot) {
+            .str => |text| .{ .string = text.bytes },
+            .list, .set => .{ .sequence = &.{} },
+            .bytes => |bytes| .{ .bytes = bytes.bytes },
+            .record, .map => if (nested) .table else .null,
+            else => .null,
+        };
+    }
+
+    fn iniEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, span: u32) Error!Slot {
+        var doc: ini_lib.xsh.Document = .{};
+        var top = RecordFields.of(value);
+        while (top.next()) |entry| switch (entry.value) {
+            .record, .map => {
+                const section = try doc.sections.getOrPut(scratch, entry.name);
+                if (!section.found_existing) section.value_ptr.* = .{};
+                var fields = RecordFields.of(entry.value);
+                while (fields.next()) |field| try section.value_ptr.fields.put(scratch, field.name, iniValue(field.value, true));
+            },
+            else => try doc.globals.put(scratch, entry.name, iniValue(entry.value, false)),
+        };
+        var failure: ini_lib.xsh.Failure = .{};
+        const text = ini_lib.xsh.encodeReporting(scratch, &doc, &failure) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.failureValue(if (failure.message.len != 0) failure.message else @errorName(err), iniFailureKind(err), span),
+        };
+        return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
+    }
+
+    const RecordFields = struct {
+        slot: Slot,
+        index: usize = 0,
+
+        fn of(slot: Slot) RecordFields {
+            return .{ .slot = slot };
+        }
+
+        fn next(self: *RecordFields) ?struct { name: []const u8, value: Slot } {
+            switch (self.slot) {
+                .record => |record| {
+                    if (self.index >= record.values.len) return null;
+                    defer self.index += 1;
+                    return .{ .name = record.names[self.index].name, .value = record.values[self.index] };
+                },
+                .map => |map| {
+                    if (self.index + 1 >= map.items.items.len) return null;
+                    defer self.index += 2;
+                    return .{ .name = map.items.items[self.index].str.bytes, .value = map.items.items[self.index + 1] };
+                },
+                else => return null,
+            }
+        }
+    };
 
     fn jsonHostCall(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         switch (call) {
@@ -8350,6 +8472,7 @@ const Machine = struct {
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
             .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
+            .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
             .shlex_quote => return self.ownStr(try host_shlex.quote(self.heap, args.get(0).?.str.bytes)),
             .shlex_join => {
                 const items = args.get(0).?.list.items.items;

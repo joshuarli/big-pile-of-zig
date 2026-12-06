@@ -3577,7 +3577,8 @@ const Checker = struct {
         if (found == .any) {
             const name = try self.typeName(expected);
             const message = try self.diags.fmt("unchecked Any cannot establish {s}; validate with `.require(Type)` or use a checked type pattern", .{name});
-            try self.diags.add(.{ .code = "check.dynamic-boundary", .message = message, .span = span, .label = message, .help = try self.diags.fmt("validate the dynamic value as {s} -> .require()?", .{name}) });
+            const help = if (expected == .erased_record) null else try self.diags.fmt("validate the dynamic value as {s} -> .require()?", .{name});
+            try self.diags.add(.{ .code = "check.dynamic-boundary", .message = message, .span = span, .label = message, .help = help });
             return;
         }
         if (view.desc(found) == .result and uncheckedAnyTarget(view, found, expected, 0) != null) {
@@ -13073,6 +13074,7 @@ const Checker = struct {
                 };
             },
             .field => |field| blk: {
+                if (present == .erased_record and propagates) break :blk .any;
                 if (!view.isRecord(present)) return self.unsupportedTypeExpr(expression, "guarded field access on this receiver");
                 const index = view.field(present, field.name) orelse {
                     const message = try self.diags.fmt("unknown field `{s}` on known record type", .{field.name});

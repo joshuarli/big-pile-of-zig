@@ -10,6 +10,7 @@
         .datetime = .{ .path = "../../libs/datetime" },
         .digest = .{ .path = "../../libs/digest" },
         .http = .{ .path = "../../libs/http" },
+        .ini = .{ .path = "../../libs/ini" },
         .json = .{ .path = "../../libs/json" },
         .net = .{ .path = "../../libs/net" },
         .patch = .{ .path = "../../libs/patch" },
