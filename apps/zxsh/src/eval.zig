@@ -5763,7 +5763,6 @@ const Machine = struct {
                 while (words.next()) |word| try self.appendString(list.list, word);
                 return list;
             },
-            .time_monotonic => return if (host_scalar.monotonicNs()) |ns| self.successValue(.{ .int = ns }) else self.failureValue("monotonic clock exceeds the signed nanosecond range", "time-monotonic", span),
             .time_from_calendar => {
                 const ns = datetime.time.fromCalendar(args.int(0), args.int(1), args.int(2), args.optionalInt(3) orelse 0, args.optionalInt(4) orelse 0, args.optionalInt(5) orelse 0, args.flag(6, false), args.flag(7, false)) catch |err| return self.failureValue(switch (err) {
                     error.InvalidCalendarDate => "invalid calendar date",

@@ -105,7 +105,6 @@ pub const Call = enum(u32) {
     net_start,
     net_job_wait,
     net_job_cancel,
-    time_monotonic,
     time_from_calendar,
     io_stdin_text,
     io_stdin_line,
@@ -635,7 +634,6 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .effects = net, .params = &.{} },
     .net_job_cancel = .{ .owner = .net_job_method, .module = "NetJob", .name = "cancel", .output = .unit, .effects = net, .params = &.{} },
-    .time_monotonic = .{ .owner = .module, .module = "time", .name = "monotonic", .output = .int, .effects = &.{.time}, .params = &.{} },
     .time_from_calendar = .{ .owner = .module, .module = "time", .name = "from_calendar", .output = .int, .effects = &.{.time}, .params = &.{
         .{ .name = "year", .arg = .int },
         .{ .name = "month", .arg = .int },

@@ -1,23 +1,7 @@
 //! Scalar standard-library operations whose results XSH defines through Rust's
-//! standard library: monotonic readings, fixed-precision float text, UTF-8
-//! validation failures and Unicode word splitting.
+//! standard library: fixed-precision float text, UTF-8 validation failures and
+//! Unicode word splitting.
 const std = @import("std");
-
-var monotonic_origin: std.atomic.Value(u64) = .init(0);
-
-fn uptimeNs() u64 {
-    var spec: std.c.timespec = undefined;
-    std.debug.assert(std.c.clock_gettime(if (@import("builtin").os.tag.isDarwin()) .UPTIME_RAW else .MONOTONIC, &spec) == 0);
-    return @as(u64, @intCast(spec.sec)) * std.time.ns_per_s + @as(u64, @intCast(spec.nsec));
-}
-
-/// Nanoseconds since the first reading in this process, as Rust's
-/// `Instant`-based `time.monotonic`; null past the signed range.
-pub fn monotonicNs() ?i64 {
-    const now = uptimeNs() | 1;
-    const origin = monotonic_origin.cmpxchgStrong(0, now, .acq_rel, .acquire) orelse now;
-    return std.math.cast(i64, now -| origin);
-}
 
 /// Longest `Float.format` text: the integer digits of the largest finite
 /// double, a sign, a point and the maximum precision.
