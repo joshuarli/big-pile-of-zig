@@ -246,6 +246,9 @@ pub const Call = enum(u32) {
     process_scheduler_priorities,
     process_io_priority,
     process_set_io_priority,
+    env_list,
+    env_path,
+    env_path_entries,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -412,7 +415,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -969,6 +972,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "level", .arg = .int, .optional = true },
         .{ .name = "which", .arg = .str, .optional = true },
     } },
+    .env_list = .{ .owner = .module, .module = "env", .name = "list", .output = .env_list, .effects = &.{.env}, .params = &.{} },
+    .env_path = .{ .owner = .module, .module = "env", .name = "path", .output = .path, .effects = &.{.env}, .params = &.{ .{ .name = "name", .arg = .str }, .{ .name = "fallback", .arg = .path, .optional = true } } },
+    .env_path_entries = .{ .owner = .module, .module = "env", .name = "path_entries", .output = .env_path_entries, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
     .time_duration_compact = .{ .owner = .module, .module = "time", .name = "duration_compact", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -1475,6 +1481,18 @@ pub const process_io_priority_fields = [_]ShapeField{
     .{ .name = "level", .item = .int },
 };
 
+pub const env_text_entry_fields = [_]ShapeField{
+    .{ .name = "name", .item = .str },
+    .{ .name = "value", .item = .str },
+};
+
+pub const env_path_entry_fields = [_]ShapeField{
+    .{ .name = "empty", .item = .bool },
+    .{ .name = "index", .item = .int },
+    .{ .name = "path", .item = .path },
+    .{ .name = "raw", .item = .str },
+};
+
 pub const rlimit_fields = [_]ShapeField{
     .{ .name = "hard", .item = .int, .wrap = .optional },
     .{ .name = "resource", .item = .str },
@@ -1870,6 +1888,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .process_scheduler => shapeType(&process_scheduler_fields, table, arena),
         .process_scheduler_range => shapeType(&process_scheduler_range_fields, table, arena),
         .process_io_priority => shapeType(&process_io_priority_fields, table, arena),
+        .env_list => table.list(arena, try shapeType(&env_text_entry_fields, table, arena)),
+        .env_path_entries => table.list(arena, try shapeType(&env_path_entry_fields, table, arena)),
     };
 }
 
@@ -1946,6 +1966,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .process_scheduler => matchesShape(&process_scheduler_fields, view, ty),
         .process_scheduler_range => matchesShape(&process_scheduler_range_fields, view, ty),
         .process_io_priority => matchesShape(&process_io_priority_fields, view, ty),
+        .env_list => view.desc(ty) == .list and matchesShape(&env_text_entry_fields, view, view.desc(ty).list),
+        .env_path_entries => view.desc(ty) == .list and matchesShape(&env_path_entry_fields, view, view.desc(ty).list),
     };
 }
 

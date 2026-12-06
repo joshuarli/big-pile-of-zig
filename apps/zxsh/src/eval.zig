@@ -6908,6 +6908,61 @@ const Machine = struct {
         return .{ .list = list };
     }
 
+    fn envListingCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const env = self.activeEnv();
+        if (call == .env_list) {
+            const keys = env.keys();
+            const sorted = try scratch.alloc(usize, keys.len);
+            for (sorted, 0..) |*slot, index| slot.* = index;
+            std.mem.sortUnstable(usize, sorted, keys, struct {
+                fn lessThan(names: [][]const u8, a: usize, b: usize) bool {
+                    return std.mem.lessThan(u8, names[a], names[b]);
+                }
+            }.lessThan);
+            for (sorted) |index| {
+                if (!std.unicode.utf8ValidateSlice(keys[index])) return self.failureValue("environment name is not valid UTF-8", "invalid-utf8", span);
+                if (!std.unicode.utf8ValidateSlice(env.values()[index])) return self.failureValue("environment value is not valid UTF-8", "invalid-utf8", span);
+            }
+            const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+            const entries = try self.newList(&.{}, sorted.len);
+            errdefer self.release(.{ .list = entries });
+            for (sorted) |index| {
+                const name = try self.ownStr(try self.heap.dupe(u8, keys[index]));
+                defer self.release(name);
+                const value = try self.ownStr(try self.heap.dupe(u8, env.values()[index]));
+                defer self.release(value);
+                entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &[_]Slot{ name, value }) });
+            }
+            return self.successValue(.{ .list = entries });
+        }
+        const name = args.get(0).?.str.bytes;
+        if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
+            return self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", span);
+        if (call == .env_path) {
+            const value = env.get(name) orelse {
+                const fallback = if (args.get(1)) |given| given.path.bytes else "";
+                return self.successValue(try self.ownPath(try self.heap.dupe(u8, fallback)));
+            };
+            return self.successValue(try self.ownPath(try self.heap.dupe(u8, value)));
+        }
+        const value = env.get(name) orelse return self.failureValue("environment value is unset", "env-missing", span);
+        if (!std.unicode.utf8ValidateSlice(value)) return self.failureValue("environment value is not valid UTF-8", "invalid-utf8", span);
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const entries = try self.newList(&.{}, std.mem.count(u8, value, ":") + 1);
+        errdefer self.release(.{ .list = entries });
+        var parts = std.mem.splitScalar(u8, value, ':');
+        var index: i64 = 0;
+        while (parts.next()) |raw| : (index += 1) {
+            const path = try self.ownPath(try self.heap.dupe(u8, if (raw.len == 0) "." else raw));
+            defer self.release(path);
+            const text = try self.ownStr(try self.heap.dupe(u8, raw));
+            defer self.release(text);
+            entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &[_]Slot{ .{ .boolean = raw.len == 0 }, .{ .int = index }, path, text }) });
+        }
+        return self.successValue(.{ .list = entries });
+    }
+
     fn envBool(self: *Machine, args: HostOperands, span: u32) Error!Slot {
         const name = args.get(0).?.str.bytes;
         if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
@@ -7626,6 +7681,7 @@ const Machine = struct {
             .dns_lookup, .dns_resolve_host, .dns_reverse, .dns_nameservers => return self.dnsCall(scratch, call, args, result_type, span),
             .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec => return self.sshCall(scratch, call, args, result_type, span),
             .env_bool => return self.envBool(args, span),
+            .env_list, .env_path, .env_path_entries => return self.envListingCall(scratch, call, args, result_type, span),
             .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
             .compression_transform => return self.compressionTransform(scratch, args, span),
             .compression_gzip_name => return self.compressionGzipName(scratch, args, span),
