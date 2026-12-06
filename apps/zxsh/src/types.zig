@@ -597,6 +597,13 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    fn isOptionalErrorField(self: Self, ty: Type) bool {
+        return switch (self.desc(ty)) {
+            .optional => |inner| inner.isScalar() or self.desc(inner) == .enumeration,
+            else => false,
+        };
+    }
+
     pub fn isOpaqueReference(self: Self, ty: Type) bool {
         var current = ty;
         var depth: usize = 0;
@@ -677,7 +684,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         if (variant.name.len == 0) return "an unnamed error variant";
                         for (family.variants[0..vi]) |previous| if (std.mem.eql(u8, previous.name, variant.name)) return "a repeated error variant";
                         for (variant.fields, 0..) |entry, fi| {
-                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty == .process_handle)) return "an error field of an invalid type";
+                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty == .process_handle or self.isOptionalErrorField(entry.ty))) return "an error field of an invalid type";
                             for (variant.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
                         }
                     }

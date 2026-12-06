@@ -4,6 +4,7 @@ const std = @import("std");
 const types = @import("types.zig");
 const ast = @import("ast.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
+const archive_list = @import("archive_list.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
@@ -68,6 +69,8 @@ pub const Call = enum(u32) {
     path_ext,
     fs_files,
     status_signal_number,
+    bytes_write_at,
+    archive_list,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -91,6 +94,11 @@ pub const Arg = enum {
     fs_root,
     fs_lock,
     text_or_bytes,
+    archive_source,
+    archive_format,
+    archive_compression,
+    path_list,
+    optional_uint,
 
     pub fn scalar(arg: Arg) ?types.Type {
         return switch (arg) {
@@ -105,7 +113,7 @@ pub const Arg = enum {
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
             .process_status => .process_status,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word => null,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .archive_source, .archive_format, .archive_compression, .path_list, .optional_uint => null,
         };
     }
 
@@ -117,6 +125,11 @@ pub const Arg = enum {
             .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
             .optional_str => ty == .null or view.present(ty) == .str,
             .text_or_bytes => ty == .str or ty == .bytes,
+            .archive_source => ty == .path or ty == .bytes,
+            .archive_format => archive_list.isEnum(view, ty, archive_list.format_enum),
+            .archive_compression => archive_list.isEnum(view, ty, archive_list.compression_enum),
+            .path_list => view.isList(ty) and view.item(ty) == .path,
+            .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             else => ty == arg.scalar().?,
         };
     }
@@ -130,7 +143,10 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, archive_entries };
+
+/// The error a fallible call returns: a host failure, or a typed family.
+pub const Failure = enum { host, archive };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -164,6 +180,7 @@ pub const Signature = struct {
     params: []const Param,
     output: Output,
     fallible: bool = true,
+    failure: Failure = .host,
     effects: []const ast.Effect,
 };
 
@@ -366,6 +383,22 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
     .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
+    .bytes_write_at = .{ .owner = .module, .module = "bytes", .name = "write_at", .output = .int, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "offset", .arg = .int },
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "create", .arg = .bool, .optional = true },
+        .{ .name = "regular", .arg = .bool, .optional = true },
+    } },
+    .archive_list = .{ .owner = .module, .module = "archive", .name = "list", .output = .archive_entries, .failure = .archive, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .archive_source },
+        .{ .name = "format", .arg = .archive_format },
+        .{ .name = "compression", .arg = .archive_compression, .optional = true },
+        .{ .name = "members", .arg = .path_list, .optional = true },
+        .{ .name = "max_output", .arg = .optional_uint, .optional = true },
+        .{ .name = "max_entry", .arg = .optional_uint, .optional = true },
+        .{ .name = "max_entries", .arg = .optional_uint, .optional = true },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -499,6 +532,17 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .bytes_list => table.list(arena, .bytes),
         .regex_matches => table.list(arena, try shapeType(&regex_match_fields, table, arena)),
         .directory_entries => table.stream(arena, try fs_root_contract.record(fs_root_contract.MetadataField, table, arena)),
+        .archive_entries => table.stream(arena, try archive_list.entryType(table, arena)),
+    };
+}
+
+/// The type a call returns: its payload, in a Result when it is fallible.
+pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+    const payload = try outputType(signature.output, table, arena);
+    if (!signature.fallible) return payload;
+    return switch (signature.failure) {
+        .host => table.result(arena, payload),
+        .archive => table.typedResult(arena, payload, try archive_list.errorType(table, arena)),
     };
 }
 
@@ -515,5 +559,6 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
         .regex_matches => view.desc(ty) == .list and matchesShape(&regex_match_fields, view, view.desc(ty).list),
         .directory_entries => view.desc(ty) == .stream and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, view.desc(ty).stream),
+        .archive_entries => view.desc(ty) == .stream and archive_list.matchesEntry(view, view.desc(ty).stream),
     };
 }

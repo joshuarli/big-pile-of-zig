@@ -4,6 +4,7 @@
     .fingerprint = 0x385f65535c67ecd6,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .archive = .{ .path = "../../libs/archive" },
         .datetime = .{ .path = "../../libs/datetime" },
         .json = .{ .path = "../../libs/json" },
         .posix_regex = .{ .path = "../../libs/posix-regex" },

@@ -24,6 +24,7 @@ const Root = rootfs.Root;
 const temp_root = @import("temp_root.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
+const archive_list = @import("archive_list.zig");
 const host_process = @import("host_process.zig");
 const unicode_text = @import("text");
 const diag = @import("diag.zig");
@@ -989,7 +990,16 @@ const StreamCursor = struct {
         process_lines: *ProcessLines,
         directory: *DirectoryEntries,
         directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
+        archive: *ArchiveEntries,
     },
+};
+
+const ArchiveEntries = struct {
+    listing: archive_list.Listing,
+    fields: []const ir.types.Field,
+    kind: ir.Type,
+    failure: ir.Type,
+    format: archive_list.Format,
 };
 
 const DirectoryEntries = struct {
@@ -2237,6 +2247,10 @@ const Machine = struct {
                     self.heap.destroy(entries);
                 },
                 .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
+                .archive => |entries| {
+                    entries.listing.deinit();
+                    self.heap.destroy(entries);
+                },
             }
             self.heap.destroy(stream);
         }
@@ -4576,6 +4590,8 @@ const Machine = struct {
                 return self.successValue(try self.metadataEntry(fields, path, stat, hostKind(stat.mode, false)));
             },
             .fs_children => return self.openDirectory(scratch, args, result_type, span),
+            .archive_list => return self.archiveList(scratch, args, result_type, span),
+            .bytes_write_at => return self.bytesWriteAt(scratch, args, span),
             .fs_files => {
                 const view: ir.types.View = .{ .descs = self.p.types };
                 const result = view.desc(result_type);
@@ -7569,6 +7585,151 @@ const Machine = struct {
         }
     }
 
+    fn archiveList(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const typed = view.desc(result_type).typed_result;
+        const source: archive_list.Source = switch (args.get(0).?) {
+            .path => |path| .{ .path = try self.hostPath(scratch, path.bytes) },
+            .bytes => |bytes| .{ .bytes = bytes.bytes },
+            else => unreachable,
+        };
+        const format: archive_list.Format = @enumFromInt(args.get(1).?.tag.ordinal);
+        const compression: archive_list.Compression = if (args.get(2)) |value| @enumFromInt(value.tag.ordinal) else .auto;
+        const members: []const []const u8 = if (args.get(3)) |list| members: {
+            const names = try scratch.alloc([]const u8, list.list.items.items.len);
+            for (names, list.list.items.items) |*name, item| name.* = item.path.bytes;
+            break :members names;
+        } else &.{};
+        var limits: archive_list.Limits = .{};
+        inline for (.{ "total_output", "entry_output", "entries" }, 4..) |field, index| {
+            if (args.get(index)) |value| if (value == .int) {
+                @field(limits, field) = @intCast(value.int);
+            };
+        }
+        const entries = try self.heap.create(ArchiveEntries);
+        errdefer self.heap.destroy(entries);
+        const record = view.desc(typed.item).stream;
+        entries.* = .{ .listing = undefined, .fields = view.desc(record).record, .kind = view.desc(record).record[3].ty, .failure = typed.failure, .format = format };
+        entries.listing.open(self.heap, source, format, compression, members, limits) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Failed => {
+                defer self.heap.destroy(entries);
+                defer entries.listing.deinit();
+                return self.archiveFailure(entries);
+            },
+        };
+        errdefer entries.listing.deinit();
+        const cursor = try self.heap.create(StreamCursor);
+        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .archive = entries } };
+        return self.successValue(.{ .stream = cursor });
+    }
+
+    /// The listing's failure as an ArchiveError. Its fields carry the
+    /// archive's own message; a propagated failure shows the variant too.
+    fn archiveFailure(self: *Machine, entries: *ArchiveEntries) Error!Slot {
+        const failure = entries.listing.failure;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const family = view.desc(entries.failure).error_family;
+        const message = if (failure.errno) |code| try osErrorMessage(self.heap, code) else try self.heap.dupe(u8, failure.message);
+        const text = try self.ownStr(@constCast(message));
+        errdefer self.release(text);
+        const shown = try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ @tagName(failure.kind), message });
+        const display = if (failure.offset) |offset| with_offset: {
+            defer self.heap.free(shown);
+            break :with_offset try std.fmt.allocPrint(self.heap, "{s} (offset {d})", .{ shown, offset });
+        } else shown;
+        const contextual = try self.ownStr(display);
+        errdefer self.release(contextual);
+        const format_type = view.present(family.variants[0].fields[1].ty);
+        const entry: Slot = if (failure.entry) |bytes| .{ .path = (try self.ownStr(try self.heap.dupe(u8, bytes))).str } else .none;
+        errdefer self.release(entry);
+        const fields = try self.heap.dupe(Slot, &.{ text, .{ .tag = .{ .declaration = format_type, .ordinal = @intFromEnum(entries.format) } }, entry, if (failure.offset) |offset| .{ .int = @intCast(offset) } else .none });
+        errdefer self.heap.free(fields);
+        const value = try self.heap.create(TypedError);
+        value.* = .{ .refs = 1, .family = entries.failure, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = contextual.str };
+        defer self.release(.{ .typed_error = value });
+        const result = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(result);
+        result.* = try self.typedErrorFailure(value);
+        return .{ .result_fail = result };
+    }
+
+    fn nextArchiveEntry(self: *Machine, cursor: *StreamCursor) (Error || error{Failed})!Slot {
+        const entries = cursor.source.archive;
+        if (cursor.finished or cursor.remaining == 0) return .none;
+        const meta = entries.listing.next() catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Failed => {
+                cursor.finished = true;
+                const failure = entries.listing.failure;
+                const message = if (failure.errno) |code| try osErrorMessage(self.arena, code) else failure.message;
+                const shown = if (failure.offset) |offset|
+                    try std.fmt.allocPrint(self.arena, "{s}: {s} (offset {d})", .{ @tagName(failure.kind), message, offset })
+                else
+                    try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ @tagName(failure.kind), message });
+                const kind = try std.fmt.allocPrint(self.arena, "ArchiveError.{s}", .{@tagName(failure.kind)});
+                return self.fail(.{ .adapter_error = .{ .kind = kind, .message = shown, .span = cursor.origin } });
+            },
+        } orelse {
+            cursor.finished = true;
+            return .none;
+        };
+        const uint = struct {
+            fn of(value: anytype) Slot {
+                return if (value) |number| .{ .int = @intCast(number) } else .none;
+            }
+        }.of;
+        const values = try self.heap.alloc(Slot, 10);
+        @memset(values, .none);
+        errdefer {
+            for (values) |value| self.release(value);
+            self.heap.free(values);
+        }
+        values[0] = uint(if (meta.device) |device| device[0] else null);
+        values[1] = uint(if (meta.device) |device| device[1] else null);
+        values[2] = uint(meta.gid);
+        values[3] = .{ .tag = .{ .declaration = entries.kind, .ordinal = @intFromEnum(meta.kind) } };
+        if (meta.link) |link| values[4] = .{ .path = (try self.ownStr(try self.heap.dupe(u8, link))).str };
+        values[5] = uint(meta.mode);
+        values[6] = if (meta.modified) |seconds| .{ .int = seconds } else .none;
+        values[7] = .{ .path = (try self.ownStr(try self.heap.dupe(u8, meta.name))).str };
+        values[8] = uint(meta.size);
+        values[9] = uint(meta.uid);
+        const record = try self.heap.create(RecordObj);
+        record.* = .{ .refs = 1, .names = entries.fields, .values = values };
+        if (cursor.remaining) |*remaining| remaining.* -= 1;
+        return .{ .record = record };
+    }
+
+    fn bytesWriteAt(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-write-at";
+        const offset = args.int(1);
+        if (offset < 0) return self.failureValue("offset cannot be negative", kind, span);
+        const regular = args.flag(4, false);
+        const fd = switch (hostOpen(try self.hostPath(scratch, args.path(0)), .{ .ACCMODE = .WRONLY, .CREAT = args.flag(3, false), .NOFOLLOW = true, .NONBLOCK = regular, .CLOEXEC = true }, 0o666)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(fd);
+        if (regular) switch (hostStat(fd, null, false)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return self.hostFailure(kind, null, host_unsupported, span),
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        const sought = std.posix.errno(std.c.lseek(fd, offset, std.c.SEEK.SET));
+        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
+        const data = args.get(2).?.bytes.bytes;
+        var written: usize = 0;
+        while (written < data.len) {
+            const count = std.c.write(fd, data[written..].ptr, data.len - written);
+            const code = std.posix.errno(count);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            if (count == 0) return self.failureValue("failed to write whole buffer", kind, span);
+            written += @intCast(count);
+        }
+        return self.successValue(.{ .int = @intCast(data.len) });
+    }
+
     fn nextDirectoryEntry(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         if (cursor.finished or cursor.remaining == 0) {
             if (cursor.source == .directory) self.closeDirectory(cursor);
@@ -7789,7 +7950,7 @@ const Machine = struct {
                             if (stream.source == .file_lines) self.closeFileLines(stream);
                             if (stream.source == .process_lines) self.closeProcessLines(stream);
                             if (stream.source == .directory) self.closeDirectory(stream);
-                            if (stream.source == .directory_snapshot) stream.finished = true;
+                            if (stream.source == .directory_snapshot or stream.source == .archive) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
                                 owned = false;
@@ -9833,6 +9994,10 @@ const Machine = struct {
                     }
                     if (cursor.source == .directory or cursor.source == .directory_snapshot) {
                         self.store(&s[inst.a], try self.nextDirectoryEntry(cursor, inst.span));
+                        continue;
+                    }
+                    if (cursor.source == .archive) {
+                        self.store(&s[inst.a], try self.nextArchiveEntry(cursor));
                         continue;
                     }
                     const producer_state = &cursor.source.producer;
