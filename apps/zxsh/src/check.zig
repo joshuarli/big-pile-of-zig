@@ -8135,7 +8135,7 @@ const Checker = struct {
         const completion_item = self.matchCompletionItem(expression, expected);
         var bindings: [2]?u32 = @splat(null);
         var arm_types: [2]Type = undefined;
-        for (match.arms, &bindings, &arm_types) |arm, *binding, *arm_type| {
+        for (match.arms, &bindings, &arm_types, 0..) |arm, *binding, *arm_type, index| {
             try self.pushScope();
             defer self.popScope();
             if (arm.binding) |pattern_binding| {
@@ -8145,7 +8145,7 @@ const Checker = struct {
             arm_type.* = if (completion_item == .unit and arm.value.kind == .block)
                 try self.checkMatchArm(arm.value, expected, completion_item, false)
             else
-                try self.checkExprExpected(arm.value, expected);
+                try self.checkExprExpected(arm.value, expected orelse try self.resultArmExpectation(match.arms, arm_types[0..index]));
         }
         try self.facts.result_value_bindings.put(self.arena, expression, bindings);
         const first_diverges = divergingArm(match.arms[0].value);
@@ -8182,6 +8182,25 @@ const Checker = struct {
         if (self.facts.table.assignable(first, second)) return second;
         try self.mismatch(second_span, first, second);
         return first;
+    }
+
+    fn resultArmExpectation(self: *Checker, arms: []const ast.ResultValueArm, prior: []const Type) error{OutOfMemory}!?Type {
+        if (prior.len == 0) {
+            const failure = resultArmValue(arms[0].value, "Err") orelse return null;
+            if (resultArmValue(arms[1].value, "Ok") == null) return null;
+            const item = try self.solver.fresh(failure.span);
+            const result = try self.facts.table.result(self.arena, item);
+            return result;
+        }
+        if (self.facts.table.desc(prior[0]) == .result and resultArmValue(arms[1].value, "Err") != null) return prior[0];
+        return null;
+    }
+
+    fn resultArmValue(value: *const ast.Expr, callee: []const u8) ?*const ast.Expr {
+        if (value.kind == .block) return resultTail(value.kind.block, callee);
+        const call = unparen(value);
+        if (call.kind != .call or call.kind.call.named.len != 0 or !std.mem.eql(u8, call.kind.call.callee, callee)) return null;
+        return call;
     }
 
     fn divergingArm(value: *const ast.Expr) bool {
@@ -14970,13 +14989,8 @@ const Checker = struct {
                 return if (transform == .str_count_words) .int else .str;
             }
         }
-        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null) {
-            if (propagated) {
-                const message = "`?` can be applied only to Result values";
-                try self.err("check.try-result", message, e.span, message);
-                return .poison;
-            }
-            try self.checkArgAs(m.receiver, .int);
+        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null and try self.checkOperand(m.receiver) == .int) {
+            try self.redundantParens(m.receiver, .postfix);
             const params = [_]ast.Param{.{ .name = "mask", .span = e.span, .ty = null }};
             const before = self.diags.items.items.len;
             _ = try self.bindNamedArguments(e, &params, &.{.int}, .runtime, m.args, m.named);
@@ -18065,7 +18079,7 @@ const Checker = struct {
             try self.err("check.dynamic-boundary", label ++ "; validate with `.require(Type)` or use a checked type pattern", at, label);
             return .poison;
         }
-        if (ty != .poison and isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) {
+        if (ty != .poison and ((isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) or self.facts.builtins[inner.id] == .int_bitset)) {
             const message = "`?` can be applied only to Result values";
             try self.err("check.try-result", message, at, message);
             return .poison;
@@ -18278,7 +18292,7 @@ const Checker = struct {
             try self.err("check.dynamic-boundary", label ++ "; validate with `.require(Type)` or use a checked type pattern", e.span, label);
             return .poison;
         }
-        if (ty != .poison and isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) {
+        if (ty != .poison and ((isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) or self.facts.builtins[inner.id] == .int_bitset)) {
             const message = "`?` can be applied only to Result values";
             try self.err("check.try-result", message, e.span, message);
             return .poison;
@@ -25729,6 +25743,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         (inner.kind == .@"try" and inner.kind.@"try".kind == .method and inner.kind.@"try".kind.method.conversion);
     if (conversion) return position == .unary or position == .postfix;
     if (inner.kind == .@"try" and position == .postfix) return true;
+    if (inner.kind == .unary and position == .postfix) return true;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
     if (inner.kind == .is_type or inner.kind == .is_result) return switch (position) {

@@ -4318,3 +4318,6 @@ local/bpoz247/mock-argument-types	local:cases/bpoz247/mock-argument-types.xsh	[]
 local/bpoz247/mock-scope	local:cases/bpoz247/mock-scope.xsh	["tests/mock-scope.xsh"]	{}	xsht-test
 local/bpoz247/mock-net-transfers	local:cases/bpoz247/mock-net-transfers.xsh	[]
 local/bpoz247/mock-typed-failure	local:cases/bpoz247/mock-typed-failure.xsh	[]
+local/bpoz255-postfix-operand-parens	local:cases/bpoz255/postfix-operand-parens.xsh	[]
+local/bpoz255-postfix-operand-parens-diagnostics	local:cases/bpoz255/postfix-operand-parens-diagnostics.xsh	[]
+local/bpoz255-result-match-constructor-arms	local:cases/bpoz255/result-match-constructor-arms.xsh	[]
