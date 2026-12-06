@@ -4433,3 +4433,4 @@ local/bpoz258/require-handle-schema	local:cases/bpoz258/require-handle-schema.xs
 local/bpoz258/defer-spawn-cleanup	local:cases/bpoz258/defer-spawn-cleanup.xsh	[]
 local/bpoz258/wait-selected	local:cases/bpoz258/wait-selected.xsh	[]
 local/bpoz258/wait-selected-release	local:cases/bpoz258/wait-selected-release.xsh	[]
+local/bpoz258/inferred-handle-tail	local:cases/bpoz258/inferred-handle-tail.xsh	[]

@@ -6393,6 +6393,7 @@ const Checker = struct {
             .method => |method| direct: {
                 if (method.receiver.kind != .name) break :direct false;
                 const module = method.receiver.kind.name;
+                for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct handleMethodReturnsResult(param, method.name);
                 const unit_host_call = if (host.find(.module, module, method.name)) |call| call.signature().fallible and call.signature().output == .unit else false;
                 const returns_result = unit_host_call or (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
                     (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail")) or
@@ -6415,6 +6416,14 @@ const Checker = struct {
             },
             else => false,
         };
+    }
+
+    fn handleMethodReturnsResult(param: ast.Param, name: []const u8) bool {
+        const annotation = param.ty orelse return false;
+        if (annotation.module != null or annotation.optional) return false;
+        const owner: host.Owner = if (std.mem.eql(u8, annotation.name, "FsRoot")) .root_method else if (std.mem.eql(u8, annotation.name, "Path")) .path_method else if (std.mem.eql(u8, annotation.name, "NetJob")) .net_job_method else return false;
+        const call = host.find(owner, annotation.name, name) orelse return false;
+        return call.signature().fallible and call.signature().output == .unit;
     }
 
     fn joinCompletions(self: *Checker, first: Type, second: Type, span: Span) error{OutOfMemory}!Type {
