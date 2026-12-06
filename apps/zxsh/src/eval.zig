@@ -1923,6 +1923,7 @@ const Machine = struct {
     returned: ?Slot = null,
     /// Reuse one released success box for the next result.
     spare_success: ?*ResultSuccess = null,
+    legacy_matches: std.StringHashMapUnmanaged(?bool) = .empty,
 
     /// Releases every value still held, by any frame or global.
     fn activeEnv(self: *Machine) *const std.process.Environ.Map {
@@ -1967,6 +1968,9 @@ const Machine = struct {
         for (self.children.items) |child| self.release(.{ .module_handle = child });
         self.children.deinit(self.heap);
         if (self.spare_success) |box| self.heap.destroy(box);
+        var legacy_keys = self.legacy_matches.keyIterator();
+        while (legacy_keys.next()) |key| self.heap.free(key.*);
+        self.legacy_matches.deinit(self.heap);
         self.* = undefined;
     }
 
@@ -2838,7 +2842,7 @@ const Machine = struct {
 
     fn regexSearch(self: *Machine, op: enum { matches, captures }, pattern: []const u8, text: []const u8, span: u32) (Error || error{Failed})!Slot {
         if (op == .matches) {
-            if (try @import("regex_literal.zig").matchesLegacy(self.heap, pattern, text)) |found| return .{ .boolean = found };
+            if (try self.legacyRegexMatch(pattern, text)) |found| return .{ .boolean = found };
         }
         var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -2862,6 +2866,24 @@ const Machine = struct {
             list.items.appendAssumeCapacity(value);
         };
         return .{ .list = list };
+    }
+
+    fn legacyRegexMatch(self: *Machine, pattern: []const u8, text: []const u8) Error!?bool {
+        const legacy = @import("regex_literal.zig");
+        if (text.len > legacy_match_text_limit) return legacy.matchesLegacy(self.heap, pattern, text);
+        const key = try self.heap.alloc(u8, @sizeOf(u64) + pattern.len + text.len);
+        var kept = false;
+        defer if (!kept) self.heap.free(key);
+        std.mem.writeInt(u64, key[0..@sizeOf(u64)], pattern.len, .little);
+        @memcpy(key[@sizeOf(u64)..][0..pattern.len], pattern);
+        @memcpy(key[@sizeOf(u64) + pattern.len ..], text);
+        if (self.legacy_matches.get(key)) |found| return found;
+        const found = try legacy.matchesLegacy(self.heap, pattern, text);
+        if (self.legacy_matches.count() < legacy_match_limit) {
+            try self.legacy_matches.put(self.heap, key, found);
+            kept = true;
+        }
+        return found;
     }
 
     fn regexReplace(self: *Machine, pattern: []const u8, text: []const u8, replacement: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -13165,6 +13187,9 @@ fn trimBytes(bytes: []const u8) []const u8 {
     }
     return if (first) |start| bytes[start..last] else bytes[0..0];
 }
+
+const legacy_match_text_limit = 8;
+const legacy_match_limit = 4096;
 
 extern "c" fn strerror(c_int) [*:0]const u8;
 extern "c" fn ttyname_r(fd: c_int, buf: [*]u8, len: usize) c_int;
