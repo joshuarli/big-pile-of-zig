@@ -3,15 +3,25 @@
 # `xsht test --exact-id`, and matches only when both pass it. A line may name,
 # after a tab, the fixture variables the test reads; the runner passes them
 # through from its own environment and fails the id when one is unset.
-# 39 ids: the non-trace ids of the SQLite, DNS, net and SSH files that
-# passed in the macOS reference, and two SSH ids that need the loopback
+# 49 ids: the non-trace ids of the SQLite, DNS, net and SSH files that
+# passed in the macOS reference, and twelve SSH ids that need the loopback
 # servers of scripts/zxsh-ssh-fixture.sh.
+tests/xsh/ssh-argv.xsh::ssh_command_strings_with_nul_are_refused_before_submission	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
 tests/xsh/ssh-connect.xsh::ssh_certainty_displays_as_its_wire_string
 tests/xsh/ssh-connect.xsh::ssh_certainty_field_and_accessor_agree
 tests/xsh/ssh-connect.xsh::ssh_certainty_is_callable_from_a_pure_function
 tests/xsh/ssh-connect.xsh::ssh_certainty_reads_the_certainty_of_any_ssh_error
 tests/xsh/ssh-connect.xsh::ssh_info_reports_the_authenticated_host_and_algorithms	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
 tests/xsh/ssh-connect.xsh::ssh_pinned_connect_succeeds	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
+tests/xsh/ssh-exec.xsh::ssh_exec_environment_is_sent_when_the_server_accepts_it	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
+tests/xsh/ssh-exec.xsh::ssh_exec_file_options_leave_the_capture_limit_on_every_other_stream	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
+tests/xsh/ssh-exec.xsh::ssh_exec_moves_stdin_larger_than_the_window	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
+tests/xsh/ssh-exec.xsh::ssh_exec_output_past_the_limit_is_an_outcome_error	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
+tests/xsh/ssh-exec.xsh::ssh_exec_reports_signals	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
+tests/xsh/ssh-exec.xsh::ssh_exec_reports_status_and_output	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
+tests/xsh/ssh-exec.xsh::ssh_exec_sends_inline_bytes_before_a_streamed_file	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
+tests/xsh/ssh-exec.xsh::ssh_exec_timeout_carries_certainty	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
+tests/xsh/ssh-exec.xsh::ssh_session_serves_successive_commands	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
 tests/xsh/ssh-session.xsh::ssh_session_cannot_be_built_from_a_record
 tests/xsh/ssh-session.xsh::ssh_session_cannot_be_shown_or_read_as_a_record
 tests/xsh/stdlib/dns.xsh::test_dns_module_rejects_invalid_arguments

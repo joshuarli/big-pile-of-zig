@@ -50,6 +50,8 @@ PerSourcePenalties no
 MaxStartups 500:30:1000
 PidFile none
 LogLevel VERBOSE
+RekeyLimit 1M
+AcceptEnv LANG LC_*
 EOF
   "$sshd" -D -e -f "$dir/sshd_config" 2> "$dir/log" &
   pid=$!
