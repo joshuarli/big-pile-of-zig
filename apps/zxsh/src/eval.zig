@@ -1658,6 +1658,7 @@ const RecoverableError = struct {
     typed: ?*TypedError = null,
     kind: ResultFailureKind = .validation,
     label: ?[]const u8 = null,
+    errno: ?i64 = null,
     origin: ?u32 = null,
     payload_span: ?u32 = null,
     cleanup_rendered: ?[]const u8 = null,
@@ -1811,6 +1812,11 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
                 try host.out.flush();
                 try host.err.flush();
                 return .{ .skipped = failure.test_stop.message };
+            }
+            if (failure == .result_failure and std.mem.eql(u8, failure.result_failure.kindName(), "test-skip")) {
+                try host.out.flush();
+                try host.err.flush();
+                return .{ .skipped = (try failure.result_failure.detail.display(arena)).bytes };
             }
             try host.out.flush();
             try host.err.writeAll(try m.renderFailure());
@@ -7889,6 +7895,7 @@ const Machine = struct {
                 .ordinary => |kind| try self.captureOrdinary(kind, failure.message, base),
                 .runtime => |label| .{ .detail = .fromText(try self.contextMessage(failure.message, base)), .label = label },
             },
+            .shape_capacity => |capacity| .{ .detail = .fromText(try self.contextMessage(try osErrorMessage(self.arena, .NOMEM), base)), .label = @tagName(capacity.kind), .errno = @intFromEnum(std.posix.E.NOMEM) },
             .command, .process => try self.captureProcessFailure(primary, base),
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .stream_producer => |failure| .{
@@ -7946,6 +7953,8 @@ const Machine = struct {
                 try self.captureWorkerFault(active_worker, primary, identity)
             else if (primary == .result_failure and primary.result_failure.cli_stop != null and self.handlesCliStop())
                 .{ .cli_stop = try CliStop.of(self.arena, primary.result_failure.cli_stop.?, primary.result_failure, rendered.?) }
+            else if (primary == .result_failure and std.mem.eql(u8, primary.result_failure.kindName(), "test-skip"))
+                .{ .test_stop = .{ .skip = true, .message = try self.arena.dupe(u8, (try primary.result_failure.detail.display(self.arena)).bytes) } }
             else if (primary == .result_failure)
                 .{ .rendered = rendered.? }
             else
@@ -8012,6 +8021,7 @@ const Machine = struct {
             .cli_stop = captured.cli_stop,
             .kind = captured.kind,
             .kind_label = captured.label,
+            .errno = captured.errno,
             .origin = captured.origin,
             .payload_span = captured.payload_span,
             .cleanup_rendered = captured.cleanup_rendered,
@@ -11182,7 +11192,7 @@ const Machine = struct {
                         failure.* = try self.typedErrorFailure(source.typed_error);
                     } else {
                         const message = share(source).str;
-                        failure.* = .{ .detail = .{ .text = message }, .origin = if (inst.span != ir.none) inst.span else null, .traced_completion = inst.span != ir.none, .refs = 1 };
+                        failure.* = .{ .detail = .{ .text = message }, .kind_label = if (inst.c == ir.test_skip_failure) "test-skip" else null, .origin = if (inst.span != ir.none) inst.span else null, .traced_completion = inst.span != ir.none, .refs = 1 };
                     }
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
@@ -13548,6 +13558,7 @@ const Machine = struct {
         };
         const options: process.SpawnOptions = .{
             .argv = argv.items,
+            .sigpipe_ignored = sigpipeIgnored(),
             .process_group = if (values[15] == .boolean and values[15].boolean) .inherited else .new,
             .cwd = cwd,
             .environ_map = &environment,
@@ -14051,6 +14062,7 @@ const Machine = struct {
         argv[0] = executable.path;
         const launched = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
+            .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
             .environ_map = env,
             .stdin = if (stdin_file) |file| .{ .file = file } else .inherit,
@@ -14417,6 +14429,7 @@ const Machine = struct {
         const foreground = foregroundTerminal();
         var child = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
+            .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
             .environ_map = self.activeEnv(),
             .argv0 = .resolved_executable,
@@ -15771,6 +15784,12 @@ extern "c" fn tmpfile() ?*std.c.FILE;
 extern "c" fn fileno(file: *std.c.FILE) std.posix.fd_t;
 extern "c" fn __libc_current_sigrtmin() c_int;
 extern "c" fn __libc_current_sigrtmax() c_int;
+
+fn sigpipeIgnored() bool {
+    var current: std.posix.Sigaction = undefined;
+    if (std.c.errno(std.c.sigaction(.PIPE, null, &current)) != .SUCCESS) return false;
+    return current.handler.handler == std.posix.SIG.IGN;
+}
 
 fn osErrorMessage(allocator: std.mem.Allocator, errno: std.posix.E) std.mem.Allocator.Error![]const u8 {
     const number = @intFromEnum(errno);

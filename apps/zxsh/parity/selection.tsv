@@ -4693,3 +4693,10 @@ local/bpoz281/no-exports	local:cases/bpoz281/no-exports.xsh	[]
 local/bpoz281/documented-type-enum	local:cases/bpoz281/documented-type-enum.xsh	[]
 local/bpoz281/import-undocumented-type	local:cases/bpoz281/import/type.xsh	[]
 local/bpoz281/import-undocumented-enum	local:cases/bpoz281/import/enum.xsh	[]
+local/bpoz284-skip-proc	local:cases/bpoz284/skip-proc.xsh	[]	{}	xsht-test
+local/bpoz284-skip-caught	local:cases/bpoz284/skip-caught.xsh	[]	{}	xsht-test
+local/bpoz284-skip-test-default	local:cases/bpoz284/skip-test-default.xsh	[]	{}	xsht-test
+local/bpoz284-skip-script	local:cases/bpoz284/skip-script.xsh	[]
+local/bpoz284-range-capacity-try	local:cases/bpoz284/range-capacity-try.xsh	[]
+local/bpoz284-range-capacity-repropagate	local:cases/bpoz284/range-capacity-repropagate.xsh	[]
+local/bpoz284-sigpipe-child-disposition	local:cases/bpoz284/sigpipe-child-disposition.xsh	[]
