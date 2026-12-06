@@ -1441,7 +1441,7 @@ const EmptyLiteral = struct {
     argument: ?*const ast.Expr,
 };
 
-const EmptyInitializer = struct { item: Type, span: Span, annotation_site: ?Span = null };
+const EmptyInitializer = struct { item: Type, span: Span, annotation_site: ?Span = null, aggregate: ?Span = null };
 
 const LiteralInference = struct {
     argument: ?*const ast.Expr = null,
@@ -1546,6 +1546,7 @@ const Checker = struct {
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
     mock_result: bool = false,
+    aggregate_initializer: ?*const ast.Expr = null,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     entry_operands: std.ArrayList(u32) = .empty,
     collection_method_without_contract: bool = false,
@@ -6165,6 +6166,11 @@ const Checker = struct {
             for (remaining.items) |variable| {
                 if (std.mem.indexOfScalar(Type, anchored.items, variable) != null or
                     std.mem.indexOfScalar(Type, deferred.items, variable) != null) continue;
+                if (initializer.aggregate) |aggregate| {
+                    try self.reportOpenAggregate(info, aggregate, anchored.items, deferred.items);
+                    info.ret = .poison;
+                    break;
+                }
                 if ((info.decl.kind == .@"test" and self.facts.table.desc(initializer.item) != .set) or initializer.annotation_site != null) {
                     try self.materialTypeAnnotation(initializer.annotation_site orelse initializer.span, variable);
                 } else try self.diags.add(.{
@@ -6177,6 +6183,42 @@ const Checker = struct {
                 break;
             }
         }
+    }
+
+    /// One diagnostic at a `let` initializer for every empty list inside it
+    /// that stays open, as XSH finalizes the initializer's type as a whole.
+    fn reportOpenAggregate(self: *Checker, info: *FuncInfo, aggregate: Span, anchored: []const Type, deferred: []const Type) error{OutOfMemory}!void {
+        for (self.diags.items.items) |diagnostic| {
+            if (std.mem.eql(u8, diagnostic.code, "check.local-inference") and diagnostic.span.start == aggregate.start and diagnostic.span.end == aggregate.end) return;
+        }
+        var origins: std.ArrayList(diag.Secondary) = .empty;
+        var remaining: std.ArrayList(Type) = .empty;
+        for (info.empty_collection_initializers.items) |initializer| {
+            const within = initializer.aggregate orelse continue;
+            if (within.start != aggregate.start or within.end != aggregate.end) continue;
+            remaining.clearRetainingCapacity();
+            try self.solver.collect(initializer.item, &remaining);
+            for (remaining.items) |variable| {
+                if (std.mem.indexOfScalar(Type, anchored, variable) != null or std.mem.indexOfScalar(Type, deferred, variable) != null) continue;
+                const origin = self.solver.variables.items[self.facts.table.desc(variable).variable].origin;
+                try origins.append(self.arena, .{ .span = origin, .label = "type inference started here" });
+                break;
+            }
+        }
+        if (info.decl.kind == .@"test") {
+            try self.diags.add(.{
+                .code = "check.local-inference",
+                .message = "material type needs an annotation",
+                .span = aggregate,
+                .label = "no unique concrete type is established for this value",
+                .secondary = origins.items,
+            });
+        } else try self.diags.add(.{
+            .code = "check.local-inference",
+            .message = "local type needs an annotation",
+            .span = aggregate,
+            .label = "no unique concrete type or input relationship is established for this initializer",
+        });
     }
 
     fn materialTypeAnnotation(self: *Checker, span: Span, variable: Type) error{OutOfMemory}!void {
@@ -7227,6 +7269,8 @@ const Checker = struct {
                 const diagnostics_start = self.diags.items.items.len;
                 const inference_start = self.inference_conflicts.items.len;
                 const record_expected = if (early) |expected| self.facts.table.view().present(expected) else Type.poison;
+                const aggregate_initializer = self.aggregate_initializer;
+                if (l.ty == null and l.name != null and (l.value.kind == .record or l.value.kind == .list) and freshEmptyListWithin(l.value, null)) self.aggregate_initializer = l.value;
                 var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
                     self.list_expected = null;
                     const found = try self.checkArgType(l.value, if (self.facts.table.view().isRecord(record_expected)) record_expected else early.?, .expression);
@@ -7235,6 +7279,7 @@ const Checker = struct {
                     const expected = if (stream_alias) |source| source.ty else if (constructor or context_value) early else null;
                     break :value try self.checkExprExpected(l.value, expected);
                 };
+                self.aggregate_initializer = aggregate_initializer;
                 if (l.ty == null and l.value.kind == .call) {
                     if (self.facts.generic_calls.get(l.value.id)) |call| {
                         const callee = self.facts.funcs[call.callee];
@@ -14204,7 +14249,8 @@ const Checker = struct {
                 const info = &self.facts.funcs[function];
                 if (!self.ctx.in_default) {
                     const item = try self.solver.fresh(e.span);
-                    try info.empty_collection_initializers.append(self.arena, .{ .item = item, .span = e.span });
+                    const aggregate = if (self.aggregate_initializer) |root| if (freshEmptyListWithin(root, e)) root.span else null else null;
+                    try info.empty_collection_initializers.append(self.arena, .{ .item = item, .span = e.span, .aggregate = aggregate });
                     return self.facts.table.list(self.arena, item);
                 }
             }
@@ -21930,7 +21976,8 @@ const Checker = struct {
                 }
             }
         }
-        if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {
+        const erased_open = want == .any and self.facts.table.desc(self.solver.resolve(actual)) != .variable;
+        if (!erased_open and (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual))) {
             if (site == .parameter and self.facts.table.isOpen(want) and self.facts.table.isOpen(actual) and self.inferredMethodResult(arg)) {
                 return self.unsupportedTypeExpr(arg, "an inferred method result passed to a generic function");
             }
@@ -26427,6 +26474,20 @@ fn freshMapSet(e: *const ast.Expr) bool {
     const input = unparen(method.receiver);
     return input.kind == .method and isEmptyMapCall(input.kind.method) and
         std.mem.eql(u8, method.name, "set") and method.args.len == 2 and method.named.len == 0;
+}
+
+/// Whether `target`, or any empty list when it is null, is an empty list
+/// literal reached from `root` through list elements and record fields.
+fn freshEmptyListWithin(root: *const ast.Expr, target: ?*const ast.Expr) bool {
+    return switch (root.kind) {
+        .list => |items| if (items.len == 0) target == null or target.? == root else for (items) |item| {
+            if (freshEmptyListWithin(item, target)) break true;
+        } else false,
+        .record => |fields| for (fields) |field| {
+            if (freshEmptyListWithin(field.value, target)) break true;
+        } else false,
+        else => false,
+    };
 }
 
 fn freshListPush(e: *const ast.Expr) bool {

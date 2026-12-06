@@ -4454,3 +4454,10 @@ local/bpoz257-uint-optional-global-negative	local:cases/bpoz257/uint-optional-gl
 local/bpoz257-uint-optional-literal-negative	local:cases/bpoz257/uint-optional-literal-negative.xsh	[]
 local/bpoz257-uint-optional-assign-negative	local:cases/bpoz257/uint-optional-assign-negative.xsh	[]
 local/bpoz257-mock-typed-failure	local:cases/bpoz257/mock-typed-failure.xsh	["tests/mock-typed-failure.xsh"]	{}	xsht-test
+local/bpoz260-exact-id-clean-file	local:cases/bpoz260/clean-exact-ids.xsh	["--exact-id", "tests/clean-exact-ids.xsh::selected"]	{}	xsht-test
+local/bpoz260-exact-id-clean-file-two	local:cases/bpoz260/clean-exact-ids.xsh	["--exact-id", "tests/clean-exact-ids.xsh::last", "--exact-id", "tests/clean-exact-ids.xsh::first"]	{}	xsht-test
+local/bpoz260-mock-empty-headers	local:cases/bpoz260/mock-empty-headers.xsh	["tests/mock-empty-headers.xsh"]	{}	xsht-test
+local/bpoz260-aggregate-origins	local:cases/bpoz260/aggregate-origins.xsh	["tests/aggregate-origins.xsh"]	{}	xsht-test
+local/bpoz260-open-any-argument	local:cases/bpoz260/open-any-argument.xsh	["tests/open-any-argument.xsh"]	{}	xsht-test
+local/bpoz260-aggregate-local	local:cases/bpoz260/aggregate-local.xsh	[]
+local/bpoz260-open-any-resolved	local:cases/bpoz260/open-any-resolved.xsh	["tests/open-any-resolved.xsh"]	{}	xsht-test
