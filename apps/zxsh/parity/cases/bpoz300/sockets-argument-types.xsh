@@ -1,0 +1,5 @@
+let a = linux.bind(3, "address")
+let b = linux.connect(3, 5)
+let d = linux.sendto(3, "x")
+let e = linux.accept(3, true)
+let f = linux.socket(2)

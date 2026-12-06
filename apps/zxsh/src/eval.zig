@@ -32,6 +32,7 @@ const archive_create = @import("archive_create.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
 const host_identity = @import("host_identity.zig");
+const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
@@ -5793,6 +5794,51 @@ const Machine = struct {
         }
     }
 
+    fn linuxUnavailable(self: *Machine, call: host_api.Call, message: []const u8, kind: []const u8, span: u32) (Error || error{Failed})!Slot {
+        if (builtin.os.tag == .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "`linux.{s}` on Linux is not supported by zxsh yet", .{call.signature().name}), .span = span } });
+        return self.failureValue(message, kind, span);
+    }
+
+    fn runInNamespaces(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const invalid = "invalid-argument";
+        const kinds = [_][]const u8{ "mnt", "uts", "ipc", "net", "pid", "user", "cgroup", "time" };
+        var unshare_mnt = false;
+        var unshare_user = false;
+        if (args.get(1)) |names| for (names.list.items.items) |item| {
+            const name = item.str.bytes;
+            for (kinds) |kind| {
+                if (std.mem.eql(u8, kind, name)) break;
+            } else return self.processErrorValue(try std.fmt.allocPrint(scratch, "unshare names a namespace by its /proc/PID/ns name (mnt, uts, ipc, net, pid, user, cgroup, time), found `{s}`", .{name}), invalid, span);
+            unshare_mnt = unshare_mnt or std.mem.eql(u8, name, "mnt");
+            unshare_user = unshare_user or std.mem.eql(u8, name, "user");
+        };
+        const map_root_user = args.flag(3, false);
+        const propagation = if (args.get(4)) |value| value.str.bytes else "unchanged";
+        for ([_][]const u8{ "private", "shared", "slave", "unchanged" }) |known| {
+            if (std.mem.eql(u8, known, propagation)) break;
+        } else return self.processErrorValue(try std.fmt.allocPrint(scratch, "propagation must be private, shared, slave or unchanged, found `{s}`", .{propagation}), invalid, span);
+        const mount_proc = if (args.get(5)) |value| value == .path else false;
+        for ([_]struct { index: usize, message: []const u8 }{ .{ .index = 9, .message = "uid must be a nonnegative 32-bit ID" }, .{ .index = 10, .message = "gid must be a nonnegative 32-bit ID" } }) |id| {
+            if (args.optionalInt(id.index)) |value| if (std.math.cast(u32, value) == null) return self.processErrorValue(id.message, invalid, span);
+        }
+        if (mount_proc and !unshare_mnt) return self.processErrorValue("mount_proc mounts in the child's mount namespace, so mnt must be in unshare", invalid, span);
+        if (!std.mem.eql(u8, propagation, "unchanged") and !unshare_mnt) return self.processErrorValue("propagation changes the mount tree of a new mount namespace, so mnt must be in unshare", invalid, span);
+        if (map_root_user and !unshare_user) return self.processErrorValue("map_root_user maps a new user namespace, so user must be in unshare", invalid, span);
+        if (builtin.os.tag == .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = "`linux.run_in_namespaces` on Linux is not supported by zxsh yet", .span = span } });
+        return self.processErrorValue("namespaces are only available on Linux", "unsupported-platform", span);
+    }
+
+    fn processErrorValue(self: *Machine, message: []const u8, kind: []const u8, span: u32) Error!Slot {
+        const failure = try self.failureValue(message, kind, span);
+        errdefer self.release(failure);
+        for (self.p.types, 0..) |desc, family| {
+            if (desc != .error_family or !@import("types.zig").isProcessErrorFamily(desc.error_family)) continue;
+            failure.result_fail.typed = try self.messageErrorPayload(@enumFromInt(family), @import("types.zig").processErrorVariant(kind), message);
+            break;
+        }
+        return failure;
+    }
+
     fn identityFailure(self: *Machine, failure: host_identity.Failure, span: u32) Error!Slot {
         if (failure.code) |code| return self.hostFailure(failure.kind, null, code, span);
         return self.failureValue(failure.message, failure.kind, span);
@@ -6735,6 +6781,21 @@ const Machine = struct {
             .user_current, .user_lookup, .user_by_uid, .user_groups, .group_current, .group_lookup, .group_by_gid, .unix_id => return self.identityCall(scratch, call, args, result_type, span),
             .applet_current_euid => return .{ .int = std.c.geteuid() },
             .fs_umask => return self.successValue(.{ .int = host_identity.umask() }),
+            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_posix_semaphore_value, .linux_posix_message_queue_messages, .linux_system_v_semaphore_element => return self.linuxUnavailable(call, "Linux IPC observation requires Linux", "unsupported-platform", span),
+            .linux_sample => return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span),
+            .linux_run_in_namespaces => return self.runInNamespaces(scratch, args, span),
+            .linux_net_constants => {
+                const view: ir.types.View = .{ .descs = self.p.types };
+                var values: [linux_net_constants.constants.len]Slot = undefined;
+                for (linux_net_constants.constants, &values) |constant, *value| value.* = .{ .int = constant.value };
+                return .{ .record = try self.newRecord(view.desc(result_type).record, &values) };
+            },
+            .linux_socket, .linux_bind, .linux_listen, .linux_connect, .linux_sendto, .linux_shutdown, .linux_getsockname, .linux_accept => {
+                const name = call.signature().name;
+                const message = try std.fmt.allocPrint(scratch, "linux-{s} requires Linux", .{name});
+                return self.linuxUnavailable(call, message, "unsupported", span);
+            },
             .unix_tty => {
                 var name: [1024]u8 = undefined;
                 const code: std.posix.E = @enumFromInt(ttyname_r(0, &name, name.len));
@@ -9249,6 +9310,38 @@ const Machine = struct {
         self.heap.destroy(saved);
     }
 
+    /// A FIFO's whole contents, read until its writers close it; null for any
+    /// other file. `readFileAlloc` does not return from a FIFO on macOS.
+    fn readFifo(self: *Machine, path: []const u8) anyerror!?[]u8 {
+        const path_z = try self.heap.dupeSentinel(u8, path, 0);
+        defer self.heap.free(path_z);
+        switch (hostStat(std.c.AT.FDCWD, path_z, true)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFIFO) return null,
+            .errno => return null,
+        }
+        const fd = std.c.open(path_z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+        if (fd < 0) return switch (std.posix.errno(fd)) {
+            .NOENT => error.FileNotFound,
+            .ACCES, .PERM => error.AccessDenied,
+            else => error.InputOutput,
+        };
+        defer _ = std.c.close(fd);
+        var data: std.ArrayList(u8) = .empty;
+        errdefer data.deinit(self.heap);
+        var chunk: [65536]u8 = undefined;
+        while (true) {
+            const count = std.c.read(fd, &chunk, chunk.len);
+            if (count < 0) {
+                if (std.posix.errno(count) == .INTR) continue;
+                return error.InputOutput;
+            }
+            if (count == 0) break;
+            try data.appendSlice(self.heap, chunk[0..@intCast(count)]);
+        }
+        const value = try data.toOwnedSlice(self.heap);
+        return value;
+    }
+
     fn scopedPath(self: *const Machine, path: []const u8) error{OutOfMemory}!HostPath {
         if (std.fs.path.isAbsolute(path) or std.mem.eql(u8, self.cwd, self.process_cwd)) return .{ .bytes = path };
         const joined = try joinCwd(self.heap, self.cwd, path);
@@ -11464,7 +11557,12 @@ const Machine = struct {
                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
                     const host = try self.scopedPath(path);
                     defer host.deinit(self.heap);
-                    const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, self.heap, .unlimited) catch |err| {
+                    const read: anyerror![]u8 = read: {
+                        const fifo = self.readFifo(host.bytes) catch |err| break :read err;
+                        if (fifo) |bytes| break :read bytes;
+                        break :read std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, self.heap, .unlimited);
+                    };
+                    const data = read catch |err| {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
                         if (err == error.Canceled) return error.Canceled;
                         if (!wraps) return self.propagate("fs-read", @errorName(err), inst.span);

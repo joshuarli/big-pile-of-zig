@@ -17202,6 +17202,7 @@ const Checker = struct {
                 .path_list => try self.facts.table.list(self.arena, .path),
                 .record => .erased_record,
                 .ssh_error => try host_ssh.family(&self.facts.table, self.arena),
+                .socket_address, .optional_socket_address => .any,
                 else => try param.arg.wanted(&self.facts.table, self.arena),
             };
         }
@@ -17215,6 +17216,7 @@ const Checker = struct {
         } else {
             _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
             self.finishTextArguments(before, args, named, params);
+            try self.checkSocketAddresses(e, signature.params, args, named);
             for (self.diags.items.items[before..]) |*diagnostic| {
                 const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
                 const missing = method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
@@ -17236,6 +17238,25 @@ const Checker = struct {
         self.facts.builtins[e.id] = .host_call;
         try self.facts.host_calls.put(self.arena, e.id, call);
         return result;
+    }
+
+    /// A `linux` socket address is a `Union[Record, Bytes]`, which the type
+    /// table cannot hold because a record is not a scalar member.
+    fn checkSocketAddresses(self: *Checker, e: *const ast.Expr, signature: []const host.Param, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const plan = self.facts.call_plans.get(e.id) orelse return;
+        for (plan, signature) |source, param| {
+            if (param.arg != .socket_address and param.arg != .optional_socket_address) continue;
+            const arg = switch (source) {
+                .positional => |index| args[index],
+                .named => |index| named[index].value,
+                else => continue,
+            };
+            const found = self.facts.types[arg.id];
+            if (found == .poison or found == .any or self.facts.table.isOpen(found) or param.arg.matches(self.facts.table.view(), found)) continue;
+            const wanted = if (param.arg == .socket_address) "Union[Record, Bytes]" else "Union[Record, Bytes]?";
+            const label = try self.diags.fmt("expected {s}, found {s}", .{ wanted, try self.typeName(found) });
+            try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = arg.span, .label = label });
+        }
     }
 
     fn hostEnumeration(self: *Checker, found: host.Enumeration) error{OutOfMemory}!Type {
