@@ -71,3 +71,50 @@ pub fn groupId(pid: std.posix.pid_t) Outcome {
     if (value < 0) return .{ .errno = std.posix.errno(@as(c_int, -1)) };
     return .{ .value = value };
 }
+
+pub const Limit = struct { soft: ?u64, hard: ?u64 };
+
+const Resource = std.c.rlimit_resource;
+
+pub const resources = [_]struct { []const u8, Resource }{
+    .{ "cpu", .CPU },         .{ "fsize", .FSIZE },     .{ "data", .DATA }, .{ "stack", .STACK },
+    .{ "core", .CORE },       .{ "rss", .RSS },         .{ "nproc", .NPROC }, .{ "nofile", .NOFILE },
+    .{ "memlock", .MEMLOCK }, .{ "as", Resource.AS },
+} ++ switch (builtin.os.tag) {
+    .linux => [_]struct { []const u8, Resource }{
+        .{ "locks", .LOCKS }, .{ "sigpending", .SIGPENDING }, .{ "msgqueue", .MSGQUEUE },
+        .{ "nice", .NICE },   .{ "rtprio", .RTPRIO },         .{ "rttime", .RTTIME },
+    },
+    else => [_]struct { []const u8, Resource }{},
+};
+
+pub fn resourceNamed(name: []const u8) ?Resource {
+    for (resources) |entry| if (std.mem.eql(u8, entry[0], name)) return entry[1];
+    return null;
+}
+
+pub const LimitOutcome = union(enum) { limit: Limit, errno: std.posix.E };
+
+fn kept(value: u64) ?u64 {
+    return if (value == std.c.RLIM.INFINITY) null else value;
+}
+
+/// Reads the limit of `resource` for `pid` (0 is this process) and, when
+/// `new` is given, replaces it, returning the limit as it was before. Hosts
+/// without prlimit(2) reach only the calling process.
+pub fn prlimit(pid: std.posix.pid_t, resource: Resource, new: ?Limit) LimitOutcome {
+    const replacement: ?std.c.rlimit = if (new) |limit| .{ .cur = limit.soft orelse std.c.RLIM.INFINITY, .max = limit.hard orelse std.c.RLIM.INFINITY } else null;
+    var old: std.c.rlimit = undefined;
+    if (builtin.os.tag == .linux) {
+        const status = std.os.linux.prlimit(pid, resource, if (replacement) |*value| value else null, &old);
+        const code = std.os.linux.errno(status);
+        if (code != .SUCCESS) return .{ .errno = code };
+        return .{ .limit = .{ .soft = kept(old.cur), .hard = kept(old.max) } };
+    }
+    if (pid != 0) return .{ .errno = .NOSYS };
+    if (std.c.getrlimit(resource, &old) != 0) return .{ .errno = std.posix.errno(@as(c_int, -1)) };
+    if (replacement) |*value| {
+        if (std.c.setrlimit(resource, value) != 0) return .{ .errno = std.posix.errno(@as(c_int, -1)) };
+    }
+    return .{ .limit = .{ .soft = kept(old.cur), .hard = kept(old.max) } };
+}

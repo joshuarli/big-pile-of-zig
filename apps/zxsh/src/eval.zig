@@ -7856,6 +7856,7 @@ const Machine = struct {
             .tui_reset, .tui_bold, .tui_dim, .tui_red, .tui_green, .tui_yellow, .tui_blue, .tui_magenta, .tui_cyan, .tui_white, .tui_gray, .tui_clear, .tui_home, .tui_erase_line, .tui_hide_cursor, .tui_show_cursor => return staticText(host_tui.escape(call.signature().name)),
             .system_locale_numeric_info, .system_locale_time_info, .system_parse_long_double, .system_format_long_double => return self.localeNumericCall(scratch, call, args, result_type, span),
             .process_signals, .process_group_id, .process_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
+            .process_rlimit, .process_rlimits, .process_set_rlimit => return self.resourceLimitCall(scratch, call, args, result_type, span),
             .io_write_stderr_bytes => {
                 try self.host.err.writeAll(args.get(0).?.bytes.bytes);
                 return self.successValue(.unit);
@@ -8016,6 +8017,92 @@ const Machine = struct {
     }
 
     const PidOperand = union(enum) { pid: std.posix.pid_t, failure: Slot };
+
+    fn resourceLimitCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const limits = host_process_control;
+        const resource_index: ?usize = if (call == .process_rlimits) null else 0;
+        const resource = if (resource_index) |index| blk: {
+            const name = args.get(index).?.str.bytes;
+            break :blk limits.resourceNamed(name) orelse {
+                var expected: std.ArrayList(u8) = .empty;
+                for (limits.resources, 0..) |entry, at| {
+                    if (at != 0) try expected.appendSlice(scratch, ", ");
+                    try expected.appendSlice(scratch, entry[0]);
+                }
+                const message = try std.fmt.allocPrint(scratch, "unknown resource `{s}`; expected one of {s}", .{ name, expected.items });
+                return self.failureValue(message, "invalid-argument", span);
+            };
+        } else null;
+        const pid_index: usize, const operation: []const u8 = switch (call) {
+            .process_rlimit => .{ 1, "process.rlimit" },
+            .process_rlimits => .{ 0, "process.rlimits" },
+            else => .{ 3, "process.set_rlimit" },
+        };
+        const pid = switch (try self.pidOperand(args.optionalInt(pid_index) orelse 0, operation, span)) {
+            .pid => |pid| pid,
+            .failure => |failure| return failure,
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        switch (call) {
+            .process_rlimit => {
+                const limit = switch (limits.prlimit(pid, resource.?, null)) {
+                    .limit => |limit| limit,
+                    .errno => |code| return self.hostFailure("process-rlimit", null, code, span),
+                };
+                const record = try self.limitRecord(view.desc(view.desc(result_type).result).record, args.get(0).?.str.bytes, limit);
+                return self.successValue(.{ .record = record });
+            },
+            .process_rlimits => {
+                const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+                const entries = try self.newList(&.{}, limits.resources.len);
+                errdefer self.release(.{ .list = entries });
+                for (limits.resources) |entry| {
+                    const limit = switch (limits.prlimit(pid, entry[1], null)) {
+                        .limit => |limit| limit,
+                        .errno => |code| {
+                            self.release(.{ .list = entries });
+                            return self.hostFailure("process-rlimit", null, code, span);
+                        },
+                    };
+                    entries.items.appendAssumeCapacity(.{ .record = try self.limitRecord(fields, entry[0], limit) });
+                }
+                return self.successValue(.{ .list = entries });
+            },
+            else => {
+                var limit = switch (limits.prlimit(pid, resource.?, null)) {
+                    .limit => |limit| limit,
+                    .errno => |code| return self.hostFailure("process-set-rlimit", null, code, span),
+                };
+                const soft = args.get(1);
+                const hard = args.get(2);
+                for ([_]?Slot{ soft, hard }, [_]*?u64{ &limit.soft, &limit.hard }) |operand, bound| {
+                    const value = operand orelse continue;
+                    if (value != .int) {
+                        bound.* = null;
+                        continue;
+                    }
+                    bound.* = std.math.cast(u64, value.int) orelse return self.failureValue("limit cannot be negative", "invalid-argument", span);
+                }
+                if (soft == null) if (limit.hard) |maximum| {
+                    if (limit.soft == null or limit.soft.? > maximum) limit.soft = maximum;
+                };
+                return switch (limits.prlimit(pid, resource.?, limit)) {
+                    .limit => self.successValue(.unit),
+                    .errno => |code| self.hostFailure("process-set-rlimit", null, code, span),
+                };
+            },
+        }
+    }
+
+    fn limitRecord(self: *Machine, fields: []const ir.types.Field, name: []const u8, limit: host_process_control.Limit) Error!*RecordObj {
+        const bound = struct {
+            fn slot(value: ?u64) Slot {
+                const finite = value orelse return .none;
+                return .{ .int = std.math.cast(i64, finite) orelse std.math.maxInt(i64) };
+            }
+        };
+        return self.newRecord(fields, &[_]Slot{ bound.slot(limit.hard), staticText(name), bound.slot(limit.soft) });
+    }
 
     fn pidOperand(self: *Machine, pid: i64, operation: []const u8, span: u32) Error!PidOperand {
         if (pid == 0) return .{ .pid = 0 };

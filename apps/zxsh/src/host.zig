@@ -236,6 +236,9 @@ pub const Call = enum(u32) {
     system_locale_time_info,
     system_parse_long_double,
     system_format_long_double,
+    process_rlimit,
+    process_rlimits,
+    process_set_rlimit,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -399,7 +402,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -928,6 +931,14 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "precision", .arg = .optional_int, .optional = true },
         .{ .name = "alternate", .arg = .bool, .optional = true },
     } },
+    .process_rlimit = .{ .owner = .module, .module = "process", .name = "rlimit", .output = .rlimit, .effects = process, .params = &.{ .{ .name = "resource", .arg = .str }, .{ .name = "pid", .arg = .int, .optional = true } } },
+    .process_rlimits = .{ .owner = .module, .module = "process", .name = "rlimits", .output = .rlimits, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_set_rlimit = .{ .owner = .module, .module = "process", .name = "set_rlimit", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "resource", .arg = .str },
+        .{ .name = "soft", .arg = .optional_int, .optional = true },
+        .{ .name = "hard", .arg = .optional_int, .optional = true },
+        .{ .name = "pid", .arg = .int, .optional = true },
+    } },
     .time_duration_compact = .{ .owner = .module, .module = "time", .name = "duration_compact", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -1415,6 +1426,12 @@ pub const long_double_formatted_fields = [_]ShapeField{
     .{ .name = "text", .item = .str },
 };
 
+pub const rlimit_fields = [_]ShapeField{
+    .{ .name = "hard", .item = .int, .wrap = .optional },
+    .{ .name = "resource", .item = .str },
+    .{ .name = "soft", .item = .int, .wrap = .optional },
+};
+
 pub const signal_fields = [_]ShapeField{
     .{ .name = "name", .item = .str },
     .{ .name = "number", .item = .int },
@@ -1799,6 +1816,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .locale_time => shapeType(&locale_time_fields, table, arena),
         .long_double_parsed => shapeType(&long_double_parsed_fields, table, arena),
         .long_double_formatted => shapeType(&long_double_formatted_fields, table, arena),
+        .rlimit => shapeType(&rlimit_fields, table, arena),
+        .rlimits => table.list(arena, try shapeType(&rlimit_fields, table, arena)),
     };
 }
 
@@ -1870,6 +1889,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .locale_time => matchesShape(&locale_time_fields, view, ty),
         .long_double_parsed => matchesShape(&long_double_parsed_fields, view, ty),
         .long_double_formatted => matchesShape(&long_double_formatted_fields, view, ty),
+        .rlimit => matchesShape(&rlimit_fields, view, ty),
+        .rlimits => view.desc(ty) == .list and matchesShape(&rlimit_fields, view, view.desc(ty).list),
     };
 }
 

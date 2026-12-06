@@ -4865,3 +4865,4 @@ local/bpoz299-error-optional-store	local:cases/bpoz299/error-optional-store.xsh	
 local/bpoz299-process-control	local:cases/bpoz299/process-control.xsh	[]
 local/bpoz299-stdin-read-huge	local:cases/bpoz299/stdin-read-huge.xsh	[]
 local/bpoz299-locale-numeric	local:cases/bpoz299/locale-numeric.xsh	[]
+local/bpoz299-process-rlimit	local:cases/bpoz299/process-rlimit.xsh	[]
