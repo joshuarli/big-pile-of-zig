@@ -105,6 +105,18 @@ fn scalarSlice(bytes: []const u8, position: usize) ?[]const u8 {
     return null;
 }
 
+fn humanSize(buffer: *[host_scalar.max_format_len + 1]u8, size: i64) []const u8 {
+    if (size < 0) return "-";
+    const units = [_][]const u8{ "", "K", "M", "G", "T", "P", "E" };
+    var amount: f64 = @floatFromInt(size);
+    var unit: usize = 0;
+    while (amount >= 1024.0 and unit + 1 < units.len) : (unit += 1) amount /= 1024.0;
+    const number = host_scalar.formatFixed(buffer, amount, if (unit != 0 and amount < 10.0) 1 else 0);
+    const end = number.len + units[unit].len;
+    @memcpy(buffer[number.len..end], units[unit]);
+    return buffer[0..end];
+}
+
 fn batchArgvLimit() i64 {
     // _SC_ARG_MAX has different ABI values in Darwin and Linux libc.
     const arg_max_query: c_int = switch (builtin.os.tag) {
@@ -6210,6 +6222,40 @@ const Machine = struct {
         return self.successValue(.{ .bytes = value.str });
     }
 
+    fn intWidth(self: *Machine, width: i64, kind: []const u8, span: u32) Error!union(enum) { width: usize, failure: Slot } {
+        return switch (width) {
+            1, 2, 4, 8 => .{ .width = @intCast(width) },
+            else => .{ .failure = try self.failureValue("width must be 1, 2, 4, or 8", kind, span) },
+        };
+    }
+
+    fn packInt(self: *Machine, value: i64, width: i64, endian: std.builtin.Endian, span: u32) Error!Slot {
+        const kind = "bytes-pack";
+        const size = switch (try self.intWidth(width, kind, span)) {
+            .width => |size| size,
+            .failure => |failure| return failure,
+        };
+        const max: i64 = if (size == 8) std.math.maxInt(i64) else (@as(i64, 1) << @intCast(size * 8)) - 1;
+        if (value < 0 or value > max) return self.failureValue("value does not fit in requested width", kind, span);
+        var raw: [8]u8 = undefined;
+        std.mem.writeInt(u64, &raw, @intCast(value), endian);
+        return self.hostBytes(if (endian == .little) raw[0..size] else raw[8 - size ..]);
+    }
+
+    fn unpackInt(self: *Machine, data: []const u8, offset: i64, width: i64, endian: std.builtin.Endian, span: u32) Error!Slot {
+        const kind = "bytes-unpack";
+        if (offset < 0) return self.failureValue("offset cannot be negative", kind, span);
+        const size = switch (try self.intWidth(width, kind, span)) {
+            .width => |size| size,
+            .failure => |failure| return failure,
+        };
+        const start = std.math.cast(usize, offset) orelse std.math.maxInt(usize);
+        if (start > data.len or size > data.len - start) return self.failureValue("requested integer extends past end of byte data", kind, span);
+        var raw: [8]u8 = @splat(0);
+        if (endian == .little) @memcpy(raw[0..size], data[start..][0..size]) else @memcpy(raw[8 - size ..], data[start..][0..size]);
+        return self.successValue(.{ .int = @bitCast(std.mem.readInt(u64, &raw, endian)) });
+    }
+
     fn bytesChunks(self: *Machine, bytes: []const u8, length: i64, span: u32) (Error || error{Failed})!Slot {
         if (length <= 0) return self.fail(.{ .adapter_error = .{
             .kind = "bytes-chunks",
@@ -7597,6 +7643,21 @@ const Machine = struct {
             .linux_posix_semaphore_value, .linux_posix_message_queue_messages, .linux_system_v_semaphore_element => return self.linuxUnavailable(call, "Linux IPC observation requires Linux", "unsupported-platform", span),
             .linux_sample => return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span),
             .linux_run_in_namespaces => return self.runInNamespaces(scratch, args, span),
+            .bytes_pack_le, .bytes_pack_be => return self.packInt(args.int(0), args.int(1), if (call == .bytes_pack_le) .little else .big, span),
+            .bytes_unpack_le => return self.unpackInt(args.get(0).?.bytes.bytes, args.optionalInt(2) orelse 0, args.int(1), .little, span),
+            .bytes_repeat_prefix_count => {
+                const data = args.get(0).?.bytes.bytes;
+                const pattern = args.get(1).?.bytes.bytes;
+                if (pattern.len == 0) return self.failureValue("pattern must not be empty", "bytes-repeat-prefix-count", span);
+                var count: i64 = 0;
+                var start: usize = 0;
+                while (data.len - start >= pattern.len and std.mem.eql(u8, data[start..][0..pattern.len], pattern)) : (start += pattern.len) count += 1;
+                return self.successValue(.{ .int = count });
+            },
+            .bytes_human => {
+                var digits: [host_scalar.max_format_len + 1]u8 = undefined;
+                return self.ownStr(try self.heap.dupe(u8, humanSize(&digits, args.int(0))));
+            },
             .linux_net_constants => {
                 const view: ir.types.View = .{ .descs = self.p.types };
                 var values: [linux_net_constants.constants.len]Slot = undefined;
@@ -11889,17 +11950,7 @@ const Machine = struct {
                     const bytes = s[inst.b].bytes.bytes;
                     const width = s[inst.c].int;
                     const offset = if (inst.d == ir.none) 0 else s[inst.d].int;
-                    const value: Slot = unpack: {
-                        if (offset < 0) break :unpack try self.failureValue("offset cannot be negative", "bytes-unpack", inst.span);
-                        if (width != 1 and width != 2 and width != 4 and width != 8) break :unpack try self.failureValue("width must be 1, 2, 4, or 8", "bytes-unpack", inst.span);
-                        const start: usize = @intCast(offset);
-                        const count: usize = @intCast(width);
-                        if (start > bytes.len or count > bytes.len - start) break :unpack try self.failureValue("requested integer extends past end of byte data", "bytes-unpack", inst.span);
-                        var number: u64 = 0;
-                        for (bytes[start..][0..count]) |byte| number = (number << 8) | byte;
-                        break :unpack try self.successValue(.{ .int = @bitCast(number) });
-                    };
-                    self.store(&s[inst.a], value);
+                    self.store(&s[inst.a], try self.unpackInt(bytes, offset, width, .big, inst.span));
                 },
                 .bytes_utf8 => {
                     const bytes = s[inst.b].bytes.bytes;

@@ -201,6 +201,11 @@ pub const Call = enum(u32) {
     linux_shutdown,
     linux_getsockname,
     linux_accept,
+    bytes_pack_le,
+    bytes_pack_be,
+    bytes_unpack_le,
+    bytes_repeat_prefix_count,
+    bytes_human,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -1054,6 +1059,26 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "precision", .arg = .int, .optional = true },
     } },
     .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_pack_le = .{ .owner = .module, .module = "bytes", .name = "pack_le", .output = .bytes, .effects = &.{}, .params = &.{
+        .{ .name = "value", .arg = .int },
+        .{ .name = "width", .arg = .int },
+    } },
+    .bytes_pack_be = .{ .owner = .module, .module = "bytes", .name = "pack_be", .output = .bytes, .effects = &.{}, .params = &.{
+        .{ .name = "value", .arg = .int },
+        .{ .name = "width", .arg = .int },
+    } },
+    .bytes_unpack_le = .{ .owner = .module, .module = "bytes", .name = "unpack_le", .output = .int, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "width", .arg = .int },
+        .{ .name = "offset", .arg = .uint, .optional = true },
+    } },
+    .bytes_repeat_prefix_count = .{ .owner = .module, .module = "bytes", .name = "repeat_prefix_count", .output = .int, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "pattern", .arg = .bytes },
+    } },
+    .bytes_human = .{ .owner = .module, .module = "bytes", .name = "human", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "size", .arg = .int },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
