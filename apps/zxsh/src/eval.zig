@@ -1092,7 +1092,7 @@ const ArchiveEntries = struct {
 const DirectoryEntries = struct {
     source: union(enum) {
         children: *std.c.DIR,
-        walk: struct { root: Root, walker: file_walk.Walker },
+        walk: struct { root: Root, walker: file_walk.Walker, pending_root: ?Machine.HostStat = null },
         single: Machine.HostStat,
         closed,
     },
@@ -1100,6 +1100,7 @@ const DirectoryEntries = struct {
     fields: []const ir.types.Field,
     stat: bool,
     extensions: ?*ListObj = null,
+    every_kind: bool = false,
 };
 
 /// The child of a `run.stream --text` and the stdout it has not yet split
@@ -5813,6 +5814,7 @@ const Machine = struct {
                 return self.successValue(try self.metadataEntry(fields, path, stat, hostKind(stat.mode, false)));
             },
             .fs_children => return self.openDirectory(scratch, args, result_type, span),
+            .fs_walk => return self.openWalk(scratch, args, result_type, span),
             .archive_list => return self.archiveList(scratch, args, result_type, span),
             .archive_extract => return self.archiveExtract(scratch, args, result_type, null),
             .root_extract => return self.archiveExtract(scratch, args, result_type, args.get(0).?.fs_root.root orelse return self.inactiveRoot(span)),
@@ -8876,6 +8878,46 @@ const Machine = struct {
         return share(value);
     }
 
+    fn openWalk(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const path = try self.hostPath(scratch, args.path(0));
+        const stat = switch (hostStat(-1, path, false)) {
+            .stat => |value| value,
+            .errno => |code| return self.hostFailure("fs-walk", null, code, span),
+        };
+        const format = stat.mode & std.posix.S.IFMT;
+        const directory = format == std.posix.S.IFDIR or (format == std.posix.S.IFLNK and switch (hostStat(-1, path, true)) {
+            .stat => |target| target.mode & std.posix.S.IFMT == std.posix.S.IFDIR,
+            .errno => false,
+        });
+        const value: Slot = directory: {
+            const entries = try self.heap.create(DirectoryEntries);
+            errdefer self.heap.destroy(entries);
+            const cursor = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(cursor);
+            const copied = try self.heap.dupe(u8, path);
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const fields = view.desc(view.desc(view.desc(result_type).result).stream).record;
+            entries.* = .{ .source = .closed, .path = copied, .fields = fields, .stat = args.flag(2, true), .every_kind = true };
+            cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory = entries } };
+            break :directory .{ .stream = cursor };
+        };
+        defer self.release(value);
+        value.stream.source.directory.source = if (directory) walk: {
+            var root = Root.open(path) catch |err| return self.rootFileFailure("fs-walk", err, span);
+            const ignore = args.flag(1, true);
+            const walker = file_walk.Walker.init(self.heap, self.host.io, root, path, .{
+                .sources = .{ .gitignore = ignore, .fdignore = ignore, .dot_ignore = ignore },
+                .hidden = args.flag(3, false),
+                .emit = .all,
+            }) catch |err| {
+                root.close();
+                return self.rootFileFailure("fs-walk", err, span);
+            };
+            break :walk .{ .walk = .{ .root = root, .walker = walker, .pending_root = stat } };
+        } else .{ .single = stat };
+        return self.successValue(share(value));
+    }
+
     fn closeDirectory(self: *Machine, cursor: *StreamCursor) void {
         const entries = cursor.source.directory;
         switch (entries.source) {
@@ -8909,11 +8951,15 @@ const Machine = struct {
             .single => |stat| {
                 self.closeDirectory(cursor);
                 return if (matchesFileExtension(entries, entries.path))
-                    self.metadataEntry(entries.fields, entries.path, if (entries.stat) stat else null, "file")
+                    self.metadataEntry(entries.fields, entries.path, if (entries.stat) stat else null, hostKind(stat.mode, false))
                 else
                     .none;
             },
             .walk => |*tree| {
+                if (tree.pending_root) |stat| {
+                    tree.pending_root = null;
+                    return self.metadataEntry(entries.fields, entries.path, if (entries.stat) stat else null, hostKind(stat.mode, false));
+                }
                 while (true) {
                     try self.checkInputWait();
                     const entry = (tree.walker.next(self.heap, self.host.io) catch |err| {
@@ -8923,13 +8969,19 @@ const Machine = struct {
                         self.closeDirectory(cursor);
                         return .none;
                     };
-                    if (entry.kind != .file or !matchesFileExtension(entries, entry.name)) continue;
+                    if (!entries.every_kind and (entry.kind != .file or !matchesFileExtension(entries, entry.name))) continue;
                     const path = try std.fs.path.joinZ(scratch, &.{ entries.path, entry.path });
                     const stat = if (entries.stat) switch (hostStat(-1, path, false)) {
                         .stat => |value| value,
                         .errno => |code| return self.hostFailure("fs-walk", null, code, cursor.origin),
                     } else null;
-                    return self.metadataEntry(entries.fields, path, stat, "file");
+                    const kind = if (stat) |info| hostKind(info.mode, false) else switch (entry.kind) {
+                        .directory => "dir",
+                        .file => "file",
+                        .sym_link => "symlink",
+                        else => "other",
+                    };
+                    return self.metadataEntry(entries.fields, path, stat, kind);
                 }
             },
             .closed, .children => unreachable,

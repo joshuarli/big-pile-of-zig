@@ -74,6 +74,7 @@ pub const Call = enum(u32) {
     path_ext,
     path_with_ext,
     fs_files,
+    fs_walk,
     status_signal_number,
     env_bool,
     dns_lookup,
@@ -545,6 +546,12 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "exts", .arg = .str_list, .optional = true },
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
+    .fs_walk = .{ .owner = .module, .module = "fs", .name = "walk", .output = .directory_entries, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "gitignore", .arg = .bool, .optional = true },
+        .{ .name = "stat", .arg = .bool, .optional = true },
+        .{ .name = "hidden", .arg = .bool, .optional = true },
+    } },
     .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
     .fs_set_times = .{ .owner = .module, .module = "fs", .name = "set_times", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -945,6 +952,10 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
     if (std.mem.eql(u8, name, "NetResponse")) {
         const response = try host_http.responseType(table, arena, true);
         return response;
+    }
+    if (std.mem.eql(u8, name, "FsEntry")) {
+        const entry = try fs_root_contract.record(fs_root_contract.MetadataField, table, arena);
+        return entry;
     }
     if (std.mem.eql(u8, name, "NetPool")) {
         const pool = try shapeType(&net_pool_fields, table, arena);

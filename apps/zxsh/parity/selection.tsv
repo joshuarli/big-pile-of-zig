@@ -4580,3 +4580,8 @@ local/bpoz258/par-map-foreign-stream	local:cases/bpoz258/par-map-foreign-stream.
 local/bpoz258/par-map-foreign-relay	local:cases/bpoz258/par-map-foreign-relay.xsh	[]
 local/bpoz258/par-map-foreign-children	local:cases/bpoz258/par-map-foreign-children.xsh	[]
 local/bpoz258/handle-unknown-field	local:cases/bpoz258/handle-unknown-field.xsh	[]
+local/bpoz258/fs-walk-entries	local:cases/bpoz258/fs-walk-entries.xsh	[]
+local/bpoz258/fs-walk-missing	local:cases/bpoz258/fs-walk-missing.xsh	[]
+local/bpoz258/fs-entry-relay	local:cases/bpoz258/fs-entry-relay.xsh	[]
+local/bpoz258/par-map-foreign-walk	local:cases/bpoz258/par-map-foreign-walk.xsh	[]
+local/bpoz258/par-map-foreign-walk-relay	local:cases/bpoz258/par-map-foreign-walk-relay.xsh	[]
