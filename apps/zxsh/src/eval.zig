@@ -34,6 +34,7 @@ const host_process = @import("host_process.zig");
 const host_identity = @import("host_identity.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
+const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
 const compression = @import("compression.zig");
@@ -1226,6 +1227,7 @@ const Slot = union(enum) {
     bytes: Str,
     path: Str,
     regex: Str,
+    digest: Str,
     database: *Database,
     ssh_session: *SshSession,
     net_job: *NetJobs.Job,
@@ -1379,7 +1381,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -2170,7 +2172,7 @@ const Machine = struct {
     /// `v` with one more reference, for a second slot to hold.
     fn share(v: Slot) Slot {
         switch (v) {
-            .str, .bytes, .path, .regex => |text| if (text.obj) |o| {
+            .str, .bytes, .path, .regex, .digest => |text| if (text.obj) |o| {
                 o.refs += 1;
             },
             .list, .set, .map, .command => |l| l.refs += 1,
@@ -2425,7 +2427,7 @@ const Machine = struct {
     fn release(self: *Machine, v: Slot) void {
         switch (v) {
             .tag => |tag| if (tag.payload) |payload| self.release(.{ .list = payload }),
-            .str, .bytes, .path, .regex => |text| if (text.obj) |o| {
+            .str, .bytes, .path, .regex, .digest => |text| if (text.obj) |o| {
                 o.refs -= 1;
                 if (o.refs == 0) {
                     self.heap.free(o.bytes);
@@ -2830,13 +2832,14 @@ const Machine = struct {
                 const copy = (try self.transferSlot(.{ .list = payload }, span)).list;
                 break :blk .{ .tag = .{ .declaration = tag.declaration, .ordinal = tag.ordinal, .payload = copy } };
             } else value,
-            .str, .bytes, .path, .regex => |text| blk: {
+            .str, .bytes, .path, .regex, .digest => |text| blk: {
                 const owned = try self.ownStr(try self.heap.dupe(u8, text.bytes));
                 break :blk switch (value) {
                     .str => owned,
                     .bytes => .{ .bytes = owned.str },
                     .path => .{ .path = owned.str },
                     .regex => .{ .regex = owned.str },
+                    .digest => .{ .digest = owned.str },
                     else => unreachable,
                 };
             },
@@ -6224,6 +6227,51 @@ const Machine = struct {
         return self.successValue(.{ .bytes = value.str });
     }
 
+    fn digestSlot(self: *Machine, digest: []const u8) Error!Slot {
+        const owned = try self.ownStr(try self.heap.dupe(u8, digest));
+        return .{ .digest = owned.str };
+    }
+
+    const StreamedDigest = union(enum) { length: usize, errno: std.posix.E };
+
+    fn streamDigest(comptime Hash: type, fd: std.posix.fd_t, out: []u8) StreamedDigest {
+        var state = Hash.init(.{});
+        var buffer: [64 * 1024]u8 = undefined;
+        while (true) {
+            const count = std.c.read(fd, &buffer, buffer.len);
+            const code = std.posix.errno(count);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return .{ .errno = code };
+            if (count == 0) break;
+            state.update(buffer[0..@intCast(count)]);
+        }
+        state.final(out[0..Hash.digest_length]);
+        return .{ .length = Hash.digest_length };
+    }
+
+    /// Rust's `hash.<algorithm>(path)`: the file is read in bounded chunks,
+    /// and an open or read failure is a "hash-read" host error.
+    fn digestFile(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, path: []const u8, span: u32) Error!Slot {
+        const kind = "hash-read";
+        const fd = switch (hostOpen(try self.hostPath(scratch, path), .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(fd);
+        const crypto = std.crypto.hash;
+        var out: [crypto.sha2.Sha512.digest_length]u8 = undefined;
+        const streamed = switch (call) {
+            .hash_md5_file => streamDigest(crypto.Md5, fd, &out),
+            .hash_sha1_file => streamDigest(crypto.Sha1, fd, &out),
+            .hash_sha256_file => streamDigest(crypto.sha2.Sha256, fd, &out),
+            else => streamDigest(crypto.sha2.Sha512, fd, &out),
+        };
+        return switch (streamed) {
+            .length => |length| self.successValue(try self.digestSlot(out[0..length])),
+            .errno => |code| self.hostFailure(kind, null, code, span),
+        };
+    }
+
     fn intWidth(self: *Machine, width: i64, kind: []const u8, span: u32) Error!union(enum) { width: usize, failure: Slot } {
         return switch (width) {
             1, 2, 4, 8 => .{ .width = @intCast(width) },
@@ -7649,6 +7697,27 @@ const Machine = struct {
             .linux_posix_semaphore_value, .linux_posix_message_queue_messages, .linux_system_v_semaphore_element => return self.linuxUnavailable(call, "Linux IPC observation requires Linux", "unsupported-platform", span),
             .linux_sample => return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span),
             .linux_run_in_namespaces => return self.runInNamespaces(scratch, args, span),
+            .hash_md5, .hash_sha1, .hash_sha256, .hash_sha512, .bytes_md5, .bytes_sha1, .bytes_sha256, .bytes_sha512 => {
+                const algorithm: digest_lib.hash.Algorithm = switch (call) {
+                    .hash_md5, .bytes_md5 => .md5,
+                    .hash_sha1, .bytes_sha1 => .sha1,
+                    .hash_sha256, .bytes_sha256 => .sha256,
+                    else => .sha512,
+                };
+                var out: [digest_lib.hash.Algorithm.sha512.fixedLength().?]u8 = undefined;
+                const digest = out[0..algorithm.fixedLength().?];
+                digest_lib.hash.hash(algorithm, args.get(0).?.bytes.bytes, digest);
+                return self.digestSlot(digest);
+            },
+            .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file => return self.digestFile(scratch, call, args.path(0), span),
+            .digest_hex => return self.ownStr(try digest_lib.hash.hexLower(self.heap, args.get(0).?.digest.bytes)),
+            .digest_base64 => {
+                const raw = args.get(0).?.digest.bytes;
+                const text = try self.heap.alloc(u8, std.base64.standard.Encoder.calcSize(raw.len));
+                return self.ownStr(@constCast(std.base64.standard.Encoder.encode(text, raw)));
+            },
+            .hash_crc32 => return .{ .int = digest_lib.checksum.crc32(args.get(0).?.bytes.bytes) },
+            .hash_crc32c => return .{ .int = digest_lib.checksum.crc32c(args.get(0).?.bytes.bytes) },
             .bytes_pack_le, .bytes_pack_be => return self.packInt(args.int(0), args.int(1), if (call == .bytes_pack_le) .little else .big, span),
             .bytes_unpack_le => return self.unpackInt(args.get(0).?.bytes.bytes, args.optionalInt(2) orelse 0, args.int(1), .little, span),
             .bytes_repeat_prefix_count => {
@@ -12907,7 +12976,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .ssh_session, .net_job, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -14431,6 +14500,7 @@ const Machine = struct {
             .str => v == .str,
             .bytes => v == .bytes,
             .regex => v == .regex,
+            .digest => v == .digest,
             .path => v == .path,
             .rel_path => v == .path and @import("types.zig").relativePathProblem(v.path.bytes) == null,
             .null => v == .none,
@@ -17181,6 +17251,7 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!vo
         .typed_error, .database, .ssh_session, .net_job, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
+        .digest => try w.writeAll("Digest"),
         .set => try w.writeAll("Set"),
         .tag => try w.writeAll("Tag"),
         .none => try w.writeAll("null"),
@@ -17540,6 +17611,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .stream => |stream| stream == b.stream,
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
         .regex => |v| std.mem.eql(u8, v.bytes, b.regex.bytes),
+        .digest => |v| std.mem.eql(u8, v.bytes, b.digest.bytes),
         .list, .set => |l| blk: {
             const other = if (b == .list) b.list else b.set;
             if (l.items.items.len != other.items.items.len) break :blk false;

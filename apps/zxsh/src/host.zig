@@ -210,6 +210,22 @@ pub const Call = enum(u32) {
     bytes_resize,
     bytes_copy,
     bytes_copy_file,
+    hash_md5,
+    hash_sha1,
+    hash_sha256,
+    hash_sha512,
+    hash_md5_file,
+    hash_sha1_file,
+    hash_sha256_file,
+    hash_sha512_file,
+    bytes_md5,
+    bytes_sha1,
+    bytes_sha256,
+    bytes_sha512,
+    digest_hex,
+    digest_base64,
+    hash_crc32,
+    hash_crc32c,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -258,6 +274,7 @@ pub const Arg = enum {
     optional_socket_address,
     user_record,
     group_record,
+    digest,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
@@ -292,6 +309,7 @@ pub const Arg = enum {
             .net_job => .net_job,
             .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record => null,
             .uint => .uint,
+            .digest => .digest,
         };
     }
 
@@ -373,7 +391,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -388,6 +406,7 @@ pub const Owner = enum {
     str_method,
     status_method,
     net_job_method,
+    digest_method,
 
     pub fn receiver(owner: Owner) ?Arg {
         return switch (owner) {
@@ -400,6 +419,7 @@ pub const Owner = enum {
             .str_method => .str,
             .status_method => .process_status,
             .net_job_method => .net_job,
+            .digest_method => .digest,
         };
     }
 };
@@ -1115,7 +1135,51 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "create", .arg = .bool, .optional = true },
         .{ .name = "truncate", .arg = .bool, .optional = true },
     } },
+    .hash_md5 = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_sha1 = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_sha256 = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_sha512 = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_md5_file = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .hash_sha1_file = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .hash_sha256_file = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .hash_sha512_file = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .bytes_md5 = .{ .owner = .bytes_method, .module = "Bytes", .name = "md5", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_sha1 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha1", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_sha256 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha256", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_sha512 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha512", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
+    .digest_hex = .{ .owner = .digest_method, .module = "Digest", .name = "hex", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
+    .digest_base64 = .{ .owner = .digest_method, .module = "Digest", .name = "base64", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
+    .hash_crc32 = .{ .owner = .module, .module = "hash", .name = "crc32", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_crc32c = .{ .owner = .module, .module = "hash", .name = "crc32c", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
 });
+
+/// The path overload of a `hash` digest function, which shares its name
+/// with the in-memory one.
+pub fn fileDigest(name: []const u8) ?Call {
+    const calls = [_]Call{ .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file };
+    for (calls) |call| if (std.mem.eql(u8, call.signature().name, name)) return call;
+    return null;
+}
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
     for (std.enums.values(Call)) |call| {
@@ -1684,7 +1748,7 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
         .measured_command => shapeType(&measured_command_fields, table, arena),
         .ssh_sessions => table.list(arena, try table.typedResult(arena, .ssh_session, try host_ssh.family(table, arena))),
         .ssh_info => shapeType(&ssh_info_fields, table, arena),
@@ -1748,7 +1812,7 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .measured_command => matchesShape(&measured_command_fields, view, ty),
         .ssh_sessions => view.desc(ty) == .list and isSshResult(view, view.desc(ty).list),
         .ssh_info => matchesShape(&ssh_info_fields, view, ty),
