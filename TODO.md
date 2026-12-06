@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 258
+Next: 259
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -738,6 +738,15 @@ Next: 258
 - **Where:** apps/zxsh/src checker and lowering; tests/xsh/runtime-type-contracts.xsh, core/curl.xsh
 - **Problem:** tests/xsh/runtime-type-contracts.xsh (Z4 closing set) still refuses `loaded is <module contract type>` (lines 123-126, "a module type in this position") and test.mock with a typed failure (line 94, "erasing a typed error or Result"). Calling a type alias as a constructor (curl.xsh:895 `Request(...)`, resource-ownership `ResourceJobHolder(null)`) and `let b: UInt? = 2` are refused too. In Rust test mode `stats is Record` is false where zxsh says true.
 - **Recommendation:** Implement each rule from the Rust source with paired cases and drive runtime-type-contracts.xsh to all IDs matching. Decide the `is Record` case from the Rust source: match what Rust does, and write the reproduction down if it is a Rust defect.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-258 · P2 · resource-ownership.xsh is refused by stream, schema and handle forms
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src checker, lowering, evaluator; tests/xsh/resource-ownership.xsh and fixtures/runtime/resource_producers.xsh
+- **Problem:** tests/xsh/resource-ownership.xsh (29 Z4 closing IDs) matches 0 of 29 after net jobs (BPOZ-248) and the BPOZ-254 forms. The file and its fixture still refuse: non-scalar stream items and stream yields of resources (yield @children(), @roots(), fs.lock, net.start), a non-scalar error field (FsRoot), .require() with a handle type schema (ProcessHandle, NetJob), handle.cancel, a command in a defer block, calling a stream before stream execution, a proc call in a try block, a match subject at line 388, process.wait_any and process.wait_ready, and == on an inferred type.
+- **Recommendation:** Take the refusals in file order. For each, implement the Rust rule with paired cases; a form Z5 owns is recorded with its owner only if no resource-ownership ID needs it. End with 29 of 29.
 - **Fix with:** reference-parity
 - **Effort:** L
 
