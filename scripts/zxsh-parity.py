@@ -155,6 +155,12 @@ SWEEP_UNMEASURED = {
 SWEEP_WALL_CLOCK = {
     'docs/snippets/spec/43-env-strings.xsh',
 }
+# Sweep files whose children write to one inherited stderr at the same time.
+# The reference's own runs order and interleave those bytes differently, so
+# stderr is compared as the bytes written, in any order.
+SWEEP_CONCURRENT_STDERR = {
+    'docs/snippets/spec/35-spawn-wait.xsh',
+}
 WALL_CLOCK_LINE = re.compile(rb'^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d [A-Z]{3,5} \d{4}$', re.MULTILINE)
 
 
@@ -1120,7 +1126,7 @@ def judge(reference: Observation, candidate: Observation, allow_unsupported: boo
 
 def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Path, timeout: float,
              allow_unsupported: bool, fixtures: dict[str, FixtureTool] | None = None, *,
-             wall_clock: bool = False) -> Outcome:
+             wall_clock: bool = False, concurrent_stderr: bool = False) -> Outcome:
     script = case_bytes(case, target)
     if script is None:
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
@@ -1140,6 +1146,8 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
     if wall_clock:
         for observation in (ref, cand):
             observation.stdout = WALL_CLOCK_LINE.sub(b'<wall clock>', observation.stdout)
+    if concurrent_stderr and sorted(ref.stderr) == sorted(cand.stderr):
+        cand.stderr = ref.stderr
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
                  tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint', check=case.mode == 'xsht-check')
 
@@ -1289,13 +1297,13 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
             die(f'unmeasured sweep file {path} is not in the sweep at {target}')
         print(f'unmeasured {path}: {reason}')
         receipt.data['cases'].append({'id': f'xsh/{path.removesuffix(".xsh")}', 'verdict': 'unmeasured', 'reason': reason})
-    for path in SWEEP_WALL_CLOCK:
+    for path in SWEEP_WALL_CLOCK | SWEEP_CONCURRENT_STDERR:
         if path not in paths:
-            die(f'wall-clock sweep file {path} is not in the sweep at {target}')
+            die(f'sweep file {path}, compared under a named rule, is not in the sweep at {target}')
     for path in (p for p in paths if p not in SWEEP_UNMEASURED):
         case = Case(f'xsh/{path.removesuffix(".xsh")}', f'xsh:{path}', [])
         outcome = run_case(reference, candidate, case, target, run_dir / path.replace('/', '__'), timeout, True,
-                           wall_clock=path in SWEEP_WALL_CLOCK)
+                           wall_clock=path in SWEEP_WALL_CLOCK, concurrent_stderr=path in SWEEP_CONCURRENT_STDERR)
         verdicts[path] = outcome
         receipt.record(case.case_id, outcome)
         if outcome.verdict in ('differ', 'invalid'):
@@ -1439,6 +1447,91 @@ def native_case_verdict(expected: str, event: dict | None, preparation_refusals:
         if 'err[zxsh.unsupported]' in detail:
             return 'unsupported'
     return 'differ'
+
+
+TEST_ROOT = re.compile(r"""(?<![^\s"'])/(?:[^/\s"']+/)*xsh-test-\d+-\d+-\d+-[^/\s"']+""")
+
+
+def failure_detail(event: dict) -> str:
+    """A failed test's message as either tool's events carry it, with its
+    test root and spacing normalized."""
+    detail = event.get('detail', (event.get('reason') or {}).get('detail', ''))
+    if isinstance(detail, list):
+        detail = bytes(detail).decode('utf-8', 'replace')
+    return ' '.join(TEST_ROOT.sub('<test-dir>', str(detail)).split())
+
+
+def live_failure_verdict(candidate: dict | None, reference: dict | None) -> str:
+    """Scores a test the reference failed when its outcome was recorded by
+    what the reference does with the same staged file now. The candidate must
+    reach that outcome, and a failure must carry the same message."""
+    if candidate is None:
+        return 'missing'
+    if reference is None or candidate['outcome'] != reference['outcome']:
+        return 'differ'
+    if candidate['outcome'] in ('passed', 'skipped'):
+        return candidate['outcome']
+    if candidate['outcome'] == 'failed' and failure_detail(candidate) == failure_detail(reference):
+        return 'passed'
+    return 'differ'
+
+
+def finished_cases(events: Path) -> dict[str, dict]:
+    if not events.exists():
+        return {}
+    items = (json.loads(line) for line in events.read_text(encoding='utf-8').splitlines())
+    return {item['case_id']: item for item in items if item['event'] == 'case_finished'}
+
+
+def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], base: Path,
+                          case_ids: list[str]) -> tuple[dict[str, str], dict[str, str]]:
+    """A recorded failure describes the checkout the outcomes were recorded
+    in (four sed tests failed there on its file modes), so a candidate that
+    ran such a test is scored against a reference run of the same staged
+    file. Returns the verdicts and the reference's outcomes."""
+    xsht = reference.with_name('xsht')
+    if not xsht.is_file():
+        print(f'zxsh-parity: {path}: cannot rerun recorded failures without {xsht}')
+        return dict.fromkeys(case_ids, 'differ'), {}
+    selection = [arg for case_id in case_ids for arg in ('--exact-id', case_id)]
+    events = base / 'recorded-failure-events.jsonl'
+    linked = linked_fixture_tools(fixture_tools_needed(files, fixture_tools()), fixture_tools())
+    observed = observe_tool(xsht, ['test', '--events-jsonl', str(events), *selection],
+                            Case(f'native/{path}', f'xsh:{path}', []), files, base / 'recorded-failure',
+                            NATIVE_REFERENCE_TIMEOUT, tools={'xsht': xsht, 'xsh': reference, **linked})
+    usable = not reference_invalid(observed) and (observed.exited(0) or observed.exited(1))
+    live = finished_cases(events) if usable else {}
+    candidate = finished_cases(base / 'events.jsonl')
+    verdicts = {case_id: live_failure_verdict(candidate.get(case_id), live.get(case_id)) for case_id in case_ids}
+    outcomes = {case_id: live[case_id]['outcome'] if case_id in live else 'missing' for case_id in case_ids}
+    for case_id, verdict in verdicts.items():
+        print(f'zxsh-parity: {case_id}: recorded as failed; the reference run of the same staged file: '
+              f'{outcomes[case_id]}; scored {verdict}')
+    return verdicts, outcomes
+
+
+def recorded_failure_controls() -> tuple[int, int]:
+    passed = {'outcome': 'passed'}
+    failed = lambda detail: {'outcome': 'failed', 'detail': detail}
+    reference_failed = lambda detail: {'outcome': 'failed', 'reason': {'detail': detail}}
+    table = {
+        'both-pass': (passed, passed, 'passed'),
+        'both-skip': ({'outcome': 'skipped'}, {'outcome': 'skipped'}, 'skipped'),
+        'candidate-passes-alone': (passed, reference_failed('assertion failed'), 'differ'),
+        'candidate-fails-alone': (failed('assertion failed'), passed, 'differ'),
+        'same-failure': (failed(list(b'assertion  failed in /tmp/xsh-test-1-2-3-a')),
+                         reference_failed('assertion failed in /var/t/xsh-test-4-5-6-b'), 'passed'),
+        'other-failure': (failed('assertion failed: left'), reference_failed('assertion failed: right'), 'differ'),
+        'both-time-out': ({'outcome': 'timed_out'}, {'outcome': 'timed_out'}, 'differ'),
+        'candidate-absent': (None, passed, 'missing'),
+        'reference-absent': (passed, None, 'differ'),
+    }
+    failures = 0
+    for label, (candidate, reference, expected) in table.items():
+        verdict = live_failure_verdict(candidate, reference)
+        print(f'{"ok  " if verdict == expected else "FAIL"} control recorded-failure-{label}: {verdict}')
+        failures += verdict != expected
+    return len(table), failures
 
 
 def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], base: Path,
@@ -1595,6 +1688,12 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         run = observe_native_file(reference, path, files, base, tools, NATIVE_TIMEOUT)
         observation = run.candidate
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
+        doubted = sorted(case_id for case_id, verdict in verdicts.items()
+                         if expected.get(case_id) == 'failed' and verdict in ('differ', 'failed'))
+        live_outcomes: dict[str, str] = {}
+        if doubted:
+            live_verdicts, live_outcomes = live_failure_verdicts(reference, path, files, base, doubted)
+            verdicts.update(live_verdicts)
         native_fixture_check(path, missing, verdicts)
         reference_time += spent
         for verdict in verdicts.values():
@@ -1612,6 +1711,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
             print_outcome(path, outcome)
         entry = receipt.record(f'native/{path}', outcome)
         entry['tests'] = verdicts
+        if live_outcomes:
+            entry['recorded_failures_in_reference_now'] = live_outcomes
         entry['candidate_wall_seconds'] = observation.wall_seconds
         if run.reference is not None:
             if 'native_reference_tool' not in receipt.data:
@@ -2678,9 +2779,18 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     def clock(name: str, second: int, rest: str) -> Path:
         return fake(controls, name, f'echo "Sun Dec  6 19:05:{second} UTC 2026"\necho {rest}\n')
 
+    def racing(name: str, text: str) -> Path:
+        return fake(controls, name, f'printf "{text}" >&2\n')
+
     wall_clock = ('wall-clock-line', 'wall-clock-other-output')
+    concurrent_stderr = ('concurrent-stderr', 'concurrent-stderr-other-bytes')
     # label: (reference, candidate, case, sweep rules, expected verdict, text the differences must contain)
     table = {
+        'concurrent-stderr-compared': (racing('race-ab', 'all\\ntest\\n'), racing('race-ba', 'teall\\nst\\n'), probe, False,
+                                       'differ', 'stderr differs'),
+        'concurrent-stderr': (racing('race-ab', 'all\\ntest\\n'), racing('race-ba', 'teall\\nst\\n'), probe, False, 'match', None),
+        'concurrent-stderr-other-bytes': (racing('race-ab', 'all\\ntest\\n'), racing('race-bc', 'all\\ntext\\n'), probe, False,
+                                          'differ', 'stderr differs'),
         'wall-clock-compared': (clock('clock-22', 22, 'same'), clock('clock-23', 23, 'same'), probe, False, 'differ',
                                 'stdout differs'),
         'wall-clock-line': (clock('clock-22', 22, 'same'), clock('clock-23', 23, 'same'), probe, False, 'match', None),
@@ -2756,7 +2866,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     for label, (ref, candidate, case, sweep_rules, expected, text) in table.items():
         started = time.monotonic()
         outcome = run_case(ref, candidate, case, target, run_dir / label, timeout, sweep_rules,
-                           wall_clock=label in wall_clock)
+                           wall_clock=label in wall_clock, concurrent_stderr=label in concurrent_stderr)
         elapsed = time.monotonic() - started
         joined = '\n'.join(outcome.differences)
         ok = outcome.verdict == expected and (text is None or text in joined)
@@ -2795,8 +2905,10 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += fixture_tool_failures
     removals, removal_failures = removal_controls(run_dir / 'removal-controls')
     failures += removal_failures
+    recorded_failures, recorded_failure_failures = recorded_failure_controls()
+    failures += recorded_failure_failures
     count = (len(table) + ratchets + captures + watchdogs + frontier_watchdogs + selections + witnesses + provenances
-             + fixtures + trace_tools + fixture_tool_count + removals)
+             + fixtures + trace_tools + fixture_tool_count + removals + recorded_failures)
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations
