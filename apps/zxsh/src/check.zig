@@ -5255,7 +5255,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, host_ssh.family_name) and t.args.len == 0) return host_ssh.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -12072,7 +12072,7 @@ const Checker = struct {
                 }
                 if (value == .any and tested != .null and tested != .unit and !tested.isScalar()) {
                     const present = view.present(tested);
-                    const schema = present == .erased_record or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration;
+                    const schema = present == .erased_record or present == .env_path_list or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration;
                     if (!schema or view.isOpaqueReference(tested)) {
                         try self.unsupported(x.ty.span, "a non-scalar type pattern");
                         return .bool;
@@ -15507,7 +15507,7 @@ const Checker = struct {
             if (wanted == .poison) return .poison;
             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
             const present = self.facts.table.view().present(wanted);
-            if (present != .null and present != .erased_record and present != .pure_handle and present != .fs_lock and present != .fs_root and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar()) {
+            if (present != .null and present != .erased_record and present != .env_path_list and present != .pure_handle and present != .fs_lock and present != .fs_root and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar()) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }

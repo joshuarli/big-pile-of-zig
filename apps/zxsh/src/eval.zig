@@ -11690,6 +11690,7 @@ const Machine = struct {
         if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
         std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
         const view: ir.types.View = .{ .descs = self.p.types };
+        if (wanted == .env_path_list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
         if (wanted == .pure_handle and value == .function_ref and value.function_ref != 0) if (replacement) |output| {
             output.* = .{ .pure_handle = value.function_ref };
             return null;
