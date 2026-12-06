@@ -4306,17 +4306,6 @@ const Parser = struct {
             return null;
         const name = self.tok.span;
         self.advance();
-        if (kind == .enumerate) {
-            var end = name;
-            if (self.tok.tag == .lparen) {
-                const args = try self.parseArgs(name);
-                if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(pipe, "the `|>` operator");
-                end = args.close;
-            }
-            return self.newExpr(source.span.join(end), .{ .shape_pipeline = .{
-                .source = source, .stage = name.join(end), .operator = .enumerate,
-            } });
-        }
         if (self.tok.tag != .lparen) {
             if (kind != .shuffle and kind != .enumerate) return self.unsupported(pipe, "the `|>` operator");
             return self.newExpr(source.span.join(name), .{ .shape_pipeline = .{
