@@ -6258,6 +6258,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = op, .a = slot, .b = subject, .span = try self.spanPair(arm.span, arm.span) });
             }
         }
+        if (self.facts.diverging_match_arms.contains(arm.value.id)) return self.block(arm.value.kind.block);
         const value = try self.expr(arm.value);
         try self.copyIfValue(dst, value, arm.value.span);
     }

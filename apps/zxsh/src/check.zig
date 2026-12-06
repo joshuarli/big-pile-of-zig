@@ -955,6 +955,8 @@ pub const Facts = struct {
     decimal_int_parses: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// `.collect()` method calls, which collect their receiver as `|> collect` does.
     method_collections: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// Result match arms whose block never completes; the match takes the other arm's type.
+    diverging_match_arms: std.AutoHashMapUnmanaged(u32, void) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     binding_record_types: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
@@ -8144,9 +8146,17 @@ const Checker = struct {
                 try self.checkExprExpected(arm.value, expected);
         }
         try self.facts.result_value_bindings.put(self.arena, expression, bindings);
-        const first, const second = arm_types;
+        const first_diverges = divergingArm(match.arms[0].value);
+        const second_diverges = divergingArm(match.arms[1].value);
+        const first = if (first_diverges and !second_diverges) arm_types[1] else arm_types[0];
+        const second = if (second_diverges and !first_diverges) arm_types[0] else arm_types[1];
         const second_span = match.arms[1].value.span;
         if (first == .poison or second == .poison) return .poison;
+        if (first_diverges != second_diverges) {
+            const arm = (if (first_diverges) match.arms[0] else match.arms[1]).value;
+            self.facts.types[arm.id] = first;
+            try self.facts.diverging_match_arms.put(self.arena, arm.id, {});
+        }
         if (expected) |ty| {
             for (match.arms, arm_types) |arm, actual| {
                 const expected_desc = self.facts.table.desc(ty);
@@ -8170,6 +8180,10 @@ const Checker = struct {
         if (self.facts.table.assignable(first, second)) return second;
         try self.mismatch(second_span, first, second);
         return first;
+    }
+
+    fn divergingArm(value: *const ast.Expr) bool {
+        return value.kind == .block and diverges(value.kind.block);
     }
 
     fn nonExhaustiveValueMatch(self: *Checker, expression: *const ast.Expr, subject: Span) error{OutOfMemory}!Type {

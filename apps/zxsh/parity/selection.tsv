@@ -4283,6 +4283,7 @@ local/bpoz252-str-parse-int-decimal	local:cases/bpoz252/str-parse-int-decimal.xs
 local/bpoz252-collect-method	local:cases/bpoz252/collect-method.xsh	[]
 local/bpoz252-time-to-calendar	local:cases/bpoz252/time-to-calendar.xsh	[]
 local/bpoz252-time-to-calendar-diagnostics	local:cases/bpoz252/time-to-calendar-diagnostics.xsh	[]
+local/bpoz252-result-match-diverging-arm	local:cases/bpoz252/result-match-diverging-arm.xsh	[]
 local/bpoz246-request-plain	local:cases/bpoz246/request-plain.xsh	[]
 local/bpoz246-request-redirects	local:cases/bpoz246/request-redirects.xsh	[]
 local/bpoz246-request-local-failures	local:cases/bpoz246/request-local-failures.xsh	[]
