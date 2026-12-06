@@ -23,6 +23,10 @@ pub const Call = enum(u32) {
     root_write,
     fs_link,
     fs_mkfifo,
+    fs_xattr_list,
+    fs_xattr_get,
+    fs_xattr_set,
+    fs_xattr_remove,
     path_parse_bytes,
     path_metadata,
     path_is_file,
@@ -387,6 +391,27 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .fs_mkfifo = .{ .owner = .module, .module = "fs", .name = "mkfifo", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "mode", .arg = .int },
+    } },
+    .fs_xattr_list = .{ .owner = .module, .module = "fs", .name = "xattr_list", .output = .str_list, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+    } },
+    .fs_xattr_get = .{ .owner = .module, .module = "fs", .name = "xattr_get", .output = .bytes, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "name", .arg = .str },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+    } },
+    .fs_xattr_set = .{ .owner = .module, .module = "fs", .name = "xattr_set", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "name", .arg = .str },
+        .{ .name = "value", .arg = .bytes },
+        .{ .name = "mode", .arg = .str, .optional = true },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+    } },
+    .fs_xattr_remove = .{ .owner = .module, .module = "fs", .name = "xattr_remove", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "name", .arg = .str },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
     .path_parse_bytes = .{ .owner = .path_type, .module = "Path", .name = "parse_bytes", .output = .path, .effects = &.{}, .params = &.{
         .{ .name = "bytes", .arg = .bytes },

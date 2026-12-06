@@ -4475,6 +4475,77 @@ const Machine = struct {
         return self.successValue(.unit);
     }
 
+    fn xattrCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind: []const u8, const follow_index: usize = switch (call) {
+            .fs_xattr_list => .{ "fs-xattr-list", 1 },
+            .fs_xattr_get => .{ "fs-xattr-get", 2 },
+            .fs_xattr_set => .{ "fs-xattr-set", 4 },
+            else => .{ "fs-xattr-remove", 2 },
+        };
+        const follow = args.flag(follow_index, true);
+        var flags: Xattr.Flags = .upsert;
+        if (call == .fs_xattr_set) if (args.get(3)) |mode| {
+            flags = std.meta.stringToEnum(Xattr.Flags, mode.str.bytes) orelse return self.failureValue("mode must be `upsert`, `create`, or `replace`", kind, span);
+        };
+        const path = try self.hostPath(scratch, args.path(0));
+        const shown = try lossyUtf8(scratch, path);
+        if (call == .fs_xattr_list) {
+            const names = switch (try xattrRead(scratch, path, null, follow)) {
+                .value => |value| value,
+                .errno => |code| return self.hostFailure(kind, shown, code, span),
+            };
+            var kept: std.ArrayList([]const u8) = .empty;
+            var parts = std.mem.tokenizeScalar(u8, names, 0);
+            while (parts.next()) |name| {
+                if (host_scalar.utf8Failure(name)) |failure| {
+                    var buffer: [host_scalar.utf8_message_len]u8 = undefined;
+                    const message = try std.fmt.allocPrint(scratch, "attribute name is not UTF-8: {s}", .{host_scalar.utf8Message(&buffer, failure)});
+                    return self.failureValue(message, kind, span);
+                }
+                try kept.append(scratch, name);
+            }
+            std.mem.sort([]const u8, kept.items, {}, struct {
+                fn less(_: void, left: []const u8, right: []const u8) bool {
+                    return std.mem.order(u8, left, right) == .lt;
+                }
+            }.less);
+            const list: Slot = .{ .list = try self.newList(&.{}, kept.items.len) };
+            defer self.release(list);
+            for (kept.items) |name| try self.appendString(list.list, name);
+            return self.successValue(share(list));
+        }
+        const raw_name = args.get(1).?.str.bytes;
+        if (std.mem.indexOfScalar(u8, raw_name, 0) != null) return self.hostFailure(kind, shown, .INVAL, span);
+        const name = try scratch.dupeSentinel(u8, raw_name, 0);
+        switch (call) {
+            .fs_xattr_get => {
+                const value = switch (try xattrRead(scratch, path, name, follow)) {
+                    .value => |value| value,
+                    .errno => |code| return self.hostFailure(kind, shown, code, span),
+                };
+                const text = try self.ownStr(try self.heap.dupe(u8, value));
+                return self.successValue(.{ .bytes = text.str });
+            },
+            .fs_xattr_set => return self.hostUnit(std.posix.errno(Xattr.set(path, name, args.get(2).?.bytes.bytes, flags, follow)), kind, shown, span),
+            else => return self.hostUnit(std.posix.errno(Xattr.remove(path, name, follow)), kind, shown, span),
+        }
+    }
+
+    /// Rust's read_attribute: size the buffer, read, and retry a bounded number
+    /// of times when the attribute grows in between.
+    fn xattrRead(scratch: std.mem.Allocator, path: [*:0]const u8, name: ?[*:0]const u8, follow: bool) Error!union(enum) { value: []u8, errno: std.posix.E } {
+        for (0..8) |_| {
+            const size = Xattr.read(path, name, &.{}, follow);
+            if (size < 0) return .{ .errno = std.posix.errno(size) };
+            const buffer = try scratch.alloc(u8, @max(@as(usize, @intCast(size)), 1));
+            const count = Xattr.read(path, name, buffer, follow);
+            if (count >= 0) return .{ .value = buffer[0..@intCast(count)] };
+            const code = std.posix.errno(count);
+            if (code != .RANGE) return .{ .errno = code };
+        }
+        return .{ .errno = .AGAIN };
+    }
+
     const HostStat = struct {
         mode: u32,
         size: i64,
@@ -5811,6 +5882,7 @@ const Machine = struct {
                 return self.hostUnit(std.posix.errno(std.c.linkat(std.c.AT.FDCWD, source, std.c.AT.FDCWD, dest, flags)), "fs-hardlink", null, span);
             },
             .fs_set_times => return self.setTimes(scratch, args, span),
+            .fs_xattr_list, .fs_xattr_get, .fs_xattr_set, .fs_xattr_remove => return self.xattrCall(call, scratch, args, span),
             .fs_mkfifo => {
                 const mode = args.int(1);
                 if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", "fs-mkfifo", span);
@@ -15782,6 +15854,62 @@ const SpeedCode = @typeInfo(std.c.speed_t).@"enum".tag_type;
 extern "c" fn cfgetispeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn cfgetospeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
+
+const Xattr = struct {
+    const Flags = enum { upsert, create, replace };
+    const darwin = builtin.os.tag.isDarwin();
+    const nofollow: c_int = 1;
+
+    const c = if (darwin) struct {
+        extern "c" fn getxattr(path: [*:0]const u8, name: [*:0]const u8, value: ?[*]u8, size: usize, position: u32, options: c_int) isize;
+        extern "c" fn listxattr(path: [*:0]const u8, names: ?[*]u8, size: usize, options: c_int) isize;
+        extern "c" fn setxattr(path: [*:0]const u8, name: [*:0]const u8, value: [*]const u8, size: usize, position: u32, options: c_int) c_int;
+        extern "c" fn removexattr(path: [*:0]const u8, name: [*:0]const u8, options: c_int) c_int;
+    } else struct {
+        extern "c" fn getxattr(path: [*:0]const u8, name: [*:0]const u8, value: ?[*]u8, size: usize) isize;
+        extern "c" fn lgetxattr(path: [*:0]const u8, name: [*:0]const u8, value: ?[*]u8, size: usize) isize;
+        extern "c" fn listxattr(path: [*:0]const u8, names: ?[*]u8, size: usize) isize;
+        extern "c" fn llistxattr(path: [*:0]const u8, names: ?[*]u8, size: usize) isize;
+        extern "c" fn setxattr(path: [*:0]const u8, name: [*:0]const u8, value: [*]const u8, size: usize, flags: c_int) c_int;
+        extern "c" fn lsetxattr(path: [*:0]const u8, name: [*:0]const u8, value: [*]const u8, size: usize, flags: c_int) c_int;
+        extern "c" fn removexattr(path: [*:0]const u8, name: [*:0]const u8) c_int;
+        extern "c" fn lremovexattr(path: [*:0]const u8, name: [*:0]const u8) c_int;
+    };
+
+    /// Reads an attribute's value, or the name list when `name` is null; an
+    /// empty buffer asks for the size.
+    fn read(path: [*:0]const u8, name: ?[*:0]const u8, buffer: []u8, follow: bool) isize {
+        const data: ?[*]u8 = if (buffer.len == 0) null else buffer.ptr;
+        if (darwin) {
+            const options: c_int = if (follow) 0 else nofollow;
+            return if (name) |attribute| c.getxattr(path, attribute, data, buffer.len, 0, options) else c.listxattr(path, data, buffer.len, options);
+        }
+        if (name) |attribute| return if (follow) c.getxattr(path, attribute, data, buffer.len) else c.lgetxattr(path, attribute, data, buffer.len);
+        return if (follow) c.listxattr(path, data, buffer.len) else c.llistxattr(path, data, buffer.len);
+    }
+
+    fn set(path: [*:0]const u8, name: [*:0]const u8, value: []const u8, flags: Flags, follow: bool) c_int {
+        if (darwin) {
+            const mode: c_int = switch (flags) {
+                .upsert => 0,
+                .create => 2,
+                .replace => 4,
+            };
+            return c.setxattr(path, name, value.ptr, value.len, 0, mode | (if (follow) 0 else nofollow));
+        }
+        const mode: c_int = switch (flags) {
+            .upsert => 0,
+            .create => 1,
+            .replace => 2,
+        };
+        return if (follow) c.setxattr(path, name, value.ptr, value.len, mode) else c.lsetxattr(path, name, value.ptr, value.len, mode);
+    }
+
+    fn remove(path: [*:0]const u8, name: [*:0]const u8, follow: bool) c_int {
+        if (darwin) return c.removexattr(path, name, if (follow) 0 else nofollow);
+        return if (follow) c.removexattr(path, name) else c.lremovexattr(path, name);
+    }
+};
 extern "c" fn tmpfile() ?*std.c.FILE;
 extern "c" fn fileno(file: *std.c.FILE) std.posix.fd_t;
 extern "c" fn __libc_current_sigrtmin() c_int;
