@@ -3104,6 +3104,13 @@ const Lowerer = struct {
             },
             .@"fail" => |value| {
                 const message = try self.expr(value);
+                if (self.current_return == .unit and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test") {
+                    const result = try self.temp(self.facts.outward_unit_result.?);
+                    try self.emit(.{ .op = .result_fail, .a = result, .b = message });
+                    try self.emit(.{ .op = .result_propagate, .a = result, .span = try self.spanPair(s.span, s.span) });
+                    try self.emit(.{ .op = .ret, .a = ir.none });
+                    return;
+                }
                 const result = try self.temp(self.current_return);
                 try self.emit(.{ .op = .result_fail, .a = result, .b = message });
                 try self.emit(.{ .op = .ret, .a = result });
