@@ -31,6 +31,7 @@ const archive_list = @import("archive_list.zig");
 const archive_create = @import("archive_create.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
+const host_identity = @import("host_identity.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
@@ -5295,6 +5296,93 @@ const Machine = struct {
         return self.rootObservationRecord(result_type, &values);
     }
 
+    fn identityCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        switch (call) {
+            .user_current => return self.userRecord(try host_identity.userByUid(scratch, std.c.getuid()), result_type, span),
+            .user_lookup => return self.userRecord(try host_identity.userByName(scratch, args.get(0).?.str.bytes), result_type, span),
+            .user_by_uid => {
+                const uid = std.math.cast(u32, args.int(0)) orelse return self.failureValue("uid is out of range", "uid-range", span);
+                return self.userRecord(try host_identity.userByUid(scratch, uid), result_type, span);
+            },
+            .group_current => return self.groupRecord(try host_identity.groupByGid(scratch, std.c.getgid()), result_type, span),
+            .group_lookup => return self.groupRecord(try host_identity.groupByName(scratch, args.get(0).?.str.bytes), result_type, span),
+            .group_by_gid => {
+                const gid = std.math.cast(u32, args.int(0)) orelse return self.failureValue("gid is out of range", "gid-range", span);
+                return self.groupRecord(try host_identity.groupByGid(scratch, gid), result_type, span);
+            },
+            .user_groups => {
+                const ids = switch (try host_identity.memberships(scratch, args.get(0).?.str.bytes, args.optionalInt(1))) {
+                    .found => |ids| ids,
+                    .failure => |failure| return self.identityFailure(failure, span),
+                };
+                const list = try self.newList(&.{}, ids.len);
+                for (ids) |id| list.items.appendAssumeCapacity(.{ .int = id });
+                return self.successValue(.{ .list = list });
+            },
+            .unix_id => {
+                const identity = switch (try host_identity.process(scratch)) {
+                    .found => |found| found,
+                    .failure => |failure| return self.identityFailure(failure, span),
+                };
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(result_type).result).record;
+                const group_fields = view.desc(view.desc(fields[3].ty).list).record;
+                const groups = try self.newList(&.{}, identity.groups.len);
+                defer self.release(.{ .list = groups });
+                for (identity.groups) |group| {
+                    const name = try self.ownStr(try self.heap.dupe(u8, group.name));
+                    defer self.release(name);
+                    groups.items.appendAssumeCapacity(.{ .record = try self.newRecord(group_fields, &.{ .{ .int = group.gid }, name }) });
+                }
+                const supplementary = try self.newList(&.{}, identity.supplementary.len);
+                defer self.release(.{ .list = supplementary });
+                for (identity.supplementary) |gid| supplementary.items.appendAssumeCapacity(.{ .int = gid });
+                return self.rootObservationRecord(result_type, &.{
+                    .{ .int = std.c.getegid() },
+                    .{ .int = std.c.geteuid() },
+                    .{ .int = std.c.getgid() },
+                    .{ .list = groups },
+                    .{ .list = supplementary },
+                    .{ .int = std.c.getuid() },
+                });
+            },
+            else => unreachable,
+        }
+    }
+
+    fn identityFailure(self: *Machine, failure: host_identity.Failure, span: u32) Error!Slot {
+        if (failure.code) |code| return self.hostFailure(failure.kind, null, code, span);
+        return self.failureValue(failure.message, failure.kind, span);
+    }
+
+    fn userRecord(self: *Machine, lookup: host_identity.Lookup(host_identity.User), result_type: ir.Type, span: u32) Error!Slot {
+        const user = switch (lookup) {
+            .found => |found| found,
+            .failure => |failure| return self.identityFailure(failure, span),
+        };
+        var values: [host_api.user_record_fields.len]Slot = @splat(.none);
+        defer for (values) |value| self.release(value);
+        values[0] = .{ .int = user.gid };
+        values[1] = try self.ownPath(try self.heap.dupe(u8, user.home));
+        values[2] = try self.ownStr(try self.heap.dupe(u8, user.name));
+        values[3] = try self.ownStr(try self.heap.dupe(u8, user.shell));
+        values[4] = .{ .int = user.uid };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    fn groupRecord(self: *Machine, lookup: host_identity.Lookup(host_identity.Group), result_type: ir.Type, span: u32) Error!Slot {
+        const group = switch (lookup) {
+            .found => |found| found,
+            .failure => |failure| return self.identityFailure(failure, span),
+        };
+        const members = try self.newList(&.{}, group.members.len);
+        defer self.release(.{ .list = members });
+        for (group.members) |member| members.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, member)));
+        const name = try self.ownStr(try self.heap.dupe(u8, group.name));
+        defer self.release(name);
+        return self.rootObservationRecord(result_type, &.{ .{ .int = group.gid }, .{ .list = members }, name });
+    }
+
     fn flagWord(word: anytype) i64 {
         return @intCast(@as(@Int(.unsigned, @bitSizeOf(@TypeOf(word))), @bitCast(word)));
     }
@@ -6085,6 +6173,9 @@ const Machine = struct {
                 const fd = std.math.cast(std.posix.fd_t, number) orelse return .{ .boolean = false };
                 return .{ .boolean = fd >= 0 and std.c.isatty(fd) == 1 };
             },
+            .user_current, .user_lookup, .user_by_uid, .user_groups, .group_current, .group_lookup, .group_by_gid, .unix_id => return self.identityCall(scratch, call, args, result_type, span),
+            .applet_current_euid => return .{ .int = std.c.geteuid() },
+            .fs_umask => return self.successValue(.{ .int = host_identity.umask() }),
             .unix_tty => {
                 var name: [1024]u8 = undefined;
                 const code: std.posix.E = @enumFromInt(ttyname_r(0, &name, name.len));
