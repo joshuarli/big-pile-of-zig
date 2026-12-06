@@ -15125,7 +15125,12 @@ const Checker = struct {
                 return if (transform == .str_count_words) .int else .str;
             }
         }
-        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null and try self.checkOperand(m.receiver) == .int) {
+        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null) bitset: {
+            const receiver = try self.checkOperand(m.receiver);
+            if (receiver != .int) {
+                if (self.facts.table.desc(self.solver.resolve(receiver)) != .variable) break :bitset;
+                try self.unifyTypes(receiver, .int, m.receiver.span);
+            }
             try self.redundantParens(m.receiver, .postfix);
             const params = [_]ast.Param{.{ .name = "mask", .span = e.span, .ty = null }};
             const before = self.diags.items.items.len;

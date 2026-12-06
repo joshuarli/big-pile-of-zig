@@ -4491,3 +4491,4 @@ local/bpoz105-optional-integer-equality-diagnostics	local:cases/bpoz105/optional
 local/bpoz259/h2-transfers	local:cases/bpoz259/h2-transfers.xsh	[]
 local/bpoz262/par-map-shutdown	local:cases/bpoz262/par-map-shutdown.xsh	[]
 local/bpoz262/par-map-queued-shutdown	local:cases/bpoz262/par-map-queued-shutdown.xsh	[]
+local/bpoz262/bitset-inferred-receiver	local:cases/bpoz262/bitset-inferred-receiver.xsh	[]
