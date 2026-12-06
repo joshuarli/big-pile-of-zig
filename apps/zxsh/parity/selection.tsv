@@ -4898,3 +4898,6 @@ local/bpoz289-require-generic-unknown-type	local:cases/bpoz289/require-generic-u
 local/bpoz289-require-generic-mismatch	local:cases/bpoz289/require-generic-mismatch.xsh	[]
 local/bpoz289-require-generic-text-receiver	local:cases/bpoz289/require-generic-text-receiver.xsh	[]
 local/bpoz289-set-constant-paths	local:cases/bpoz289/set-constant-paths.xsh	[]
+local/bpoz289-for-fallible-stream	local:cases/bpoz289/for-fallible-stream.xsh	[]
+local/bpoz289-for-fallible-stream-effect	local:cases/bpoz289/for-fallible-stream-effect.xsh	[]
+local/bpoz289-for-fallible-stream-pure	local:cases/bpoz289/for-fallible-stream-pure.xsh	[]

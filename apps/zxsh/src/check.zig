@@ -21047,7 +21047,7 @@ const Checker = struct {
         const ty = value: {
             const saved_stream_iterator = self.stream_result_iterator;
             defer self.stream_result_iterator = saved_stream_iterator;
-            self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and expression.kind == .call) expression.id else null;
+            self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and (expression.kind == .call or fallibleStreamLoop(stmt.?, expression))) expression.id else null;
             const position: Position = if (stmt) |statement| position: {
                 const iteration = statement.kind.@"for";
                 break :position if (iteration.pipeline or iteration.comprehension != null) .none else .for_body;
@@ -21069,7 +21069,7 @@ const Checker = struct {
             return item;
         }
         if (self.isList(ty)) return self.itemOf(ty);
-        if (stmt != null and !stmt.?.kind.@"for".pipeline and expression.kind == .call) {
+        if (stmt != null and !stmt.?.kind.@"for".pipeline and (expression.kind == .call or fallibleStreamLoop(stmt.?, expression))) {
             const desc = self.facts.table.desc(ty);
             const item = switch (desc) { .result => |value| value, .typed_result => |value| value.item, else => .poison };
             if (self.facts.table.desc(item) == .stream) {
@@ -26261,6 +26261,10 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
         .fs, .net, .process, .env => declared.contains(.io),
         .time, .io, .@"error" => false,
     };
+}
+
+fn fallibleStreamLoop(loop: *const ast.Stmt, iterable: *const ast.Expr) bool {
+    return iterable.kind == .method and loop.kind.@"for".comprehension == null;
 }
 
 fn mapKeyType(t: Type) bool {
