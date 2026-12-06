@@ -7720,6 +7720,12 @@ const Checker = struct {
                         value_ty = try self.solver.substitute(value_ty, &.{}, &.{});
                     }
                 }
+                if (a.op == .set and value_ty == .null and binding.ref == .local and binding.mutable and self.facts.table.isOpen(binding.ty) and self.facts.table.view().isOptional(binding.ty)) {
+                    self.invalidate(binding.ref);
+                    try self.capture(binding.ref);
+                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                    return;
+                }
                 if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
                     if (a.op == .set and binding.ref == .local and self.facts.table.view().isOptional(binding.ty) and
                         try self.recordNullableStore(.{ .destination = binding.ty, .value = value_ty, .span = a.value.span, .kind = .nullable_local }))
@@ -7756,7 +7762,10 @@ const Checker = struct {
                     } else false;
                     const set_replacement = a.op == .set and binding.ref == .local and self.facts.table.desc(binding.ty) == .set and self.facts.table.desc(value_ty) == .set;
                     const list_replacement = a.op == .set and binding.ref == .local and self.isList(binding.ty) and self.isList(value_ty);
-                    if (!list_append and !same_item and !set_replacement and !list_replacement) {
+                    const closed_target = a.op == .set and binding.ref == .local and !self.facts.table.isOpen(binding.ty) and
+                        !self.facts.table.view().isOptional(binding.ty) and self.facts.table.desc(self.solver.resolve(value_ty)) == .variable and
+                        self.declaredSignature();
+                    if (!list_append and !same_item and !set_replacement and !list_replacement and !closed_target) {
                         self.invalidate(binding.ref);
                         return self.unsupported(stmt.span, "a var store involving an inferred type");
                     }
@@ -22541,6 +22550,10 @@ const Checker = struct {
                 return self.unsupportedTypeExpr(arg, "an inferred method result passed to a generic function");
             }
             if (self.facts.table.view().isOptional(want) and self.facts.table.isOpen(actual)) {
+                if (site == .parameter and !self.facts.table.isOpen(want) and self.nullableLocalArgument(actual)) {
+                    try self.unifyTypes(self.facts.table.view().present(want), self.facts.table.view().present(actual), arg.span);
+                    return actual;
+                }
                 if (!try self.recordNullableArgument(arg, want, actual, site)) {
                     try self.unsupported(arg.span, if (site == .branch_value or site == .grouped_block_tail) "an inferred value in a nullable branch" else "an open argument to a nullable parameter");
                 }
@@ -25315,6 +25328,17 @@ const Checker = struct {
         const message = try self.diags.fmt("{s} cannot be used here: the generic parameter it is bound to is used as a Path operand, which must be Str or Bytes", .{try self.typeName(value)});
         try self.err("check.type-mismatch", message, at, message);
         return false;
+    }
+
+    fn nullableLocalArgument(self: *Checker, actual: Type) bool {
+        const view = self.facts.table.view();
+        if (!view.isOptional(actual) or view.desc(self.solver.resolve(view.present(actual))) != .variable) return false;
+        return self.declaredSignature();
+    }
+
+    fn declaredSignature(self: *const Checker) bool {
+        const function = self.ctx.func orelse return true;
+        return self.facts.funcs[function].signature != .active;
     }
 
     fn recordNullableStore(self: *Checker, store: StoreRequirement) error{OutOfMemory}!bool {
