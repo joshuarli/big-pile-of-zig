@@ -489,7 +489,10 @@ set was drawn from, all of these hold:
 
 - It is a language test under `tests/xsh/` for Z2. Core command tests under
   `core/tests/`, showcases and dev tests join from Z3 on.
-- Its tests pass on macOS in the reference (`tests.tsv`).
+- Its tests pass on macOS in the reference (`tests.tsv`). From Z5 on, a test
+  recorded as skipped also counts: the native runner matches it only when
+  zxsh skips it too. A file with a test that failed in the reference stays
+  out.
 - Its source, including nested script text, calls no module owned by a later
   milestone. Z2 allows `bytes`, `cli`, `env`, `error`, `map`, `module`,
   `path`, `random`, `set`, `test`, `time` and `utils`. Each later milestone's
@@ -501,6 +504,11 @@ set was drawn from, all of these hold:
   of those forms as a command: no `run`, `run.<form>`, `spawn`, `wait` or
   `cd` followed by an operand. Stage pipelines over values (`[1, 2] |> where(keep)`) and
   `retry` are language, not process forms.
+
+Z5 is the last milestone drawn from the macOS inventory, so the two source
+conditions above do not apply to it: it owns every remaining module as Rust
+XSH behaves on macOS, including the `linux` module's signatures and what its
+calls do there. Z6 owns the same files' Linux outcomes.
 
 The set changes only in two ways. A file moves to a later milestone's set
 when a commit cites the refusal or failure that shows it needs a capability
@@ -911,20 +919,57 @@ Native macOS arm64 qualifies the portable witnesses with their fixtures. Linux s
 
 The script that derives the closing set from the inventory, the frontier and these exclusions is in `docs/z4-proposal-draft.md` at commit `79d4cd45`.
 
-**Z5–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory and opened there. Their order is Z5 portable corpus and tooling, Z6 Linux application behavior, Z7 product qualification (see [zxsh campaign](#zxsh-campaign)). Tickets already filed for them are sequenced at their milestone's proposal:
+**Z5 — portable corpus and tooling.** Status: proposed. Gate: run `./zig build zxsh-parity` and `python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht --milestone Z5`, and run the sweep with no unsupported file outside its committed unmeasured list. The [closing set](../apps/zxsh/compat/progress/Z5.closing.txt) has 895 files and 14,362 test IDs: every native test file outside the Z2, Z3 and Z4 sets with no failed test in the macOS reference. 13,049 IDs passed there and 1,313 were skipped. At proposal 1,511 IDs match (`772fb48e`). Z5 adds every remaining module as Rust XSH behaves on macOS, the stage pipeline and inference forms the corpus uses, and the `xsht` commands the tests drive: `trace`, `fmt`, `grammar`, `highlight`, `ast`, `grep`, `help` and test listing.
 
-| Ticket | Milestone | After |
+The findings of the Z4 gate review run first, then the tickets in the order of files they unblock. Counts are files of the closing set that carry the ticket's labels in `frontier.tsv` at `32ef6027`; a file usually carries several.
+
+| Ticket | Consumer or gate | After |
 | --- | --- | --- |
-| BPOZ-103 prompt process capture overflow, timeout policy, `ENOEXEC` | Z3 | BPOZ-102 |
-| BPOZ-184 typed error constructor as an `[error]` proc failure | Z5 | BPOZ-179 |
-| BPOZ-193 `if let` value with a `null` arm against an optional annotation | Z5 | BPOZ-179 |
-| BPOZ-194 comprehension and builder allocation cost | Z5 | — |
-| BPOZ-185 typed-error propagation and enum pattern diagnostics | Z5 | BPOZ-179 |
-| BPOZ-186 remaining `run.stream` forms | Z5 | BPOZ-171, BPOZ-181 |
-| BPOZ-191 assertion-surface mismatches | Z5 | BPOZ-178 |
-| BPOZ-188 try-block shape Rust refuses with `compact.indexed-build` | Z5 | BPOZ-176 |
-| BPOZ-180 bare name, parenthesized and word statement diagnostics | Z5 | BPOZ-136 |
-| BPOZ-106 `libs/sys` partition writers, block devices, supervisor | Z6 | BPOZ-102 |
+| BPOZ-274 to BPOZ-283 Z4 gate review findings and what BPOZ-273 left | Witnesses in the two review reports, one paired case per branch of each rule | Z4 |
+| BPOZ-284 `test.skip` in every form | 112 files; the only label on 37 (1,477 IDs) | Z4 |
+| BPOZ-285 identity functions | `unix.id` on 76 files; 26 files carry only identity labels | Z4 |
+| BPOZ-287 check and parse errors Rust does not report | 58 files with `ERR check.type-mismatch`, 36 with `ERR check.local-inference` | BPOZ-279 |
+| BPOZ-288 types, methods and match forms | `this method` on 110 files, `this match subject` on 61, `this type` on 59 | BPOZ-284 |
+| BPOZ-286 stage pipelines | `the |> operator` on 72 files | BPOZ-284 |
+| BPOZ-289 inferred-type forms | assignment targets on 52 files, value conditionals on 30 | BPOZ-287 |
+| BPOZ-290 Result statements and boolean assertions | 19 lint test files that carry only these labels | BPOZ-284 |
+| BPOZ-300 `linux` module on macOS and `test.linux_fake` | 46 files; `test.linux_fake` is the only label on 16 | BPOZ-284 |
+| BPOZ-294 rest of the `fs` module | 88 files | BPOZ-285 |
+| BPOZ-292 terminals, sessions and process groups | `unix.open_pty` on 23 files (815 IDs) | BPOZ-285 |
+| BPOZ-293 descriptors, credentials and host state | `unix.cpu_features` on 23 files | BPOZ-285 |
+| BPOZ-295 rest of the `bytes` module | 64 files | — |
+| BPOZ-296 compiled regex values and pattern syntax | 46 files | — |
+| BPOZ-297 `hash` module and digest methods | 36 files, the checksum applets | BPOZ-293 |
+| BPOZ-298 data codecs | `json.read`, `json.write` and `json.encode_lines` on 21 files; `codec`, `csv`, `yaml`, `ini`, `toml` and the rest | — |
+| BPOZ-299 process, system, time, applet and `tui` functions | 17 files for `process`, 16 for `system`, 15 for `applet`, 12 for `tui` | BPOZ-285 |
+| BPOZ-291 `xsht` commands and traces | `test.run_xsht_trace` on 18 files; `tooling-commands.xsh`, `tooling-config.xsh`; the trace files held from Z3 and Z4; both tests of `expression-continuations.xsh` | BPOZ-284 |
+| BPOZ-301 sweep over the whole inventory | The sweep with no unsupported file | every ticket above |
+| BPOZ-235 to BPOZ-237, BPOZ-263, BPOZ-264, BPOZ-266, BPOZ-271, BPOZ-272, BPOZ-275 to BPOZ-277, BPOZ-282 differences recorded by lanes and reviews | One paired case per item | — |
+| BPOZ-184, BPOZ-185, BPOZ-186, BPOZ-188, BPOZ-191, BPOZ-193, BPOZ-194 carried from Z3 | The witness in each ticket | — |
+| Z5 gate | The closing set, the sweep, and the tool commands compared with Rust `xsht` | Every Z5 ticket closed or blocked |
+
+When a ticket's labels leave a file and other labels remain or appear, the lane reports them and the next slice is filed by the rule in [Closing sets](#closing-sets). Three files stay out of the set because a test failed in the reference: `core/tests/test-sed.xsh` (4 of 50), `dev/tests/test-gates.xsh` (9 of 116) and `tests/xsh/stdlib/process_prims.xsh` (1 of 17). Their other IDs are measured by the ratchet.
+
+Decision recorded under the owner's standing delegation of 2026-12-06, open to reversal: the Z5 set counts a test skipped on macOS and takes files that call the `linux` module, where the rule for Z2 to Z4 would have left 287 files with 7,010 IDs, most of them ordinary applet tests with one platform skip, to Z6. Matching Rust on macOS for those files is portable work; Z6 then repeats them on Linux.
+
+The numbers above come from the inventory and the ratchet files:
+
+```bash
+compat=apps/zxsh/compat
+awk -F '\t' '
+  FILENAME != ARGV[4] && FILENAME != ARGV[5] { if ($0 !~ /^#/) earlier[$0] = 1; next }
+  FILENAME == ARGV[4] { passing[$0] = 1; next }
+  FNR == 1 { next }
+  { split($1, id, "::"); total[id[1]]++; if ($2 ~ /^failed/) reject[id[1]] = 1; if (passing[$1]) matched[id[1]]++ }
+  END { for (f in total) if (!earlier[f] && !reject[f]) { print f; ids += total[f]; m += matched[f] }
+        printf "# %d IDs, %d matching\n", ids, m > "/dev/stderr" }
+' $compat/progress/Z2.closing.txt $compat/progress/Z3.closing.txt $compat/progress/Z4.closing.txt \
+  $compat/progress/passing.txt $compat/inventory/tests.tsv | LC_ALL=C sort
+```
+
+Run it on the commit whose `passing.txt` is the proposal's (`772fb48e`) to reproduce the matching count.
+
+**Z6–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory and opened there: Z6 Linux application behavior, then Z7 product qualification (see [zxsh campaign](#zxsh-campaign)). BPOZ-106 (`libs/sys` partition writers, block devices, supervisor) is filed for Z6.
 
 **Campaign tooling.** Status: open. This track runs beside the current `zxsh` milestone and never holds its gate. It is not a milestone for step 1 of the [loop](#working-the-campaign): pick its tickets whenever a lane is free.
 

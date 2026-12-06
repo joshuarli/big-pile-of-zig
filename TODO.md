@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 284
+Next: 302
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -29,6 +29,33 @@ Next: 284
 - **Recommendation:** Port for_each_child exactly for the size walk, then call the size check at each site Rust does, pairing every witness under --diagnostics exact. Close BPOZ-271 item 2 with it if the same call covers it.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-284 · P1 · `test.skip` is refused in the forms 112 native files use
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig:17791 (test_skip), apps/zxsh/src/lower.zig, apps/zxsh/src/main_xsht.zig
+- **Problem:** At the frontier of 32ef6027 the label `test.skip` is on 112 native test files (4,072 test ids) and is the only label on 37 of them (1,477 ids), among them core/tests/test-bb-pidof.xsh, core/tests/test-dd.xsh, core/tests/test-dircolors.xsh, core/tests/test-expr.xsh, core/tests/test-gnu-dd.xsh, core/tests/test-gnu-split.xsh, core/tests/test-ln.xsh, core/tests/test-nsenter.xsh. zxsh supports test.skip only in the shapes the Z2 to Z4 closing files use.
+- **Recommendation:** List each refused shape from the 37 files (inside a helper proc, as a fallback block tail, with a computed message, after a guard, at top level), read how Rust types and runs test.skip, pair each shape, then make the 37 files check clean and their tests match their recorded macOS outcomes.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-285 · P1 · zxsh lacks the identity functions: unix.id, user.current, user.by_uid, user.lookup, user.groups, group.by_gid, applet.current_euid, fs.umask
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/host.zig, apps/zxsh/src/eval.zig, libs/ (passwd and group lookup)
+- **Problem:** At the frontier of 32ef6027 `unix.id` is on 76 native test files (2,287 ids), `user.current` on 19, `group.by_gid` and `user.by_uid` on 14 each, `applet.current_euid` on 11, `user.lookup` on 10 and `fs.umask` on 7. 26 files (410 ids) carry only these labels, among them core/tests/test-[.xsh, core/tests/test-bb-cp.xsh, core/tests/test-bb-test.xsh, core/tests/test-chroot.xsh, core/tests/test-gnu-chmod.xsh, core/tests/test-gnu-df.xsh, core/tests/test-gnu-rmdir.xsh, core/tests/test-gnu-shuf.xsh.
+- **Recommendation:** Read the Rust signatures in crates/xsh-registry and the implementations under src/modules (user, group, unix, applet, fs); bind each with its result and error types, named arguments and effects; pair each call including a missing user, a missing group and the root and current ids. Then make the 26 files check clean and their tests match their recorded macOS outcomes.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-287 · P1 · zxsh reports check and parse errors on corpus files that Rust accepts
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, parser.zig, infer.zig
+- **Problem:** At the frontier of 32ef6027, 112 of the 895 Z5 closing files carry these labels. Labels: ERR check.type-mismatch (58 files), ERR check.local-inference (36), ERR check.unresolved-name (12), ERR parse.expected-token (7), and other ERR codes. Each is a program Rust prepares cleanly and zxsh rejects, or an error that follows a refusal in the same file.
+- **Recommendation:** For each file run `zxsht check` and reduce the first error that is not a consequence of a refusal to a minimal script; fix the rule against Rust's checker. Report errors that only follow a refusal with the label that causes them. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -189,6 +216,141 @@ Next: 284
 - **Where:** apps/zxsh/src/check.zig (pattern tests on a typed error value)
 - **Problem:** Left open by BPOZ-273 (report .work/tmp/codex/bpoz-273.last, "Left open"). Rust XSH 2c92eebef treats the value as the tested variant after an assert or a guard with `is .Variant {..}`, and rejects a later `is` test for a different variant at check time; zxsh keeps the family type and accepts the program. Accepting what Rust refuses is a difference that must be removed.
 - **Recommendation:** Read the narrowing rule in Rust's src/sema/check (pattern tests and flow facts), pair the witness from the lane report with --diagnostics exact, then narrow after assert, in the then-branch of if, and after a guard that exits.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-286 · P2 · Stage pipelines are refused in the forms the corpus uses
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/parser.zig, check.zig, lower.zig, eval.zig
+- **Problem:** At the frontier of 32ef6027, 86 of the 895 Z5 closing files carry these labels. Labels: the `|>` operator (72 files), pipeline count on this input, this stream producer body, this stream binding, calling a stream before stream execution is supported.
+- **Recommendation:** List the refused stage shapes per file, read Rust's stage typing and stream execution, and implement them in order of files unblocked. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-288 · P2 · Types, methods and match forms the corpus uses are refused
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, lower.zig, eval.zig, host.zig
+- **Problem:** At the frontier of 32ef6027, 290 of the 895 Z5 closing files carry these labels. Labels: this method (110 files), this match subject (61), this type (59), `match` (39), a record field of this type (27), this FsRoot method (26), this `if let` pattern (24), this `is` pattern (16), this `for` form (12), this list pattern binding (9), this match pattern, this constant form, the `as` operator, validated types.
+- **Recommendation:** Break "this method" and "this type" down by receiver and type with `zxsht check` over the files, and take them in order of files unblocked; several slices are expected, one commit each. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-289 · P2 · Inferred-type forms the corpus uses are refused
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, infer.zig, lower.zig
+- **Problem:** At the frontier of 32ef6027, 209 of the 895 Z5 closing files carry these labels. Labels: assignment whose target type could not be checked (52 files), a value conditional with no completing branch (30), a var store involving an inferred type (25), this compound assignment (20), a generic schema argument (11), this dynamic module signature (11), `==` on an inferred type (10), an open argument to a nullable parameter (10), and about twenty rarer inference and try-block labels.
+- **Recommendation:** Group the labels by the inference rule behind them (bounded checking problem, nullable storage, module signatures), read Rust's src/sema/constraints.rs for each, and implement them in order of files unblocked. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-290 · P2 · Result statements and boolean assertions used by the lint test files are refused
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, lower.zig
+- **Problem:** At the frontier of 32ef6027, 35 of the 895 Z5 closing files carry these labels. Labels: a `Result` value that is not propagated with `?` (18 files, the only label on 12) and an `and` or `or` assertion (18 files, the only label on 7), mostly tests/xsh/lint*.xsh.
+- **Recommendation:** Read what Rust does with an unpropagated Result statement and with `assert a and b`, pair both, then run the 19 files. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-291 · P2 · zxsht lacks trace, fmt, grammar, highlight, ast, grep, help and listing commands
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/main_xsht.zig, apps/zxsh/src/
+- **Problem:** At the frontier of 32ef6027, 47 of the 895 Z5 closing files carry these labels. Labels: `test.run_xsht_trace` (18 files), child xsht preparation (13), `xsht fmt` (6), `xsht trace` execution, `xsht ast`, `xsht grammar`, `xsht grep`, `xsht help`, `xsht highlight`, `xsht test --list`, `xsht test --help`, project discovery by `xsht check` and `xsht lint`, and `test.run_xsh`. Files held from Z3 and Z4 for raw JSONL traces (try-capture.xsh, typed-causes.xsh, par-map-result.xsh, sqlite.xsh, net.xsh, fs-path-frame-oracles.xsh, expression-continuations.xsh) wait on trace.
+- **Recommendation:** Take trace first (the event schema in the Rust xsht crate, then `test.run_xsht_trace`), then each command with paired cases in the runner's xsht modes; add a mode where the runner has none. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-292 · P2 · zxsh lacks the terminal, session and process-group functions of the unix module
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/process, libs/posix
+- **Problem:** At the frontier of 32ef6027, 38 of the 895 Z5 closing files carry these labels. Calls: unix.open_pty (23 files), window_size, set_window_size, set_tty_attrs, tty_mode, controlling_tty, tty_session, tty_table, ttyname, foreground_group, set_foreground_group, spawn_process_group and its logged forms, daemon_start, signal_setup, take_signals, notify_close, exec.
+- **Recommendation:** Bind each over libs/process and libs/posix with its record types and typed errors; the pty tests need an owned pseudo-terminal, never the controlling one. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-293 · P2 · zxsh lacks the descriptor, credential and host-state functions of the unix module
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/host.zig, eval.zig
+- **Problem:** At the frontier of 32ef6027, 47 of the 895 Z5 closing files carry these labels. Calls: unix.cpu_features (23 files, with the checksum applets), duplicate_fd, set_fd_flags, poll_fds, fadvise, set_credentials, set_uid, set_gid, set_groups, set_resuid, set_resgid, load_average, uptime_seconds, read_utmp, set_hostname.
+- **Recommendation:** Bind each; credential changes are tested for their refusal without privilege, which must match Rust's error. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-294 · P2 · zxsh lacks the rest of the fs module: ownership, devices, extended attributes, copies, mounts and sync
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/rootfs, libs/walk
+- **Problem:** At the frontier of 32ef6027, 88 of the 895 Z5 closing files carry these labels. Calls on 88 files: access, chgrp, chown, set_owner, setgid, setuid, owner_executable, group_executable, install; dev_major, dev_minor, makedev, mknod; xattr_get, xattr_set, xattr_list, xattr_remove; copy_file, copy_tree, rename_exchange, rename_noreplace, temp_sibling, tempdir_in, tempfile; filesystem_stats, statvfs, mount_for, mounts, path_limits, data_ranges; sync, fsync, sync_path; gitroot. (fs.umask is BPOZ-285.)
+- **Recommendation:** Bind each over the existing libraries with Rust's result and error types; several slices by group, one commit each. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-295 · P2 · zxsh lacks the rest of the bytes module
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/host.zig, eval.zig
+- **Problem:** At the frontier of 32ef6027, 64 of the 895 Z5 closing files carry these labels. Calls on 64 files: pack_le (35), unpack_le (21), pack_be, repeat_prefix_count, copy, copy_file, human, resize, zero_at.
+- **Recommendation:** Bind each with Rust's range and overflow errors. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-296 · P2 · zxsh lacks compiled regex values, byte captures and some pattern syntax
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/regex, libs/posix-regex
+- **Problem:** At the frontier of 32ef6027, 70 of the 895 Z5 closing files carry these labels. Labels on 46 files: regex.compile (39), regex.captures_bytes, regex.captures_host_bytes, Regex.find, this regex pattern (15), this `rx"""` string literal (8).
+- **Recommendation:** Compare the refused patterns with the syntax Rust's regex crate accepts and extend libs/regex where the pattern is valid; bind the Regex value and its methods. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-297 · P2 · zxsh lacks the hash module and digest methods
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/ (digests)
+- **Problem:** At the frontier of 32ef6027, 36 of the 895 Z5 closing files carry these labels. Calls on 36 files: hash.checksum and checksum_stdin (25 each), digest_file and digest_stdin (23), parse_check_line, verify_file, sha256 (9), sha1; the showcase release-pack needs Bytes.sha256 and Digest.hex.
+- **Recommendation:** Bind each algorithm Rust lists for the module over the digest implementations in libs; the checksum applet tests (b2sum, md5sum, sha*sum, cksum) are the consumers. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-298 · P2 · zxsh lacks the data codecs: codec, csv, yaml, ini, toml, mime, template, shlex, diff, patch, elf and three json calls
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/json, libs/yaml, libs/text
+- **Problem:** At the frontier of 32ef6027, 41 of the 895 Z5 closing files carry these labels. Calls: json.read, json.write, json.encode_lines (21 files); codec decode and encode in all their forms, read, read_all, write (6); csv, yaml, ini, toml decode, encode, read, write; mime.lookup_ext, lookup_path, parse; template.render; shlex.join, quote; diff.unified; patch.apply; elf.inspect.
+- **Recommendation:** Bind each over the library that already implements the format, and add the format where none exists; byte-exact output is the requirement, so pair encode results on awkward values (escapes, floats, key order). Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-299 · P2 · zxsh lacks the process, system, time, cpu and applet functions the corpus uses
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/process
+- **Problem:** At the frontier of 32ef6027, 124 of the 895 Z5 closing files carry these labels. Calls: process.affinity, group_id, io_priority, new_session, nice, priority, rlimit, rlimits, scheduler, scheduler_priorities, session_id, set_affinity, set_io_priority, set_rlimit, set_scheduler, signals, spawn, and the new_session, detach and cpu_max options of process.command_argv; system.execution_units, format_long_double, hostname, locale_numeric_info, locale_time_info, memory, os_release, parse_long_double; time.boottime, clock_resolution, duration_compact; cpu.count; applet.hash_password, login_session, su_session, sulogin_session, test_host, verify_password; user.add, group.add, group.current, group.lookup; env.list, path, path_entries, path_list; utils.cache; map.empty; io.write_stderr_bytes; cli.tokens, cli.usage; the tui module (colors, cells, cursor, read_secret). (The identity calls are BPOZ-285.)
+- **Recommendation:** Several slices by module, one commit each; a call that Rust refuses on macOS must refuse the same way. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-300 · P2 · zxsh lacks the linux module as Rust XSH presents it on macOS, and test.linux_fake
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/host.zig, check.zig, eval.zig, test_mock.zig
+- **Problem:** At the frontier of 32ef6027, 66 of the 895 Z5 closing files carry these labels. Labels on 46 files for about 130 linux functions (sockets, netlink, namespaces, mounts, block devices, modules, capabilities), and `test.linux_fake` on 29 files, the only label on 16. On macOS Rust checks every linux call and either skips the test, fails the call with its platform error, or serves it from the fake. Z5 owns that behaviour; Z6 owns the Linux run.
+- **Recommendation:** Generate the checker signatures from crates/xsh-registry so the surface cannot drift, give every call Rust's macOS failure, then implement test.linux_fake and test.unix_fake for the calls the fakes serve. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-301 · P2 · The sweep still refuses 1,096 inventory files outside the native tests
+
+- **Area:** XSH campaign Z5
+- **Where:** scripts/zxsh-parity.py --sweep, apps/zxsh/src
+- **Problem:** The the Z2 sweep receipt (20261205T093623Z-sweep-76181.json) reported 1,096 unsupported files among the examples, snippets, showcases, benches, core commands and libraries, and six unmeasured files. Z5 closes on the whole inventory, so each must match Rust or be listed with the capability that holds it.
+- **Recommendation:** Rerun the sweep on the current head, rank the refusals by label as the frontier does, and file the labels no other ticket owns. At the gate the sweep reports no unsupported file outside the committed unmeasured list. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** M
 
