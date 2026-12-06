@@ -2,7 +2,7 @@
 
 ## Status
 
-Z3 integration on 2026-12-05: local `main` holds every Z3 lane through BPOZ-221 and the runner's reference-scaled watchdog (BPOZ-220). `origin/main` stays at `3fed510d` until the native gate is clean; `origin/campaign/integration` backs up the local head. The full run on `f76725ca` matched 2,415 native IDs against a baseline of 1,206 with none lost, all 867 Z2 IDs, 314 of the 315 Z3 IDs, and all 3,824 paired cases (`20261205T224545Z-native-16576.json`); the app suite passes 481 tests. Seven tests still differ and `core/tests/test-gnu-fold.xsh` is rejected, all in core applet tests that ran for the first time (BPOZ-234). The one Z3 ID left, `par-map-result.xsh::test_par_map_tracing_rejects_an_erased_write`, needs traced execution: Rust's `xsht trace` runs the script and exits 3 with `par-map-captured-write`, and zxsht refuses to trace a script that prepares cleanly, so the file moves to Z5 at the gate like the other trace files. `core/tests/test-gnu-od.xsh` and `test-gnu-head.xsh` are slow in the reference itself (the `od` test pipes 12 GB through Darwin `tr`); the runner now times the reference when a file exceeds the watchdog and allows three times that. The independent Z3 gate review ran as two reviewers (runtime ownership, and front end with gate honesty) on native Claude Opus, because the Codex service declined both review turns. It found 13 high and 7 medium defects, each with a witness against Rust, and confirmed that pins, inventory and closing sets are unchanged since `657625fc`. The findings are BPOZ-222 to BPOZ-233 in Z4, ahead of its other work; BPOZ-225, 226 and 229 are merged, BPOZ-222, 223 and 228 are being merged, and BPOZ-224, 227 and 230 to 233 are queued. Codex usage ran out at 23:32 UTC (it resets on 2026-12-12), so lanes now run as native Claude subagents. The ratchet files are regenerated at the next clean head. Worktrees of merged lanes are retired; the branches `campaign/bpoz-119` and `campaign/bpoz-181` remain only on `origin` because `main` holds rebased copies of their commits (`74b9809b`, `e1f1676b`).
+Z3 and Z4 gate on 2026-12-06: local `main` (`a88e6dcf`) holds every Z3 and Z4 lane. `origin/main` stays at `3fed510d` until `./zig build zxsh-parity` passes on one head; `origin/campaign/integration` backs up the local head. The native run on `32ef6027` matched 2,843 IDs against a baseline of 1,206, with none lost, differing, rejected or spurious: all 867 Z2 IDs, all 304 Z3 IDs and all 161 Z4 IDs (`20261206T133230Z-native-40459.json`), and all 52 Z4 witness IDs under the SSH and HTTP/2 fixtures (`20261206T135727Z-native-61395.json`). The frontier has 556 check-clean files and 2,841 gaps, from 213 and 4,930. Both ratchets are committed on `campaign/gate` (`772fb48e`). The paired selection matched 4,582 of 4,583 cases on `9b8b2035`; the one differing case, an `ArchiveError` message field, is fixed in `32ef6027`. The qualifying gate run on `772fb48e` was invalid: a lane at the same source rebuilt `zxsh` into the shared `.zig-cache` and the gate's self-test lost its artifact mid-run, so the gate now runs with its own `ZIG_LOCAL_CACHE_DIR`. The independent Z4 gate review ran as two reviewers on native Claude Opus (runtime adapters; front end and gate honesty). It found no trust, host-key or path-traversal hole, and confirmed that pins and inventory are unchanged and that both closing-set changes follow the rules. Its findings are BPOZ-274 to BPOZ-282 in Z5, ahead of its other work: a negative archive count (BPOZ-274, merged), whole-archive decoding in memory (BPOZ-275), a possible HTTP/2 use after free (BPOZ-276), a panic on a `Proc` call of a Unit function (BPOZ-278), the type-size limit at inferred sites and for enum payloads (BPOZ-279), a run option without `=` (BPOZ-280), the `module.load` doc check (BPOZ-281), and low findings (BPOZ-277, BPOZ-282). The review also found that the gate's SSH submitted-transport-error witness was missing; BPOZ-273 added it with two host-key refusal IDs, so the witness file has 55 IDs, all matching. BPOZ-278 to BPOZ-281 are in lanes. Next: merge them, rerun native, frontier, witnesses and the full gate on that head, push, set Z3 and Z4 to `done`, and propose and open Z5. One Rust XSH defect is filed upstream, `laputa-systems/xsh#74` (a stats-shaped record built in a function fails `is Record`). Codex usage is out until 2026-12-12, so lanes run as native Claude subagents on Opus. Worktrees of merged lanes are retired; the branches `campaign/bpoz-119` and `campaign/bpoz-181` remain only on `origin` because `main` holds rebased copies of their commits (`74b9809b`, `e1f1676b`).
 
 Z2 (language and ownership) is done. Z3 (useful local commands) is open at the same compatibility target. The compatibility target advances from `389b6ab57` to `2c92eebef`, the upstream default-branch tip at the time of the update. The foundation oracle stays at `88c37ad65`. All 156 foundation cases reproduced at the new target. The regenerated macOS receipt records 15,877 IDs, including 14 reference failures outside the closing set.
 
@@ -489,7 +489,10 @@ set was drawn from, all of these hold:
 
 - It is a language test under `tests/xsh/` for Z2. Core command tests under
   `core/tests/`, showcases and dev tests join from Z3 on.
-- Its tests pass on macOS in the reference (`tests.tsv`).
+- Its tests pass on macOS in the reference (`tests.tsv`). From Z5 on, a test
+  recorded as skipped also counts: the native runner matches it only when
+  zxsh skips it too. A file with a test that failed in the reference stays
+  out.
 - Its source, including nested script text, calls no module owned by a later
   milestone. Z2 allows `bytes`, `cli`, `env`, `error`, `map`, `module`,
   `path`, `random`, `set`, `test`, `time` and `utils`. Each later milestone's
@@ -501,6 +504,11 @@ set was drawn from, all of these hold:
   of those forms as a command: no `run`, `run.<form>`, `spawn`, `wait` or
   `cd` followed by an operand. Stage pipelines over values (`[1, 2] |> where(keep)`) and
   `retry` are language, not process forms.
+
+Z5 is the last milestone drawn from the macOS inventory, so the two source
+conditions above do not apply to it: it owns every remaining module as Rust
+XSH behaves on macOS, including the `linux` module's signatures and what its
+calls do there. Z6 owns the same files' Linux outcomes.
 
 The set changes only in two ways. A file moves to a later milestone's set
 when a commit cites the refusal or failure that shows it needs a capability
@@ -871,6 +879,15 @@ The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `n
 | BPOZ-248 network job ownership | `tests/xsh/resource-ownership.xsh` (29 IDs) and selected `tests/xsh/stdlib/net.xsh` cases | BPOZ-246, BPOZ-247 |
 | BPOZ-249 bounded network batches | Request and download batch cases in `tests/xsh/stdlib/net.xsh` | BPOZ-246 |
 | BPOZ-250 SSH command execution | `tests/xsh/ssh-exec.xsh`, `tests/xsh/ssh-argv.xsh` and the session cases that execute commands | BPOZ-245 |
+| BPOZ-255, BPOZ-262, BPOZ-268 differs and regressions unmasked by the merged constructs | The native gate with no differing, rejected or lost test | BPOZ-251 to BPOZ-254 |
+| BPOZ-256 to BPOZ-258, BPOZ-261 constructs in the closing files | `test-curl.xsh`, `test-wget.xsh`, `runtime-type-contracts.xsh`, `resource-ownership.xsh` in full | BPOZ-254 |
+| BPOZ-259 HTTP/2 transfers | The three H2 witness IDs in `tests/xsh/stdlib/net.xsh` under `scripts/zxsh-h2-fixture.sh` | BPOZ-246, BPOZ-248 |
+| BPOZ-260 witness failures | Three DNS IDs and one net mock ID | BPOZ-240, BPOZ-247 |
+| BPOZ-265 runner run-directory cleanup | A self-test control with an unreadable directory | BPOZ-238 |
+| BPOZ-267 Rust defects upstream | `laputa-systems/xsh#74` | BPOZ-257 |
+| BPOZ-269 linear type size walk | `checker-boundaries.xsh` inside the frontier limit | BPOZ-262 |
+| BPOZ-270 Linux cross-build | `zxsh-cross` in `./zig build check` for both musl targets | BPOZ-105, BPOZ-246 |
+| BPOZ-273 SSH submitted-transport-error witness | `ssh_lost_connection_after_submission_is_a_submitted_transport_error` and two host-key refusal IDs under `scripts/zxsh-ssh-fixture.sh` | BPOZ-250 |
 | Z4 gate | Fixed closing set, selected SQLite, DNS, HTTPS and SSH IDs, and the composed witnesses below | Every Z4 ticket closed or blocked |
 
 Counts credit each complete closing-set file to one ticket. Archive creation, listing and file compression also unlock cases in the shared archive file. Its 17 IDs are counted with BPOZ-105.
@@ -902,20 +919,57 @@ Native macOS arm64 qualifies the portable witnesses with their fixtures. Linux s
 
 The script that derives the closing set from the inventory, the frontier and these exclusions is in `docs/z4-proposal-draft.md` at commit `79d4cd45`.
 
-**Z5–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory and opened there. Their order is Z5 portable corpus and tooling, Z6 Linux application behavior, Z7 product qualification (see [zxsh campaign](#zxsh-campaign)). Tickets already filed for them are sequenced at their milestone's proposal:
+**Z5 — portable corpus and tooling.** Status: proposed. Gate: run `./zig build zxsh-parity` and `python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht --milestone Z5`, and run the sweep with no unsupported file outside its committed unmeasured list. The [closing set](../apps/zxsh/compat/progress/Z5.closing.txt) has 895 files and 14,362 test IDs: every native test file outside the Z2, Z3 and Z4 sets with no failed test in the macOS reference. 13,049 IDs passed there and 1,313 were skipped. At proposal 1,511 IDs match (`772fb48e`). Z5 adds every remaining module as Rust XSH behaves on macOS, the stage pipeline and inference forms the corpus uses, and the `xsht` commands the tests drive: `trace`, `fmt`, `grammar`, `highlight`, `ast`, `grep`, `help` and test listing.
 
-| Ticket | Milestone | After |
+The findings of the Z4 gate review run first, then the tickets in the order of files they unblock. Counts are files of the closing set that carry the ticket's labels in `frontier.tsv` at `32ef6027`; a file usually carries several.
+
+| Ticket | Consumer or gate | After |
 | --- | --- | --- |
-| BPOZ-103 prompt process capture overflow, timeout policy, `ENOEXEC` | Z3 | BPOZ-102 |
-| BPOZ-184 typed error constructor as an `[error]` proc failure | Z5 | BPOZ-179 |
-| BPOZ-193 `if let` value with a `null` arm against an optional annotation | Z5 | BPOZ-179 |
-| BPOZ-194 comprehension and builder allocation cost | Z5 | — |
-| BPOZ-185 typed-error propagation and enum pattern diagnostics | Z5 | BPOZ-179 |
-| BPOZ-186 remaining `run.stream` forms | Z5 | BPOZ-171, BPOZ-181 |
-| BPOZ-191 assertion-surface mismatches | Z5 | BPOZ-178 |
-| BPOZ-188 try-block shape Rust refuses with `compact.indexed-build` | Z5 | BPOZ-176 |
-| BPOZ-180 bare name, parenthesized and word statement diagnostics | Z5 | BPOZ-136 |
-| BPOZ-106 `libs/sys` partition writers, block devices, supervisor | Z6 | BPOZ-102 |
+| BPOZ-274 to BPOZ-283 Z4 gate review findings and what BPOZ-273 left | Witnesses in the two review reports, one paired case per branch of each rule | Z4 |
+| BPOZ-284 `test.skip` in every form | 112 files; the only label on 37 (1,477 IDs) | Z4 |
+| BPOZ-285 identity functions | `unix.id` on 76 files; 26 files carry only identity labels | Z4 |
+| BPOZ-287 check and parse errors Rust does not report | 58 files with `ERR check.type-mismatch`, 36 with `ERR check.local-inference` | BPOZ-279 |
+| BPOZ-288 types, methods and match forms | `this method` on 110 files, `this match subject` on 61, `this type` on 59 | BPOZ-284 |
+| BPOZ-286 stage pipelines | `the |> operator` on 72 files | BPOZ-284 |
+| BPOZ-289 inferred-type forms | assignment targets on 52 files, value conditionals on 30 | BPOZ-287 |
+| BPOZ-290 Result statements and boolean assertions | 19 lint test files that carry only these labels | BPOZ-284 |
+| BPOZ-300 `linux` module on macOS and `test.linux_fake` | 46 files; `test.linux_fake` is the only label on 16 | BPOZ-284 |
+| BPOZ-294 rest of the `fs` module | 88 files | BPOZ-285 |
+| BPOZ-292 terminals, sessions and process groups | `unix.open_pty` on 23 files (815 IDs) | BPOZ-285 |
+| BPOZ-293 descriptors, credentials and host state | `unix.cpu_features` on 23 files | BPOZ-285 |
+| BPOZ-295 rest of the `bytes` module | 64 files | — |
+| BPOZ-296 compiled regex values and pattern syntax | 46 files | — |
+| BPOZ-297 `hash` module and digest methods | 36 files, the checksum applets | BPOZ-293 |
+| BPOZ-298 data codecs | `json.read`, `json.write` and `json.encode_lines` on 21 files; `codec`, `csv`, `yaml`, `ini`, `toml` and the rest | — |
+| BPOZ-299 process, system, time, applet and `tui` functions | 17 files for `process`, 16 for `system`, 15 for `applet`, 12 for `tui` | BPOZ-285 |
+| BPOZ-291 `xsht` commands and traces | `test.run_xsht_trace` on 18 files; `tooling-commands.xsh`, `tooling-config.xsh`; the trace files held from Z3 and Z4; both tests of `expression-continuations.xsh` | BPOZ-284 |
+| BPOZ-301 sweep over the whole inventory | The sweep with no unsupported file | every ticket above |
+| BPOZ-235 to BPOZ-237, BPOZ-263, BPOZ-264, BPOZ-266, BPOZ-271, BPOZ-272, BPOZ-275 to BPOZ-277, BPOZ-282 differences recorded by lanes and reviews | One paired case per item | — |
+| BPOZ-184, BPOZ-185, BPOZ-186, BPOZ-188, BPOZ-191, BPOZ-193, BPOZ-194 carried from Z3 | The witness in each ticket | — |
+| Z5 gate | The closing set, the sweep, and the tool commands compared with Rust `xsht` | Every Z5 ticket closed or blocked |
+
+When a ticket's labels leave a file and other labels remain or appear, the lane reports them and the next slice is filed by the rule in [Closing sets](#closing-sets). Three files stay out of the set because a test failed in the reference: `core/tests/test-sed.xsh` (4 of 50), `dev/tests/test-gates.xsh` (9 of 116) and `tests/xsh/stdlib/process_prims.xsh` (1 of 17). Their other IDs are measured by the ratchet.
+
+Decision recorded under the owner's standing delegation of 2026-12-06, open to reversal: the Z5 set counts a test skipped on macOS and takes files that call the `linux` module, where the rule for Z2 to Z4 would have left 287 files with 7,010 IDs, most of them ordinary applet tests with one platform skip, to Z6. Matching Rust on macOS for those files is portable work; Z6 then repeats them on Linux.
+
+The numbers above come from the inventory and the ratchet files:
+
+```bash
+compat=apps/zxsh/compat
+awk -F '\t' '
+  FILENAME != ARGV[4] && FILENAME != ARGV[5] { if ($0 !~ /^#/) earlier[$0] = 1; next }
+  FILENAME == ARGV[4] { passing[$0] = 1; next }
+  FNR == 1 { next }
+  { split($1, id, "::"); total[id[1]]++; if ($2 ~ /^failed/) reject[id[1]] = 1; if (passing[$1]) matched[id[1]]++ }
+  END { for (f in total) if (!earlier[f] && !reject[f]) { print f; ids += total[f]; m += matched[f] }
+        printf "# %d IDs, %d matching\n", ids, m > "/dev/stderr" }
+' $compat/progress/Z2.closing.txt $compat/progress/Z3.closing.txt $compat/progress/Z4.closing.txt \
+  $compat/progress/passing.txt $compat/inventory/tests.tsv | LC_ALL=C sort
+```
+
+Run it on the commit whose `passing.txt` is the proposal's (`772fb48e`) to reproduce the matching count.
+
+**Z6–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory and opened there: Z6 Linux application behavior, then Z7 product qualification (see [zxsh campaign](#zxsh-campaign)). BPOZ-106 (`libs/sys` partition writers, block devices, supervisor) is filed for Z6.
 
 **Campaign tooling.** Status: open. This track runs beside the current `zxsh` milestone and never holds its gate. It is not a milestone for step 1 of the [loop](#working-the-campaign): pick its tickets whenever a lane is free.
 
