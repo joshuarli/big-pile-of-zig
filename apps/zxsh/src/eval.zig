@@ -15290,6 +15290,15 @@ const Machine = struct {
                     };
                     s[inst.a] = .{ .boolean = matched };
                 },
+                .status_kind => {
+                    if (s[inst.b] == .result_fail) return self.fail(.{ .missing_field = .{ .name = "kind", .span = inst.span } });
+                    const kind: []const u8 = switch (s[inst.b].process_status) {
+                        .exited => "exit",
+                        .signal => "signal",
+                        .exec => "exec",
+                    };
+                    self.store(&s[inst.a], .{ .str = .{ .bytes = kind, .obj = null } });
+                },
                 .run_stream => try self.runStream(s, inst),
                 .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
                 .assert_capture => {

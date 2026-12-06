@@ -226,6 +226,7 @@ pub const Builtin = enum {
     process_wait_ready,
     process_list,
     status_ok,
+    status_kind,
     status_exited,
     status_signaled,
     status_exited_with,
@@ -12665,9 +12666,17 @@ const Checker = struct {
                     self.facts.builtins[e.id] = .process_handle_pid;
                     return .int;
                 }
-                if (target == .process_status and std.mem.eql(u8, f.name, "ok")) {
-                    self.facts.builtins[e.id] = .status_ok;
-                    return .bool;
+                if (target == .process_status) {
+                    if (std.mem.eql(u8, f.name, "ok") or std.mem.eql(u8, f.name, "success")) {
+                        self.facts.builtins[e.id] = .status_ok;
+                        return .bool;
+                    }
+                    if (std.mem.eql(u8, f.name, "kind")) {
+                        self.facts.builtins[e.id] = .status_kind;
+                        return .str;
+                    }
+                    if (std.mem.eql(u8, f.name, "segments")) return self.unsupportedTypeExpr(e, "this Status field");
+                    return self.unknownFixedField(e.span, "Status", f.name);
                 }
                 if (view.isRecord(target)) {
                     if (view.field(target, f.name)) |index| return self.narrowedProjection(e, view.desc(target).record[index].ty);
@@ -12954,8 +12963,8 @@ const Checker = struct {
                 if (then == .poison) return otherwise;
                 if (otherwise == .poison) return then;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
-                if (then == .null and otherwise.isScalar()) return self.facts.table.optional(self.arena, otherwise);
-                if (otherwise == .null and then.isScalar()) return self.facts.table.optional(self.arena, then);
+                if (then == .null and otherwise != .any and !self.facts.table.isOpen(otherwise)) return self.facts.table.optional(self.arena, otherwise);
+                if (otherwise == .null and then != .any and !self.facts.table.isOpen(then)) return self.facts.table.optional(self.arena, then);
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
                     if (self.ctx.func != null) if (self.guardedCopiedBranch(then, otherwise)) |ty| return ty;
                     if (then == .null) return self.facts.table.optional(self.arena, otherwise);
@@ -19786,6 +19795,10 @@ const Checker = struct {
         if (want == null and self.isList(prior) and block.stmts.len != 0) {
             const tail = block.stmts[block.stmts.len - 1];
             if (tail.kind == .expr and tail.kind.expr.kind == .list and tail.kind.expr.kind.list.len == 0) want = prior;
+        }
+        if (want == null and block.stmts.len != 0 and !self.facts.table.isOpen(prior) and self.facts.table.view().isRecord(prior)) {
+            const tail = block.stmts[block.stmts.len - 1];
+            if (tail.kind == .expr and tail.kind.expr.kind == .record) want = prior;
         }
         if (want == null and position != .proc_completion and self.facts.table.desc(prior) == .result) {
             if (resultTail(block, "Err")) |failure| {
