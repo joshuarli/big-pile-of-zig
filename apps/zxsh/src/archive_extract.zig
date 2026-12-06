@@ -50,8 +50,10 @@ pub fn moduleType(table: *types.Table, arena: Allocator, name: []const u8) error
 
 pub const Request = struct {
     source: archive_list.Source,
-    /// The destination as the host names it.
+    /// The destination as the host names it, or relative to beneath.
     dest: []const u8,
+    /// The directory FsRoot.extract confines the destination beneath.
+    beneath: ?posix.fd_t = null,
     format: archive_list.Format,
     compression: archive_list.Compression = .auto,
     members: []const []const u8 = &.{},
@@ -180,7 +182,7 @@ const Run = struct {
         const filters = try self.state().alloc([]const []const u8, request.members.len);
         for (request.members, filters) |member, *filter| filter.* = try self.normalize(member);
         self.filters = filters;
-        try self.anchorFor(request.dest);
+        if (request.beneath) |root| try self.anchorBeneath(root, request.dest) else try self.anchorFor(request.dest);
         try self.prepare();
         self.stageAndPublish() catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
@@ -245,6 +247,21 @@ const Run = struct {
         std.mem.reverse([]const u8, missing.items);
         self.relative = missing.items;
         try self.openAnchor(try self.state().dupeSentinel(u8, if (existing.len == 0) "." else existing, 0));
+    }
+
+    fn anchorBeneath(self: *Run, root: posix.fd_t, dest: []const u8) Error!void {
+        if (dest.len != 0 and dest[0] == '/') return self.fail(.Options, null, "destination must be relative and contain no `..`", .{});
+        var parts: std.ArrayList([]const u8) = .empty;
+        var it = std.mem.splitScalar(u8, dest, '/');
+        while (it.next()) |part| {
+            if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
+            if (std.mem.eql(u8, part, "..")) return self.fail(.Options, null, "destination must be relative and contain no `..`", .{});
+            try parts.append(self.state(), part);
+        }
+        const fd = c.fcntl(root, c.F.DUPFD_CLOEXEC, @as(c_int, 3));
+        if (fd < 0) return self.failOs(.Open, posix.errno(fd), null, null);
+        self.anchor = fd;
+        self.relative = parts.items;
     }
 
     fn openAnchor(self: *Run, path: [:0]const u8) Error!void {

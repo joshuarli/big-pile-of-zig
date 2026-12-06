@@ -5206,7 +5206,8 @@ const Machine = struct {
             },
             .fs_children => return self.openDirectory(scratch, args, result_type, span),
             .archive_list => return self.archiveList(scratch, args, result_type, span),
-            .archive_extract => return self.archiveExtract(scratch, args, result_type),
+            .archive_extract => return self.archiveExtract(scratch, args, result_type, null),
+            .root_extract => return self.archiveExtract(scratch, args, result_type, args.get(0).?.fs_root.root orelse return self.inactiveRoot(span)),
             .bytes_write_at => return self.bytesWriteAt(scratch, args, span),
             .fs_files => {
                 const view: ir.types.View = .{ .descs = self.p.types };
@@ -8333,31 +8334,33 @@ const Machine = struct {
         return self.successValue(.{ .stream = cursor });
     }
 
-    fn archiveExtract(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+    fn archiveExtract(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, beneath: ?Root) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
-        const format: archive_list.Format = @enumFromInt(args.get(2).?.tag.ordinal);
+        const o: usize = @intFromBool(beneath != null);
+        const format: archive_list.Format = @enumFromInt(args.get(o + 2).?.tag.ordinal);
         var request: archive_extract.Request = .{
-            .source = switch (try self.archiveSource(scratch, args.get(0).?)) {
+            .source = switch (try self.archiveSource(scratch, args.get(o).?)) {
                 .source => |found| found,
                 .failure => |failure| return failure,
             },
-            .dest = try self.hostPath(scratch, args.path(1)),
+            .dest = if (beneath == null) try self.hostPath(scratch, args.path(o + 1)) else args.path(o + 1),
+            .beneath = if (beneath) |root| root.fd else null,
             .format = format,
         };
-        if (args.get(3)) |value| request.compression = @enumFromInt(value.tag.ordinal);
-        if (args.get(4)) |list| {
+        if (args.get(o + 3)) |value| request.compression = @enumFromInt(value.tag.ordinal);
+        if (args.get(o + 4)) |list| {
             const names = try scratch.alloc([]const u8, list.list.items.items.len);
             for (names, list.list.items.items) |*name, item| name.* = item.path.bytes;
             request.members = names;
         }
-        if (args.get(5)) |value| request.strip_components = @intCast(@max(value.int, 0));
-        if (args.get(6)) |value| request.collision = @enumFromInt(value.tag.ordinal);
-        if (args.get(7)) |value| request.links = @enumFromInt(value.tag.ordinal);
-        if (args.get(8)) |value| request.special = @enumFromInt(value.tag.ordinal);
-        if (args.get(9)) |value| request.modes = @enumFromInt(value.tag.ordinal);
-        if (args.get(10)) |value| request.ownership = @enumFromInt(value.tag.ordinal);
+        if (args.get(o + 5)) |value| request.strip_components = @intCast(@max(value.int, 0));
+        if (args.get(o + 6)) |value| request.collision = @enumFromInt(value.tag.ordinal);
+        if (args.get(o + 7)) |value| request.links = @enumFromInt(value.tag.ordinal);
+        if (args.get(o + 8)) |value| request.special = @enumFromInt(value.tag.ordinal);
+        if (args.get(o + 9)) |value| request.modes = @enumFromInt(value.tag.ordinal);
+        if (args.get(o + 10)) |value| request.ownership = @enumFromInt(value.tag.ordinal);
         inline for (.{ "total_output", "entry_output", "entries" }, 11..) |field, index| {
-            if (args.get(index)) |value| if (value == .int) {
+            if (args.get(o + index)) |value| if (value == .int) {
                 @field(request.limits, field) = @intCast(@max(value.int, 0));
             };
         }

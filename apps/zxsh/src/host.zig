@@ -88,6 +88,7 @@ pub const Call = enum(u32) {
     archive_list,
     archive_create,
     archive_extract,
+    root_extract,
     net_validate_root_bundle,
     time_seconds,
     time_measure,
@@ -109,6 +110,7 @@ pub const Call = enum(u32) {
 
 pub const Arg = enum {
     path,
+    rel_path,
     int,
     float,
     bool,
@@ -160,6 +162,7 @@ pub const Arg = enum {
     pub fn scalar(arg: Arg) ?types.Type {
         return switch (arg) {
             .path => .path,
+            .rel_path => .rel_path,
             .int => .int,
             .float => .float,
             .bool => .bool,
@@ -596,6 +599,22 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .archive_extract = .{ .owner = .module, .module = "archive", .name = "extract", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .archive_source },
         .{ .name = "dest", .arg = .path },
+        .{ .name = "format", .arg = .archive_format },
+        .{ .name = "compression", .arg = .archive_compression, .optional = true },
+        .{ .name = "members", .arg = .path_list, .optional = true },
+        .{ .name = "strip_components", .arg = .uint, .optional = true },
+        .{ .name = "collision", .arg = .archive_collision, .optional = true },
+        .{ .name = "links", .arg = .archive_links, .optional = true },
+        .{ .name = "special", .arg = .archive_special, .optional = true },
+        .{ .name = "modes", .arg = .archive_modes, .optional = true },
+        .{ .name = "ownership", .arg = .archive_ownership, .optional = true },
+        .{ .name = "max_output", .arg = .optional_uint, .optional = true },
+        .{ .name = "max_entry", .arg = .optional_uint, .optional = true },
+        .{ .name = "max_entries", .arg = .optional_uint, .optional = true },
+    } },
+    .root_extract = .{ .owner = .root_method, .module = "FsRoot", .name = "extract", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .archive_source },
+        .{ .name = "dest", .arg = .rel_path },
         .{ .name = "format", .arg = .archive_format },
         .{ .name = "compression", .arg = .archive_compression, .optional = true },
         .{ .name = "members", .arg = .path_list, .optional = true },
