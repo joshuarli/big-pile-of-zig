@@ -15,9 +15,18 @@ out: *Io.Writer,
 inode: u32 = 1,
 
 pub fn add(w: *Writer, e: Entry) WriteError!void {
-    if (e.name.len >= std.math.maxInt(u32)) return error.NameTooLong;
     const payload = if (e.kind == .symlink and e.link.len != 0) e.link else e.data;
     const size: u32 = std.math.cast(u32, payload.len) orelse return error.NameTooLong;
+    try w.begin(e, size);
+    try w.out.writeAll(payload);
+    try w.end(size);
+}
+
+/// Writes a member's header for a payload of `size` bytes, which the caller
+/// then writes to `out` before calling `end`; `e.data` and `e.link` are
+/// not written.
+pub fn begin(w: *Writer, e: Entry, size: u32) WriteError!void {
+    if (e.name.len >= std.math.maxInt(u32)) return error.NameTooLong;
     const type_bits: u32 = switch (e.kind) {
         .directory => 0o040000,
         .file => 0o100000,
@@ -38,8 +47,8 @@ pub fn add(w: *Writer, e: Entry) WriteError!void {
         size,
         e.device.major,
         e.device.minor,
-        0,
-        0,
+        e.rdev.major,
+        e.rdev.minor,
         @intCast(e.name.len + 1),
         0,
     };
@@ -50,12 +59,16 @@ pub fn add(w: *Writer, e: Entry) WriteError!void {
     try w.out.writeAll(e.name);
     try w.out.writeByte(0);
     try w.out.splatByteAll(0, @intCast(fmt.pad4(fmt.header_len + e.name.len + 1)));
-    try w.out.writeAll(payload);
+}
+
+/// Pads the payload `begin` announced.
+pub fn end(w: *Writer, size: u32) WriteError!void {
     try w.out.splatByteAll(0, @intCast(fmt.pad4(size)));
 }
 
+/// The trailer member, whose mode is 0 as GNU cpio and Rust XSH write it.
 pub fn finish(w: *Writer) WriteError!void {
-    try w.add(.{ .name = fmt.trailer, .kind = .file, .mode = 0 });
+    try w.add(.{ .name = fmt.trailer, .kind = .other, .mode = 0, .nlink = 1 });
 }
 
 test "an archive written is read back member by member" {
@@ -89,4 +102,19 @@ test "an archive written is read back member by member" {
     const link = (try r.next()).?;
     try std.testing.expectEqualStrings("sh", link.link);
     try std.testing.expectEqual(@as(?entry_mod.Entry, null), try r.next());
+}
+
+test "a streamed member and the trailer match XSH's bytes" {
+    var buffer: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer buffer.deinit();
+    var w: Writer = .{ .out = &buffer.writer };
+    try w.begin(.{ .name = "f", .kind = .file, .mode = 0o644, .nlink = 1, .rdev = .{ .major = 1, .minor = 2 } }, 3);
+    try w.out.writeAll("abc");
+    try w.end(3);
+    try w.finish();
+    const expected = "070701" ++ "00000001" ++ "000081a4" ++ "00000000" ++ "00000000" ++ "00000001" ++ "00000000" ++ "00000003" ++
+        "00000000" ++ "00000000" ++ "00000001" ++ "00000002" ++ "00000002" ++ "00000000" ++ "f\x00" ++ "abc\x00" ++
+        "070701" ++ "00000002" ++ "00000000" ++ "00000000" ++ "00000000" ++ "00000001" ++ "00000000" ++ "00000000" ++
+        "00000000" ++ "00000000" ++ "00000000" ++ "00000000" ++ "0000000b" ++ "00000000" ++ "TRAILER!!!\x00" ++ "\x00\x00\x00";
+    try std.testing.expectEqualStrings(expected, buffer.written());
 }

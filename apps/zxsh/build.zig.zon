@@ -6,6 +6,7 @@
     .dependencies = .{
         .compress = .{ .path = "../../libs/compress" },
         .archive = .{ .path = "../../libs/archive" },
+        .cpio = .{ .path = "../../libs/cpio" },
         .datetime = .{ .path = "../../libs/datetime" },
         .json = .{ .path = "../../libs/json" },
         .net = .{ .path = "../../libs/net" },

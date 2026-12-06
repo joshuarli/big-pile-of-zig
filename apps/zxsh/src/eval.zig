@@ -26,6 +26,7 @@ const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
 const archive_codec = @import("archive_codec.zig");
 const archive_list = @import("archive_list.zig");
+const archive_create = @import("archive_create.zig");
 const host_process = @import("host_process.zig");
 const host_dns = @import("host_dns.zig");
 const compression = @import("compression.zig");
@@ -4691,6 +4692,26 @@ const Machine = struct {
         return .{ .result_fail = result };
     }
 
+    fn archiveCreate(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const items = args.get(2).?.list.items.items;
+        const entries = try scratch.alloc([]const u8, items.len);
+        for (items, entries) |item, *entry| entry.* = item.path.bytes;
+        const outcome = try archive_create.create(scratch, .{
+            .dest = try self.hostPath(scratch, args.path(0)),
+            .root = try self.hostPath(scratch, args.path(1)),
+            .entries = entries,
+            .format = @enumFromInt(args.get(3).?.tag.ordinal),
+            .compression = if (args.get(4)) |value| @enumFromInt(value.tag.ordinal) else .auto,
+            .level = if (args.get(5)) |value| (if (value == .int) value.int else null) else null,
+            .collision = if (args.get(6)) |value| @enumFromInt(value.tag.ordinal) else .refuse,
+        });
+        return switch (outcome) {
+            .created => self.successValue(.unit),
+            .failed => |failure| self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ failure.kind.name(), failure.message }), failure.kind.label(), span),
+            .compressed => self.fail(.{ .dynamic_unsupported = .{ .message = "a compressed `archive.create` is not supported by zxsh yet", .span = span } }),
+        };
+    }
+
     fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         var buffer = std.heap.ArenaAllocator.init(self.heap);
         defer buffer.deinit();
@@ -4703,6 +4724,7 @@ const Machine = struct {
                 const text = if (extension.len == 0) "" else try lossyUtf8(scratch, extension[1..]);
                 return self.ownStr(try self.heap.dupe(u8, text));
             },
+            .archive_create => return self.archiveCreate(scratch, args, span),
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_tempdir => return self.temporaryRoot(span),

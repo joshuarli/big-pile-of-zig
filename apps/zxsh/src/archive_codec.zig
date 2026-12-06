@@ -16,7 +16,7 @@ pub const Compression = enum { Auto, Plain, Gzip, Bzip2, Xz, Lzma, Zstd };
 pub const collision_name = "archive.Collision";
 pub const Collision = enum { Refuse, Replace };
 pub const format_name = "archive.Format";
-const format_variants = [_][]const u8{ "Tar", "Zip", "Cpio" };
+pub const format_variants = [_][]const u8{ "Tar", "Zip", "Cpio" };
 
 pub const ErrorKind = enum { Open, Io, Corrupt, Truncated, Unsupported, NeedsSeek, Unsafe, Collision, Limit, Canceled, Options };
 
