@@ -6382,7 +6382,8 @@ const Checker = struct {
                 const module = method.receiver.kind.name;
                 const unit_host_call = if (host.find(.module, module, method.name)) |call| call.signature().fallible and call.signature().output == .unit else false;
                 const returns_result = unit_host_call or (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
-                    (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail"));
+                    (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail")) or
+                    (std.mem.eql(u8, module, "test") and isTestAssertionName(method.name));
                 if (!returns_result or self.bindingInScope(module) != null) break :direct false;
                 for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct false;
                 for ([_][]const *const ast.Stmt{ self.module_statements, stmts }) |scope| {
@@ -25444,6 +25445,11 @@ const Checker = struct {
         });
     }
 };
+
+fn isTestAssertionName(name: []const u8) bool {
+    for ([_][]const u8{ "error_kind", "fail", "eq", "ne", "ok" }) |candidate| if (std.mem.eql(u8, name, candidate)) return true;
+    return false;
+}
 
 fn hasCatchAllArm(arms: []const ast.ScalarMatchArm) bool {
     for (arms) |arm| if (arm.pattern == null and arm.constructor == null and arm.type_pattern == null and arm.guard == null) return true;

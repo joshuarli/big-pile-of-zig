@@ -4327,3 +4327,5 @@ local/bpoz255-error-variant-inferred-subject	local:cases/bpoz255/error-variant-i
 local/bpoz255-error-variant-inferred-subject-diagnostics	local:cases/bpoz255/error-variant-inferred-subject-diagnostics.xsh	[]
 local/bpoz255-without-nested-regions-diagnostics	local:cases/bpoz255/without-nested-regions-diagnostics.xsh	[]
 local/bpoz255-path-method-fs-effect-diagnostics	local:cases/bpoz255/path-method-fs-effect-diagnostics.xsh	[]
+local/bpoz255-test-assertion-tail-result	local:cases/bpoz255/test-assertion-tail-result.xsh	["tests/test-assertion-tail-result.xsh"]	{}	xsht-test
+local/bpoz255-test-assertion-tail-diagnostics	local:cases/bpoz255/test-assertion-tail-diagnostics.xsh	["tests/test-assertion-tail-diagnostics.xsh"]	{}	xsht-test
