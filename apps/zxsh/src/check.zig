@@ -924,6 +924,9 @@ pub const Facts = struct {
     test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
     test_timeouts: std.AutoHashMapUnmanaged(u32, [2]?*const ast.Expr) = .empty,
     fs_results: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    /// Path writes and mkdirs whose `Result[Unit]` is an `if let` or `match`
+    /// subject rather than a propagated statement failure.
+    fs_result_subjects: std.AutoHashMapUnmanaged(u32, void) = .empty,
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
     test_assertion_args: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
     for_map_entries: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
@@ -8114,7 +8117,9 @@ const Checker = struct {
         const saved = self.ctx.result_match_subject;
         self.ctx.result_match_subject = unparen(expression).id;
         defer self.ctx.result_match_subject = saved;
-        return self.checkExpr(expression);
+        const ty = try self.checkExpr(expression);
+        if (ty == .unit) if (try self.liftFsUnitResult(expression)) |result| return result;
+        return ty;
     }
 
     fn checkResultMatchValueForm(self: *Checker, stmt: *const ast.Stmt, expression: *const ast.Expr, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
@@ -15073,6 +15078,7 @@ const Checker = struct {
             if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+            if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
             if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
@@ -15193,7 +15199,7 @@ const Checker = struct {
                     if (mode != .int and mode != .poison) try self.mismatch(mode_expr.span, .int, mode);
                     if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
                     try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
-                    try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
+                    try self.requirePathFailureEffect(e);
                     self.facts.builtins[e.id] = .path_write;
                     return .unit;
                 }
@@ -15222,7 +15228,7 @@ const Checker = struct {
                 if (data != .str and data != .bytes and data != .poison) try self.mismatch(arg.value.span, .str, data);
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
                 try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
-                try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
+                try self.requirePathFailureEffect(e);
                 self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
                 return .unit;
             }
@@ -15238,6 +15244,7 @@ const Checker = struct {
         if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (!propagated and self.facts.table.desc(receiver) == .map and !self.facts.table.isOpen(receiver)) {
             const map = self.facts.table.desc(receiver).map;
             if (m.args.len == 1 and std.mem.eql(u8, m.name, "remove")) {
@@ -15714,14 +15721,14 @@ const Checker = struct {
             if (data != .str and data != .bytes and data != .poison) try self.mismatch(m.args[0].span, .str, data);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
-            try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
+            try self.requirePathFailureEffect(e);
             self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
             return .unit;
         }
         if (receiver == .path and m.args.len == 0 and std.mem.eql(u8, m.name, "mkdir")) {
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
-            try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
+            try self.requirePathFailureEffect(e);
             self.facts.builtins[e.id] = .path_mkdir;
             return .unit;
         }
@@ -18660,9 +18667,14 @@ const Checker = struct {
     fn checkIfLet(self: *Checker, stmt: *const ast.Stmt, position: enum { statement, value, proc_completion }, expected: ?Type) error{OutOfMemory}!Type {
         const branch = stmt.kind.if_let;
         const subject_diagnostics = self.diags.items.items.len;
+        const constructor = branch.pattern == .ok or branch.pattern == .err;
+        const saved_subject = self.ctx.result_match_subject;
+        if (constructor) self.ctx.result_match_subject = unparen(branch.value).id;
         var subject = try self.checkExpr(branch.value);
-        if (subject == .unit and (branch.pattern == .ok or branch.pattern == .err)) {
+        self.ctx.result_match_subject = saved_subject;
+        if (subject == .unit and constructor) {
             if (try self.liftImplicitUnitResult(branch.value)) |result| subject = result;
+            if (try self.liftFsUnitResult(branch.value)) |result| subject = result;
         }
         if (branch.list_match and subject == .poison and self.diags.items.items.len == subject_diagnostics) {
             const body = switch (unparen(branch.value).kind) {
@@ -21137,6 +21149,27 @@ const Checker = struct {
             }
         }
         self.invalidateMutableFacts(.globals);
+    }
+
+    /// A path write or mkdir is `Result[Unit]`: as a statement its failure
+    /// propagates, and as an `if let` or `match` subject the Result is the value.
+    fn liftFsUnitResult(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!?Type {
+        const call = unparen(e);
+        if (call.kind != .method) return null;
+        switch (self.facts.builtins[call.id]) {
+            .path_mkdir, .path_write, .path_write_atomic => {},
+            else => return null,
+        }
+        const result = self.facts.fs_results.get(call.id) orelse return null;
+        try self.facts.fs_result_subjects.put(self.arena, call.id, {});
+        self.facts.types[call.id] = result;
+        self.facts.types[e.id] = result;
+        return result;
+    }
+
+    fn requirePathFailureEffect(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!void {
+        if (self.ctx.result_match_subject == e.id) return;
+        try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
     }
 
     fn liftImplicitUnitResult(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!?Type {

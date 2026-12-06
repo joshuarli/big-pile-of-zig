@@ -29,6 +29,7 @@ const archive_codec = @import("archive_codec.zig");
 const archive_list = @import("archive_list.zig");
 const archive_create = @import("archive_create.zig");
 const host_process = @import("host_process.zig");
+const host_scalar = @import("host_scalar.zig");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
 const compression = @import("compression.zig");
@@ -5923,6 +5924,32 @@ const Machine = struct {
             },
             .float_abs => return .{ .float = @abs(args.get(0).?.float) },
             .float_floor => return self.floatToInt(@floor(args.get(0).?.float), span),
+            .float_round => return self.floatToInt(@round(args.get(0).?.float), span),
+            .float_format => {
+                const value = args.get(0).?.float;
+                const precision = args.optionalInt(1) orelse 6;
+                if (precision < 0 or precision > host_scalar.max_precision) return self.fail(.{ .runtime_error = .{ .kind = "float-format", .message = "precision must be between 0 and 100", .span = span } });
+                var digits: [host_scalar.max_format_len + 1]u8 = undefined;
+                const text = if (std.math.isFinite(value)) host_scalar.formatFixed(&digits, value, @intCast(precision)) else host_scalar.nonFinite(value);
+                return self.ownStr(try self.heap.dupe(u8, text));
+            },
+            .str_words => {
+                const list: Slot = .{ .list = try self.newList(&.{}, 0) };
+                errdefer self.release(list);
+                var words: host_scalar.Words = .{ .text = args.get(0).?.str.bytes };
+                while (words.next()) |word| try self.appendString(list.list, word);
+                return list;
+            },
+            .time_from_calendar => {
+                const ns = datetime.time.fromCalendar(args.int(0), args.int(1), args.int(2), args.optionalInt(3) orelse 0, args.optionalInt(4) orelse 0, args.optionalInt(5) orelse 0, args.flag(6, false), args.flag(7, false)) catch |err| return self.failureValue(switch (err) {
+                    error.InvalidCalendarDate => "invalid calendar date",
+                    error.YearOutOfRange => "year out of range",
+                    error.TimestampOutOfRange => "timestamp out of nanosecond range",
+                    else => "timestamp out of range",
+                }, "time-calendar", span);
+                return self.successValue(.{ .int = ns });
+            },
+            .io_stdin_text, .io_stdin_line => return self.stdinText(call == .io_stdin_line, span),
             .float_log => return .{ .float = @log(args.get(0).?.float) / @log(args.get(1).?.float) },
             .bytes_chunks => return self.bytesChunks(args.get(0).?.bytes.bytes, args.int(1), span),
             .bytes_lower => {
@@ -7965,10 +7992,14 @@ const Machine = struct {
     }
 
     fn stdinFailure(self: *Machine, err: anyerror, span: u32) Error!Slot {
+        return self.stdinFailureAs(err, "io.stdin_bytes", span);
+    }
+
+    fn stdinFailureAs(self: *Machine, err: anyerror, kind: []const u8, span: u32) Error!Slot {
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const detail = try fileErrorDetail(scratch.allocator(), err);
-        const failure = try self.failureValue(detail.message, "io.stdin_bytes", span);
+        const failure = try self.failureValue(detail.message, kind, span);
         failure.result_fail.errno = detail.errno;
         return failure;
     }
@@ -8004,6 +8035,40 @@ const Machine = struct {
         }
         const value = try self.ownStr(try input.toOwnedSlice(self.heap));
         return self.successValue(.{ .bytes = value.str });
+    }
+
+    /// `io.stdin_text` reads to end of input; `io.stdin_line` reads one byte at a
+    /// time through LF so nothing past the line is consumed, and drops a CR before it.
+    fn stdinText(self: *Machine, line: bool, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = if (line) "io.stdin_line" else "io.stdin_text";
+        if (self.host.stdin_closed) return self.stdinFailureAs(error.NotOpenForReading, kind, span);
+        const fs = @import("zio").os.fs;
+        var input: std.ArrayList(u8) = .empty;
+        defer input.deinit(self.heap);
+        var buffer: [8192]u8 = undefined;
+        const chunk = if (line) buffer[0..1] else buffer[0..];
+        var fds = [_]std.posix.pollfd{.{ .fd = fs.stdin(), .events = std.posix.POLL.IN, .revents = 0 }};
+        while (true) {
+            try self.checkInputWait();
+            const ready = std.posix.poll(&fds, 10) catch |err| return self.stdinFailureAs(err, kind, span);
+            if (ready == 0) continue;
+            const count = fs.read(fds[0].fd, chunk) catch |err| switch (err) {
+                error.WouldBlock => continue,
+                else => return self.stdinFailureAs(err, kind, span),
+            };
+            if (count == 0) break;
+            if (line and chunk[0] == '\n') {
+                if (input.items.len != 0 and input.items[input.items.len - 1] == '\r') input.items.len -= 1;
+                break;
+            }
+            try input.appendSlice(self.heap, chunk[0..count]);
+        }
+        if (host_scalar.utf8Failure(input.items)) |failure| {
+            var message: [host_scalar.utf8_message_len]u8 = undefined;
+            return self.failureValue(host_scalar.utf8Message(&message, failure), kind, span);
+        }
+        const value = try self.ownStr(try input.toOwnedSlice(self.heap));
+        return self.successValue(value);
     }
 
     fn capturedWrite(self: *Machine, message: []const u8, span: u32) (Error || error{Failed}) {

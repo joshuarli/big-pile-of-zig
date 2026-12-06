@@ -5101,6 +5101,7 @@ const Lowerer = struct {
                     const failable = try self.temp(self.facts.fs_results.get(e.id).?);
                     const spans = try self.spanPair(e.span, e.span);
                     try self.emit(.{ .op = .path_mkdir, .a = failable, .b = receiver, .span = spans });
+                    if (self.facts.fs_result_subjects.contains(e.id)) return failable;
                     return self.propagateResult(failable, .unit, spans, e.span);
                 }
                 if (self.facts.builtins[e.id] == .path_write or self.facts.builtins[e.id] == .path_write_atomic) {
@@ -5121,6 +5122,7 @@ const Lowerer = struct {
                     const failable = try self.temp(self.facts.fs_results.get(e.id).?);
                     const spans = try self.spanThroughLinePair(e.span, e.span);
                     try self.emit(.{ .op = if (self.facts.builtins[e.id] == .path_write_atomic) .path_write_atomic else .path_write, .a = failable, .b = receiver, .c = data, .d = mode, .span = spans });
+                    if (self.facts.fs_result_subjects.contains(e.id)) return failable;
                     return self.propagateResult(failable, .unit, spans, e.span);
                 }
                 if (method_builtin == .path_bytes) {
