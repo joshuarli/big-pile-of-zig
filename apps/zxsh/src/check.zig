@@ -14449,7 +14449,7 @@ const Checker = struct {
                 const found = try self.pathLiteralAs(item, actual, want);
                 if (self.facts.table.isOpen(want) or self.facts.table.isOpen(found)) {
                     try self.unifyTypes(want, found, item.span);
-                } else if ((want != .uint and !optional_uint) or found != .int) try self.mismatch(item.span, want, found);
+                } else if (((want != .uint and !optional_uint) or found != .int) and !self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(item.span, want, found);
             }
             if (nonempty and proof == null) {
                 const message = try self.diags.fmt("this list literal may be empty, so it is not a {s}", .{try self.typeName(t)});

@@ -3111,7 +3111,16 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .inc, .a = index, .b = index, .span = try self.span(item.value.span) });
                         try self.emit(.{ .op = .jump, .a = top });
                         self.body.items[branch].c = self.here();
-                    } else try self.emit(.{ .op = .stream_yield, .a = value });
+                    } else {
+                        const wanted = irType(instance.ret);
+                        const yielded = if (self.slots.items[value] != wanted and self.facts.table.view().recordUintConvertible(self.slots.items[value], wanted)) converted: {
+                            const converted = try self.temp(wanted);
+                            const message = try self.string("yield violates UInt constraint in Record");
+                            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = value, .c = message, .d = ir.constraint_caller_span, .span = try self.span(item.value.span) });
+                            break :converted converted;
+                        } else value;
+                        try self.emit(.{ .op = .stream_yield, .a = yielded });
+                    }
                     return;
                 };
                 const list_slot = self.collect_slot.?;

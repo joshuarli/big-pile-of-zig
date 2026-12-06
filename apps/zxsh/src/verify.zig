@@ -1244,7 +1244,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const dst = s.typeOf(inst.a) orelse return "bad require_uint_record";
             const src = s.typeOf(inst.b) orelse return "bad require_uint_record";
             if (!s.table().recordUintConvertible(src, dst)) return "bad require_uint_record";
-            if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !pure or inst.c == ir.none)) return "bad unsigned argument span";
+            if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !(pure or f.kind == .stream) or inst.c == ir.none)) return "bad unsigned argument span";
             if (inst.c == ir.none) {
                 if (f.ret != dst or f.kind == .entry or f.kind == .@"test") return "bad require_uint_record";
             } else if (inst.c >= p.strings.len) return "bad require_uint_record";
