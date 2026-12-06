@@ -4427,3 +4427,5 @@ local/bpoz258/if-let-diverging-tail	local:cases/bpoz258/if-let-diverging-tail.xs
 local/bpoz258/stream-handle-items	local:cases/bpoz258/stream-handle-items.xsh	[]
 local/bpoz258/stream-job-items	local:cases/bpoz258/stream-job-items.xsh	[]
 local/bpoz258/root-scope-close	local:cases/bpoz258/root-scope-close.xsh	[]
+local/bpoz258/stream-fallible-method-yield	local:cases/bpoz258/stream-fallible-method-yield.xsh	[]
+local/bpoz258/stream-captured-handles	local:cases/bpoz258/stream-captured-handles.xsh	[]

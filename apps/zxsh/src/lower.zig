@@ -5566,6 +5566,18 @@ const Lowerer = struct {
                     try self.leaveWithValue(rows, where);
                     return rows;
                 }
+                if (self.facts.bound_stream_collections.get(e.id)) |bound| {
+                    const where = try self.span(take.source.span);
+                    try self.emit(.{ .op = .scope_enter, .span = where });
+                    self.cleanup_depth += 1;
+                    defer self.cleanup_depth -= 1;
+                    const slot = if (bound.slot == ir.none) try self.expr(take.source) else bound.slot;
+                    try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
+                    try self.emit(.{ .op = .stream_limit, .a = slot, .b = try self.expr(take.limit) });
+                    const rows = try self.collectStream(slot, bound.next, self.typeOf(e), where);
+                    try self.leaveWithValue(rows, where);
+                    return rows;
+                }
                 const result = try self.temp(self.typeOf(e));
                 const source = try self.temp(self.typeOf(take.source));
                 try self.copyInto(source, try self.expr(take.source));

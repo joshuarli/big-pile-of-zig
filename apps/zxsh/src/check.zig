@@ -12489,6 +12489,12 @@ const Checker = struct {
                     .key_pipeline => |stage| stage.operator == .unique,
                     else => false,
                 };
+                if (input.kind == .name) if (self.lookup(input.kind.name)) |binding| if (try self.boundStream(binding)) |stream| {
+                    try self.redundantParens(take.source, .none);
+                    try self.checkArgAs(take.limit, .int);
+                    try self.facts.bound_stream_collections.put(self.arena, e.id, stream);
+                    return (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse .poison;
+                };
                 if (!lazy and self.namedStreamProducer(e) != null) {
                     const item = try self.forItemType(null, e.id, e);
                     if (item == .poison) return .poison;
@@ -12500,6 +12506,12 @@ const Checker = struct {
                 }
                 const source = try self.checkExpr(take.source);
                 if (source == .poison) return .poison;
+                if (input.kind == .@"try" and self.facts.table.desc(source) == .stream) {
+                    try self.checkArgAs(take.limit, .int);
+                    const item = self.facts.table.desc(source).stream;
+                    try self.facts.bound_stream_collections.put(self.arena, e.id, .{ .slot = ir.none, .cursor = source, .next = try self.facts.table.optional(self.arena, item) });
+                    return (try self.listOf(item)) orelse .poison;
+                }
                 if (!self.isList(source)) return self.unsupportedTypeExpr(e, "the `|>` operator");
                 try self.checkArgAs(take.limit, .int);
                 return source;
@@ -14468,6 +14480,11 @@ const Checker = struct {
             return self.unsupportedTypeExpr(e, "collecting this pipeline value");
         }
         if (source.kind == .parallel_pipeline) return self.checkExpr(iterable);
+        if (source.kind == .take_stream and (unparen(source.kind.take_stream.source).kind == .name or unparen(source.kind.take_stream.source).kind == .@"try")) {
+            const limited = try self.checkExpr(iterable);
+            if (self.facts.bound_stream_collections.contains(source.id)) return limited;
+            return self.unsupportedTypeExpr(e, "the `|>` operator");
+        }
         if (source.kind == .name) {
             if (self.lookup(source.kind.name)) |binding| {
                 if (try self.boundStream(binding)) |stream| {
@@ -20020,13 +20037,18 @@ const Checker = struct {
         };
     }
 
-    fn streamHandleYield(self: *Checker, yielded: @FieldType(ast.Stmt.Kind, "yield")) bool {
-        if (yielded.splice or !self.facts.types[yielded.value.id].isOwnedHandle()) return false;
+    fn streamFallibleYield(self: *Checker, yielded: @FieldType(ast.Stmt.Kind, "yield")) bool {
+        if (yielded.splice) return false;
         const operand = unparen(yielded.value);
+        if (operand.kind == .is_result) {
+            const tested = unparen(operand.kind.is_result.value);
+            return operand.kind.is_result.literal == null and tested.kind == .method and
+                self.streamSimpleExpr(tested.kind.method.receiver, 0) and self.streamValueArgs(tested.kind.method.args, tested.kind.method.named, 0);
+        }
         if (operand.kind != .@"try") return false;
         const inner = unparen(operand.kind.@"try");
         return switch (inner.kind) {
-            .spawn => true,
+            .spawn => self.facts.types[yielded.value.id] == .process_handle,
             .method => |method| self.streamSimpleExpr(method.receiver, 0) and self.streamValueArgs(method.args, method.named, 0),
             else => false,
         };
@@ -20093,7 +20115,7 @@ const Checker = struct {
                     for (operand.kind.@"try".kind.method.args) |argument| {
                         if (!self.streamSimpleExpr(argument, 0)) break false;
                     } else true;
-                if (!propagated and !env_read and !self.streamHandleYield(yielded) and !self.streamSimpleExpr(yielded.value, 0)) {
+                if (!propagated and !env_read and !self.streamFallibleYield(yielded) and !self.streamSimpleExpr(yielded.value, 0)) {
                     try self.unsupported(part.span, "this stream yield");
                     return false;
                 }
@@ -20111,7 +20133,9 @@ const Checker = struct {
                 const fallible_read = value.kind == .@"try" and value.kind.@"try".kind == .method and
                     self.streamSimpleExpr(value.kind.@"try".kind.method.receiver, 0) and
                     self.streamValueArgs(value.kind.@"try".kind.method.args, value.kind.@"try".kind.method.named, 0);
-                if (!parse and !clock and !fallible_read and !self.streamSimpleExpr(binding.value, 0)) {
+                const produced = value.kind == .@"try" and value.kind.@"try".kind == .call and self.facts.calls[value.kind.@"try".id] != no_call and
+                    self.streamValueArgs(value.kind.@"try".kind.call.args, value.kind.@"try".kind.call.named, 0);
+                if (!parse and !clock and !fallible_read and !produced and !self.streamSimpleExpr(binding.value, 0)) {
                     try self.unsupported(part.span, "this stream binding");
                     return false;
                 }

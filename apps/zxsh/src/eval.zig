@@ -10900,6 +10900,13 @@ const Machine = struct {
                 .path_lines_open => self.store(&s[inst.a], try self.openFileLines(s[inst.b].path.bytes, inst.span)),
                 .stream_next => {
                     const cursor = s[inst.b].stream;
+                    if (cursor.source != .producer) if (cursor.remaining) |*remaining| {
+                        if (remaining.* == 0) {
+                            self.store(&s[inst.a], .none);
+                            continue;
+                        }
+                        remaining.* -= 1;
+                    };
                     if (cursor.source == .file_lines) {
                         self.store(&s[inst.a], try self.nextFileLine(cursor, inst.span));
                         continue;
