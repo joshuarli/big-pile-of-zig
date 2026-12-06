@@ -621,6 +621,7 @@ const Parser = struct {
         }
         if (value.kind == .field and value.kind.field.target.kind == .name) switch (self.tok.tag) {
             .newline, .semicolon, .eof, .rbrace => {},
+            .comma => if (!self.endsMatchArmBody()) return self.unsupported(value.span, "a module function called in command style"),
             else => return self.unsupported(value.span, "a module function called in command style"),
         };
         return self.parseStatementModifier(try self.newStmt(value.span, .{ .expr = value }));
@@ -1698,8 +1699,18 @@ const Parser = struct {
                             break :negative try self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
                         } else if (self.startsScalarMatchArm() and !self.isIdent("else")) pattern: {
                             const saved = self.field_before_block;
+                            const saved_item = self.key_item;
+                            const saved_explicit = self.explicit_item;
                             self.field_before_block = true;
-                            defer self.field_before_block = saved;
+                            if (side != null) {
+                                self.key_item = null;
+                                self.explicit_item = null;
+                            }
+                            defer {
+                                self.field_before_block = saved;
+                                self.key_item = saved_item;
+                                self.explicit_item = saved_explicit;
+                            }
                             break :pattern try self.parsePostfix();
                         } else return self.unsupported(self.tok.span, "this match pattern");
                         try patterns.append(self.arena, pattern);
@@ -4891,6 +4902,11 @@ const Parser = struct {
 
     fn parsePostfix(self: *Parser) Error!*ast.Expr {
         return self.parsePostfixOn(try self.parsePrimary(), .all);
+    }
+
+    fn endsMatchArmBody(self: *const Parser) bool {
+        const body = self.match_arm_body orelse return false;
+        return body.block_depth == self.block_depth and body.bracket_depth == self.bracket_depth;
     }
 
     fn startsMatchArmOnNextLine(self: *Parser, probe_start: lexer.Lexer) bool {

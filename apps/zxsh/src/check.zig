@@ -13165,7 +13165,7 @@ const Checker = struct {
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = saved_pipeline;
         if (tail != null and tail.?.kind == .@"return" and pipeline.stage == .map) return self.returningPipelineType(expression, pipeline);
-        if ((!observes and tail.?.kind != .expr and !isValueIf(tail.?)) or pipeline.suffix == .count or
+        if ((!observes and tail.?.kind != .expr and !isValueIf(tail.?) and !(tail.?.kind == .result_match and tail.?.kind.result_match.value_form != null)) or pipeline.suffix == .count or
             (pipeline.suffix == .sort and pipeline.suffix.sort.take != null)) {
             return self.unsupportedTypeExpr(expression, "the `|>` operator");
         }
@@ -25418,6 +25418,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
     const tail = stmts[stmts.len - 1];
     switch (tail.kind) {
         .expr => {},
+        .result_match => |match| if (match.value_form == null) return false,
         .env_scope => |scope| if (scope.kind != .env or !scope.propagated or !endsInValue(scope.body)) return false,
         else => return false,
     }
