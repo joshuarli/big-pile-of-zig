@@ -203,6 +203,40 @@ pub const Call = enum(u32) {
     linux_shutdown,
     linux_getsockname,
     linux_accept,
+    bytes_pack_le,
+    bytes_pack_be,
+    bytes_unpack_le,
+    bytes_repeat_prefix_count,
+    bytes_human,
+    bytes_zero_at,
+    bytes_resize,
+    bytes_copy,
+    bytes_copy_file,
+    hash_md5,
+    hash_sha1,
+    hash_sha256,
+    hash_sha512,
+    hash_md5_file,
+    hash_sha1_file,
+    hash_sha256_file,
+    hash_sha512_file,
+    bytes_md5,
+    bytes_sha1,
+    bytes_sha256,
+    bytes_sha512,
+    digest_hex,
+    digest_base64,
+    hash_crc32,
+    hash_crc32c,
+    hash_digest_file,
+    hash_digest_stdin,
+    hash_checksum,
+    hash_checksum_stdin,
+    hash_parse_check_line,
+    hash_verify_md5,
+    hash_verify_sha1,
+    hash_verify_sha256,
+    hash_verify_sha512,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -251,6 +285,7 @@ pub const Arg = enum {
     optional_socket_address,
     user_record,
     group_record,
+    digest,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
@@ -285,6 +320,7 @@ pub const Arg = enum {
             .net_job => .net_job,
             .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record => null,
             .uint => .uint,
+            .digest => .digest,
         };
     }
 
@@ -366,7 +402,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -381,6 +417,7 @@ pub const Owner = enum {
     str_method,
     status_method,
     net_job_method,
+    digest_method,
 
     pub fn receiver(owner: Owner) ?Arg {
         return switch (owner) {
@@ -393,6 +430,7 @@ pub const Owner = enum {
             .str_method => .str,
             .status_method => .process_status,
             .net_job_method => .net_job,
+            .digest_method => .digest,
         };
     }
 };
@@ -1062,7 +1100,145 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "precision", .arg = .int, .optional = true },
     } },
     .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_pack_le = .{ .owner = .module, .module = "bytes", .name = "pack_le", .output = .bytes, .effects = &.{}, .params = &.{
+        .{ .name = "value", .arg = .int },
+        .{ .name = "width", .arg = .int },
+    } },
+    .bytes_pack_be = .{ .owner = .module, .module = "bytes", .name = "pack_be", .output = .bytes, .effects = &.{}, .params = &.{
+        .{ .name = "value", .arg = .int },
+        .{ .name = "width", .arg = .int },
+    } },
+    .bytes_unpack_le = .{ .owner = .module, .module = "bytes", .name = "unpack_le", .output = .int, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "width", .arg = .int },
+        .{ .name = "offset", .arg = .uint, .optional = true },
+    } },
+    .bytes_repeat_prefix_count = .{ .owner = .module, .module = "bytes", .name = "repeat_prefix_count", .output = .int, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "pattern", .arg = .bytes },
+    } },
+    .bytes_human = .{ .owner = .module, .module = "bytes", .name = "human", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "size", .arg = .int },
+    } },
+    .bytes_zero_at = .{ .owner = .module, .module = "bytes", .name = "zero_at", .output = .int, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "offset", .arg = .uint },
+        .{ .name = "length", .arg = .int },
+        .{ .name = "create", .arg = .bool, .optional = true },
+        .{ .name = "regular", .arg = .bool, .optional = true },
+    } },
+    .bytes_resize = .{ .owner = .module, .module = "bytes", .name = "resize", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "size", .arg = .int },
+        .{ .name = "create", .arg = .bool, .optional = true },
+        .{ .name = "exclusive", .arg = .bool, .optional = true },
+        .{ .name = "regular", .arg = .bool, .optional = true },
+    } },
+    .bytes_copy = .{ .owner = .module, .module = "bytes", .name = "copy", .output = .bytes_copy, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "block_size", .arg = .int, .optional = true },
+        .{ .name = "count", .arg = .int, .optional = true },
+        .{ .name = "skip", .arg = .int, .optional = true },
+        .{ .name = "seek", .arg = .int, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .bytes_copy_file = .{ .owner = .module, .module = "bytes", .name = "copy_file", .output = .bytes_copy, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "source_offset", .arg = .int, .optional = true },
+        .{ .name = "dest_offset", .arg = .int, .optional = true },
+        .{ .name = "length", .arg = .int, .optional = true },
+        .{ .name = "create", .arg = .bool, .optional = true },
+        .{ .name = "truncate", .arg = .bool, .optional = true },
+    } },
+    .hash_md5 = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_sha1 = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_sha256 = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_sha512 = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_md5_file = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .hash_sha1_file = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .hash_sha256_file = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .hash_sha512_file = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .bytes_md5 = .{ .owner = .bytes_method, .module = "Bytes", .name = "md5", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_sha1 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha1", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_sha256 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha256", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_sha512 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha512", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
+    .digest_hex = .{ .owner = .digest_method, .module = "Digest", .name = "hex", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
+    .digest_base64 = .{ .owner = .digest_method, .module = "Digest", .name = "base64", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
+    .hash_crc32 = .{ .owner = .module, .module = "hash", .name = "crc32", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_crc32c = .{ .owner = .module, .module = "hash", .name = "crc32c", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_digest_file = .{ .owner = .module, .module = "hash", .name = "digest_file", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "algorithm", .arg = .str },
+        .{ .name = "length", .arg = .int, .optional = true },
+    } },
+    .hash_digest_stdin = .{ .owner = .module, .module = "hash", .name = "digest_stdin", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "algorithm", .arg = .str },
+        .{ .name = "length", .arg = .int, .optional = true },
+    } },
+    .hash_checksum = .{ .owner = .module, .module = "hash", .name = "checksum", .output = .hash_checksum, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "algorithm", .arg = .str },
+    } },
+    .hash_checksum_stdin = .{ .owner = .module, .module = "hash", .name = "checksum_stdin", .output = .hash_checksum, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "algorithm", .arg = .str },
+    } },
+    .hash_parse_check_line = .{ .owner = .module, .module = "hash", .name = "parse_check_line", .output = .checksum_line, .effects = &.{}, .params = &.{
+        .{ .name = "line", .arg = .str },
+    } },
+    .hash_verify_md5 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "md5", .arg = .str, .labeled = true },
+    } },
+    .hash_verify_sha1 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "sha1", .arg = .str, .labeled = true },
+    } },
+    .hash_verify_sha256 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "sha256", .arg = .str, .labeled = true },
+    } },
+    .hash_verify_sha512 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "sha512", .arg = .str, .labeled = true },
+    } },
 });
+
+/// The path overload of a `hash` digest function, which shares its name
+/// with the in-memory one.
+pub fn fileDigest(name: []const u8) ?Call {
+    const calls = [_]Call{ .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file };
+    for (calls) |call| if (std.mem.eql(u8, call.signature().name, name)) return call;
+    return null;
+}
+
+/// `hash.verify_file` takes its algorithm from the checksum argument's label.
+pub fn verifyFile(label: []const u8) ?Call {
+    const calls = [_]Call{ .hash_verify_md5, .hash_verify_sha1, .hash_verify_sha256, .hash_verify_sha512 };
+    for (calls) |call| if (std.mem.eql(u8, call.signature().params[1].name, label)) return call;
+    return null;
+}
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
     for (std.enums.values(Call)) |call| {
@@ -1103,6 +1279,22 @@ pub const bytes_comparison_fields = [_]ShapeField{
     .{ .name = "left", .item = .int },
     .{ .name = "line", .item = .int },
     .{ .name = "right", .item = .int },
+};
+
+const bytes_copy_fields = [_]ShapeField{
+    .{ .name = "blocks", .item = .int },
+    .{ .name = "bytes", .item = .int },
+};
+
+const hash_checksum_fields = [_]ShapeField{
+    .{ .name = "checksum", .item = .int },
+    .{ .name = "size", .item = .int },
+};
+
+const checksum_line_fields = [_]ShapeField{
+    .{ .name = "binary", .item = .bool },
+    .{ .name = "hex", .item = .str },
+    .{ .name = "path", .item = .str },
 };
 
 pub const calendar_fields = [_]ShapeField{
@@ -1626,7 +1818,7 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
         .measured_command => shapeType(&measured_command_fields, table, arena),
         .ssh_sessions => table.list(arena, try table.typedResult(arena, .ssh_session, try host_ssh.family(table, arena))),
         .ssh_info => shapeType(&ssh_info_fields, table, arena),
@@ -1643,6 +1835,9 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .data_ranges => table.list(arena, try shapeType(&data_range_fields, table, arena)),
         .calendar => shapeType(&calendar_fields, table, arena),
         .bytes_comparison => shapeType(&bytes_comparison_fields, table, arena),
+        .bytes_copy => shapeType(&bytes_copy_fields, table, arena),
+        .hash_checksum => shapeType(&hash_checksum_fields, table, arena),
+        .checksum_line => shapeType(&checksum_line_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
@@ -1689,7 +1884,7 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .measured_command => matchesShape(&measured_command_fields, view, ty),
         .ssh_sessions => view.desc(ty) == .list and isSshResult(view, view.desc(ty).list),
         .ssh_info => matchesShape(&ssh_info_fields, view, ty),
@@ -1706,6 +1901,9 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .data_ranges => view.desc(ty) == .list and matchesShape(&data_range_fields, view, view.desc(ty).list),
         .calendar => matchesShape(&calendar_fields, view, ty),
         .bytes_comparison => matchesShape(&bytes_comparison_fields, view, ty),
+        .bytes_copy => matchesShape(&bytes_copy_fields, view, ty),
+        .hash_checksum => matchesShape(&hash_checksum_fields, view, ty),
+        .checksum_line => matchesShape(&checksum_line_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),

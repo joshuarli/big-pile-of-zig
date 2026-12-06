@@ -35,6 +35,7 @@ pub fn build(b: *std.Build) void {
     const regex = b.dependency("regex", args).module("regex");
     const rootfs = b.dependency("rootfs", args).module("rootfs");
     const datetime = b.dependency("datetime", args).module("datetime");
+    const digest = b.dependency("digest", args).module("digest");
     const posix_regex = b.dependency("posix_regex", args).module("posix-regex");
     const walk = b.dependency("walk", args).module("walk");
     const net = b.dependency("net", args).module("net");
@@ -50,6 +51,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "archive", .module = archive },
         .{ .name = "cpio", .module = cpio },
         .{ .name = "datetime", .module = datetime },
+        .{ .name = "digest", .module = digest },
         .{ .name = "json", .module = json },
         .{ .name = "net", .module = net },
         .{ .name = "http", .module = http },

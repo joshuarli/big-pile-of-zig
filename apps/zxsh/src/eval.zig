@@ -34,6 +34,7 @@ const host_process = @import("host_process.zig");
 const host_identity = @import("host_identity.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
+const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
 const compression = @import("compression.zig");
@@ -103,6 +104,20 @@ fn scalarSlice(bytes: []const u8, position: usize) ?[]const u8 {
         offset += scalar.len;
     }
     return null;
+}
+
+const zero_block: [64 * 1024]u8 = @splat(0);
+
+fn humanSize(buffer: *[host_scalar.max_format_len + 1]u8, size: i64) []const u8 {
+    if (size < 0) return "-";
+    const units = [_][]const u8{ "", "K", "M", "G", "T", "P", "E" };
+    var amount: f64 = @floatFromInt(size);
+    var unit: usize = 0;
+    while (amount >= 1024.0 and unit + 1 < units.len) : (unit += 1) amount /= 1024.0;
+    const number = host_scalar.formatFixed(buffer, amount, if (unit != 0 and amount < 10.0) 1 else 0);
+    const end = number.len + units[unit].len;
+    @memcpy(buffer[number.len..end], units[unit]);
+    return buffer[0..end];
 }
 
 fn batchArgvLimit() i64 {
@@ -1214,6 +1229,7 @@ const Slot = union(enum) {
     bytes: Str,
     path: Str,
     regex: Str,
+    digest: Str,
     database: *Database,
     ssh_session: *SshSession,
     net_job: *NetJobs.Job,
@@ -1367,7 +1383,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -2168,7 +2184,7 @@ const Machine = struct {
     /// `v` with one more reference, for a second slot to hold.
     fn share(v: Slot) Slot {
         switch (v) {
-            .str, .bytes, .path, .regex => |text| if (text.obj) |o| {
+            .str, .bytes, .path, .regex, .digest => |text| if (text.obj) |o| {
                 o.refs += 1;
             },
             .list, .set, .map, .command => |l| l.refs += 1,
@@ -2423,7 +2439,7 @@ const Machine = struct {
     fn release(self: *Machine, v: Slot) void {
         switch (v) {
             .tag => |tag| if (tag.payload) |payload| self.release(.{ .list = payload }),
-            .str, .bytes, .path, .regex => |text| if (text.obj) |o| {
+            .str, .bytes, .path, .regex, .digest => |text| if (text.obj) |o| {
                 o.refs -= 1;
                 if (o.refs == 0) {
                     self.heap.free(o.bytes);
@@ -2847,13 +2863,14 @@ const Machine = struct {
                 const copy = (try self.transferSlot(.{ .list = payload }, span)).list;
                 break :blk .{ .tag = .{ .declaration = tag.declaration, .ordinal = tag.ordinal, .payload = copy } };
             } else value,
-            .str, .bytes, .path, .regex => |text| blk: {
+            .str, .bytes, .path, .regex, .digest => |text| blk: {
                 const owned = try self.ownStr(try self.heap.dupe(u8, text.bytes));
                 break :blk switch (value) {
                     .str => owned,
                     .bytes => .{ .bytes = owned.str },
                     .path => .{ .path = owned.str },
                     .regex => .{ .regex = owned.str },
+                    .digest => .{ .digest = owned.str },
                     else => unreachable,
                 };
             },
@@ -6241,6 +6258,329 @@ const Machine = struct {
         return self.successValue(.{ .bytes = value.str });
     }
 
+    fn digestSlot(self: *Machine, digest: []const u8) Error!Slot {
+        const owned = try self.ownStr(try self.heap.dupe(u8, digest));
+        return .{ .digest = owned.str };
+    }
+
+    const StreamedDigest = union(enum) { length: usize, errno: std.posix.E };
+
+    fn streamDigest(comptime Hash: type, fd: std.posix.fd_t, out: []u8) StreamedDigest {
+        var state = Hash.init(.{});
+        var buffer: [64 * 1024]u8 = undefined;
+        while (true) {
+            const count = std.c.read(fd, &buffer, buffer.len);
+            const code = std.posix.errno(count);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return .{ .errno = code };
+            if (count == 0) break;
+            state.update(buffer[0..@intCast(count)]);
+        }
+        state.final(out[0..Hash.digest_length]);
+        return .{ .length = Hash.digest_length };
+    }
+
+    /// Rust's `hash.<algorithm>(path)`: the file is read in bounded chunks,
+    /// and an open or read failure is a "hash-read" host error.
+    fn digestFile(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, path: []const u8, span: u32) Error!Slot {
+        return switch (try self.readFileDigest(scratch, call, path, span)) {
+            .digest => |digest| self.successValue(try self.digestSlot(digest.bytes[0..digest.len])),
+            .failure => |failure| failure,
+        };
+    }
+
+    const FileDigest = union(enum) {
+        digest: struct { bytes: [std.crypto.hash.sha2.Sha512.digest_length]u8, len: usize },
+        failure: Slot,
+    };
+
+    fn readFileDigest(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, path: []const u8, span: u32) Error!FileDigest {
+        const kind = "hash-read";
+        const fd = switch (hostOpen(try self.hostPath(scratch, path), .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
+            .fd => |fd| fd,
+            .errno => |code| return .{ .failure = try self.hostFailure(kind, null, code, span) },
+        };
+        defer _ = std.c.close(fd);
+        const crypto = std.crypto.hash;
+        var out: [crypto.sha2.Sha512.digest_length]u8 = undefined;
+        const streamed = switch (call) {
+            .hash_md5_file => streamDigest(crypto.Md5, fd, &out),
+            .hash_sha1_file => streamDigest(crypto.Sha1, fd, &out),
+            .hash_sha256_file => streamDigest(crypto.sha2.Sha256, fd, &out),
+            else => streamDigest(crypto.sha2.Sha512, fd, &out),
+        };
+        return switch (streamed) {
+            .length => |length| .{ .digest = .{ .bytes = out, .len = length } },
+            .errno => |code| .{ .failure = try self.hostFailure(kind, null, code, span) },
+        };
+    }
+
+    /// Rust's embedded `hash.verify_file`: the file is hashed before the checksum is
+    /// validated, and the comparison ignores ASCII case.
+    fn verifyFile(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, path: []const u8, expected: []const u8, span: u32) Error!Slot {
+        const algorithm = call.signature().params[1].name;
+        const digest = switch (try self.readFileDigest(scratch, host_api.fileDigest(algorithm).?, path, span)) {
+            .digest => |digest| digest,
+            .failure => |failure| return failure,
+        };
+        const actual = try digest_lib.hash.hexLower(scratch, digest.bytes[0..digest.len]);
+        const kind = "checksum-format";
+        if (expected.len != actual.len) return self.failureValue(try std.fmt.allocPrint(scratch, "{s} checksum must be {d} hex characters", .{ algorithm, actual.len }), kind, span);
+        for (expected) |byte| if (!std.ascii.isHex(byte)) return self.failureValue("checksum must be hexadecimal", kind, span);
+        if (std.ascii.eqlIgnoreCase(expected, actual)) return self.successValue(.unit);
+        return self.failureValue(try std.fmt.allocPrint(scratch, "{s} digest mismatch: expected {s}, got {s}", .{ algorithm, expected, actual }), "checksum-mismatch", span);
+    }
+
+    const HashInput = union(enum) { fd: std.posix.fd_t, stdin };
+
+    const HashRead = union(enum) { count: usize, failure: Slot };
+
+    fn readHashInput(self: *Machine, input: HashInput, buffer: []u8, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!HashRead {
+        const kind = "hash-read";
+        switch (input) {
+            .fd => |fd| while (true) {
+                const count = std.c.read(fd, buffer.ptr, buffer.len);
+                const code = std.posix.errno(count);
+                if (code == .INTR) continue;
+                if (code != .SUCCESS) return .{ .failure = try self.hostFailure(kind, null, code, span) };
+                return .{ .count = @intCast(count) };
+            },
+            .stdin => {
+                const fs = @import("zio").os.fs;
+                var fds = [_]std.posix.pollfd{.{ .fd = fs.stdin(), .events = std.posix.POLL.IN, .revents = 0 }};
+                while (true) {
+                    try self.checkInputWait();
+                    const ready = std.posix.poll(&fds, 10) catch |err| return .{ .failure = try self.stdinFailureAs(err, kind, span) };
+                    if (ready == 0) continue;
+                    const count = fs.read(fds[0].fd, buffer) catch |err| switch (err) {
+                        error.WouldBlock => continue,
+                        else => return .{ .failure = try self.stdinFailureAs(err, kind, span) },
+                    };
+                    return .{ .count = count };
+                }
+            },
+        }
+    }
+
+    /// Feeds the whole input to `sink.update`; a read failure comes back as its Result value.
+    fn streamHashInput(self: *Machine, input: HashInput, sink: anytype, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!?Slot {
+        var buffer: [64 * 1024]u8 = undefined;
+        while (true) switch (try self.readHashInput(input, &buffer, span)) {
+            .failure => |failure| return failure,
+            .count => |count| {
+                if (count == 0) return null;
+                sink.update(buffer[0..count]);
+            },
+        };
+    }
+
+    const NamedHasher = union(enum) {
+        md5: std.crypto.hash.Md5,
+        sha1: std.crypto.hash.Sha1,
+        sha224: std.crypto.hash.sha2.Sha224,
+        sha256: std.crypto.hash.sha2.Sha256,
+        sha384: std.crypto.hash.sha2.Sha384,
+        sha512: std.crypto.hash.sha2.Sha512,
+        blake2b: std.crypto.hash.blake2.Blake2b512,
+        sha3_224: std.crypto.hash.sha3.Sha3_224,
+        sha3_256: std.crypto.hash.sha3.Sha3_256,
+        sha3_384: std.crypto.hash.sha3.Sha3_384,
+        sha3_512: std.crypto.hash.sha3.Sha3_512,
+        shake128: std.crypto.hash.sha3.Shake128,
+        shake256: std.crypto.hash.sha3.Shake256,
+        sm3: digest_lib.SM3,
+        blake3: std.crypto.hash.Blake3,
+
+        fn update(hasher: *NamedHasher, chunk: []const u8) void {
+            switch (hasher.*) {
+                inline else => |*state| state.update(chunk),
+            }
+        }
+
+        fn final(hasher: *NamedHasher, out: []u8) void {
+            switch (hasher.*) {
+                inline .shake128, .shake256, .blake3 => |*state| state.final(out),
+                .blake2b => |*state| {
+                    var full: [std.crypto.hash.blake2.Blake2b512.digest_length]u8 = undefined;
+                    state.final(&full);
+                    @memcpy(out, full[0..out.len]);
+                },
+                inline else => |*state| state.final(out[0..@TypeOf(state.*).digest_length]),
+            }
+        }
+    };
+
+    const NamedHash = union(enum) {
+        hasher: struct { state: NamedHasher, bits: usize },
+        algorithm,
+        length: []const u8,
+    };
+
+    /// Rust's `hash.digest_file` and `digest_stdin` algorithm and output-length rules.
+    fn namedHash(algorithm: []const u8, length: i64) NamedHash {
+        const eql = std.mem.eql;
+        const crypto = std.crypto.hash;
+        if (eql(u8, algorithm, "sha3")) return switch (length) {
+            224 => .{ .hasher = .{ .state = .{ .sha3_224 = .init(.{}) }, .bits = 224 } },
+            256 => .{ .hasher = .{ .state = .{ .sha3_256 = .init(.{}) }, .bits = 256 } },
+            384 => .{ .hasher = .{ .state = .{ .sha3_384 = .init(.{}) }, .bits = 384 } },
+            512 => .{ .hasher = .{ .state = .{ .sha3_512 = .init(.{}) }, .bits = 512 } },
+            else => .{ .length = "SHA3 length must be 224, 256, 384, or 512 bits" },
+        };
+        if (eql(u8, algorithm, "shake128") or eql(u8, algorithm, "shake256") or eql(u8, algorithm, "blake3")) {
+            const shake128 = eql(u8, algorithm, "shake128");
+            const blake3 = eql(u8, algorithm, "blake3");
+            if (length < 0) return .{ .length = if (shake128) "SHAKE128 length must be positive" else if (blake3) "BLAKE3 length must be positive" else "SHAKE256 length must be positive" };
+            const bits: usize = if (length != 0) @intCast(length) else if (shake128 or blake3) 256 else 512;
+            if (blake3) {
+                if (bits % 8 != 0) return .{ .length = "BLAKE3 length must be a multiple of 8 bits" };
+                return .{ .hasher = .{ .state = .{ .blake3 = .init(.{}) }, .bits = bits } };
+            }
+            if (shake128) return .{ .hasher = .{ .state = .{ .shake128 = .init(.{}) }, .bits = bits } };
+            return .{ .hasher = .{ .state = .{ .shake256 = .init(.{}) }, .bits = bits } };
+        }
+        if (eql(u8, algorithm, "sm3")) {
+            if (length != 0) return .{ .length = "SM3 does not accept an output length" };
+            return .{ .hasher = .{ .state = .{ .sm3 = .init(.{}) }, .bits = digest_lib.SM3.digest_length * 8 } };
+        }
+        if (eql(u8, algorithm, "blake2b")) {
+            const bits = if (length == 0) 512 else length;
+            if (bits < 8 or bits > 512 or @rem(bits, 8) != 0) return .{ .length = "BLAKE2b length must be a multiple of 8 between 8 and 512 bits" };
+            return .{ .hasher = .{ .state = .{ .blake2b = .init(.{ .expected_out_bits = @intCast(bits) }) }, .bits = @intCast(bits) } };
+        }
+        const fixed = [_]struct { []const u8, NamedHasher, usize }{
+            .{ "md5", .{ .md5 = .init(.{}) }, crypto.Md5.digest_length },
+            .{ "sha1", .{ .sha1 = .init(.{}) }, crypto.Sha1.digest_length },
+            .{ "sha224", .{ .sha224 = .init(.{}) }, crypto.sha2.Sha224.digest_length },
+            .{ "sha256", .{ .sha256 = .init(.{}) }, crypto.sha2.Sha256.digest_length },
+            .{ "sha384", .{ .sha384 = .init(.{}) }, crypto.sha2.Sha384.digest_length },
+            .{ "sha512", .{ .sha512 = .init(.{}) }, crypto.sha2.Sha512.digest_length },
+        };
+        for (fixed) |entry| if (eql(u8, algorithm, entry[0])) return .{ .hasher = .{ .state = entry[1], .bits = entry[2] * 8 } };
+        return .algorithm;
+    }
+
+    fn namedDigest(self: *Machine, input: HashInput, algorithm: []const u8, length: i64, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        var chosen = switch (namedHash(algorithm, length)) {
+            .hasher => |hasher| hasher,
+            .algorithm => return self.failureValue("unsupported digest algorithm", "hash-algorithm", span),
+            .length => |message| return self.failureValue(message, "hash-length", span),
+        };
+        if (try self.streamHashInput(input, &chosen.state, span)) |failure| return failure;
+        const out = self.heap.alloc(u8, std.math.divCeil(usize, chosen.bits, 8) catch unreachable) catch
+            return self.failureValue("digest output cannot be allocated: memory allocation failed because the memory allocator returned an error", "hash-length", span);
+        chosen.state.final(out);
+        if (chosen.bits % 8 != 0) out[out.len - 1] &= (@as(u8, 1) << @intCast(chosen.bits % 8)) - 1;
+        const owned = try self.ownStr(out);
+        return self.successValue(.{ .digest = owned.str });
+    }
+
+    const NumericChecksum = struct {
+        algorithm: enum { crc, crc32b, bsd, sysv },
+        sum: u32 = 0,
+        size: i64 = 0,
+
+        fn posixCrcByte(crc: u32, byte: u8) u32 {
+            var next = crc ^ (@as(u32, byte) << 24);
+            for (0..8) |_| next = (next << 1) ^ (0x04c11db7 & (0 -% (next >> 31)));
+            return next;
+        }
+
+        fn update(checksum: *NumericChecksum, chunk: []const u8) void {
+            checksum.size += @intCast(chunk.len);
+            for (chunk) |byte| checksum.sum = switch (checksum.algorithm) {
+                .crc => posixCrcByte(checksum.sum, byte),
+                .crc32b => blk: {
+                    var next = checksum.sum ^ byte;
+                    for (0..8) |_| next = (next >> 1) ^ (0xedb88320 & (0 -% (next & 1)));
+                    break :blk next;
+                },
+                .bsd => ((checksum.sum >> 1) | ((checksum.sum & 1) << 15)) +% byte & 0xffff,
+                .sysv => checksum.sum +% byte,
+            };
+        }
+
+        fn finish(checksum: NumericChecksum) u32 {
+            switch (checksum.algorithm) {
+                .crc => {
+                    var crc = checksum.sum;
+                    var count: u64 = @intCast(checksum.size);
+                    while (count != 0) : (count >>= 8) crc = posixCrcByte(crc, @truncate(count));
+                    return ~crc;
+                },
+                .crc32b => return ~checksum.sum,
+                .bsd => return checksum.sum,
+                .sysv => {
+                    const once = (checksum.sum & 0xffff) + (checksum.sum >> 16);
+                    return (once & 0xffff) + (once >> 16);
+                },
+            }
+        }
+    };
+
+    fn numericChecksum(self: *Machine, input: HashInput, algorithm: []const u8, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = std.meta.stringToEnum(@FieldType(NumericChecksum, "algorithm"), algorithm) orelse
+            return self.failureValue("unsupported numeric checksum algorithm", "hash-algorithm", span);
+        var checksum: NumericChecksum = .{ .algorithm = kind, .sum = if (kind == .crc32b) std.math.maxInt(u32) else 0 };
+        if (try self.streamHashInput(input, &checksum, span)) |failure| return failure;
+        const values = [_]Slot{ .{ .int = checksum.finish() }, .{ .int = checksum.size } };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    /// Rust's `hash.parse_check_line`: `<hex>  <path>` or `<hex> *<path>`, trailing CRs ignored.
+    fn parseCheckLine(self: *Machine, text: []const u8, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "checksum-line";
+        const line = std.mem.trimEnd(u8, text, "\r");
+        const separator = std.mem.indexOf(u8, line, "  ") orelse std.mem.indexOf(u8, line, " *") orelse
+            return self.failureValue("expected `<hex>  <path>` or `<hex> *<path>`", kind, span);
+        const hex = line[0..separator];
+        const marker = line[separator + 1];
+        var path = line[separator + 2 ..];
+        if (path.len != 0 and path[0] == '*') path = path[1..];
+        if (hex.len == 0 or path.len == 0) return self.failureValue("checksum line is incomplete", kind, span);
+        for (hex) |byte| if (!std.ascii.isHex(byte)) return self.failureValue("checksum is not hexadecimal", kind, span);
+        var values: [3]Slot = @splat(.none);
+        defer for (values) |value| self.release(value);
+        values[0] = .{ .boolean = marker == '*' };
+        values[1] = try self.ownStr(try std.ascii.allocLowerString(self.heap, hex));
+        values[2] = try self.ownStr(try self.heap.dupe(u8, path));
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    fn intWidth(self: *Machine, width: i64, kind: []const u8, span: u32) Error!union(enum) { width: usize, failure: Slot } {
+        return switch (width) {
+            1, 2, 4, 8 => .{ .width = @intCast(width) },
+            else => .{ .failure = try self.failureValue("width must be 1, 2, 4, or 8", kind, span) },
+        };
+    }
+
+    fn packInt(self: *Machine, value: i64, width: i64, endian: std.builtin.Endian, span: u32) Error!Slot {
+        const kind = "bytes-pack";
+        const size = switch (try self.intWidth(width, kind, span)) {
+            .width => |size| size,
+            .failure => |failure| return failure,
+        };
+        const max: i64 = if (size == 8) std.math.maxInt(i64) else (@as(i64, 1) << @intCast(size * 8)) - 1;
+        if (value < 0 or value > max) return self.failureValue("value does not fit in requested width", kind, span);
+        var raw: [8]u8 = undefined;
+        std.mem.writeInt(u64, &raw, @intCast(value), endian);
+        return self.hostBytes(if (endian == .little) raw[0..size] else raw[8 - size ..]);
+    }
+
+    fn unpackInt(self: *Machine, data: []const u8, offset: i64, width: i64, endian: std.builtin.Endian, span: u32) Error!Slot {
+        const kind = "bytes-unpack";
+        if (offset < 0) return self.failureValue("offset cannot be negative", kind, span);
+        const size = switch (try self.intWidth(width, kind, span)) {
+            .width => |size| size,
+            .failure => |failure| return failure,
+        };
+        const start = std.math.cast(usize, offset) orelse std.math.maxInt(usize);
+        if (start > data.len or size > data.len - start) return self.failureValue("requested integer extends past end of byte data", kind, span);
+        var raw: [8]u8 = @splat(0);
+        if (endian == .little) @memcpy(raw[0..size], data[start..][0..size]) else @memcpy(raw[8 - size ..], data[start..][0..size]);
+        return self.successValue(.{ .int = @bitCast(std.mem.readInt(u64, &raw, endian)) });
+    }
+
     fn bytesChunks(self: *Machine, bytes: []const u8, length: i64, span: u32) (Error || error{Failed})!Slot {
         if (length <= 0) return self.fail(.{ .adapter_error = .{
             .kind = "bytes-chunks",
@@ -7297,6 +7637,10 @@ const Machine = struct {
             .archive_extract => return self.archiveExtract(scratch, args, result_type, null, span),
             .root_extract => return self.archiveExtract(scratch, args, result_type, args.get(0).?.fs_root.root orelse return self.inactiveRoot(span), span),
             .bytes_write_at => return self.bytesWriteAt(scratch, args, span),
+            .bytes_zero_at => return self.bytesZeroAt(scratch, args, span),
+            .bytes_resize => return self.bytesResize(scratch, args, span),
+            .bytes_copy => return self.bytesCopy(scratch, args, result_type, span),
+            .bytes_copy_file => return self.bytesCopyFile(scratch, args, result_type, span),
             .fs_files => {
                 const view: ir.types.View = .{ .descs = self.p.types };
                 const result = view.desc(result_type);
@@ -7633,6 +7977,62 @@ const Machine = struct {
             .linux_posix_semaphore_value, .linux_posix_message_queue_messages, .linux_system_v_semaphore_element => return self.linuxUnavailable(call, "Linux IPC observation requires Linux", "unsupported-platform", span),
             .linux_sample => return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span),
             .linux_run_in_namespaces => return self.runInNamespaces(scratch, args, span),
+            .hash_md5, .hash_sha1, .hash_sha256, .hash_sha512, .bytes_md5, .bytes_sha1, .bytes_sha256, .bytes_sha512 => {
+                const algorithm: digest_lib.hash.Algorithm = switch (call) {
+                    .hash_md5, .bytes_md5 => .md5,
+                    .hash_sha1, .bytes_sha1 => .sha1,
+                    .hash_sha256, .bytes_sha256 => .sha256,
+                    else => .sha512,
+                };
+                var out: [digest_lib.hash.Algorithm.sha512.fixedLength().?]u8 = undefined;
+                const digest = out[0..algorithm.fixedLength().?];
+                digest_lib.hash.hash(algorithm, args.get(0).?.bytes.bytes, digest);
+                return self.digestSlot(digest);
+            },
+            .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file => return self.digestFile(scratch, call, args.path(0), span),
+            .hash_digest_file, .hash_checksum => {
+                const fd = switch (hostOpen(try self.hostPath(scratch, args.path(0)), .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
+                    .fd => |fd| fd,
+                    .errno => |code| return self.hostFailure("hash-read", null, code, span),
+                };
+                defer _ = std.c.close(fd);
+                const algorithm = args.get(1).?.str.bytes;
+                if (call == .hash_checksum) return self.numericChecksum(.{ .fd = fd }, algorithm, result_type, span);
+                return self.namedDigest(.{ .fd = fd }, algorithm, args.optionalInt(2) orelse 0, span);
+            },
+            .hash_digest_stdin => {
+                if (self.host.stdin_closed) return self.stdinFailureAs(error.NotOpenForReading, "hash-digest-stdin", span);
+                return self.namedDigest(.stdin, args.get(0).?.str.bytes, args.optionalInt(1) orelse 0, span);
+            },
+            .hash_checksum_stdin => {
+                if (self.host.stdin_closed) return self.stdinFailureAs(error.NotOpenForReading, "hash-checksum-stdin", span);
+                return self.numericChecksum(.stdin, args.get(0).?.str.bytes, result_type, span);
+            },
+            .hash_verify_md5, .hash_verify_sha1, .hash_verify_sha256, .hash_verify_sha512 => return self.verifyFile(scratch, call, args.path(0), args.get(1).?.str.bytes, span),
+            .hash_parse_check_line => return self.parseCheckLine(args.get(0).?.str.bytes, result_type, span),
+            .digest_hex => return self.ownStr(try digest_lib.hash.hexLower(self.heap, args.get(0).?.digest.bytes)),
+            .digest_base64 => {
+                const raw = args.get(0).?.digest.bytes;
+                const text = try self.heap.alloc(u8, std.base64.standard.Encoder.calcSize(raw.len));
+                return self.ownStr(@constCast(std.base64.standard.Encoder.encode(text, raw)));
+            },
+            .hash_crc32 => return .{ .int = digest_lib.checksum.crc32(args.get(0).?.bytes.bytes) },
+            .hash_crc32c => return .{ .int = digest_lib.checksum.crc32c(args.get(0).?.bytes.bytes) },
+            .bytes_pack_le, .bytes_pack_be => return self.packInt(args.int(0), args.int(1), if (call == .bytes_pack_le) .little else .big, span),
+            .bytes_unpack_le => return self.unpackInt(args.get(0).?.bytes.bytes, args.optionalInt(2) orelse 0, args.int(1), .little, span),
+            .bytes_repeat_prefix_count => {
+                const data = args.get(0).?.bytes.bytes;
+                const pattern = args.get(1).?.bytes.bytes;
+                if (pattern.len == 0) return self.failureValue("pattern must not be empty", "bytes-repeat-prefix-count", span);
+                var count: i64 = 0;
+                var start: usize = 0;
+                while (data.len - start >= pattern.len and std.mem.eql(u8, data[start..][0..pattern.len], pattern)) : (start += pattern.len) count += 1;
+                return self.successValue(.{ .int = count });
+            },
+            .bytes_human => {
+                var digits: [host_scalar.max_format_len + 1]u8 = undefined;
+                return self.ownStr(try self.heap.dupe(u8, humanSize(&digits, args.int(0))));
+            },
             .linux_net_constants => {
                 const view: ir.types.View = .{ .descs = self.p.types };
                 var values: [linux_net_constants.constants.len]Slot = undefined;
@@ -10941,33 +11341,227 @@ const Machine = struct {
         return .{ .record = record };
     }
 
-    fn bytesWriteAt(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
-        const kind = "bytes-write-at";
-        const offset = args.int(1);
-        if (offset < 0) return self.failureValue("offset cannot be negative", kind, span);
-        const regular = args.flag(4, false);
-        const fd = switch (hostOpen(try self.hostPath(scratch, args.path(0)), .{ .ACCMODE = .WRONLY, .CREAT = args.flag(3, false), .NOFOLLOW = true, .NONBLOCK = regular, .CLOEXEC = true }, 0o666)) {
+    const ByteFile = union(enum) { fd: std.posix.fd_t, failure: Slot };
+
+    /// Rust's byte-file open: `regular` opens without blocking and refuses a
+    /// descriptor that is not a regular file before any I/O.
+    fn openByteFile(self: *Machine, scratch: std.mem.Allocator, path: []const u8, flags: std.c.O, regular: bool, kind: []const u8, span: u32) Error!ByteFile {
+        var open_flags = flags;
+        open_flags.NONBLOCK = regular;
+        open_flags.CLOEXEC = true;
+        const fd = switch (hostOpen(try self.hostPath(scratch, path), open_flags, 0o666)) {
             .fd => |fd| fd,
-            .errno => |code| return self.hostFailure(kind, null, code, span),
+            .errno => |code| return .{ .failure = try self.hostFailure(kind, null, code, span) },
         };
-        defer _ = std.c.close(fd);
-        if (regular) switch (hostStat(fd, null, false)) {
-            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return self.hostFailure(kind, null, host_unsupported, span),
-            .errno => |code| return self.hostFailure(kind, null, code, span),
-        };
-        const sought = std.posix.errno(std.c.lseek(fd, offset, std.c.SEEK.SET));
-        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
-        const data = args.get(2).?.bytes.bytes;
+        if (regular) {
+            const refused: ?std.posix.E = switch (hostStat(fd, null, false)) {
+                .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) host_unsupported else null,
+                .errno => |code| code,
+            };
+            if (refused) |code| {
+                _ = std.c.close(fd);
+                return .{ .failure = try self.hostFailure(kind, null, code, span) };
+            }
+        }
+        return .{ .fd = fd };
+    }
+
+    const WriteFailure = union(enum) { errno: std.posix.E, zero };
+
+    fn writeAllFd(fd: std.posix.fd_t, data: []const u8) ?WriteFailure {
         var written: usize = 0;
         while (written < data.len) {
             const count = std.c.write(fd, data[written..].ptr, data.len - written);
             const code = std.posix.errno(count);
             if (code == .INTR) continue;
-            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
-            if (count == 0) return self.failureValue("failed to write whole buffer", kind, span);
+            if (code != .SUCCESS) return .{ .errno = code };
+            if (count == 0) return .zero;
             written += @intCast(count);
         }
+        return null;
+    }
+
+    fn writeFailure(self: *Machine, failure: WriteFailure, kind: []const u8, span: u32) Error!Slot {
+        return switch (failure) {
+            .errno => |code| self.hostFailure(kind, null, code, span),
+            .zero => self.failureValue("failed to write whole buffer", kind, span),
+        };
+    }
+
+    fn seekFd(fd: std.posix.fd_t, offset: u64) std.posix.E {
+        return std.posix.errno(std.c.lseek(fd, @bitCast(offset), std.c.SEEK.SET));
+    }
+
+    fn bytesWriteAt(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-write-at";
+        const offset = args.int(1);
+        if (offset < 0) return self.failureValue("offset cannot be negative", kind, span);
+        const fd = switch (try self.openByteFile(scratch, args.path(0), .{ .ACCMODE = .WRONLY, .CREAT = args.flag(3, false), .NOFOLLOW = true }, args.flag(4, false), kind, span)) {
+            .fd => |fd| fd,
+            .failure => |failure| return failure,
+        };
+        defer _ = std.c.close(fd);
+        const sought = seekFd(fd, @intCast(offset));
+        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
+        const data = args.get(2).?.bytes.bytes;
+        if (writeAllFd(fd, data)) |failure| return self.writeFailure(failure, kind, span);
         return self.successValue(.{ .int = @intCast(data.len) });
+    }
+
+    fn bytesZeroAt(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-zero-at";
+        const offset = args.int(1);
+        const length = args.int(2);
+        if (offset < 0 or length < 0) return self.failureValue("offset and length cannot be negative", kind, span);
+        const fd = switch (try self.openByteFile(scratch, args.path(0), .{ .ACCMODE = .WRONLY, .CREAT = args.flag(3, false), .NOFOLLOW = true }, args.flag(4, false), kind, span)) {
+            .fd => |fd| fd,
+            .failure => |failure| return failure,
+        };
+        defer _ = std.c.close(fd);
+        const sought = seekFd(fd, @intCast(offset));
+        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
+        var remaining: u64 = @intCast(length);
+        while (remaining > 0) {
+            const count: usize = @intCast(@min(remaining, zero_block.len));
+            if (writeAllFd(fd, zero_block[0..count])) |failure| return self.writeFailure(failure, kind, span);
+            remaining -= count;
+        }
+        return self.successValue(.{ .int = length });
+    }
+
+    fn bytesResize(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-resize";
+        const size = args.int(1);
+        if (size < 0) return self.failureValue("size cannot be negative", kind, span);
+        const create = args.flag(2, false);
+        const exclusive = args.flag(3, false);
+        if (exclusive and !create) return self.failureValue("exclusive requires create: true", kind, span);
+        const fd = switch (try self.openByteFile(scratch, args.path(0), .{ .ACCMODE = .RDWR, .CREAT = create, .EXCL = exclusive, .NOFOLLOW = true }, args.flag(4, false), kind, span)) {
+            .fd => |fd| fd,
+            .failure => |failure| return failure,
+        };
+        defer _ = std.c.close(fd);
+        while (true) {
+            const code = std.posix.errno(std.c.ftruncate(fd, size));
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            return self.successValue(.unit);
+        }
+    }
+
+    /// The checks Rust's byte copies make on both paths before opening
+    /// either: a regular, unlinked source and a destination that is not a
+    /// symlink, and for `bytes.copy` without `overwrite`, absent.
+    fn copyRefusal(self: *Machine, source: [*:0]const u8, dest: [*:0]const u8, refuse_existing: bool, kind: []const u8, span: u32) Error!?Slot {
+        switch (hostStat(-1, source, false)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return try self.failureValue("source is not a regular file", kind, span),
+            .errno => |code| return try self.hostFailure(kind, null, code, span),
+        }
+        switch (hostStat(-1, dest, false)) {
+            .stat => |stat| {
+                if (stat.mode & std.posix.S.IFMT == std.posix.S.IFLNK) return try self.failureValue("destination is a symlink", kind, span);
+                if (refuse_existing) return try self.failureValue("destination exists", kind, span);
+            },
+            .errno => {},
+        }
+        return null;
+    }
+
+    fn copiedRecord(self: *Machine, result_type: ir.Type, blocks: i64, bytes: i64) Error!Slot {
+        const values = [_]Slot{ .{ .int = blocks }, .{ .int = bytes } };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    fn bytesCopy(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "bytes-copy";
+        const block_size = args.optionalInt(2) orelse 512;
+        const count = args.optionalInt(3);
+        const skip = args.optionalInt(4) orelse 0;
+        const seek = args.optionalInt(5) orelse 0;
+        const overwrite = args.flag(6, false);
+        if (block_size <= 0) return self.failureValue("block_size must be positive", kind, span);
+        if (count) |limit| if (limit < 0) return self.failureValue("count cannot be negative", kind, span);
+        if (skip < 0) return self.failureValue("skip cannot be negative", kind, span);
+        if (seek < 0) return self.failureValue("seek cannot be negative", kind, span);
+        const source = try self.hostPath(scratch, args.path(0));
+        const dest = try self.hostPath(scratch, args.path(1));
+        if (try self.copyRefusal(source, dest, !overwrite, kind, span)) |refusal| return refusal;
+        const input = switch (hostOpen(source, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(input);
+        const block: u64 = @intCast(block_size);
+        const skipped = seekFd(input, std.math.mul(u64, @intCast(skip), block) catch std.math.maxInt(u64));
+        if (skipped != .SUCCESS) return self.hostFailure(kind, null, skipped, span);
+        const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = !overwrite, .TRUNC = overwrite, .CLOEXEC = true }, 0o666)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(output);
+        const sought = seekFd(output, std.math.mul(u64, @intCast(seek), block) catch std.math.maxInt(u64));
+        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
+        const size = std.math.cast(usize, block_size) orelse return self.hostFailure(kind, null, .NOMEM, span);
+        const buffer = self.heap.alloc(u8, size) catch return self.hostFailure(kind, null, .NOMEM, span);
+        defer self.heap.free(buffer);
+        var copied: i64 = 0;
+        var blocks: i64 = 0;
+        while (count == null or blocks < count.?) {
+            const read = std.c.read(input, buffer.ptr, buffer.len);
+            const code = std.posix.errno(read);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            if (read == 0) break;
+            const filled: usize = @intCast(read);
+            if (writeAllFd(output, buffer[0..filled])) |failure| return self.writeFailure(failure, kind, span);
+            copied += @intCast(filled);
+            blocks += 1;
+            if (filled < buffer.len) break;
+        }
+        return self.copiedRecord(result_type, blocks, copied);
+    }
+
+    fn bytesCopyFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "bytes-copy-file";
+        const source_offset = args.optionalInt(2) orelse 0;
+        const dest_offset = args.optionalInt(3) orelse 0;
+        const length = args.optionalInt(4);
+        if (source_offset < 0) return self.failureValue("source_offset cannot be negative", kind, span);
+        if (dest_offset < 0) return self.failureValue("dest_offset cannot be negative", kind, span);
+        if (length) |limit| if (limit < 0) return self.failureValue("length cannot be negative", kind, span);
+        const source = try self.hostPath(scratch, args.path(0));
+        const dest = try self.hostPath(scratch, args.path(1));
+        if (try self.copyRefusal(source, dest, false, kind, span)) |refusal| return refusal;
+        const input = switch (hostOpen(source, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(input);
+        const skipped = seekFd(input, @intCast(source_offset));
+        if (skipped != .SUCCESS) return self.hostFailure(kind, null, skipped, span);
+        const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = args.flag(5, true), .TRUNC = args.flag(6, false), .CLOEXEC = true }, 0o666)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(output);
+        const sought = seekFd(output, @intCast(dest_offset));
+        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
+        var remaining: u64 = if (length) |limit| @intCast(limit) else std.math.maxInt(u64);
+        const buffer = try scratch.alloc(u8, 64 * 1024);
+        var copied: i64 = 0;
+        while (remaining > 0) {
+            const want: usize = @intCast(@min(remaining, buffer.len));
+            const read = std.c.read(input, buffer.ptr, want);
+            const code = std.posix.errno(read);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            if (read == 0) break;
+            const filled: usize = @intCast(read);
+            if (writeAllFd(output, buffer[0..filled])) |failure| return self.writeFailure(failure, kind, span);
+            copied += @intCast(filled);
+            remaining -= filled;
+        }
+        return self.copiedRecord(result_type, @divTrunc(copied +| 511, 512), copied);
     }
 
     fn nextDirectoryEntry(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
@@ -11942,17 +12536,7 @@ const Machine = struct {
                     const bytes = s[inst.b].bytes.bytes;
                     const width = s[inst.c].int;
                     const offset = if (inst.d == ir.none) 0 else s[inst.d].int;
-                    const value: Slot = unpack: {
-                        if (offset < 0) break :unpack try self.failureValue("offset cannot be negative", "bytes-unpack", inst.span);
-                        if (width != 1 and width != 2 and width != 4 and width != 8) break :unpack try self.failureValue("width must be 1, 2, 4, or 8", "bytes-unpack", inst.span);
-                        const start: usize = @intCast(offset);
-                        const count: usize = @intCast(width);
-                        if (start > bytes.len or count > bytes.len - start) break :unpack try self.failureValue("requested integer extends past end of byte data", "bytes-unpack", inst.span);
-                        var number: u64 = 0;
-                        for (bytes[start..][0..count]) |byte| number = (number << 8) | byte;
-                        break :unpack try self.successValue(.{ .int = @bitCast(number) });
-                    };
-                    self.store(&s[inst.a], value);
+                    self.store(&s[inst.a], try self.unpackInt(bytes, offset, width, .big, inst.span));
                 },
                 .bytes_utf8 => {
                     const bytes = s[inst.b].bytes.bytes;
@@ -12709,7 +13293,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .ssh_session, .net_job, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -14233,6 +14817,7 @@ const Machine = struct {
             .str => v == .str,
             .bytes => v == .bytes,
             .regex => v == .regex,
+            .digest => v == .digest,
             .path => v == .path,
             .rel_path => v == .path and @import("types.zig").relativePathProblem(v.path.bytes) == null,
             .null => v == .none,
@@ -16983,6 +17568,7 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!vo
         .typed_error, .database, .ssh_session, .net_job, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
+        .digest => try w.writeAll("Digest"),
         .set => try w.writeAll("Set"),
         .tag => try w.writeAll("Tag"),
         .none => try w.writeAll("null"),
@@ -17342,6 +17928,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .stream => |stream| stream == b.stream,
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
         .regex => |v| std.mem.eql(u8, v.bytes, b.regex.bytes),
+        .digest => |v| std.mem.eql(u8, v.bytes, b.digest.bytes),
         .list, .set => |l| blk: {
             const other = if (b == .list) b.list else b.set;
             if (l.items.items.len != other.items.items.len) break :blk false;

@@ -5371,7 +5371,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, sqlite_adapter.family_name) and t.args.len == 0) return sqlite_adapter.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -15481,6 +15481,7 @@ const Checker = struct {
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
             if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+            if (receiver == .digest) return self.digestMethod(e, m);
             if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
@@ -15648,6 +15649,7 @@ const Checker = struct {
         if (receiver == .fs_root) return self.checkRootMethod(e, m);
         if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        if (receiver == .digest) return self.digestMethod(e, m);
         if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (!propagated and self.facts.table.desc(receiver) == .map and !self.facts.table.isOpen(receiver)) {
@@ -17215,6 +17217,93 @@ const Checker = struct {
         return binding.ty;
     }
 
+    fn digestMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        if (host.find(.digest_method, "Digest", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on Digest", .{m.name}), e.span, try self.diags.fmt("`{s}` is not defined for Digest", .{m.name}));
+        return .poison;
+    }
+
+    /// `hash.md5`, `sha1`, `sha256` and `sha512` digest Bytes in memory and
+    /// any other argument as a path to read, as Rust's two overloads do.
+    /// `hash.md5`, `sha1`, `sha256` and `sha512` digest Bytes in memory and
+    /// read a Path, as Rust's two overloads do.
+    fn checkHashDigest(self: *Checker, e: *const ast.Expr, m: anytype, file_call: host.Call) error{OutOfMemory}!Type {
+        if (m.args.len + m.named.len != 1) {
+            const message = "incorrect standard API arity";
+            try self.err("check.arity", message, e.span, message);
+            return .poison;
+        }
+        const label: ?[]const u8 = if (m.named.len == 1) m.named[0].name else null;
+        if (label) |name| if (!std.mem.eql(u8, name, "data") and !std.mem.eql(u8, name, "path")) {
+            const message = "unexpected named parameter";
+            try self.err("check.named-arg", message, m.named[0].span, message);
+            return .poison;
+        };
+        const expression = if (label != null) m.named[0].value else m.args[0];
+        const actual = try self.checkExpr(expression);
+        if (actual == .poison) return .poison;
+        try self.splice_checked.put(self.arena, expression.id, actual);
+        const memory = actual == .bytes and (label == null or std.mem.eql(u8, label.?, "data"));
+        const file = (actual == .path or actual == .rel_path) and (label == null or std.mem.eql(u8, label.?, "path"));
+        if (!memory and !file) {
+            const message = "no standard API overload matches argument types";
+            try self.err("check.type-mismatch", message, e.span, message);
+            return .poison;
+        }
+        return self.checkHostCall(e, if (memory) host.find(.module, "hash", m.name).? else file_call, m.args, m.named);
+    }
+
+    /// Rust's `hash.verify_file` check: the path binds by position or `path:`, the
+    /// other argument is the checksum, and its label names the algorithm.
+    fn checkHashVerify(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        const result = try host.resultType(host.Call.hash_verify_sha256.signature(), &self.facts.table, self.arena);
+        if (m.args.len + m.named.len != 2) {
+            const message = "verify_file requires path and checksum";
+            try self.err("check.arity", message, e.span, message);
+            return result;
+        }
+        const Operand = struct {
+            value: *ast.Expr,
+            span: Span,
+            label: ?[]const u8,
+
+            fn bindsPath(operand: @This()) bool {
+                return operand.label == null or std.mem.eql(u8, operand.label.?, "path");
+            }
+        };
+        var written: [2]Operand = undefined;
+        for (m.args, 0..) |arg, i| written[i] = .{ .value = arg, .span = arg.span, .label = null };
+        for (m.named, m.args.len..) |arg, i| written[i] = .{ .value = arg.value, .span = arg.span, .label = arg.name };
+        if (written[1].span.start < written[0].span.start) std.mem.swap(Operand, &written[0], &written[1]);
+        const swapped = !written[0].bindsPath() and written[1].bindsPath();
+        const path = if (swapped) written[1] else written[0];
+        const checksum = if (swapped) written[0] else written[1];
+        const before = self.diags.items.items.len;
+        const path_type = try self.pathLiteralAs(path.value, try self.checkExprExpected(path.value, .path), .path);
+        try self.mismatch(path.span, .path, path_type);
+        const label = checksum.label orelse {
+            const message = "checksum argument must be named";
+            try self.err("check.named-arg", message, checksum.span, message);
+            _ = try self.checkExprExpected(checksum.value, .str);
+            return result;
+        };
+        const call = host.verifyFile(label);
+        if (call == null) {
+            const message = "unsupported checksum algorithm";
+            try self.err("check.named-arg", message, checksum.span, message);
+        }
+        const checksum_type = try self.checkExprExpected(checksum.value, .str);
+        try self.mismatch(checksum.span, .str, checksum_type);
+        if (call == null or self.diags.items.items.len != before) return result;
+        if (!path.bindsPath()) {
+            try self.unsupported(e.span, "a `hash.verify_file` path passed under a checksum label");
+            return result;
+        }
+        try self.splice_checked.put(self.arena, path.value.id, path_type);
+        try self.splice_checked.put(self.arena, checksum.value.id, checksum_type);
+        return self.checkHostCall(e, call.?, m.args, m.named);
+    }
+
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
@@ -17537,6 +17626,8 @@ const Checker = struct {
             if (!removed_test_membership) return .bool;
             return self.facts.table.typedResult(self.arena, .unit, try self.facts.table.assertionError(self.arena));
         }
+        if (std.mem.eql(u8, module, "hash")) if (host.fileDigest(m.name)) |file_call| return self.checkHashDigest(e, m, file_call);
+        if (std.mem.eql(u8, module, "hash") and std.mem.eql(u8, m.name, "verify_file")) return self.checkHashVerify(e, m);
         if (host.find(if (std.mem.eql(u8, module, "Path")) .path_type else .module, module, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named);
         if (std.mem.eql(u8, module, "process")) if (processBuiltin(m.name)) |builtin| return self.processCall(e, m, builtin);

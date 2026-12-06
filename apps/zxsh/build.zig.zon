@@ -8,6 +8,7 @@
         .archive = .{ .path = "../../libs/archive" },
         .cpio = .{ .path = "../../libs/cpio" },
         .datetime = .{ .path = "../../libs/datetime" },
+        .digest = .{ .path = "../../libs/digest" },
         .http = .{ .path = "../../libs/http" },
         .json = .{ .path = "../../libs/json" },
         .net = .{ .path = "../../libs/net" },

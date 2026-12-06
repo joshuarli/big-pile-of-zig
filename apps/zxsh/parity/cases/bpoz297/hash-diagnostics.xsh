@@ -1,0 +1,13 @@
+let d = hash.sha256(b"abc")
+print f"{d}"
+let y = d.nope()
+let z = d.hex(1)
+let v = hash.crc32("text")
+let u = hash.sha256(b"a", b"b")
+let t = b"a".sha1(1)
+let oa = hash.sha256(foo: b"")
+let ob = hash.sha256(path: b"x")
+let oc = hash.sha256(data: p"/x")
+let od = hash.sha256(1)
+let oe = hash.sha256("text")
+let of = hash.sha256()
