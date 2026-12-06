@@ -5467,7 +5467,10 @@ const Lowerer = struct {
             .aggregate_pipeline => |aggregate| {
                 const direct = self.pipelineStream(e.id);
                 const bound = self.facts.bound_stream_collections.get(e.id);
-                const source_type = if (direct) |stream| stream.cursor else if (bound) |stream| stream.cursor else self.typeOf(aggregate.source);
+                var files_call = aggregate.source;
+                while (files_call.kind == .paren) files_call = files_call.kind.paren;
+                const files = direct == null and bound == null and aggregate.operator == .first and self.facts.host_calls.get(files_call.id) == .fs_files;
+                const source_type = if (direct) |stream| stream.cursor else if (bound) |stream| stream.cursor else if (files) self.facts.table.desc(self.typeOf(files_call)).result else self.typeOf(aggregate.source);
                 const next_type = if (direct) |stream| stream.next else if (bound) |stream| stream.next else self.facts.aggregate_stream_next.get(source_type);
                 if (next_type) |next| {
                     const where = try self.span(aggregate.source.span);
@@ -5477,6 +5480,10 @@ const Lowerer = struct {
                     const cursor = if (direct) |stream| try self.openStream(stream, where) else if (bound) |stream| bound: {
                         try self.emit(.{ .op = .stream_own, .a = stream.slot, .span = where });
                         break :bound stream.slot;
+                    } else if (files) files: {
+                        const slot = try self.hostMethod(files_call, .fs_files, source_type);
+                        try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
+                        break :files slot;
                     } else try self.expr(aggregate.source);
                     const result = try switch (aggregate.operator) {
                         .sum => self.sumCursor(cursor, next, where, e.span),
@@ -5520,6 +5527,15 @@ const Lowerer = struct {
                 return ir.none;
             },
             .take_stream => |take| {
+                if (self.facts.collected_streams.get(e.id)) |direct| {
+                    const where = try self.span(take.source.span);
+                    try self.emit(.{ .op = .scope_enter, .span = where });
+                    self.cleanup_depth += 1;
+                    defer self.cleanup_depth -= 1;
+                    const rows = try self.collectStream(try self.openStream(direct, where), direct.next, self.typeOf(e), where);
+                    try self.leaveWithValue(rows, where);
+                    return rows;
+                }
                 const result = try self.temp(self.typeOf(e));
                 const source = try self.temp(self.typeOf(take.source));
                 try self.copyInto(source, try self.expr(take.source));
@@ -5530,7 +5546,7 @@ const Lowerer = struct {
             .collect_stream => |iterable| {
                 if (self.facts.value_collections.contains(e.id)) return self.collectValue(e, iterable);
                 if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
-                const where = try self.span(iterable.span);
+                const where = try self.span(if (iterable.kind == .take_stream) iterable.kind.take_stream.source.span else iterable.span);
                 try self.emit(.{ .op = .scope_enter, .span = where });
                 self.cleanup_depth += 1;
                 defer self.cleanup_depth -= 1;

@@ -12298,6 +12298,11 @@ const Checker = struct {
                     .key_pipeline => |stage| stage.operator == .unique,
                     else => false,
                 };
+                if (!lazy and self.namedStreamProducer(e) != null) {
+                    const item = try self.forItemType(null, e.id, e);
+                    if (item == .poison) return .poison;
+                    return (try self.listOf(item)) orelse .poison;
+                }
                 if (lazy or self.namedStreamProducer(take.source) != null) {
                     try self.unsupported(take.stage, "the `|>` operator");
                     return .poison;
@@ -12581,6 +12586,12 @@ const Checker = struct {
         }
         const ty = try self.checkExpr(source);
         if (ty == .poison) return .poison;
+        if (self.facts.host_calls.get(input.id) == .fs_files) {
+            const cursor = self.facts.table.desc(ty).result;
+            const item = self.facts.table.desc(cursor).stream;
+            try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
+            return self.facts.table.result(self.arena, item);
+        }
         if (!self.isList(ty)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         return self.facts.table.result(self.arena, self.itemOf(ty));
     }
