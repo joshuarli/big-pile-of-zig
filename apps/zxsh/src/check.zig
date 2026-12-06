@@ -1539,6 +1539,7 @@ const Checker = struct {
     integer_accumulator_operand: ?u32 = null,
     empty_map_types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     command_spawned: bool = false,
+    run_try: ?u32 = null,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
     mock_result: bool = false,
@@ -6834,6 +6835,10 @@ const Checker = struct {
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
             return;
         }
+        if (propagatingRunValue(e)) {
+            try self.checkRunFailure(e.span, "statement failure propagation requires the `error` effect", null, false);
+            return;
+        }
         if (e.kind == .run_capture) return;
         if (try self.discardedCopyUpdate(e, ty)) return;
         if (self.facts.table.desc(ty) == .result) {
@@ -7051,7 +7056,7 @@ const Checker = struct {
                 if (self.ctx.command_statement == e.id and try self.unitBindingCommand(e, ty)) return;
                 if (unit_tail and e.kind == .name and ty != .unit and ty != .bool and ty != .poison and !self.isResultType(ty)) {
                     try self.ignoredValue(e.span, ty, if (stmt.spelling == .postfix_guard) .postfix_guard else .plain);
-                } else if (unit_tail and ty != .bool and e.kind != .run_capture and !self.isResultType(ty)) {
+                } else if (unit_tail and ty != .bool and e.kind != .run_capture and !propagatingRunValue(e) and !self.isResultType(ty)) {
                     try self.mismatch(unparen(e).span, .unit, ty);
                 } else try self.statementValue(e, ty, stmt.spelling);
             },
@@ -9628,7 +9633,7 @@ const Checker = struct {
         };
     }
 
-    const RunPropagation = enum { statement, status, capture };
+    const RunPropagation = enum { statement, status, capture, status_try, capture_try };
 
     fn checkRunFailure(self: *Checker, span: Span, message: []const u8, note: ?[]const u8, needs_result: bool) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt) |attempt| {
@@ -9646,7 +9651,7 @@ const Checker = struct {
     fn checkCommand(self: *Checker, span: Span, cmd: ast.Command, propagation: RunPropagation) error{OutOfMemory}!void {
         const returned = self.facts.table.desc(self.ctx.ret);
         if (cmd.kind == .run and returned == .typed_result and !self.facts.table.view().isProcessResult(self.ctx.ret)) {
-            if (propagation != .capture or self.ctx.in_recovery or self.ctx.retry_attempt != null) return self.unsupported(span, "a command in a typed Result callable");
+            if ((propagation != .capture and propagation != .capture_try) or self.ctx.in_recovery or self.ctx.retry_attempt != null) return self.unsupported(span, "a command in a typed Result callable");
             const label = try self.diags.fmt("cannot propagate ProcessError from function returning {s}", .{try self.typeName(returned.typed_result.failure)});
             return self.err("check.try-error", "incompatible propagated error", span, label);
         }
@@ -9669,11 +9674,12 @@ const Checker = struct {
             switch (propagation) {
                 .statement => try self.checkRunFailure(span, "statement failure propagation requires the `error` effect", null, false),
                 .status => {},
-                .capture => if (self.ctx.kind == .pure)
+                .capture, .status_try, .capture_try => if (self.ctx.kind == .pure)
                     try self.requireResultPropagation(span, "`?` requires the `error` effect", null)
                 else {
                     const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
-                    try self.checkRunFailure(span, "`?` requires the `error` effect", "a capturing run form propagates a failed command as `?` does; write `try run...` to keep the failure as a value", returned != .result and returned != .typed_result and !inferred_proc_result);
+                    const note: ?[]const u8 = if (propagation == .capture) "a capturing run form propagates a failed command as `?` does; write `try run...` to keep the failure as a value" else null;
+                    try self.checkRunFailure(span, "`?` requires the `error` effect", note, returned != .result and returned != .typed_result and !inferred_proc_result);
                 },
             }
         }
@@ -9683,7 +9689,7 @@ const Checker = struct {
             }
             if (cmd.timeout) |limit| try self.checkArgAs(limit, .duration);
             if (cmd.accept) |accept| {
-                if (propagation == .status or self.command_spawned) {
+                if (propagation == .status or propagation == .status_try or self.command_spawned) {
                     try self.checkRunFailure(accept.span, "explicit process completion validation requires the `error` effect", null, false);
                     if (self.ctx.retry_attempt == null and !self.ctx.in_recovery) try self.requireEffect(.@"error", accept.span, "statement failure propagation requires the `error` effect");
                 }
@@ -11829,9 +11835,10 @@ const Checker = struct {
                     try self.err("check.pure-run", message, e.span, message);
                     return .poison;
                 }
+                const written_try = self.run_try == e.id;
                 try self.checkCommand(e.span, run_form.command, switch (run_form.form) {
-                    .status => .status,
-                    .text, .bytes, .capture_text, .capture_bytes => .capture,
+                    .status => if (written_try) .status_try else .status,
+                    .text, .bytes, .capture_text, .capture_bytes => if (written_try) .capture_try else .capture,
                 });
                 if (run_form.captured and run_form.form == .status) {
                     const message = "`try` captures a run form that can fail, and this one yields `Status`";
@@ -18114,7 +18121,12 @@ const Checker = struct {
             if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
             return self.checkPropagationType(ty, e.span);
         }
-        if (operand.kind == .run_capture) return self.checkExpr(inner);
+        if (operand.kind == .run_capture) {
+            const saved = self.run_try;
+            self.run_try = operand.id;
+            defer self.run_try = saved;
+            return self.checkExpr(inner);
+        }
         if (self.ctx.in_recovery and self.ctx.parallel_worker) {
             if (!self.ctx.in_defer and self.ctx.in_pipeline and (inner.kind == .call or inner.kind == .name)) {
                 const ty = try self.checkExpr(inner);
@@ -25967,6 +25979,14 @@ fn propagatingRunStatement(stmt: *const ast.Stmt) bool {
         .let => |binding| propagatingRunExpression(binding.value),
         .assign => |assignment| propagatingRunExpression(assignment.value),
         .@"return" => |value| if (value) |expression| propagatingRunExpression(expression) else false,
+        else => false,
+    };
+}
+
+fn propagatingRunValue(expression: *const ast.Expr) bool {
+    return switch (expression.kind) {
+        .run_capture => |run_form| run_form.form != .status and !run_form.captured,
+        .@"try" => |inner| unparen(inner).kind == .run_capture and !unparen(inner).kind.run_capture.captured,
         else => false,
     };
 }
