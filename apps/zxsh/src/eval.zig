@@ -5929,6 +5929,11 @@ const Machine = struct {
                 const relative = relativeTo(path, args.path(1)) orelse path;
                 return self.ownPath(try self.heap.dupe(u8, if (relative.len == 0) "." else relative));
             },
+            .path_hardlink => {
+                const source = try self.hostPath(scratch, args.path(0));
+                const dest = try self.hostPath(scratch, args.path(1));
+                return self.hostUnit(std.posix.errno(std.c.linkat(std.c.AT.FDCWD, source, std.c.AT.FDCWD, dest, 0)), "fs-hardlink", null, span);
+            },
             .path_components => {
                 const list: Slot = .{ .list = try self.newList(&.{}, 0) };
                 errdefer self.release(list);

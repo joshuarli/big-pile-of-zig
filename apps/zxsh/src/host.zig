@@ -39,6 +39,7 @@ pub const Call = enum(u32) {
     path_touch,
     path_relative_to,
     path_components,
+    path_hardlink,
     bytes_compare,
     float_sqrt,
     unix_open_fd,
@@ -422,6 +423,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .path_copy = .{ .owner = .path_method, .module = "Path", .name = "copy", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "to", .arg = .path, .labeled = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .path_hardlink = .{ .owner = .path_method, .module = "Path", .name = "hardlink", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "at", .arg = .path, .labeled = true },
     } },
     .path_remove_dir = .{ .owner = .path_method, .module = "Path", .name = "remove_dir", .output = .unit, .effects = fs, .params = &.{} },
     .path_unlink = .{ .owner = .path_method, .module = "Path", .name = "unlink", .output = .unit, .effects = fs, .params = &.{} },
