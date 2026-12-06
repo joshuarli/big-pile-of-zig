@@ -9342,7 +9342,7 @@ const Machine = struct {
             while (instructions.next()) |inst| {
                 if (inst.span == ir.none) continue;
                 if (inst.op == .process_call) switch (@as(ir.ProcessCall, @enumFromInt(inst.c))) {
-                    .kill, .kill_group, .wait_timeout => return inst.span + 1,
+                    .kill, .kill_group, .wait_timeout, .wait_any, .wait_ready => return inst.span + 1,
                     else => {},
                 };
                 return inst.span;
@@ -12535,6 +12535,51 @@ const Machine = struct {
         return if (first_failure != .none) share(first_failure) else try self.successValue(share(.{ .list = values }));
     }
 
+    /// `process.wait_any` (the first child to finish) and `process.wait_ready`
+    /// (every child finished by the first poll that finds one, and any that
+    /// finish within a millisecond of it), each as {index, pid, status}.
+    fn waitSelected(self: *Machine, handles: []const Slot, ready: bool, result_type: ir.Type, span: u32) Error!Slot {
+        const io = self.host.io;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const success = view.desc(result_type).result;
+        const fields = view.desc(if (ready) view.desc(success).list else success).record;
+        for (handles) |value| if (value.process_handle.owner != self) return self.failureValue("process handle is no longer live", "unknown", span);
+        const rows = try self.newList(&.{}, handles.len);
+        defer self.release(.{ .list = rows });
+        var first_failure: Slot = .none;
+        defer self.release(first_failure);
+        var draining = false;
+        while (true) {
+            for (handles, 0..) |value, index| {
+                const handle = value.process_handle;
+                const child = if (handle.child) |*child| child else {
+                    if (draining) continue;
+                    return self.failureValue("process handle is no longer live", "unknown", span);
+                };
+                if (self.pumpSpawnInput(handle)) |code| return self.spawnInputFailure(handle, code, span);
+                const term = child.tryWait() orelse {
+                    if (deadlineReached(io, handle.deadline)) child.status.sendGroupKill();
+                    continue;
+                };
+                self.finishHandle(handle);
+                self.forgetResource(.{ .process_handle = handle });
+                const status = statusSlot(term);
+                if (try self.rejectedSpawnStatus(handle, status.process_status, span)) |failure| {
+                    if (!ready) return failure;
+                    if (first_failure == .none) first_failure = failure else self.release(failure);
+                }
+                const record = try self.newRecord(fields, &.{ .{ .int = @intCast(index) }, .{ .int = handle.pid }, status });
+                if (!ready) return self.successValue(.{ .record = record });
+                rows.items.appendAssumeCapacity(.{ .record = record });
+            }
+            if (draining) break;
+            if (rows.items.items.len != 0 or first_failure != .none) draining = true;
+            io.sleep(.fromMilliseconds(if (draining) 1 else 2), .awake) catch {};
+        }
+        if (first_failure != .none) return share(first_failure);
+        return self.successValue(share(.{ .list = rows }));
+    }
+
     fn processCall(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{ Failed, WithinExpired })!void {
         const io = self.host.io;
         const args = self.operands(inst.b);
@@ -12628,6 +12673,7 @@ const Machine = struct {
                 self.store(&s[inst.a], try self.successValue(.none));
             },
             .wait => if (try self.waitHandles(s[args[0]], inst.span)) |result| self.store(&s[inst.a], result),
+            .wait_any, .wait_ready => self.store(&s[inst.a], try self.waitSelected(s[args[0]].list.items.items, @as(ir.ProcessCall, @enumFromInt(inst.c)) == .wait_ready, self.slotType(inst.a), inst.span)),
             .list => {
                 var scratch = std.heap.ArenaAllocator.init(self.heap);
                 defer scratch.deinit();

@@ -220,6 +220,8 @@ pub const Builtin = enum {
     process_current_pid,
     process_signal,
     process_wait_timeout,
+    process_wait_any,
+    process_wait_ready,
     process_list,
     status_ok,
     status_exited,
@@ -16694,6 +16696,8 @@ const Checker = struct {
             .{ "current_pid", .process_current_pid },
             .{ "signal", .process_signal },
             .{ "wait_timeout", .process_wait_timeout },
+            .{ "wait_any", .process_wait_any },
+            .{ "wait_ready", .process_wait_ready },
             .{ "list", .process_list },
         };
         for (names) |entry| if (std.mem.eql(u8, name, entry[0])) return entry[1];
@@ -16726,6 +16730,12 @@ const Checker = struct {
                 try self.checkArgAs(m.args[1], .duration);
                 const finished = (try self.facts.table.record(self.arena, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } })).?;
                 break :blk try self.facts.table.optional(self.arena, finished);
+            },
+            .process_wait_any, .process_wait_ready => blk: {
+                if (m.args.len != 1 or m.named.len != 0) return self.unsupportedTypeExpr(e, what);
+                try self.checkArgAs(m.args[0], try self.facts.table.list(self.arena, .process_handle));
+                const finished = (try self.facts.table.record(self.arena, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } })).?;
+                break :blk if (builtin == .process_wait_any) finished else try self.facts.table.list(self.arena, finished);
             },
             .process_list => blk: {
                 if (m.args.len != 0 or m.named.len != 0) return self.unsupportedTypeExpr(e, what);

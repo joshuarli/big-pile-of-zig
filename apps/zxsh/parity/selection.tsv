@@ -4431,3 +4431,5 @@ local/bpoz258/stream-fallible-method-yield	local:cases/bpoz258/stream-fallible-m
 local/bpoz258/stream-captured-handles	local:cases/bpoz258/stream-captured-handles.xsh	[]
 local/bpoz258/require-handle-schema	local:cases/bpoz258/require-handle-schema.xsh	[]
 local/bpoz258/defer-spawn-cleanup	local:cases/bpoz258/defer-spawn-cleanup.xsh	[]
+local/bpoz258/wait-selected	local:cases/bpoz258/wait-selected.xsh	[]
+local/bpoz258/wait-selected-release	local:cases/bpoz258/wait-selected-release.xsh	[]

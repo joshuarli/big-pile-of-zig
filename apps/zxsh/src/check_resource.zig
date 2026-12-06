@@ -214,6 +214,11 @@ const Analyzer = struct {
         const method = expr.kind.method;
         return switch (self.facts.builtins[expr.id]) {
             .process_handle_cancel => .{ .expression = method.receiver, .ty = .process_handle },
+            .process_wait_any, .process_wait_ready => selected: {
+                const handles = unparen(method.args[0]);
+                if (handles.kind != .list or handles.kind.list.len != 1) break :selected null;
+                break :selected .{ .expression = handles.kind.list[0], .ty = .process_handle };
+            },
             .sqlite_close => .{ .expression = method.receiver, .ty = .sqlite_db },
             .host_call => switch (self.facts.host_calls.get(expr.id) orelse return null) {
                 .root_close => .{ .expression = method.receiver, .ty = .fs_root },
