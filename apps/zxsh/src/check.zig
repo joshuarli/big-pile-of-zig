@@ -14360,7 +14360,8 @@ const Checker = struct {
             self.facts.types[item.id] = stream.cursor;
             try self.facts.stream_values.put(self.arena, item.id, stream);
         }
-        return try self.facts.table.list(self.arena, cursor.?);
+        const listed = try self.facts.table.list(self.arena, cursor.?);
+        return listed;
     }
 
     fn listType(self: *Checker, e: *const ast.Expr, items: []const *ast.Expr) error{OutOfMemory}!Type {
