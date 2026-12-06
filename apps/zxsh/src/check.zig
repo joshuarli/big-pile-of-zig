@@ -13280,6 +13280,7 @@ const Checker = struct {
     }
 
     fn shapeItemType(self: *Checker, source: *const ast.Expr, at: *const ast.Expr) error{OutOfMemory}!Type {
+        const structured = at.kind == .shape_pipeline and at.kind.shape_pipeline.operator == .enumerate;
         if (self.namedStreamProducer(source)) |index| {
             var stream = (try self.checkNamedStream(index, source, .value_pipeline)) orelse return .poison;
             const item = self.facts.table.desc(stream.cursor).stream;
@@ -13300,6 +13301,11 @@ const Checker = struct {
                 return self.unsupportedTypeExpr(at, "the `|>` operator");
             try self.facts.aggregate_sources.put(self.arena, unparen(source).id, {});
             return item;
+        }
+        if (structured and !self.facts.table.isOpen(input)) {
+            const message = "structured pipelines require Stream or List input";
+            try self.err("check.stream-input", message, source.span, message);
+            return .poison;
         }
         return self.unsupportedTypeExpr(at, "this shape stage input");
     }
@@ -13341,6 +13347,12 @@ const Checker = struct {
                 if (right == .poison) return .poison;
                 const row = (try self.facts.table.record(self.arena, &.{
                     .{ .name = "left", .ty = item }, .{ .name = "right", .ty = right },
+                })).?;
+                return self.facts.table.list(self.arena, row);
+            },
+            .enumerate => {
+                const row = (try self.facts.table.record(self.arena, &.{
+                    .{ .name = "index", .ty = .int }, .{ .name = "value", .ty = item },
                 })).?;
                 return self.facts.table.list(self.arena, row);
             },

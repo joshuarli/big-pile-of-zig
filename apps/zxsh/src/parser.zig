@@ -2684,31 +2684,60 @@ const Parser = struct {
     fn parseFor(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
-        const binding = try self.parseForBinding();
+        const first_binding = try self.parseSpannedForBinding();
+        const first = first_binding.binding;
+        const index: ?struct { name: []const u8, span: Span } = if (self.tok.tag == .comma) switch (first) {
+            .name => |name| .{ .name = name, .span = first_binding.span },
+            .record => {
+                const message = "the index of a `for` loop is a name";
+                return self.fail("parse.for-index", message, first_binding.span, "write `for index, item in source`; only the item may be destructured");
+            },
+        } else null;
+        if (index != null) self.advance();
+        const item = if (index == null) first_binding else try self.parseSpannedForBinding();
+        const binding = item.binding;
         if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this `for` form");
         self.advance();
-        const iterable = blk: {
+        var iterable = blk: {
             const previous = self.field_before_block;
             self.field_before_block = true;
             defer self.field_before_block = previous;
             break :blk try self.parseExpr();
         };
+        const indexed: ast.ForBinding = if (index) |position| blk: {
+            iterable = try self.newExpr(iterable.span, .{ .shape_pipeline = .{ .source = iterable, .stage = iterable.span, .operator = .enumerate } });
+            const value_target: @FieldType(ast.BindingField, "target") = switch (binding) {
+                .name => |name| .{ .name = if (std.mem.eql(u8, name, "_")) null else name },
+                .record => |fields| .{ .record = fields },
+            };
+            break :blk .{ .record = try self.arena.dupe(ast.BindingField, &.{
+                .{ .name = "index", .span = position.span, .target = .{ .name = if (std.mem.eql(u8, position.name, "_")) null else position.name } },
+                .{ .name = "value", .span = item.span, .target = value_target },
+            }) };
+        } else binding;
         const body = (try self.parseLoopBody()).body;
         return self.newStmt(start.join(body.span), .{ .@"for" = .{
-            .binding = binding,
+            .binding = indexed,
             .iterable = iterable,
             .body = body,
         } });
     }
 
     fn parseForBinding(self: *Parser) Error!ast.ForBinding {
+        return (try self.parseSpannedForBinding()).binding;
+    }
+
+    fn parseSpannedForBinding(self: *Parser) Error!struct { binding: ast.ForBinding, span: Span } {
+        const start = self.tok.span;
         return switch (self.tok.tag) {
             .ident => name: {
-                const span = self.tok.span;
                 self.advance();
-                break :name .{ .name = self.text(span) };
+                break :name .{ .binding = .{ .name = self.text(start) }, .span = start };
             },
-            .lbrace => .{ .record = (try self.parseBindingFields(null)).fields },
+            .lbrace => record: {
+                const fields = try self.parseBindingFields(null);
+                break :record .{ .binding = .{ .record = fields.fields }, .span = start.join(fields.close) };
+            },
             else => self.unsupported(self.tok.span, "this `for` binding"),
         };
     }
@@ -4115,7 +4144,7 @@ const Parser = struct {
     }
 
     fn parseShapeStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
-        const kind: enum { batch, drop, repeat, range, shuffle, zip } = if (self.isIdent("batch"))
+        const kind: enum { batch, drop, repeat, range, shuffle, zip, enumerate } = if (self.isIdent("batch"))
             .batch
         else if (self.isIdent("drop"))
             .drop
@@ -4127,21 +4156,29 @@ const Parser = struct {
             .shuffle
         else if (self.isIdent("zip"))
             .zip
+        else if (self.isIdent("enumerate"))
+            .enumerate
         else
             return null;
         const name = self.tok.span;
         self.advance();
         if (self.tok.tag != .lparen) {
-            if (kind != .shuffle) return self.unsupported(pipe, "the `|>` operator");
+            if (kind != .shuffle and kind != .enumerate) return self.unsupported(pipe, "the `|>` operator");
             return self.newExpr(source.span.join(name), .{ .shape_pipeline = .{
-                .source = source, .stage = name, .operator = .{ .shuffle = null },
+                .source = source, .stage = name, .operator = if (kind == .enumerate) .enumerate else .{ .shuffle = null },
             } });
         }
         const args = try self.parseArgs(name);
+        if (kind == .enumerate) {
+            if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(pipe, "the `|>` operator");
+            const enumerated = try self.newExpr(source.span.join(args.close), .{ .shape_pipeline = .{ .source = source, .stage = name.join(args.close), .operator = .enumerate } });
+            return if (self.tok.tag == .dot) self.parsePostfixOn(enumerated, .all) else enumerated;
+        }
         if (args.positional.len != 0 and args.named.len != 0) return self.unsupported(pipe, "the `|>` operator");
         const stage = name.join(args.close);
         const operator: ast.ShapeStage = switch (kind) {
             .batch => .{ .batch = try self.parseBatchOptions(args, pipe) },
+            .enumerate => unreachable,
             .drop, .repeat, .shuffle, .zip => blk: {
                 const parameter = switch (kind) { .drop, .repeat => "count", .shuffle => "seed", .zip => "other", else => unreachable };
                 const value: ?*ast.Expr = if (args.positional.len == 1)

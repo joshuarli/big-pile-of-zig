@@ -1602,6 +1602,7 @@ const Lowerer = struct {
                 const right = try self.shapeInput(other, other_direct, right_span);
                 try self.zipShape(input, right, output, source_span, right_span, where);
             },
+            .enumerate => try self.enumerateShape(input, output, source_span, where),
         }
         if (owned) try self.leaveWithValue(output, source_span);
         return output;
@@ -1658,6 +1659,37 @@ const Lowerer = struct {
         try self.emit(.{ .op = .jump, .a = top });
         self.body.items[end].c = self.here();
         if (stream_end) |branch| self.body.items[branch].b = self.here();
+    }
+
+    fn enumerateShape(self: *Lowerer, input: ShapeInput, output: u32, source_span: u32, where: u32) Error!void {
+        const rows = self.slots.items[output];
+        const row = self.facts.table.item(rows);
+        const fields = self.facts.table.desc(row).record;
+        const items = if (input.next) |next|
+            try self.collectStream(input.slot, next, self.shapeListType(fields[1].ty), source_span)
+        else
+            try self.shapeList(input.slot, where);
+        const bound = try self.temp(.int);
+        try self.emit(.{ .op = .list_len, .a = bound, .b = items });
+        try self.emit(.{ .op = .list_new, .a = output, .b = try self.list(&.{}) });
+        const index = try self.constInt(0);
+        const top = self.here();
+        const more = try self.temp(.bool);
+        try self.emit(.{ .op = .lt, .a = more, .b = index, .c = bound });
+        const end = self.here();
+        try self.emit(.{ .op = .branch, .a = more, .b = end + 1 });
+        const position = try self.temp(.int);
+        try self.copyInto(position, index);
+        const value = try self.temp(fields[1].ty);
+        try self.emit(.{ .op = .list_get, .a = value, .b = items, .c = index, .span = where });
+        const numbered = try self.temp(row);
+        try self.emit(.{ .op = .record_new, .a = numbered, .b = try self.list(&.{ position, value }) });
+        const piece = try self.temp(rows);
+        try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{numbered}) });
+        try self.emit(.{ .op = .list_extend, .a = output, .b = piece });
+        try self.emit(.{ .op = .inc, .a = index, .b = index, .span = where });
+        try self.emit(.{ .op = .jump, .a = top });
+        self.body.items[end].c = self.here();
     }
 
     fn batchShape(self: *Lowerer, input: ShapeInput, batch: ast.BatchStage, output: u32, source_span: u32, where: u32) Error!void {
