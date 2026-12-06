@@ -11041,7 +11041,10 @@ const Checker = struct {
     }
 
     fn checkExprAt(self: *Checker, e: *const ast.Expr, result_expected: ?Type, position: Position) error{OutOfMemory}!Type {
-        if (self.ctx.in_recovery and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
+        if (self.ctx.in_recovery and e.kind == .collect_stream and self.namedStreamProducer(e.kind.collect_stream) != null and !self.callsProc(e.kind.collect_stream)) {
+            const index = self.namedStreamProducer(e.kind.collect_stream).?;
+            if (self.producerMayFail(index)) self.ctx.recovery_broad = true;
+        } else if (self.ctx.in_recovery and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
             try self.unsupported(e.span, "a proc call in a try block");
             return .poison;
         }
@@ -20154,7 +20157,8 @@ const Checker = struct {
                     self.streamValueArgs(value.kind.@"try".kind.method.args, value.kind.@"try".kind.method.named, 0);
                 const produced = value.kind == .@"try" and value.kind.@"try".kind == .call and self.facts.calls[value.kind.@"try".id] != no_call and
                     self.streamValueArgs(value.kind.@"try".kind.call.args, value.kind.@"try".kind.call.named, 0);
-                if (!parse and !clock and !fallible_read and !produced and !self.streamSimpleExpr(binding.value, 0)) {
+                const spawned = value.kind == .@"try" and value.kind.@"try".kind == .spawn;
+                if (!parse and !clock and !fallible_read and !produced and !spawned and !self.streamSimpleExpr(binding.value, 0)) {
                     try self.unsupported(part.span, "this stream binding");
                     return false;
                 }

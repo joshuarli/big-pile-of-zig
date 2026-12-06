@@ -1467,7 +1467,7 @@ const Failure = union(enum) {
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
     propagated: Propagation,
-    stream_producer: struct { kind: []const u8, message: ?[]const u8, span: u32, variant: ErrorVariantIdentity },
+    stream_producer: struct { kind: []const u8, message: ?[]const u8, span: u32, variant: ErrorVariantIdentity, typed: ?*TypedError = null },
     result_failure: *ResultFailure,
     worker_fault: *const WorkerFault,
     rendered: []const u8,
@@ -7459,6 +7459,7 @@ const Machine = struct {
             .stream_producer => |failure| .{
                 .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, base)), .label = failure.kind, .origin = failure.span + 1,
                 .error_variant = failure.variant,
+                .typed = if (failure.typed) |typed| share(.{ .typed_error = typed }).typed_error else null,
             },
             .result_failure => |failure| .{
                 .detail = switch (failure.detail) {
@@ -10964,6 +10965,7 @@ const Machine = struct {
                             .message = message,
                             .span = inst.span,
                             .variant = .{ .family = error_value.family, .variant = error_value.variant },
+                            .typed = error_value,
                         } });
                     }
                     if (inst.b != ir.none) self.store(&s[inst.b], share(s[inst.a].result_ok.?.value));
