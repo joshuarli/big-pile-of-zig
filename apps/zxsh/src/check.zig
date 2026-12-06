@@ -14635,6 +14635,8 @@ const Checker = struct {
                 }
             }
             const binding = self.lookup(m.receiver.kind.name) orelse {
+                if (std.mem.eql(u8, m.receiver.kind.name, host_net.family_name))
+                    return self.typedErrorConstructor(e, m, propagated, try host_net.family(&self.facts.table, self.arena));
                 if (std.mem.eql(u8, m.receiver.kind.name, "record") and std.mem.eql(u8, m.name, "require"))
                     return self.removedRecordRequire(e, m);
                 for (m.args) |arg| if (arg.kind == .spread) {
