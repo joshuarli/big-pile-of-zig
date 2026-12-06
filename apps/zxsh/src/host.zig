@@ -47,6 +47,7 @@ pub const Call = enum(u32) {
     fs_sync,
     fs_chown,
     fs_chgrp,
+    fs_copy_file,
     path_parse_bytes,
     path_metadata,
     path_is_file,
@@ -317,7 +318,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -518,6 +519,15 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "path", .arg = .path },
     } },
     .fs_sync = .{ .owner = .module, .module = "fs", .name = "sync", .output = .unit, .effects = fs, .params = &.{} },
+    .fs_copy_file = .{ .owner = .module, .module = "fs", .name = "copy_file", .output = .copy_file, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "sparse", .arg = .str, .optional = true },
+        .{ .name = "reflink", .arg = .str, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+        .{ .name = "mode", .arg = .optional_int, .optional = true },
+        .{ .name = "force", .arg = .bool, .optional = true },
+    } },
     .fs_chown = .{ .owner = .module, .module = "fs", .name = "chown", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "owner", .arg = .user_record },
@@ -1180,6 +1190,34 @@ fn shapeType(fields: []const ShapeField, table: *types.Table, arena: std.mem.All
     return (try table.record(arena, entries)).?;
 }
 
+const copy_file_fields = [_]ShapeField{
+    .{ .name = "bytes", .item = .int },
+    .{ .name = "destination_replaced", .item = .bool },
+    .{ .name = "hole_bytes", .item = .int },
+    .{ .name = "method", .item = .str },
+};
+const copy_file_errors = [_][]const u8{ "offload_error", "reflink_error" };
+
+fn copyFileType(table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+    const entries = try arena.alloc(types.Field, copy_file_fields.len + copy_file_errors.len);
+    for (copy_file_fields, entries[0..copy_file_fields.len]) |field, *entry| entry.* = .{ .name = field.name, .ty = field.item };
+    const failure = try table.optional(arena, try table.errorValue(arena));
+    for (copy_file_errors, entries[copy_file_fields.len..]) |name, *entry| entry.* = .{ .name = name, .ty = failure };
+    return (try table.record(arena, entries)).?;
+}
+
+fn matchesCopyFile(view: anytype, ty: types.Type) bool {
+    const record = view.desc(ty);
+    if (record != .record or record.record.len != copy_file_fields.len + copy_file_errors.len) return false;
+    for (copy_file_fields, record.record[0..copy_file_fields.len]) |field, entry| {
+        if (!std.mem.eql(u8, entry.name, field.name) or entry.ty != field.item) return false;
+    }
+    for (copy_file_errors, record.record[copy_file_fields.len..]) |name, entry| {
+        if (!std.mem.eql(u8, entry.name, name) or !view.isOptional(entry.ty) or view.desc(view.present(entry.ty)) != .failure) return false;
+    }
+    return true;
+}
+
 fn matchesShape(fields: []const ShapeField, view: anytype, ty: types.Type) bool {
     const record = view.desc(ty);
     if (record != .record or record.record.len != fields.len) return false;
@@ -1241,6 +1279,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .path_limits => shapeType(&path_limits_fields, table, arena),
         .copy_tree => shapeType(&copy_tree_fields, table, arena),
         .statvfs => shapeType(&statvfs_fields, table, arena),
+        .copy_file => copyFileType(table, arena),
         .data_ranges => table.list(arena, try shapeType(&data_range_fields, table, arena)),
         .calendar => shapeType(&calendar_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
@@ -1290,6 +1329,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .path_limits => matchesShape(&path_limits_fields, view, ty),
         .copy_tree => matchesShape(&copy_tree_fields, view, ty),
         .statvfs => matchesShape(&statvfs_fields, view, ty),
+        .copy_file => matchesCopyFile(view, ty),
         .data_ranges => view.desc(ty) == .list and matchesShape(&data_range_fields, view, view.desc(ty).list),
         .calendar => matchesShape(&calendar_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),

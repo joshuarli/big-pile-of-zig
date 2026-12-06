@@ -4708,6 +4708,354 @@ const Machine = struct {
             .stat => |stat| stat.size,
             .errno => |code| return self.hostFailure(kind, shown, code, span),
         };
+        const extents = switch (try dataExtents(scratch, fd, size)) {
+            .extents => |extents| extents,
+            .errno => |code| return self.hostFailure(kind, shown, code, span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const list: Slot = .{ .list = try self.newList(&.{}, extents.len) };
+        defer self.release(list);
+        for (extents) |extent| {
+            const values = [_]Slot{ .{ .int = extent[1] }, .{ .int = extent[0] } };
+            try list.list.items.append(self.heap, .{ .record = try self.newRecord(fields, &values) });
+        }
+        return self.successValue(share(list));
+    }
+
+const CopyMethod = enum { clone, copy_file_range, read_write };
+    const CopyFailure = union(enum) { errno: std.posix.E, message: []const u8 };
+    const CopyPolicy = enum { auto, always, never };
+    const CopyOutcome = struct { method: CopyMethod, bytes: i64, holes: i64 };
+    const CopyStep = union(enum) { done: CopyOutcome, errno: std.posix.E };
+    const CopyAttempts = struct { reflink: ?std.posix.E = null, offload: ?std.posix.E = null };
+
+    fn copyableKind(mode: u32) bool {
+        const kind = mode & std.posix.S.IFMT;
+        return kind == std.posix.S.IFREG or kind == std.posix.S.IFIFO or kind == std.posix.S.IFCHR or kind == std.posix.S.IFBLK;
+    }
+
+    fn copyFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "fs-copy";
+        var policies: [2]CopyPolicy = .{ .auto, .never };
+        for (&policies, [_]usize{ 2, 3 }, [_][]const u8{ "sparse must be `auto`, `always`, or `never`", "reflink must be `auto`, `always`, or `never`" }) |*policy, index, refusal| {
+            const text = args.get(index) orelse continue;
+            policy.* = std.meta.stringToEnum(CopyPolicy, text.str.bytes) orelse return self.failureValue(refusal, kind, span);
+        }
+        const source = try self.hostPath(scratch, args.path(0));
+        const dest = try self.hostPath(scratch, args.path(1));
+        const shown = try std.fmt.allocPrint(scratch, "{s} -> {s}", .{ try lossyUtf8(scratch, source), try lossyUtf8(scratch, dest) });
+        var attempts: CopyAttempts = .{};
+        var replaced = false;
+        const outcome = copyFileUnnamed(scratch, source, dest, .{
+            .sparse = policies[0],
+            .reflink = policies[1],
+            .overwrite = args.flag(4, true),
+            .mode = args.optionalInt(5),
+            .force = args.flag(6, false),
+        }, &attempts, &replaced) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+        };
+        const done = switch (outcome) {
+            .done => |done| done,
+            .failure => |failure| return switch (failure) {
+                .errno => |code| self.hostFailure(kind, shown, code, span),
+                .message => |message| self.hostRefusal(kind, shown, message, span),
+            },
+        };
+        var errors: [2]Slot = .{ .none, .none };
+        defer for (errors) |slot| self.release(slot);
+        for (&errors, [_]?std.posix.E{ attempts.offload, attempts.reflink }) |*slot, attempt| {
+            const code = attempt orelse continue;
+            const failure = try self.hostFailure(kind, null, code, span);
+            slot.* = failure;
+        }
+        const values = [_]Slot{
+            .{ .int = done.bytes },
+            .{ .boolean = replaced },
+            .{ .int = done.holes },
+            staticText(@tagName(done.method)),
+            share(errors[0]),
+            share(errors[1]),
+        };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    const CopyFileOptions = struct { sparse: CopyPolicy, reflink: CopyPolicy, overwrite: bool, mode: ?i64, force: bool };
+
+    fn copyFileUnnamed(scratch: std.mem.Allocator, source: [*:0]const u8, dest: [*:0]const u8, options: CopyFileOptions, attempts: *CopyAttempts, replaced: *bool) error{OutOfMemory}!union(enum) { done: CopyOutcome, failure: CopyFailure } {
+        const Result = @typeInfo(@typeInfo(@TypeOf(copyFileUnnamed)).@"fn".return_type.?).error_union.payload;
+        const refuse = struct {
+            fn message(text: []const u8) Result {
+                return .{ .failure = .{ .message = text } };
+            }
+            fn errno(code: std.posix.E) Result {
+                return .{ .failure = .{ .errno = code } };
+            }
+        };
+        if (options.mode) |mode| if (mode < 0 or mode > 0o7777) return refuse.message("mode is out of range");
+        const source_stat = switch (hostStat(-1, source, true)) {
+            .stat => |stat| stat,
+            .errno => |code| return refuse.errno(code),
+        };
+        if (!copyableKind(source_stat.mode)) return refuse.message("source is not a regular file, FIFO, or device");
+        var existed = switch (hostStat(-1, dest, true)) {
+            .stat => |existing| existed: {
+                if (existing.dev == source_stat.dev and existing.ino == source_stat.ino) return refuse.message("source and destination are the same file");
+                if (!copyableKind(existing.mode)) return refuse.message("destination is not a regular file, FIFO, or device");
+                break :existed true;
+            },
+            .errno => |code| switch (code) {
+                .NOENT => switch (hostStat(-1, dest, false)) {
+                    .stat => true,
+                    .errno => |missing| if (missing == .NOENT) false else return refuse.errno(missing),
+                },
+                .LOOP => if (options.force and options.overwrite) switch (hostStat(-1, dest, false)) {
+                    .stat => |link| if (link.mode & std.posix.S.IFMT == std.posix.S.IFLNK) true else return refuse.errno(code),
+                    .errno => |other| return refuse.errno(other),
+                } else return refuse.errno(code),
+                else => return refuse.errno(code),
+            },
+        };
+        const nonblocking = options.reflink == .always;
+        const input = std.c.open(source, .{ .ACCMODE = .RDONLY, .NONBLOCK = nonblocking, .CLOEXEC = true });
+        if (input < 0) return refuse.errno(std.posix.errno(input));
+        defer _ = std.c.close(input);
+        const opened = switch (hostStat(input, null, true)) {
+            .stat => |stat| stat,
+            .errno => |code| return refuse.errno(code),
+        };
+        if (!copyableKind(opened.mode)) return refuse.message("source is not a regular file, FIFO, or device");
+        const mode: std.c.mode_t = @intCast(options.mode orelse (opened.mode & 0o777));
+        const output_flags: std.c.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = !options.overwrite, .NONBLOCK = nonblocking, .CLOEXEC = true };
+        var output = std.c.open(dest, output_flags, mode);
+        if (output < 0) {
+            const code = std.posix.errno(output);
+            if (!(options.force and options.overwrite and existed)) return refuse.errno(code);
+            switch (hostStat(-1, dest, true)) {
+                .stat => |existing| if (existing.dev == opened.dev and existing.ino == opened.ino) return refuse.message("source and destination are the same file"),
+                .errno => |other| switch (other) {
+                    .NOENT => {},
+                    .LOOP => switch (hostStat(-1, dest, false)) {
+                        .stat => |link| if (link.mode & std.posix.S.IFMT != std.posix.S.IFLNK) return refuse.errno(other),
+                        .errno => |lstat| return refuse.errno(lstat),
+                    },
+                    else => return refuse.errno(other),
+                },
+            }
+            const removed = std.posix.errno(std.c.unlink(dest));
+            if (removed != .SUCCESS) return refuse.errno(removed);
+            existed = false;
+            output = std.c.open(dest, output_flags, mode);
+            if (output < 0) return refuse.errno(std.posix.errno(output));
+            replaced.* = true;
+        }
+        defer _ = std.c.close(output);
+        const written = switch (hostStat(output, null, true)) {
+            .stat => |stat| stat,
+            .errno => |code| return refuse.errno(code),
+        };
+        if (written.dev == opened.dev and written.ino == opened.ino) return refuse.message("source and destination are the same file");
+        if (!copyableKind(written.mode)) return refuse.message("destination is not a regular file, FIFO, or device");
+        const outcome: CopyStep = if (written.mode & std.posix.S.IFMT == std.posix.S.IFREG) regular: {
+            const truncated = std.posix.errno(std.c.ftruncate(output, 0));
+            if (truncated != .SUCCESS) break :regular .{ .errno = truncated };
+            break :regular copyTransfer(scratch, input, output, opened, options, attempts);
+        } else if (options.reflink == .always) cloneAlways(input, output, opened.size) else copySpecial(input, output);
+        switch (outcome) {
+            .done => |done| return .{ .done = done },
+            .errno => |code| {
+                if (!existed) _ = std.c.unlink(dest);
+                return refuse.errno(code);
+            },
+        }
+    }
+
+    fn cloneAlways(input: std.posix.fd_t, output: std.posix.fd_t, len: i64) CopyStep {
+        if (builtin.os.tag == .linux) {
+            const ficlone: u32 = 0x40049409;
+            const code = std.posix.errno(std.c.ioctl(output, @bitCast(ficlone), input));
+            if (code != .SUCCESS) return .{ .errno = code };
+            return .{ .done = .{ .method = .clone, .bytes = len, .holes = 0 } };
+        }
+        return .{ .errno = .OPNOTSUPP };
+    }
+
+    fn copySpecial(input: std.posix.fd_t, output: std.posix.fd_t) CopyStep {
+        var buffer: [1 << 16]u8 = undefined;
+        var copied: i64 = 0;
+        while (true) {
+            const read = std.c.read(input, &buffer, buffer.len);
+            if (read < 0) {
+                const code = std.posix.errno(read);
+                if (code == .INTR) continue;
+                return .{ .errno = code };
+            }
+            if (read == 0) return .{ .done = .{ .method = .read_write, .bytes = copied, .holes = 0 } };
+            var rest = buffer[0..@intCast(read)];
+            while (rest.len > 0) {
+                const count = std.c.write(output, rest.ptr, rest.len);
+                if (count < 0) {
+                    const code = std.posix.errno(count);
+                    if (code == .INTR) continue;
+                    return .{ .errno = code };
+                }
+                rest = rest[@intCast(count)..];
+            }
+            copied += read;
+        }
+    }
+
+    fn punchHole(output: std.posix.fd_t, start: i64, length: i64) ?std.posix.E {
+        if (!builtin.os.tag.isDarwin()) return null;
+        const Punch = extern struct { flags: u32 = 0, reserved: u32 = 0, offset: i64, length: i64 };
+        const end = (start +| length) & ~@as(i64, 4095);
+        const aligned = (start +| 4095) & ~@as(i64, 4095);
+        if (end <= aligned) return null;
+        var range: Punch = .{ .offset = aligned, .length = end - aligned };
+        const f_punchhole: c_int = 99;
+        const code = std.posix.errno(std.c.fcntl(output, f_punchhole, &range));
+        return switch (code) {
+            .SUCCESS, .OPNOTSUPP, .INVAL, .NOTTY => null,
+            else => code,
+        };
+    }
+
+    fn copyStream(scratch: std.mem.Allocator, input: std.posix.fd_t, output: std.posix.fd_t, sparse: bool) error{OutOfMemory}!union(enum) { done: [2]i64, errno: std.posix.E } {
+        const block = 4096;
+        var buffer: [1 << 16]u8 = undefined;
+        var offset: i64 = 0;
+        var written: i64 = 0;
+        var holes: std.ArrayList([2]i64) = .empty;
+        while (true) {
+            const read = std.c.read(input, &buffer, buffer.len);
+            if (read < 0) {
+                const code = std.posix.errno(read);
+                if (code == .INTR) continue;
+                return .{ .errno = code };
+            }
+            if (read == 0) break;
+            const data = buffer[0..@intCast(read)];
+            var index: usize = 0;
+            while (index < data.len) : (index += block) {
+                const chunk = data[index..@min(index + block, data.len)];
+                const at = offset + @as(i64, @intCast(index));
+                if (!sparse or std.mem.indexOfNone(u8, chunk, &.{0}) != null) {
+                    if (pwriteAll(output, chunk, at)) |code| return .{ .errno = code };
+                    written += @intCast(chunk.len);
+                } else if (builtin.os.tag.isDarwin()) {
+                    if (holes.items.len > 0 and holes.items[holes.items.len - 1][0] + holes.items[holes.items.len - 1][1] == at) {
+                        holes.items[holes.items.len - 1][1] += @intCast(chunk.len);
+                    } else try holes.append(scratch, .{ at, @intCast(chunk.len) });
+                }
+            }
+            offset += read;
+        }
+        const sized = std.posix.errno(std.c.ftruncate(output, offset));
+        if (sized != .SUCCESS) return .{ .errno = sized };
+        for (holes.items) |hole| if (punchHole(output, hole[0], hole[1])) |code| return .{ .errno = code };
+        return .{ .done = .{ offset, written } };
+    }
+
+    fn pwriteAll(output: std.posix.fd_t, bytes: []const u8, offset: i64) ?std.posix.E {
+        var done: usize = 0;
+        while (done < bytes.len) {
+            const count = std.c.pwrite(output, bytes[done..].ptr, bytes.len - done, offset + @as(i64, @intCast(done)));
+            if (count < 0) {
+                const code = std.posix.errno(count);
+                if (code == .INTR) continue;
+                return code;
+            }
+            done += @intCast(count);
+        }
+        return null;
+    }
+
+    fn copyRange(input: std.posix.fd_t, output: std.posix.fd_t, offset: i64, length: i64, attempts: *CopyAttempts) union(enum) { done: struct { method: CopyMethod, count: i64 }, errno: std.posix.E } {
+        var done: i64 = 0;
+        var method: CopyMethod = .read_write;
+        if (builtin.os.tag == .linux) {
+            var from: i64 = offset;
+            var to: i64 = offset;
+            while (done < length) {
+                const chunk: usize = @intCast(@min(length - done, 1 << 30));
+                const count = std.os.linux.copy_file_range(input, &from, output, &to, chunk, 0);
+                const code = std.os.linux.errno(count);
+                if (code != .SUCCESS) {
+                    if (attempts.offload == null) attempts.offload = code;
+                    break;
+                }
+                if (count == 0) break;
+                done += @intCast(count);
+                method = .copy_file_range;
+            }
+        }
+        var buffer: [1 << 16]u8 = undefined;
+        while (done < length) {
+            const want: usize = @intCast(@min(length - done, buffer.len));
+            const read = std.c.pread(input, &buffer, want, offset + done);
+            if (read < 0) {
+                const code = std.posix.errno(read);
+                if (code == .INTR) continue;
+                return .{ .errno = code };
+            }
+            if (read == 0) break;
+            if (pwriteAll(output, buffer[0..@intCast(read)], offset + done)) |code| return .{ .errno = code };
+            done += read;
+        }
+        return .{ .done = .{ .method = method, .count = done } };
+    }
+
+    fn copyTransfer(scratch: std.mem.Allocator, input: std.posix.fd_t, output: std.posix.fd_t, metadata: HostStat, options: CopyFileOptions, attempts: *CopyAttempts) CopyStep {
+        if (options.reflink == .always) return cloneAlways(input, output, metadata.size);
+        if (builtin.os.tag == .linux and options.reflink == .auto) {
+            const ficlone: u32 = 0x40049409;
+            const code = std.posix.errno(std.c.ioctl(output, @bitCast(ficlone), input));
+            if (code == .SUCCESS) return .{ .done = .{ .method = .clone, .bytes = metadata.size, .holes = 0 } };
+            attempts.reflink = code;
+        }
+        const len = metadata.size;
+        const regular = metadata.mode & std.posix.S.IFMT == std.posix.S.IFREG;
+        if (!regular or len == 0 or options.sparse == .always) {
+            const streamed = copyStream(scratch, input, output, options.sparse == .always) catch return .{ .errno = .NOMEM };
+            return switch (streamed) {
+                .done => |done| .{ .done = .{ .method = .read_write, .bytes = done[0], .holes = done[0] - done[1] } },
+                .errno => |code| .{ .errno = code },
+            };
+        }
+        const extents = if (options.sparse == .auto and metadata.blocks * 512 < len) switch (dataExtents(scratch, input, len) catch return .{ .errno = .NOMEM }) {
+            .extents => |extents| extents,
+            .errno => |code| return .{ .errno = code },
+        } else &[_][2]i64{.{ 0, len }};
+        var method: CopyMethod = .read_write;
+        var copied: i64 = 0;
+        var bytes = len;
+        var holes: std.ArrayList([2]i64) = .empty;
+        var previous: i64 = 0;
+        for (extents) |extent| {
+            const offset = extent[0];
+            const length = extent[1];
+            if (offset > previous) holes.append(scratch, .{ previous, offset - previous }) catch return .{ .errno = .NOMEM };
+            previous = offset + length;
+            const range = switch (copyRange(input, output, offset, length, attempts)) {
+                .done => |range| range,
+                .errno => |code| return .{ .errno = code },
+            };
+            if (range.method == .copy_file_range) method = .copy_file_range;
+            copied += range.count;
+            if (range.count < length) {
+                bytes = offset + range.count;
+                break;
+            }
+        }
+        if (previous < bytes) holes.append(scratch, .{ previous, bytes - previous }) catch return .{ .errno = .NOMEM };
+        const sized = std.posix.errno(std.c.ftruncate(output, bytes));
+        if (sized != .SUCCESS) return .{ .errno = sized };
+        for (holes.items) |hole| if (punchHole(output, hole[0], hole[1])) |code| return .{ .errno = code };
+        return .{ .done = .{ .method = method, .bytes = bytes, .holes = bytes - copied } };
+    }
+
+    fn dataExtents(scratch: std.mem.Allocator, fd: std.posix.fd_t, size: i64) error{OutOfMemory}!union(enum) { extents: []const [2]i64, errno: std.posix.E } {
         const seek_data: c_int = if (builtin.os.tag.isDarwin()) 4 else 3;
         const seek_hole: c_int = if (builtin.os.tag.isDarwin()) 3 else 4;
         var extents: std.ArrayList([2]i64) = .empty;
@@ -4718,28 +5066,19 @@ const Machine = struct {
                 const code = std.posix.errno(start);
                 if (code == .NXIO) break;
                 if (extents.items.len == 0 and (code == .INVAL or code == .OPNOTSUPP or code == .NOSYS)) {
-                    extents.clearRetainingCapacity();
                     try extents.append(scratch, .{ 0, size });
                     break;
                 }
-                return self.hostFailure(kind, shown, code, span);
+                return .{ .errno = code };
             }
             const hole = std.c.lseek(fd, start, seek_hole);
-            if (hole < 0) return self.hostFailure(kind, shown, std.posix.errno(hole), span);
+            if (hole < 0) return .{ .errno = std.posix.errno(hole) };
             if (start >= size) break;
             const end = @min(hole, size);
             try extents.append(scratch, .{ start, end - start });
             position = end;
         }
-        const view: ir.types.View = .{ .descs = self.p.types };
-        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
-        const list: Slot = .{ .list = try self.newList(&.{}, extents.items.len) };
-        defer self.release(list);
-        for (extents.items) |extent| {
-            const values = [_]Slot{ .{ .int = extent[1] }, .{ .int = extent[0] } };
-            try list.list.items.append(self.heap, .{ .record = try self.newRecord(fields, &values) });
-        }
-        return self.successValue(share(list));
+        return .{ .extents = extents.items };
     }
 
     const CopyTreeStats = struct { dirs: i64 = 0, files: i64 = 0, symlinks: i64 = 0 };
@@ -6407,6 +6746,7 @@ const Machine = struct {
             .fs_sync_path => return self.syncPath(scratch, args, span),
             .fs_mknod => return self.makeNode(scratch, args, span),
             .fs_copy_tree => return self.copyTree(scratch, args, result_type, span),
+            .fs_copy_file => return self.copyFile(scratch, args, result_type, span),
             .fs_statvfs => {
                 const path = try self.hostPath(scratch, args.path(0));
                 var stats: StatVfs = undefined;
