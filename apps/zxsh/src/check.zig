@@ -6656,8 +6656,12 @@ const Checker = struct {
             const command_unit = stmt.kind == .command and (ret == .any or
                 (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .any));
             if (last and ret != .unit and ret != .poison and self.ctx.return_reachable and !command_unit and return_item != .unit) {
-                const message = "function can fall through without returning its declared type";
-                try self.err("check.missing-return", message, body.span, message);
+                if (stmt.kind == .command) {
+                    try self.mismatch(self.throughTerminator(stmt.span), ret, .unit);
+                } else {
+                    const message = "function can fall through without returning its declared type";
+                    try self.err("check.missing-return", message, body.span, message);
+                }
             }
         }
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
@@ -6856,11 +6860,7 @@ const Checker = struct {
     fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail, unit_tail, statement_tail }) error{OutOfMemory}!void {
         if (stmt.kind == .expr and stmt.kind.expr.kind == .name and (stmt.command_head != null or position == .command or (position == .statement_tail and self.lookup(stmt.kind.expr.kind.name) == null))) {
             const name = stmt.kind.expr.kind.name;
-            var span = stmt.span;
-            const file = self.source.fileAt(span.start);
-            var end = span.end;
-            while (end < file.end and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
-            if (end < file.end and self.source.text[end] == ';') span.end = end + 1;
+            const span = self.throughTerminator(stmt.span);
             const function = self.module_funcs[self.module].get(name);
             if (stmt.command_head == null and function == null) {
                 if (self.bindingInScope(name)) |binding| {
@@ -6892,6 +6892,15 @@ const Checker = struct {
         defer self.ctx.unit_tail = saved_unit_tail;
         self.ctx.unit_tail = if (position == .unit_tail) stmt else null;
         try self.checkStmt(stmt);
+    }
+
+    fn throughTerminator(self: *const Checker, statement: Span) Span {
+        var span = statement;
+        const file = self.source.fileAt(span.start);
+        var end = span.end;
+        while (end < file.end and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
+        if (end < file.end and self.source.text[end] == ';') span.end = end + 1;
+        return span;
     }
 
     fn unitBindingCommand(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!bool {
@@ -7844,7 +7853,7 @@ const Checker = struct {
                 }
                 self.producer_contracts_required = true;
                 if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result and self.facts.table.desc(self.ctx.ret) != .typed_result) {
-                    return self.err("check.try-context", "`?` requires a Result-returning context", stmt.span, "`?` requires a Result-returning context");
+                    return self.err("check.try-context", "`assert` requires a Result-returning context", stmt.span, "`assert` requires a Result-returning context");
                 }
                 if (self.ctx.retry_attempt) |attempt| {
                     if (!try self.joinRetryFailure(attempt, assertion_family, stmt.span)) return;
@@ -8089,10 +8098,10 @@ const Checker = struct {
                     const message = "constructor patterns require a Result value";
                     try self.err("check.pattern-type", message, arm.span, message);
                 };
-                return self.nonExhaustiveValueMatch(expression.span);
+                return self.nonExhaustiveValueMatch(expression, match.value.span);
             },
         };
-        if (match.arms.len != 2 or match.arms[0].pattern == match.arms[1].pattern) return self.nonExhaustiveValueMatch(expression.span);
+        if (match.arms.len != 2 or match.arms[0].pattern == match.arms[1].pattern) return self.nonExhaustiveValueMatch(expression, match.value.span);
         const completion_item = self.matchCompletionItem(expression, expected);
         var bindings: [2]?u32 = @splat(null);
         var arm_types: [2]Type = undefined;
@@ -8137,10 +8146,16 @@ const Checker = struct {
         return first;
     }
 
-    fn nonExhaustiveValueMatch(self: *Checker, span: Span) error{OutOfMemory}!Type {
+    fn nonExhaustiveValueMatch(self: *Checker, expression: *const ast.Expr, subject: Span) error{OutOfMemory}!Type {
         const message = "value-producing match must be exhaustive";
+        const span = self.valueMatchSpan(expression, subject);
         try self.err("check.match-value-exhaustive", message, span, message);
         return .poison;
+    }
+
+    fn valueMatchSpan(self: *const Checker, expression: *const ast.Expr, subject: Span) Span {
+        const statement = self.ctx.statement_root == expression.id or self.ctx.statement_expr == expression.id;
+        return if (statement) subject else expression.span;
     }
 
     fn armTail(value: *const ast.Expr) ?u32 {
@@ -8213,17 +8228,21 @@ const Checker = struct {
                 .sqlite_db => {},
                 .poison => return .poison,
                 else => {
-                    const label = try self.diags.fmt("`{s}` is not one; the resource types are `FsRoot` and `FsLock`", .{try self.typeName(ty)});
-                    const desc = self.facts.table.desc(ty);
+                    const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `SshSession` and `SqliteDb`", .{try self.typeName(ty)});
+                    const item: Type = switch (self.facts.table.desc(ty)) {
+                        .result => |success| success,
+                        .typed_result => |result| result.item,
+                        else => .poison,
+                    };
                     try self.diags.add(.{
                         .code = "check.with-resource",
-                        .message = "`with` without `else` requires a resource",
+                        .message = message,
                         .span = binding.value.span,
-                        .label = label,
-                        .help = if (desc == .result or desc == .typed_result)
-                            "propagate the `Result` with `?` to obtain the resource"
-                        else
-                            "match another value with `with ... { ... } else { ... }`",
+                        .label = message,
+                        .note = switch (item) {
+                            .fs_root, .fs_lock, .sqlite_db => "propagate the `Result` with `?` to bind its value",
+                            else => "to group fallible bindings under one handler, write `with ... { ... } else { ... }`",
+                        },
                     });
                     return .poison;
                 },
@@ -8717,7 +8736,7 @@ const Checker = struct {
                     try self.diags.fmt("non-exhaustive match: missing variant(s) `{s}`", .{names})
                 else
                     try self.diags.fmt("value-producing match must be exhaustive: missing variant(s) `{s}`", .{names});
-                try self.diags.add(.{ .code = if (partial) "check.non-exhaustive-match" else "check.match-value-exhaustive", .message = message, .span = match.subject.span, .label = if (!partial) message else if (enum_desc == .enumeration) "not every variant of this enum is handled" else "not every variant of this error family is handled", .note = if (partial) "handle each missing variant, or end the match with `else =>` as the deliberate catch-all" else null });
+                try self.diags.add(.{ .code = if (partial) "check.non-exhaustive-match" else "check.match-value-exhaustive", .message = message, .span = self.valueMatchSpan(expression, match.subject.span), .label = if (!partial) message else if (enum_desc == .enumeration) "not every variant of this enum is handled" else "not every variant of this error family is handled", .note = if (partial) "handle each missing variant, or end the match with `else =>` as the deliberate catch-all" else null });
                 return .poison;
             }
             if (!statement) return value_type;
@@ -8725,11 +8744,11 @@ const Checker = struct {
         if (statement) return .unit;
         if (partial) return value_type;
         if (constructed != null) {
-            if (!has_else and !(ok_covered and err_covered)) return self.nonExhaustiveValueMatch(expression.span);
+            if (!has_else and !(ok_covered and err_covered)) return self.nonExhaustiveValueMatch(expression, match.subject.span);
             return value_type;
         }
-        if (mixed_error_families) return if (has_else) .poison else self.nonExhaustiveValueMatch(match.subject.span);
-        if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression.span);
+        if (mixed_error_families) return if (has_else) .poison else self.nonExhaustiveValueMatch(expression, match.subject.span);
+        if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression, match.subject.span);
         return value_type;
     }
 
@@ -9539,7 +9558,7 @@ const Checker = struct {
             const label = try self.diags.fmt("cannot propagate ProcessError from function returning {s}", .{try self.typeName(returned.typed_result.failure)});
             return self.err("check.try-error", "incompatible propagated error", span, label);
         }
-        if (self.ctx.kind == .pure) {
+        if (self.ctx.kind == .pure and !self.command_spawned) {
             try self.diags.add(.{
                 .phase = phase_purity,
                 .code = "check.pure-command",
@@ -11277,19 +11296,19 @@ const Checker = struct {
                     for (enumeration.variants, 0..) |variant, index| {
                         if (!std.mem.eql(u8, variant, payload.name)) continue;
                         const payloads = enumeration.payloads orelse return self.unsupportedTypeExpr(e, "this target-typed enum variant");
-                        return self.enumConstructorCall(e, payload.name, payload.args, payload.named, .{ .ty = want, .variant = @intCast(index), .fields = payloads[index] });
+                        return self.enumConstructorCall(e, try self.diags.fmt(".{s}", .{payload.name}), payload.args, payload.named, .{ .ty = want, .variant = @intCast(index), .fields = payloads[index] });
                     }
-                    return self.unsupportedTypeExpr(e, "this target-typed enum variant");
+                    for (payload.args) |arg| _ = try self.checkExpr(arg);
+                    return self.variantMiss(payload.name, expected orelse result_expected, e.span, true);
                 }
                 if (self.facts.table.desc(want) != .error_family) {
-                    const message = try self.diags.fmt("`.{s}(...)` has no expected error family type to select a variant from", .{payload.name});
-                    try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = "give the target a typed Result error payload" });
-                    return .poison;
+                    for (payload.args) |arg| _ = try self.checkExpr(arg);
+                    return self.variantMiss(payload.name, expected orelse result_expected, e.span, true);
                 }
                 const family = self.facts.table.desc(want).error_family;
                 const index = errorVariantIndex(family, payload.name) orelse {
-                    try self.unsupported(e.span, "this target-typed error variant");
-                    return .poison;
+                    for (payload.args) |arg| _ = try self.checkExpr(arg);
+                    return self.variantMiss(payload.name, expected orelse result_expected, e.span, true);
                 };
                 const variant = family.variants[index];
                 const implicit_message = variant.implicit_message and payload.named.len == 0 and payload.args.len <= 1;
@@ -11700,6 +11719,10 @@ const Checker = struct {
                 return self.facts.table.stream(self.arena, .str);
             },
             .spawn => |spawned| {
+                if (self.ctx.kind == .pure) {
+                    const message = "`spawn` forms are not allowed in pure functions";
+                    try self.err("check.pure-run", message, e.span, message);
+                }
                 switch (spawned) {
                     .run => |segments| {
                         const saved = self.command_spawned;
@@ -11718,10 +11741,9 @@ const Checker = struct {
                     },
                     .plan => |plan| {
                         try self.checkArgAs(plan, .command);
-                        if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
                     },
                 }
-                try self.requireEffect(.process, e.span, "`spawn` requires the `process` effect");
+                if (self.ctx.kind != .pure) try self.requireEffect(.process, e.span, "`spawn` requires the `process` effect");
                 return self.facts.table.result(self.arena, .process_handle);
             },
             .wait => |target| {
@@ -11807,8 +11829,7 @@ const Checker = struct {
                         try self.unifyTypes(.bytes, source, value.span);
                     } else try self.unsupported(e.span, "an inferred Str conversion operand");
                 } else if (source != .poison and self.solver.resolve(source) != .bytes) {
-                    const message = try self.diags.fmt("no conversion from {s} to Str", .{try self.typeName(source)});
-                    try self.err("check.conversion", message, e.span, message);
+                    try self.rejectConversion(source, .str, e.span);
                 }
                 return .str;
             },
@@ -11828,8 +11849,7 @@ const Checker = struct {
                         try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .path_operand = .{ .value = source, .span = e.span } });
                     } else try self.unsupported(e.span, "an inferred Path conversion operand");
                 } else if (source != .poison and source != .str and source != .bytes) {
-                    const message = try self.diags.fmt("no conversion from {s} to Path", .{try self.typeName(source)});
-                    try self.err("check.conversion", message, e.span, message);
+                    try self.rejectConversion(source, .path, e.span);
                 }
                 return .path;
             },
@@ -16746,6 +16766,11 @@ const Checker = struct {
         if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "write")) {
             return self.rejectRemovedFsWrite(e, m.args, m.named, propagated);
         }
+        if (std.mem.eql(u8, module, "fs")) for ([_][]const u8{ "chmod", "copy", "executable", "exists", "metadata", "mkdir", "read_text", "remove", "rename", "write_atomic" }) |removed| {
+            if (!std.mem.eql(u8, removed, m.name)) continue;
+            if (try self.removedFsCall(e, m, propagated, result_expected)) |ty| return ty;
+            break;
+        };
         const removed_test_membership = std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "contains") or std.mem.eql(u8, m.name, "not_contains"));
         if (removed_test_membership or (std.mem.eql(u8, module, "set") and std.mem.eql(u8, m.name, "has"))) {
             const message = "standard membership API was removed; use `in` or `not in`";
@@ -17189,12 +17214,34 @@ const Checker = struct {
         return .poison;
     }
 
+    fn rejectConversion(self: *Checker, from: Type, to: Type, span: Span) error{OutOfMemory}!void {
+        const source = try self.typeName(from);
+        const target = try self.typeName(to);
+        const desc = self.facts.table.desc(from);
+        const note: ?[]const u8 = if (from == to)
+            "the value already has this type"
+        else if (from == .path and to == .str)
+            "use `.display()`, which replaces bytes that are not UTF-8, or `.bytes().utf8()` to fail on them"
+        else if (from == .any)
+            "validate a dynamic value with `.require(TYPE)`"
+        else if (self.facts.table.view().isOptional(from))
+            "handle `null` first, with `??`, `if let`, or `guard let`"
+        else if (desc == .result or desc == .typed_result)
+            "propagate or handle the `Result` first"
+        else if (to == .str)
+            "format the value with an f-string"
+        else
+            null;
+        try self.diags.add(.{
+            .code = "check.conversion",
+            .message = try self.diags.fmt("no conversion from {s} to {s}", .{ source, target }),
+            .span = span,
+            .label = try self.diags.fmt("`as` does not convert {s} to {s}", .{ source, target }),
+            .note = note,
+        });
+    }
+
     fn rejectUnknownFsApi(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
-        for ([_][]const u8{ "chmod", "copy", "exists", "metadata", "mkdir", "read_text", "remove", "rename", "write_atomic" }) |removed| {
-            if (!std.mem.eql(u8, removed, name)) continue;
-            try self.unsupported(span, try self.diags.fmt("the migration diagnostic for `fs.{s}`", .{name}));
-            return true;
-        }
         var APIs = ApiNames.init("module.fs.");
         var nearest: NearestName = .{ .unknown = name };
         while (APIs.next()) |api| {
@@ -17233,19 +17280,21 @@ const Checker = struct {
                 "`write` is a method of `Path`, and this argument is a `Str`; convert it first with `Path(text)`"
             else
                 null,
-            .help = try self.removedFsWriteHelp(e.span, path, path_type),
+            .help = try self.removedFsHelp("write", e.span, path, path_type, null),
         });
         return if (propagated) .unit else self.facts.table.result(self.arena, .unit);
     }
 
-    fn removedFsWriteHelp(self: *Checker, call: Span, receiver: *const ast.Expr, ty: Type) error{OutOfMemory}!?[]const u8 {
-        const open = std.mem.trimStart(u8, self.source.text[call.start..receiver.span.start], " \t");
-        const gap = if (std.mem.startsWith(u8, open, "fs.write(")) open["fs.write(".len..] else return null;
-        if (std.mem.trim(u8, gap, " \t\r\n").len != 0) return null;
+    fn removedFsHelp(self: *Checker, function: []const u8, call: Span, receiver: *const ast.Expr, ty: Type, label: ?[]const u8) error{OutOfMemory}!?[]const u8 {
+        const head = std.mem.trimStart(u8, self.source.text[call.start..receiver.span.start], " \t");
+        if (!std.mem.startsWith(u8, head, "fs.") or !std.mem.startsWith(u8, head["fs.".len..], function)) return null;
+        const open = head["fs.".len + function.len ..];
+        if (open.len == 0 or open[0] != '(' or std.mem.trim(u8, open[1..], " \t\r\n").len != 0) return null;
         const rest = self.source.text[receiver.span.end..call.end];
-        if (rest.len == 0 or rest[0] != ',') return null;
-        const next = std.mem.trimStart(u8, rest[1..], " \t\r\n");
+        const comma = rest.len != 0 and rest[0] == ',';
+        const next = std.mem.trimStart(u8, rest[@intFromBool(comma)..], " \t\r\n");
         if (next.len == 0 or next[0] == '#') return null;
+        if (next[0] != ')' and !comma) return null;
         const written = self.source.slice(receiver.span);
         const shown = switch (receiver.kind) {
             .string => blk: {
@@ -17261,8 +17310,77 @@ const Checker = struct {
             .fpath, .name, .field, .index, .call, .method, .@"try", .paren => if (ty == .path or ty == .rel_path) written else return null,
             else => if (ty == .path or ty == .rel_path) try self.diags.fmt("({s})", .{written}) else return null,
         };
-        const help = try self.diags.fmt("call the `Path` method `write` -> {s}.write({s}", .{ shown, gap });
+        const labeled = if (label) |name| try self.diags.fmt("{s}: ", .{name}) else "";
+        const help = if (next[0] == ')')
+            try self.diags.fmt("call the `Path` method `{s}` -> {s}.{s}(", .{ function, shown, function })
+        else
+            try self.diags.fmt("call the `Path` method `{s}` -> {s}.{s}{s}{s}", .{ function, shown, function, open, labeled });
         return help;
+    }
+
+    fn removedFsCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!?Type {
+        const name = m.name;
+        const executable = std.mem.eql(u8, name, "executable");
+        if (executable and (m.args.len != 1 or m.named.len != 0)) return null;
+        var ty: Type = .poison;
+        var path_type: Type = .poison;
+        const path: ?*ast.Expr = if (m.args.len != 0 and m.args[0].kind != .spread) m.args[0] else null;
+        var label: ?[]const u8 = null;
+        if (path) |receiver| {
+            const before = self.diags.items.items.len;
+            path_type = try self.checkExprExpected(receiver, .path);
+            if (executable and path_type != .path and path_type != .rel_path and path_type != .str) {
+                self.diags.items.shrinkRetainingCapacity(before);
+                return null;
+            }
+            const signature = if (host.find(.path_method, "Path", name)) |call| call.signature() else null;
+            const rest = m.args[1..];
+            if (signature) |sig| if (rest.len != 0 and sig.params.len != 0 and sig.params[0].labeled) {
+                label = sig.params[0].name;
+            };
+            if (path_type == .path or path_type == .rel_path or receiver.kind == .string) {
+                self.diags.items.shrinkRetainingCapacity(before);
+                const subject = if (receiver.kind == .string) literal: {
+                    const converted = try self.arena.create(ast.Expr);
+                    converted.* = .{ .id = receiver.id, .span = receiver.span, .kind = .{ .path = receiver.kind.string } };
+                    break :literal converted;
+                } else receiver;
+                var positional: std.ArrayList(*ast.Expr) = .empty;
+                var named: std.ArrayList(ast.NamedArg) = .empty;
+                for (rest, 0..) |arg, index| {
+                    const param = if (signature) |sig| (if (index < sig.params.len) sig.params[index] else null) else null;
+                    if (param != null and param.?.labeled) {
+                        try named.append(self.arena, .{ .name = param.?.name, .name_span = arg.span, .value = arg, .span = arg.span });
+                    } else try positional.append(self.arena, arg);
+                }
+                try named.appendSlice(self.arena, m.named);
+                const method = try self.arena.create(ast.Expr);
+                method.* = .{ .id = e.id, .span = e.span, .kind = .{ .method = .{ .receiver = subject, .name = name, .name_span = m.name_span, .args = positional.items, .named = named.items } } };
+                ty = try self.methodType(method, method.kind.method, propagated, expected);
+            } else {
+                for (rest) |arg| _ = try self.checkExpr(arg);
+                for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            }
+        } else {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+        }
+        const literal = if (path) |receiver| receiver.kind == .string else false;
+        try self.diags.add(.{
+            .code = "check.removed-fs-function",
+            .message = if (executable)
+                "`fs.executable` no longer takes a path; call the `Path` method `executable`"
+            else
+                try self.diags.fmt("`fs.{s}` was removed; call the `Path` method `{s}`", .{ name, name }),
+            .span = e.span,
+            .label = if (executable) "`fs.executable` takes only a mode" else try self.diags.fmt("`fs.{s}` is no longer a function", .{name}),
+            .note = if (path != null and path_type == .str and !literal)
+                try self.diags.fmt("`{s}` is a method of `Path`, and this argument is a `Str`; convert it first with `Path(text)`", .{name})
+            else
+                null,
+            .help = if (path) |receiver| (if (path_type == .path or path_type == .rel_path or literal) try self.removedFsHelp(name, e.span, receiver, path_type, label) else null) else null,
+        });
+        return ty;
     }
 
     fn rewrappedFailure(self: *Checker, argument: *const ast.Expr) bool {
@@ -18770,19 +18888,67 @@ const Checker = struct {
             const desc = self.facts.table.desc(actual);
             if (desc == .enumeration) {
                 for (desc.enumeration.variants) |variant| if (std.mem.eql(u8, name, variant)) return actual;
-                var note: std.Io.Writer.Allocating = .init(self.diags.arena);
-                note.writer.writeAll("its variants are ") catch return error.OutOfMemory;
-                for (desc.enumeration.variants, 0..) |variant, i| {
-                    if (i != 0) note.writer.writeAll(", ") catch return error.OutOfMemory;
-                    note.writer.print("`{s}`", .{variant}) catch return error.OutOfMemory;
-                }
-                const message = try self.diags.fmt("`{s}` has no variant `{s}`", .{ desc.enumeration.name, name });
-                try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = note.written() });
-                return .poison;
             }
         }
-        const message = try self.diags.fmt("`.{s}` has no expected enum or error family type to select a variant from", .{name});
-        try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = "give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block" });
+        return self.variantMiss(name, expected, e.span, false);
+    }
+
+    fn variantMiss(self: *Checker, name: []const u8, expected: ?Type, span: Span, call: bool) error{OutOfMemory}!Type {
+        const no_expected_note = "give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block";
+        const want = if (expected) |ty| self.facts.table.view().present(ty) else Type.any;
+        if (want == .poison) return .poison;
+        const desc = self.facts.table.desc(want);
+        if (want == .any) {
+            const message = try self.diags.fmt("`.{s}` has no expected enum or error family type to select a variant from", .{name});
+            try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = span, .label = "target-typed variant", .note = no_expected_note });
+            return .poison;
+        }
+        const variants: [][]const u8 = switch (desc) {
+            .variable => {
+                const message = try self.diags.fmt("`.{s}` needs an expected type that is already known", .{name});
+                try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = span, .label = "target-typed variant", .note = "annotate the binding or qualify the variant" });
+                return .poison;
+            },
+            .failure => {
+                const message = try self.diags.fmt("the expected type `{s}` names no single error family, so `.{s}` is ambiguous", .{ try self.typeName(want), name });
+                try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = span, .label = "target-typed variant", .note = "declare the family in the type, as in `Result[T, Family]`; anywhere but the operand of `fail`, the qualified `Family.Name(...)` also selects it" });
+                return .poison;
+            },
+            .enumeration => |enumeration| try self.arena.dupe([]const u8, enumeration.variants),
+            .error_family => |family| blk: {
+                const names = try self.arena.alloc([]const u8, family.variants.len);
+                for (names, family.variants) |*slot, variant| slot.* = variant.name;
+                if (!call) for (names) |variant| if (std.mem.eql(u8, variant, name)) {
+                    const message = try self.diags.fmt("error variants are constructed with a call: `.{s}(...)`", .{name});
+                    try self.err("check.error-constructor", message, span, message);
+                    return .poison;
+                };
+                break :blk names;
+            },
+            else => {
+                const message = try self.diags.fmt("the expected type `{s}` is not an enum or error family, so `.{s}` names no variant", .{ try self.typeName(want), name });
+                try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = span, .label = "target-typed variant" });
+                return .poison;
+            },
+        };
+        std.mem.sort([]const u8, variants, {}, struct {
+            fn lessThan(_: void, left: []const u8, right: []const u8) bool {
+                return std.mem.lessThan(u8, left, right);
+            }
+        }.lessThan);
+        var nearest: NearestName = .{ .unknown = name };
+        for (variants) |variant| try nearest.consider(self.arena, variant);
+        const note = if (nearest.name) |nearby| try self.diags.fmt("did you mean `.{s}`?", .{nearby}) else blk: {
+            var listed: std.Io.Writer.Allocating = .init(self.diags.arena);
+            listed.writer.writeAll("its variants are ") catch return error.OutOfMemory;
+            for (variants, 0..) |variant, i| {
+                if (i != 0) listed.writer.writeAll(", ") catch return error.OutOfMemory;
+                listed.writer.print("`{s}`", .{variant}) catch return error.OutOfMemory;
+            }
+            break :blk listed.written();
+        };
+        const message = try self.diags.fmt("`{s}` has no variant `{s}`", .{ try self.typeName(want), name });
+        try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = span, .label = "target-typed variant", .note = note });
         return .poison;
     }
 
@@ -23927,8 +24093,7 @@ const Checker = struct {
         if (requirement.selection == .slice or requirement.selection == .text_slice) {
             if (requirement.selection == .text_slice and receiver != .bytes) {
                 if (site == .declaration) {
-                    const message = try self.diags.fmt("no conversion from {s} to Str", .{try self.typeName(receiver)});
-                    try self.err("check.conversion", message, at, message);
+                    try self.rejectConversion(receiver, .str, at);
                 } else {
                     const message = try self.diags.fmt("callable application requirement failed: operation requires Bytes, found {s}", .{try self.typeName(receiver)});
                     try self.err("check.operator-type", message, at, message);
