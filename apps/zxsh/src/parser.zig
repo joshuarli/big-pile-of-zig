@@ -2965,6 +2965,7 @@ const Parser = struct {
             end = m.span;
             message = m;
         }
+        if (self.tok.tag == .semicolon) end = self.tok.span;
         return self.newStmt(start.join(end), .{ .assert = .{ .cond = cond, .message = message } });
     }
 
