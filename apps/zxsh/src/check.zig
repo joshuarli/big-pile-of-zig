@@ -8664,14 +8664,20 @@ const Checker = struct {
             if (self.ctx.kind == .pure) {
                 const message = "`tempdir` scopes are not allowed in pure functions";
                 try self.err("check.pure-effect", message, stmt.span, message);
-            } else if (!self.ctx.in_recovery) try self.requireEffect(.@"error", stmt.span, "`tempdir` requires the `error` effect");
+            } else {
+                try self.requireEffect(.fs, stmt.span, "`tempdir` requires the `fs` effect");
+                if (!self.ctx.in_recovery) try self.requireEffect(.@"error", stmt.span, "`tempdir` requires the `error` effect");
+            }
         } else if (self.ctx.kind == .pure) {
             const message = "context scopes are not allowed in pure functions";
             try self.err("check.pure-effect", message, stmt.span, message);
         } else try self.requireEffect(.env, stmt.span, "context scopes requires the `env` effect");
         switch (exit) {
             .propagate => try self.requirePropagation(stmt.span),
-            .statement => try self.noteInferredFailure(.ordinary, stmt.span),
+            .statement => {
+                try self.noteInferredFailure(.ordinary, stmt.span);
+                if (kind == .tempdir and self.ctx.kind != .pure and !self.ctx.in_recovery) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+            },
             .result => {},
         }
         if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
@@ -13538,6 +13544,11 @@ const Checker = struct {
                 try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
                 break :blk item;
             }
+            if (leading == null and self.facts.table.desc(iterable) == .stream) {
+                const item = self.facts.table.desc(iterable).stream;
+                try self.facts.aggregate_stream_next.put(self.arena, iterable, try self.facts.table.optional(self.arena, item));
+                break :blk item;
+            }
             if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             if (leading) |take| try self.checkArgAs(take.limit, .int);
             break :blk self.itemOf(iterable);
@@ -15650,6 +15661,11 @@ const Checker = struct {
         }
         if (m.pipeline_count and !self.isList(receiver)) {
             if (receiver == .poison) return .poison;
+            if (self.facts.table.desc(receiver) == .stream and unparen(m.receiver).kind != .name) {
+                const item = self.facts.table.desc(receiver).stream;
+                try self.facts.aggregate_stream_next.put(self.arena, receiver, try self.facts.table.optional(self.arena, item));
+                return .int;
+            }
             if (self.facts.table.isOpen(receiver) or self.facts.table.desc(receiver) == .stream) return self.unsupportedTypeExpr(e, "pipeline count on this input");
             const message = "structured pipelines require Stream or List input";
             try self.err("check.stream-input", message, m.receiver.span, message);

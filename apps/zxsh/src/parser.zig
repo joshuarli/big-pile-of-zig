@@ -2934,7 +2934,21 @@ const Parser = struct {
             break :blk try self.parseExpr();
         } else null;
         if (self.tok.tag != .lbrace) return self.unsupported(start, "this `tempdir` form");
+        var header: ?Span = null;
+        var probe = self.lex;
+        var next = probe.next();
+        while (next.tag == .newline or next.tag == .semicolon) next = probe.next();
+        if (next.tag == .pipe) {
+            var close = probe.next();
+            while (close.tag != .pipe and close.tag != .eof and close.tag != .rbrace) close = probe.next();
+            if (close.tag == .pipe) header = next.span.join(close.span);
+        }
         const body = try self.parseBlock();
+        if (header) |span| if (body.parameters.len != 0) {
+            const message = "this block's parameter is the name before it";
+            try self.diags.add(.{ .code = "parse.block-params", .message = message, .span = span, .label = message });
+            body.parameters = &.{};
+        };
         var end = body.span;
         const propagated = self.tok.tag == .question;
         if (propagated) {
