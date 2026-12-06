@@ -5658,7 +5658,16 @@ const Machine = struct {
         return self.successValue(.{ .boolean = false });
     }
 
-    fn archiveCodecCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, scratch: std.mem.Allocator) Error!Slot {
+    /// An optional archive count. XSH refuses a negative one before the
+    /// operation starts.
+    fn archiveCount(self: *Machine, value: ?Slot, operation: []const u8, span: u32) (Error || error{Failed})!?u64 {
+        const given = value orelse return null;
+        if (given != .int) return null;
+        if (given.int < 0) return self.netAbort("type-error", "{s} expected a nonnegative Int", .{operation}, span);
+        return @intCast(given.int);
+    }
+
+    fn archiveCodecCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, scratch: std.mem.Allocator, span: u32) (Error || error{Failed})!Slot {
         const io = self.host.io;
         const source = try self.hostPath(scratch, args.path(0));
         const compression_at: usize = if (call == .archive_decompress_bytes) 1 else 2;
@@ -5678,7 +5687,7 @@ const Machine = struct {
                 };
             },
             .archive_decompress_bytes => {
-                const limit: u64 = if (args.get(2)) |value| if (value == .int) @intCast(@max(value.int, 0)) else archive_codec.default_bytes_limit else archive_codec.default_bytes_limit;
+                const limit = try self.archiveCount(args.get(2), "archive.decompress_bytes", span) orelse archive_codec.default_bytes_limit;
                 return switch (try archive_codec.decompressBytes(self.heap, source, codec, limit, archiveCanceled)) {
                     .ok => |bytes| self.successValue(.{ .bytes = (try self.ownStr(bytes)).str }),
                     .failed => |failure| self.archiveCodecFailure(failure, result_type),
@@ -5750,7 +5759,7 @@ const Machine = struct {
             .process_argv_words => return self.argvWords(args.get(0).?.str.bytes, span),
             .test_mock => return self.installMock(args, span),
             .test_calls => return self.recordedCalls(if (args.get(1)) |op| op.str.bytes else "", result_type),
-            .archive_compress, .archive_decompress, .archive_decompress_bytes => return self.archiveCodecCall(call, args, result_type, scratch),
+            .archive_compress, .archive_decompress, .archive_decompress_bytes => return self.archiveCodecCall(call, args, result_type, scratch, span),
             .path_with_ext => return self.ownPath(try withExtension(self.heap, args.path(0), args.get(1).?.str.bytes)),
             .path_ext => {
                 const extension = std.fs.path.extension(args.path(0));
@@ -5821,8 +5830,8 @@ const Machine = struct {
             .fs_children => return self.openDirectory(scratch, args, result_type, span),
             .fs_walk => return self.openWalk(scratch, args, result_type, span),
             .archive_list => return self.archiveList(scratch, args, result_type, span),
-            .archive_extract => return self.archiveExtract(scratch, args, result_type, null),
-            .root_extract => return self.archiveExtract(scratch, args, result_type, args.get(0).?.fs_root.root orelse return self.inactiveRoot(span)),
+            .archive_extract => return self.archiveExtract(scratch, args, result_type, null, span),
+            .root_extract => return self.archiveExtract(scratch, args, result_type, args.get(0).?.fs_root.root orelse return self.inactiveRoot(span), span),
             .bytes_write_at => return self.bytesWriteAt(scratch, args, span),
             .fs_files => {
                 const view: ir.types.View = .{ .descs = self.p.types };
@@ -9064,9 +9073,7 @@ const Machine = struct {
         } else &.{};
         var limits: archive_list.Limits = .{ .canceled = archiveCanceled };
         inline for (.{ "total_output", "entry_output", "entries" }, 4..) |field, index| {
-            if (args.get(index)) |value| if (value == .int) {
-                @field(limits, field) = @intCast(value.int);
-            };
+            if (try self.archiveCount(args.get(index), "archive.list", span)) |count| @field(limits, field) = count;
         }
         const entries = try self.heap.create(ArchiveEntries);
         errdefer self.heap.destroy(entries);
@@ -9106,7 +9113,8 @@ const Machine = struct {
         return self.successValue(.{ .stream = cursor });
     }
 
-    fn archiveExtract(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, beneath: ?Root) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+    fn archiveExtract(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, beneath: ?Root, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const operation = if (beneath == null) "archive.extract" else "FsRoot.extract";
         const view: ir.types.View = .{ .descs = self.p.types };
         const o: usize = @intFromBool(beneath != null);
         const format: archive_list.Format = @enumFromInt(args.get(o + 2).?.tag.ordinal);
@@ -9126,16 +9134,14 @@ const Machine = struct {
             for (names, list.list.items.items) |*name, item| name.* = item.path.bytes;
             request.members = names;
         }
-        if (args.get(o + 5)) |value| request.strip_components = @intCast(@max(value.int, 0));
+        if (try self.archiveCount(args.get(o + 5), operation, span)) |count| request.strip_components = std.math.cast(usize, count) orelse return self.netAbort("type-error", "{s} strip_components is too large", .{operation}, span);
         if (args.get(o + 6)) |value| request.collision = @enumFromInt(value.tag.ordinal);
         if (args.get(o + 7)) |value| request.links = @enumFromInt(value.tag.ordinal);
         if (args.get(o + 8)) |value| request.special = @enumFromInt(value.tag.ordinal);
         if (args.get(o + 9)) |value| request.modes = @enumFromInt(value.tag.ordinal);
         if (args.get(o + 10)) |value| request.ownership = @enumFromInt(value.tag.ordinal);
         inline for (.{ "total_output", "entry_output", "entries" }, 11..) |field, index| {
-            if (args.get(o + index)) |value| if (value == .int) {
-                @field(request.limits, field) = @intCast(@max(value.int, 0));
-            };
+            if (try self.archiveCount(args.get(o + index), operation, span)) |count| @field(request.limits, field) = count;
         }
         const failure = try archive_extract.extract(self.heap, scratch, request) orelse return self.successValue(.unit);
         return self.archiveError(.{ .kind = failure.kind, .message = failure.message, .errno = failure.errno, .entry = failure.entry, .offset = failure.offset }, view.desc(result_type).typed_result.failure, format);
