@@ -223,3 +223,48 @@ fn readConfig(arena: std.mem.Allocator, path: [:0]const u8) Error!union(enum) { 
     }
     return .{ .text = bytes.items };
 }
+
+const testing = std.testing;
+
+fn expectFailure(answer: Answer, kind: []const u8, message: []const u8) !void {
+    switch (answer) {
+        .rows => return error.TestUnexpectedResult,
+        .failure => |failure| {
+            try testing.expectEqualStrings(kind, failure.kind);
+            try testing.expectEqualStrings(message, failure.message);
+        },
+    }
+}
+
+test "dns arguments fail in XSH's order with its kinds" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const io = testing.io;
+    try expectFailure(try lookup(arena, io, "", "TXT", "", 1000), "dns-name", "name cannot be empty");
+    try expectFailure(try lookup(arena, io, "a\x00b", "A", "", 1000), "dns-name", "name cannot contain NUL");
+    try expectFailure(try lookup(arena, io, "example.test", "TXT", "\x00", 1000), "dns-record", "record must be `A` or `AAAA`");
+    try expectFailure(try lookup(arena, io, "a..test", "A", "127.0.0.1\x00", 1000), "dns-name", "name cannot contain NUL");
+    try expectFailure(try lookup(arena, io, "a..test", "A", "127.0.0.1:53", 1000), "dns-name", "DNS label cannot be empty");
+    try expectFailure(try lookup(arena, io, ".", "A", "127.0.0.1:53", 1000), "dns-name", "name cannot be empty");
+    try expectFailure(try lookup(arena, io, "example.test", "A", "127.0.0.1:53", 0), "dns-server", "cannot set a 0 duration timeout");
+    try expectFailure(try lookup(arena, io, "127.0.0.1", "AAAA", "", 1000), "dns-not-found", "no addresses found");
+    try expectFailure(try resolveHost(arena, io, "", "aNy"), "dns-family", "family must be `any`, `ipv4`, or `ipv6`");
+    try expectFailure(try resolveHost(arena, io, "", "IPv4"), "dns-name", "name cannot be empty");
+    try expectFailure(try reverse(arena, "1.2.3"), "dns-address", "invalid IP address");
+}
+
+test "an IP literal answers lookup and resolve_host without a resolver" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const records = (try lookup(arena, testing.io, "192.0.2.7", "a", "", 1000)).rows;
+    try testing.expectEqual(@as(usize, 1), records.len);
+    try testing.expectEqualStrings("192.0.2.7", records[0][0].text);
+    try testing.expectEqualStrings("A", records[0][1].text);
+    try testing.expectEqual(@as(i64, 0), records[0][2].int);
+    const hosts = (try resolveHost(arena, testing.io, "2001:0db8::0001", "6")).rows;
+    try testing.expectEqualStrings("2001:db8::1", hosts[0][0].text);
+    try testing.expectEqualStrings("ipv6", hosts[0][1].text);
+    try testing.expectEqualStrings("2001:0db8::0001", hosts[0][2].text);
+}
