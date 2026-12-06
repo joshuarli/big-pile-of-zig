@@ -4489,3 +4489,6 @@ local/bpoz260-open-any-resolved	local:cases/bpoz260/open-any-resolved.xsh	["test
 local/bpoz105-optional-integer-equality	local:cases/bpoz105/optional-integer-equality.xsh	[]
 local/bpoz105-optional-integer-equality-diagnostics	local:cases/bpoz105/optional-integer-equality-diagnostics.xsh	[]
 local/bpoz259/h2-transfers	local:cases/bpoz259/h2-transfers.xsh	[]
+local/bpoz262-type-size-at-limit	local:cases/bpoz262/type-size-at-limit.xsh	[]
+local/bpoz262-type-size-annotation	local:cases/bpoz262/type-size-annotation.xsh	[]
+local/bpoz262-type-size-record-literal	local:cases/bpoz262/type-size-record-literal.xsh	[]
