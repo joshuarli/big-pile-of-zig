@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 251
+Next: 254
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -675,6 +675,33 @@ Next: 251
 - **Where:** libs/ssh exec, apps/zxsh/src SSH command driver
 - **Problem:** tests/xsh/ssh-argv.xsh and tests/xsh/ssh-exec.xsh exercise ssh.exec. The frontier stops at `match`, `spawn`, `wait` and this `is` pattern. libs/ssh supplies the command state machine, and the caller owns transport I/O, deadlines and file streams.
 - **Recommendation:** Drive the command over an owned session. Preserve capture and file-stream semantics, cancellation, submission certainty and the no-replay rule. Run unchanged argv, status, capture, timeout and transport-loss IDs against the owned peer.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-251 · P2 · `try` forms and `is` patterns block four Z4 closing files
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/parser.zig, check.zig, lower.zig, eval.zig
+- **Problem:** On b5a77b70 the frontier records `try` as the only refusal for core/tests/test-curl.xsh, core/tests/test-wget.xsh and tests/xsh/stdlib/net_redirects.xsh, and `try` plus "this `is` pattern" for tests/xsh/runtime-type-contracts.xsh; tests/xsh/stdlib/archive.xsh also stops at "this `is` pattern". The refusals sit in the test files and in the applets they launch (core/curl.xsh stops at line 855 with parse.expected-pattern on `Ok(true)`), ahead of the net, archive and mock calls their own tickets add.
+- **Recommendation:** List every refused `try` and `is` form in those five files and the applets and libraries they import, read the Rust rule for each, pair each form against Rust, and implement them. Adapter calls behind the refusals (net.*, test.mock, archive.*) stay with BPOZ-246, BPOZ-247 and BPOZ-105; record what each file refuses next.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-252 · P2 · Constructs in the tar applet and the archive tests block three Z4 closing files
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/parser.zig, check.zig, lower.zig, eval.zig
+- **Problem:** On b5a77b70 core/tests/test-tar.xsh fails every test because zxsh refuses core/tar.xsh at check (18 field assignments and one typed-error `if let`, per the BPOZ-242 lane). tests/xsh/stdlib/archive.xsh is refused as a whole for `match`, `run` forms and splices, and showcase/tests/test-archive-unpack.xsh reports ERR check.inferred-variant, a checker error Rust does not report, before `archive.create`.
+- **Recommendation:** Take the refusals file by file, each form paired against Rust first: field assignment on the record shapes tar.xsh uses, the typed-error `if let`, the `match`, `run` and splice forms of archive.xsh, and the inferred-variant error in archive-unpack. `is` patterns belong to the sibling ticket. Record what each file refuses next and its owner.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-253 · P2 · Constructs that block resource-ownership, duration-arithmetic, wait-for and lexical-effect-bounds
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/check.zig, lower.zig, eval.zig
+- **Problem:** On b5a77b70 the frontier records for tests/xsh/resource-ownership.xsh: "`?` after a command", "assignment whose target type could not be checked" and "this `if let` pattern"; for tests/xsh/duration-arithmetic.xsh: `time.measure` and `time.seconds` beside `net.request`; for tests/xsh/lexical-effect-bounds.xsh: ERR check.local-inference, "a var store involving an inferred type", "calling a stream before stream execution is supported" and "this type" beside the net and mock calls; showcase/tests/test-wait-for.xsh checks clean and fails a test without a diagnostic.
+- **Recommendation:** Pair each form against Rust and implement it; find why the wait-for test fails (the applet it launches) and fix or assign it. net.request, net.start, test.mock and test.calls stay with BPOZ-246, BPOZ-247 and BPOZ-248; record what each file refuses next.
 - **Fix with:** reference-parity
 - **Effort:** L
 
