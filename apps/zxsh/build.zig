@@ -16,10 +16,14 @@ pub fn build(b: *std.Build) void {
     const posix_regex = b.dependency("posix_regex", args).module("posix-regex");
     const walk = b.dependency("walk", args).module("walk");
     const net = b.dependency("net", args).module("net");
+    const http = b.dependency("http", args).module("http");
+    const stdx = b.dependency("stdx", args).module("stdx");
     const imports: []const std.Build.Module.Import = &.{
         .{ .name = "datetime", .module = datetime },
         .{ .name = "json", .module = json },
         .{ .name = "net", .module = net },
+        .{ .name = "http", .module = http },
+        .{ .name = "stdx", .module = stdx },
         .{ .name = "posix-regex", .module = posix_regex },
         .{ .name = "process", .module = process },
         .{ .name = "regex", .module = regex },

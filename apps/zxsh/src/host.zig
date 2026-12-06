@@ -4,6 +4,7 @@ const std = @import("std");
 const types = @import("types.zig");
 const ast = @import("ast.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
+const host_http = @import("host_http.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
@@ -74,6 +75,9 @@ pub const Call = enum(u32) {
     dns_reverse,
     dns_nameservers,
     net_validate_root_bundle,
+    net_request,
+    net_download,
+    net_upload,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -98,6 +102,7 @@ pub const Arg = enum {
     fs_lock,
     text_or_bytes,
     duration,
+    record,
 
     pub fn scalar(arg: Arg) ?types.Type {
         return switch (arg) {
@@ -113,6 +118,7 @@ pub const Arg = enum {
             .fs_lock => .fs_lock,
             .process_status => .process_status,
             .duration => .duration,
+            .record => .erased_record,
             .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word => null,
         };
     }
@@ -125,6 +131,7 @@ pub const Arg = enum {
             .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
             .optional_str => ty == .null or view.present(ty) == .str,
             .text_or_bytes => ty == .str or ty == .bytes,
+            .record => ty == .erased_record or desc == .record,
             else => ty == arg.scalar().?,
         };
     }
@@ -138,7 +145,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, net_response, net_transfer };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -394,6 +401,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .dns_nameservers = .{ .owner = .module, .module = "dns", .name = "nameservers", .output = .str_list, .effects = net, .params = &.{} },
     .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
+    .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
+    .net_download = .{ .owner = .module, .module = "net", .name = "download", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
+    .net_upload = .{ .owner = .module, .module = "net", .name = "upload", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -544,6 +554,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .directory_entries => table.stream(arena, try fs_root_contract.record(fs_root_contract.MetadataField, table, arena)),
         .dns_records => table.list(arena, try shapeType(&dns_record_fields, table, arena)),
         .dns_hosts => table.list(arena, try shapeType(&dns_host_fields, table, arena)),
+        .net_response => host_http.responseType(table, arena, true),
+        .net_transfer => host_http.responseType(table, arena, false),
     };
 }
 
@@ -562,5 +574,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .directory_entries => view.desc(ty) == .stream and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, view.desc(ty).stream),
         .dns_records => view.desc(ty) == .list and matchesShape(&dns_record_fields, view, view.desc(ty).list),
         .dns_hosts => view.desc(ty) == .list and matchesShape(&dns_host_fields, view, view.desc(ty).list),
+        .net_response => host_http.matchesResponse(view, ty, true),
+        .net_transfer => host_http.matchesResponse(view, ty, false),
     };
 }
