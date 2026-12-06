@@ -46,8 +46,9 @@ cancellation and terminal completion; protocol work lives in callbacks.
   chain resolves to the owner of its terminal address record. The response is
   bounded by a caller-owned buffer and by `dns.max_records`.
 - `dns.parseResponse` rejects a short header, an ID mismatch, a non-response,
-  a truncated reply, NXDOMAIN, server failure, other rcodes, malformed names,
-  compression loops and short records. `dns.parseServer` accepts `ip:port`,
+  a truncated reply, NXDOMAIN, server failure, other rcodes, a reply whose
+  single question is not the one asked (name compared without case, type and
+  class `IN`), malformed names, compression loops and short records. `dns.parseServer` accepts `ip:port`,
   `[v6]:port`, a bare IP (port 53) or a hostname resolved through the caller's
   `Io`.
 - `dns.Pipeline` runs a single query as the runtime's DNS phase. It passes
@@ -56,6 +57,19 @@ cancellation and terminal completion; protocol work lives in callbacks.
   explicit cancellation closes the socket and yields one terminal result.
 - `dns.resolveHost` is the no-server path: it filters `Io` host resolution by
   the requested family and keeps it separate from explicit UDP queries.
+- `resolver` holds XSH's platform-resolver paths. `resolver.hostAddresses`
+  returns every distinct `getaddrinfo` address in resolver order, kept to a
+  family; an IP literal answers itself. With a `resolver.Limit` the call runs
+  on a worker thread and the caller returns `error.TimedOut` at the limit;
+  the worker keeps the platform call and frees its own state with the
+  limit's thread-safe allocator. `resolver.reverse` asks `getnameinfo` for
+  a required name. `resolver.parseNameservers` reads the `nameserver`
+  entries of `resolv.conf` text. `resolver.parseServer` parses an explicit
+  server as XSH does: `ip:port`, `[v6]:port`, a bare IP on port 53, or
+  `host[:port]` through `getaddrinfo`. `resolver.parseIp` and
+  `resolver.formatIp` follow XSH's address spelling. A failed platform call
+  fills a `resolver.Diagnostic` with the platform message or errno. These
+  paths need libc and return `error.Unsupported` without it.
 
 ## Differences from XSH
 
@@ -79,8 +93,12 @@ cancellation and terminal completion; protocol work lives in callbacks.
 - XSH accepts only the first datagram from the configured peer. This resolver
   does the same: no retries, no TCP fallback, no EDNS0 and no DNSSEC. A
   truncated datagram is an error, not a reason to reconnect.
-- `resolveHost` returns one `Io`-resolved address rather than XSH's full
+- `dns.resolveHost` returns one `Io`-resolved address rather than XSH's full
   `getaddrinfo` list, because `Io.net.IpAddress.resolve` exposes one address.
+  `resolver.hostAddresses` is the full list.
+- XSH reports a malformed reply with its DNS library's decoder message; this
+  library returns a distinct error per defect and leaves the wording to the
+  caller.
 
 ## Provenance
 

@@ -68,6 +68,11 @@ pub const Call = enum(u32) {
     path_ext,
     fs_files,
     status_signal_number,
+    env_bool,
+    dns_lookup,
+    dns_resolve_host,
+    dns_reverse,
+    dns_nameservers,
     net_validate_root_bundle,
 
     pub fn signature(call: Call) Signature {
@@ -92,6 +97,7 @@ pub const Arg = enum {
     fs_root,
     fs_lock,
     text_or_bytes,
+    duration,
 
     pub fn scalar(arg: Arg) ?types.Type {
         return switch (arg) {
@@ -106,6 +112,7 @@ pub const Arg = enum {
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
             .process_status => .process_status,
+            .duration => .duration,
             .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word => null,
         };
     }
@@ -131,7 +138,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -171,6 +178,7 @@ pub const Signature = struct {
 const fs: []const ast.Effect = &.{.fs};
 const process: []const ast.Effect = &.{.process};
 const descriptor_io: []const ast.Effect = &.{ .process, .net };
+const net: []const ast.Effect = &.{.net};
 
 const signatures = std.EnumArray(Call, Signature).init(.{
     .fs_lock = .{ .owner = .module, .module = "fs", .name = "lock", .output = .fs_lock, .effects = fs, .params = &.{
@@ -367,6 +375,24 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
     .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
+    .env_bool = .{ .owner = .module, .module = "env", .name = "bool", .output = .bool, .effects = &.{.env}, .params = &.{
+        .{ .name = "name", .arg = .str },
+        .{ .name = "fallback", .arg = .bool, .optional = true },
+    } },
+    .dns_lookup = .{ .owner = .module, .module = "dns", .name = "lookup", .output = .dns_records, .effects = net, .params = &.{
+        .{ .name = "name", .arg = .str },
+        .{ .name = "record", .arg = .str, .optional = true },
+        .{ .name = "server", .arg = .str, .optional = true },
+        .{ .name = "timeout", .arg = .duration, .optional = true },
+    } },
+    .dns_resolve_host = .{ .owner = .module, .module = "dns", .name = "resolve_host", .output = .dns_hosts, .effects = net, .params = &.{
+        .{ .name = "name", .arg = .str },
+        .{ .name = "family", .arg = .str, .optional = true },
+    } },
+    .dns_reverse = .{ .owner = .module, .module = "dns", .name = "reverse", .output = .str_list, .effects = net, .params = &.{
+        .{ .name = "addr", .arg = .str },
+    } },
+    .dns_nameservers = .{ .owner = .module, .module = "dns", .name = "nameservers", .output = .str_list, .effects = net, .params = &.{} },
     .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });
 
@@ -457,6 +483,21 @@ pub const env_entry_fields = [_]ShapeField{
     .{ .name = "value", .item = .bytes },
 };
 
+/// `DnsLookup`, with its fields in record order.
+pub const dns_record_fields = [_]ShapeField{
+    .{ .name = "name", .item = .str },
+    .{ .name = "record", .item = .str },
+    .{ .name = "ttl", .item = .int },
+    .{ .name = "value", .item = .str },
+};
+
+/// `DnsHost`, with its fields in record order.
+pub const dns_host_fields = [_]ShapeField{
+    .{ .name = "addr", .item = .str },
+    .{ .name = "family", .item = .str },
+    .{ .name = "name", .item = .str },
+};
+
 const regex_match_fields = [_]ShapeField{
     .{ .name = "end", .item = .int },
     .{ .name = "start", .item = .int },
@@ -501,6 +542,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .bytes_list => table.list(arena, .bytes),
         .regex_matches => table.list(arena, try shapeType(&regex_match_fields, table, arena)),
         .directory_entries => table.stream(arena, try fs_root_contract.record(fs_root_contract.MetadataField, table, arena)),
+        .dns_records => table.list(arena, try shapeType(&dns_record_fields, table, arena)),
+        .dns_hosts => table.list(arena, try shapeType(&dns_host_fields, table, arena)),
     };
 }
 
@@ -517,5 +560,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
         .regex_matches => view.desc(ty) == .list and matchesShape(&regex_match_fields, view, view.desc(ty).list),
         .directory_entries => view.desc(ty) == .stream and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, view.desc(ty).stream),
+        .dns_records => view.desc(ty) == .list and matchesShape(&dns_record_fields, view, view.desc(ty).list),
+        .dns_hosts => view.desc(ty) == .list and matchesShape(&dns_host_fields, view, view.desc(ty).list),
     };
 }
