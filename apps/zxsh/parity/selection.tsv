@@ -4928,3 +4928,5 @@ local/bpoz306-typed-arg-run-unclosed	local:cases/bpoz306/typed-arg-run-unclosed.
 local/bpoz306-command-word-call	local:cases/bpoz306/command-word-call.xsh	[]
 local/bpoz306-std-module-type-member	local:cases/bpoz306/std-module-type-member.xsh	[]
 local/bpoz306-std-module-enum-argument	local:cases/bpoz306/std-module-enum-argument.xsh	[]
+local/bpoz306-cli-missing-order	local:cases/bpoz306/cli-missing-order.xsh	[]
+local/bpoz306-cli-missing-dest	local:cases/bpoz306/cli-missing-dest.xsh	[]
