@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 304
+Next: 305
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -228,15 +228,6 @@ Next: 304
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-294 · P2 · zxsh lacks the rest of the fs module: ownership, devices, extended attributes, copies, mounts and sync
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/rootfs, libs/walk
-- **Problem:** At the frontier of 32ef6027, 88 of the 895 Z5 closing files carry these labels. Calls on 88 files: access, chgrp, chown, set_owner, setgid, setuid, owner_executable, group_executable, install; dev_major, dev_minor, makedev, mknod; xattr_get, xattr_set, xattr_list, xattr_remove; copy_file, copy_tree, rename_exchange, rename_noreplace, temp_sibling, tempdir_in, tempfile; filesystem_stats, statvfs, mount_for, mounts, path_limits, data_ranges; sync, fsync, sync_path; gitroot. (fs.umask is BPOZ-285.) Also owned here (found by the BPOZ-284 and BPOZ-296 lanes, no other ticket names them): `fs.tempfile` (core/tests/test-ln.xsh). State after the first BPOZ-294 lane (merged; report .work/tmp/codex/bpoz-294.last): bound are fs.xattr_list/get/set/remove, access, sync_path, rename_exchange, rename_noreplace, path_limits, tempdir_in, mknod, makedev, dev_major, dev_minor, data_ranges, set_owner, gitroot, copy_tree, statvfs, fsync and sync. Still to do: fs.chown, fs.chgrp, fs.copy_file, fs.tempfile, fs.temp_sibling, fs.mounts, fs.mount_for, and the FsStat type name and FsRoot methods core/cp.xsh uses.
-- **Recommendation:** Bind each over the existing libraries with Rust's result and error types; several slices by group, one commit each. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-295 · P2 · zxsh lacks the rest of the bytes module
 
 - **Area:** XSH campaign Z5
@@ -308,6 +299,15 @@ Next: 304
 - **Recommendation:** Port the helper as a second small Zig executable installed beside zxsh under the same name, mode by mode from the Rust source, with a paired case per mode; then remove refuseTestHelper.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-304 · P2 · A native test's outcome depends on the length of the runner's scratch path
+
+- **Area:** XSH campaign tooling
+- **Where:** scripts/zxsh-parity.py (SCRATCH), core/tests/test-uu-chmod.xsh
+- **Problem:** Found by the BPOZ-294 lane: core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_hyper_recursive_directory_tree_does_not_fail builds a 400-deep directory under the test root. The runner puts test roots under ROOT/.work/tmp/zxsh-parity/run.*, so the path is 1016 bytes in the integration checkout and 1034 in a lane worktree (.work/wt/NAME adds its own length); past the macOS path limit the mkdir fails in zxsht and in Rust xsht alike, and the test scores a difference against its recorded outcome. Today the test is refused in the integration checkout (core/chmod.xsh `match`), so the difference shows only in worktrees, including the gate worktree .work/wt/gate once the refusal is gone.
+- **Recommendation:** Give native runs a scratch root whose length does not depend on the checkout: for a linked worktree use the main checkout's .work/tmp/zxsh-parity (git rev-parse --git-common-dir) for run directories while receipts stay per checkout, or fail fast when the root is longer than the integration checkout's. Add a self-test control.
+- **Fix with:** root-cause
+- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
