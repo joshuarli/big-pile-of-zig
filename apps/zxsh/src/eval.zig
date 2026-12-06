@@ -2127,7 +2127,7 @@ const Machine = struct {
                     self.stopHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), 150);
                 },
                 .net_job => |job| if (self.net_jobs.take(job)) |outcome| self.release(outcome),
-                .fs_lock => {
+                .fs_lock, .fs_root => {
                     link = &node.next;
                     continue;
                 },
@@ -2144,6 +2144,7 @@ const Machine = struct {
             .process_handle => |handle| owned == .process_handle and handle == owned.process_handle,
             .stream => |stream| owned == .stream and stream == owned.stream,
             .net_job => |job| owned == .net_job and job == owned.net_job,
+            .fs_root => |root| owned == .fs_root and root == owned.fs_root,
             else => false,
         };
     }
@@ -2180,7 +2181,7 @@ const Machine = struct {
         var current = value;
         while (true) {
             const children: []const Slot, const identity: usize = switch (current) {
-                .fs_lock, .process_handle, .stream, .net_job => leaf: {
+                .fs_lock, .fs_root, .process_handle, .stream, .net_job => leaf: {
                     if (current == .stream and current.stream.source == .producer) break :leaf .{ current.stream.source.producer.slots, @intFromPtr(current.stream) };
                     if (takeOwnedResource(sources, current)) |node| {
                         node.next = destination.hosts;
@@ -2228,7 +2229,13 @@ const Machine = struct {
                 self.releaseActivities(&owned);
                 while (owned.hosts) |host| {
                     owned.hosts = host.next;
-                    if (self.locks.fetchRemove(host.value.fs_lock.id)) |entry| _ = std.c.close(entry.value);
+                    switch (host.value) {
+                        .fs_lock => |lock| if (self.locks.fetchRemove(lock.id)) |entry| {
+                            _ = std.c.close(entry.value);
+                        },
+                        .fs_root => |root| if (self.closeFsRoot(root, true, ir.none)) |closed| self.release(closed) else |_| {},
+                        else => unreachable,
+                    }
                     self.discardHost(host);
                 }
                 if (scope.label) |label| self.release(.{ .str = label });
@@ -7967,7 +7974,10 @@ const Machine = struct {
         resource.* = .{ .root = root, .temporary_path = owned };
         transferred = true;
         owns_root = false;
-        return self.successValue(.{ .fs_root = resource });
+        const value: Slot = .{ .fs_root = resource };
+        errdefer self.release(value);
+        try self.ownHost(value);
+        return self.successValue(value);
     }
 
     fn enterTempdir(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {

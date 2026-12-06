@@ -4426,3 +4426,4 @@ local/bpoz258/fail-message-typed-reject	local:cases/bpoz258/fail-message-typed-r
 local/bpoz258/if-let-diverging-tail	local:cases/bpoz258/if-let-diverging-tail.xsh	[]
 local/bpoz258/stream-handle-items	local:cases/bpoz258/stream-handle-items.xsh	[]
 local/bpoz258/stream-job-items	local:cases/bpoz258/stream-job-items.xsh	[]
+local/bpoz258/root-scope-close	local:cases/bpoz258/root-scope-close.xsh	[]
