@@ -2341,6 +2341,16 @@ const Lowerer = struct {
         return slot;
     }
 
+    fn staticErrorTypeTest(self: *Lowerer, tested: ir.Type, value: ir.Type) bool {
+        const value_desc = self.facts.table.desc(value);
+        if (value_desc != .failure and value_desc != .error_family) return false;
+        return switch (self.facts.table.desc(tested)) {
+            .failure => true,
+            .error_family => tested == value,
+            else => false,
+        };
+    }
+
     fn typeOf(self: *Lowerer, e: *const ast.Expr) ir.Type {
         const ty = if (self.instance) |instance| instance.types.get(e.id) orelse self.facts.types[e.id] else self.facts.types[e.id];
         std.debug.assert(!self.facts.table.isOpen(ty));
@@ -3359,7 +3369,14 @@ const Lowerer = struct {
         const accept = if (cmd.accept) |codes| try self.expr(codes) else null;
         const cpumax = if (cmd.cpumax) |limit| try self.expr(limit) else null;
         var args: std.ArrayList(u32) = .empty;
-        for (cmd.words) |word| try args.append(self.arena, try self.wordText(word));
+        for (cmd.words, 0..) |word, index| {
+            if (word.splice) {
+                const items = try self.expr(word.parts[0].value);
+                const validation: ir.SpawnOperandCheck = if (index == 0) .command_splice else .argv_splice;
+                try self.emit(.{ .op = .spawn_operand_check, .a = items, .b = @intFromEnum(validation), .span = try self.span(word.span) });
+                try args.append(self.arena, items);
+            } else try args.append(self.arena, try self.wordText(word));
+        }
         if (timeout) |slot| try args.append(self.arena, slot);
         if (accept) |slot| try args.append(self.arena, slot);
         if (cpumax) |slot| try args.append(self.arena, slot);
@@ -4238,7 +4255,12 @@ const Lowerer = struct {
             .is_type => |x| {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
-                if (self.facts.table.desc(self.typeOf(x.value)) == .failure and x.ty.module == null and ir.ErrorFacet.fromName(x.ty.name) != null) {
+                if (self.facts.schema_type_tests.get(e.id)) |checked_type| {
+                    const checked = try self.requireSchema(value, checked_type, x.ty.span, e.span);
+                    const failed = try self.temp(.bool);
+                    try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
+                    try self.emit(.{ .op = .not, .a = dst, .b = failed });
+                } else if (self.facts.table.desc(self.typeOf(x.value)) == .failure and x.ty.module == null and ir.ErrorFacet.fromName(x.ty.name) != null) {
                     try self.emit(.{ .op = .is_result_error_facet, .a = dst, .b = value, .c = @intFromEnum(ir.ErrorFacet.fromName(x.ty.name).?) });
                 } else if (self.facts.scalar_pattern_variants.get(e)) |variant| {
                     try self.emit(.{ .op = .enum_is, .a = dst, .b = value, .c = variant });
@@ -4254,6 +4276,8 @@ const Lowerer = struct {
                     }
                 } else if (self.facts.tested_error_variants.get(e.id)) |variant| {
                     try self.emit(.{ .op = .is_result_error_variant, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]), .d = variant });
+                } else if (self.staticErrorTypeTest(self.facts.tested[e.id], self.typeOf(x.value))) {
+                    try self.emit(.{ .op = .const_bool, .a = dst, .b = 1 });
                 } else try self.emit(.{ .op = .is_type, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]) });
                 return dst;
             },
@@ -5181,7 +5205,7 @@ const Lowerer = struct {
             .run_capture => |capture| return self.runCapture(e, capture),
             .run_stream => |cmd| {
                 const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .span = try self.span(e.span) });
+                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .span = try self.span(e.span) });
                 return dst;
             },
             .spawn => |spawned| {
@@ -6304,7 +6328,10 @@ const Lowerer = struct {
         const condition = try self.temp(.bool);
         switch (kind) {
             .list => |items| try self.listPatternCondition(value, items, condition),
-            .error_variant => try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(subject.typed_result.failure), .d = self.facts.if_error_variants.get(stmt_node).?.variant }),
+            .error_variant => {
+                const plan = self.facts.if_error_variants.get(stmt_node).?;
+                try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(plan.family), .d = plan.variant });
+            },
             .ok, .err => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
             .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
             .text => if (self.typeOf(pattern.value) == .str) {
@@ -6334,7 +6361,7 @@ const Lowerer = struct {
         }
         if (kind == .error_variant) {
             const plan = self.facts.if_error_variants.get(stmt_node).?;
-            const failure = try self.temp(subject.typed_result.failure);
+            const failure = try self.temp(plan.family);
             try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(pattern.value.span) });
             try self.bindErrorFields(plan.fields, failure, plan.variant);
         }
@@ -6539,6 +6566,13 @@ const Lowerer = struct {
                     const ordinal = variant orelse (if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null) orelse error_variant;
                     var shape = pattern;
                     while (shape != null and shape.?.kind == .paren) shape = shape.?.kind.paren;
+                    if (pattern) |value| if (self.facts.scalar_failure_variants.get(value)) |tag| {
+                        const matches = try self.temp(.bool);
+                        try self.emit(.{ .op = .is_result_error_variant, .a = matches, .b = subject, .c = @intFromEnum(tag.family), .d = tag.variant });
+                        test_at.* = self.here();
+                        try self.emit(.{ .op = .branch, .a = matches, .c = test_at.* + 1 });
+                        continue;
+                    };
                     if (self.facts.scalar_error_fields.get(arm)) |fields| if (fields.literals.len != 0) {
                         const failures = try self.arena.alloc(u32, fields.literals.len + 1);
                         var count: usize = 0;
@@ -6644,7 +6678,11 @@ const Lowerer = struct {
             }
             if (self.facts.scalar_match_aliases.get(arm)) |ref| try self.write(ref, subject);
             if (self.facts.scalar_error_fields.get(arm)) |fields| {
-                if (arm.alternatives.len == 0) {
+                if (self.facts.scalar_failure_variants.get(arm.pattern.?)) |tag| {
+                    const typed = try self.temp(tag.family);
+                    try self.emit(.{ .op = .result_error_value, .a = typed, .b = subject, .span = try self.span(match.subject.span) });
+                    try self.bindErrorFields(fields.bindings, typed, fields.variant);
+                } else if (arm.alternatives.len == 0) {
                     try self.bindErrorFields(fields.bindings, subject, fields.variant);
                 } else {
                     const exits = try self.arena.alloc(u32, arm.alternatives.len);
@@ -6923,6 +6961,14 @@ const Lowerer = struct {
             break :blk null;
         } else blk: {
             if (self.facts.fallback_bindings.get(rhs_expr.id)) |ref| try self.writeFallbackBinding(ref, lhs, lhs_expr);
+            if (self.facts.exiting_fallbacks.contains(rhs_expr.id)) {
+                try self.block(rhs_expr.kind.block);
+                break :blk null;
+            }
+            if (self.facts.types[rhs_expr.id] == .poison) {
+                try self.block(rhs_expr.kind.block);
+                break :blk null;
+            }
             const fallback = try self.expr(rhs_expr);
             if (self.slots.items[dst] == .uint and self.slots.items[fallback] == .int) {
                 const message = try self.string("value violates UInt constraint in UInt");

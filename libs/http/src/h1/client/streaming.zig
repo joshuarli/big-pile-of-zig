@@ -184,14 +184,18 @@ pub const Client = struct {
         try w.requestLine(value.method, value.target, .@"HTTP/1.1");
         var has_length = false;
         var has_transfer = false;
+        var has_host = false;
         for (value.headers) |header| {
             if (header.name.len == 0 or header.name[0] == ':') return error.InvalidHeader;
-            if (ascii.eqlIgnoreCase(header.name, "host")) return error.DuplicateAuthority;
+            if (ascii.eqlIgnoreCase(header.name, "host")) {
+                if (!value.caller_host) return error.DuplicateAuthority;
+                has_host = true;
+            }
             if (ascii.eqlIgnoreCase(header.name, "content-length")) has_length = true;
             if (ascii.eqlIgnoreCase(header.name, "transfer-encoding")) has_transfer = true;
             try w.field(header.name, header.value);
         }
-        try w.field("Host", value.authority);
+        if (!has_host) try w.field("Host", value.authority);
         switch (framing) {
             // The caller framed its own body.
             .none => {},
@@ -624,6 +628,53 @@ test "request with a body reaches the response read" {
         .target = "/",
         .headers = &.{.{ .name = "host", .value = "example.com" }},
     }));
+}
+
+test "a caller Host stands in its place and replaces the authority" {
+    var reader = Io.Reader.failing;
+    var out: [1024]u8 = undefined;
+    var writer = Io.Writer.fixed(&out);
+    var client: Client = undefined;
+    try client.init(&reader, &writer, .{ .allocator = testing.allocator });
+    defer client.deinit();
+
+    try testing.expectError(error.ReadFailed, client.request(.{
+        .method = .GET,
+        .scheme = .http,
+        .authority = "example.com",
+        .target = "/",
+        .headers = &.{
+            .{ .name = "Host", .value = "other.test" },
+            .{ .name = "Accept", .value = "*/*" },
+        },
+        .caller_host = true,
+    }));
+    try testing.expectEqualStrings(
+        "GET / HTTP/1.1\r\nHost: other.test\r\nAccept: */*\r\n\r\n",
+        writer.buffered(),
+    );
+}
+
+test "caller_host without a Host field still sends the authority" {
+    var reader = Io.Reader.failing;
+    var out: [1024]u8 = undefined;
+    var writer = Io.Writer.fixed(&out);
+    var client: Client = undefined;
+    try client.init(&reader, &writer, .{ .allocator = testing.allocator });
+    defer client.deinit();
+
+    try testing.expectError(error.ReadFailed, client.request(.{
+        .method = .GET,
+        .scheme = .http,
+        .authority = "example.com",
+        .target = "/",
+        .headers = &.{.{ .name = "Accept", .value = "*/*" }},
+        .caller_host = true,
+    }));
+    try testing.expectEqualStrings(
+        "GET / HTTP/1.1\r\nAccept: */*\r\nHost: example.com\r\n\r\n",
+        writer.buffered(),
+    );
 }
 
 /// Serve `text` on one connection and hand the body to `body_fn`. This is the

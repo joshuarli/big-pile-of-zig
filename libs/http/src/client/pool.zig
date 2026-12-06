@@ -313,6 +313,7 @@ pub const Pool = struct {
             .authority = url.authority,
             .target = url.target,
             .headers = options.headers,
+            .caller_host = options.caller_host,
             .body = if (options.body_reader == null) options.body else "",
         };
     }
