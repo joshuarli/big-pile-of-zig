@@ -917,7 +917,13 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .env_get => {
             const result = s.typeOf(inst.a) orelse return "bad env.get result";
-            if (pure or s.table().desc(result) != .result or s.table().desc(result).result != .str or !s.is(inst.b, .str) or (inst.c != ir.none and !s.is(inst.c, .str)) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad env.get result";
+            if (pure or s.table().desc(result) != .result or !s.is(inst.b, .str) or (inst.c != ir.none and !s.is(inst.c, .str)) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad env.get result";
+            const item = s.table().desc(result).result;
+            const read_ok = if (inst.d == ir.none) item == .str else inst.c == ir.none and switch (std.enums.fromInt(ir.EnvRead, inst.d) orelse return "bad env.get result") {
+                .path => item == .path,
+                .path_list => s.table().desc(item) == .list and s.table().desc(item).list == .path,
+            };
+            if (!read_ok) return "bad env.get result";
         },
         .sqlite_open => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
@@ -1343,7 +1349,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 else => target.ret,
             };
             if (!s.table().assignable(payload, .any)) return "bad Proc result type";
-            for (p.slot_types[target.slots.start..][0..target.params]) |ty| if (!s.table().supportsPureHandleArgument(ty)) return "bad Proc parameter type";
+            for (p.slot_types[target.slots.start..][0..target.params]) |ty| if (!s.table().supportsProcHandleArgument(ty)) return "bad Proc parameter type";
         },
         .pure_call, .proc_call => {
             const erased_proc = inst.op == .proc_call;
