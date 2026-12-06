@@ -4308,3 +4308,5 @@ local/bpoz247/mock-arguments	local:cases/bpoz247/mock-arguments.xsh	[]
 local/bpoz247/mock-failed-statement	local:cases/bpoz247/mock-failed-statement.xsh	[]
 local/bpoz247/mock-argument-types	local:cases/bpoz247/mock-argument-types.xsh	[]
 local/bpoz247/mock-scope	local:cases/bpoz247/mock-scope.xsh	["tests/mock-scope.xsh"]	{}	xsht-test
+local/bpoz247/mock-net-transfers	local:cases/bpoz247/mock-net-transfers.xsh	[]
+local/bpoz247/mock-typed-failure	local:cases/bpoz247/mock-typed-failure.xsh	[]

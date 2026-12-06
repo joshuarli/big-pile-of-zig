@@ -4480,6 +4480,12 @@ const Machine = struct {
     }
 
     fn netCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const op = switch (call) {
+            .net_request => "net.request",
+            .net_download => "net.download",
+            else => "net.upload",
+        };
+        if (try self.mockedReply(op, args.get(0).?, span)) |reply| return reply;
         const record = args.get(0).?.record;
         var options: host_http.CallOptions = .{
             .pool = try self.netStr(record, "pool", "default", span),
