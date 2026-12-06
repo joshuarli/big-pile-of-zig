@@ -373,9 +373,9 @@ class TargetTree:
 
     def __init__(self, target: str):
         self.target = target
-        listed = subprocess.run(['git', '-C', str(XSH_REPO), 'ls-tree', '-r', '--name-only', target],
+        listed = subprocess.run(['git', '-C', str(XSH_REPO), 'ls-tree', '-r', '-z', '--name-only', target],
                                 capture_output=True, text=True, check=True).stdout
-        self.paths = set(listed.splitlines())
+        self.paths = set(path for path in listed.split('\0') if path)
         self.blobs: dict[str, bytes] = {}
         self.objects = self.readers.enter_context(git_objects())
 

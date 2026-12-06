@@ -31,6 +31,7 @@ const archive_list = @import("archive_list.zig");
 const archive_create = @import("archive_create.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
+const host_identity = @import("host_identity.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
@@ -5301,6 +5302,93 @@ const Machine = struct {
         return self.rootObservationRecord(result_type, &values);
     }
 
+    fn identityCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        switch (call) {
+            .user_current => return self.userRecord(try host_identity.userByUid(scratch, std.c.getuid()), result_type, span),
+            .user_lookup => return self.userRecord(try host_identity.userByName(scratch, args.get(0).?.str.bytes), result_type, span),
+            .user_by_uid => {
+                const uid = std.math.cast(u32, args.int(0)) orelse return self.failureValue("uid is out of range", "uid-range", span);
+                return self.userRecord(try host_identity.userByUid(scratch, uid), result_type, span);
+            },
+            .group_current => return self.groupRecord(try host_identity.groupByGid(scratch, std.c.getgid()), result_type, span),
+            .group_lookup => return self.groupRecord(try host_identity.groupByName(scratch, args.get(0).?.str.bytes), result_type, span),
+            .group_by_gid => {
+                const gid = std.math.cast(u32, args.int(0)) orelse return self.failureValue("gid is out of range", "gid-range", span);
+                return self.groupRecord(try host_identity.groupByGid(scratch, gid), result_type, span);
+            },
+            .user_groups => {
+                const ids = switch (try host_identity.memberships(scratch, args.get(0).?.str.bytes, args.optionalInt(1))) {
+                    .found => |ids| ids,
+                    .failure => |failure| return self.identityFailure(failure, span),
+                };
+                const list = try self.newList(&.{}, ids.len);
+                for (ids) |id| list.items.appendAssumeCapacity(.{ .int = id });
+                return self.successValue(.{ .list = list });
+            },
+            .unix_id => {
+                const identity = switch (try host_identity.process(scratch)) {
+                    .found => |found| found,
+                    .failure => |failure| return self.identityFailure(failure, span),
+                };
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(result_type).result).record;
+                const group_fields = view.desc(view.desc(fields[3].ty).list).record;
+                const groups = try self.newList(&.{}, identity.groups.len);
+                defer self.release(.{ .list = groups });
+                for (identity.groups) |group| {
+                    const name = try self.ownStr(try self.heap.dupe(u8, group.name));
+                    defer self.release(name);
+                    groups.items.appendAssumeCapacity(.{ .record = try self.newRecord(group_fields, &.{ .{ .int = group.gid }, name }) });
+                }
+                const supplementary = try self.newList(&.{}, identity.supplementary.len);
+                defer self.release(.{ .list = supplementary });
+                for (identity.supplementary) |gid| supplementary.items.appendAssumeCapacity(.{ .int = gid });
+                return self.rootObservationRecord(result_type, &.{
+                    .{ .int = std.c.getegid() },
+                    .{ .int = std.c.geteuid() },
+                    .{ .int = std.c.getgid() },
+                    .{ .list = groups },
+                    .{ .list = supplementary },
+                    .{ .int = std.c.getuid() },
+                });
+            },
+            else => unreachable,
+        }
+    }
+
+    fn identityFailure(self: *Machine, failure: host_identity.Failure, span: u32) Error!Slot {
+        if (failure.code) |code| return self.hostFailure(failure.kind, null, code, span);
+        return self.failureValue(failure.message, failure.kind, span);
+    }
+
+    fn userRecord(self: *Machine, lookup: host_identity.Lookup(host_identity.User), result_type: ir.Type, span: u32) Error!Slot {
+        const user = switch (lookup) {
+            .found => |found| found,
+            .failure => |failure| return self.identityFailure(failure, span),
+        };
+        var values: [host_api.user_record_fields.len]Slot = @splat(.none);
+        defer for (values) |value| self.release(value);
+        values[0] = .{ .int = user.gid };
+        values[1] = try self.ownPath(try self.heap.dupe(u8, user.home));
+        values[2] = try self.ownStr(try self.heap.dupe(u8, user.name));
+        values[3] = try self.ownStr(try self.heap.dupe(u8, user.shell));
+        values[4] = .{ .int = user.uid };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    fn groupRecord(self: *Machine, lookup: host_identity.Lookup(host_identity.Group), result_type: ir.Type, span: u32) Error!Slot {
+        const group = switch (lookup) {
+            .found => |found| found,
+            .failure => |failure| return self.identityFailure(failure, span),
+        };
+        const members = try self.newList(&.{}, group.members.len);
+        defer self.release(.{ .list = members });
+        for (group.members) |member| members.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, member)));
+        const name = try self.ownStr(try self.heap.dupe(u8, group.name));
+        defer self.release(name);
+        return self.rootObservationRecord(result_type, &.{ .{ .int = group.gid }, .{ .list = members }, name });
+    }
+
     fn flagWord(word: anytype) i64 {
         return @intCast(@as(@Int(.unsigned, @bitSizeOf(@TypeOf(word))), @bitCast(word)));
     }
@@ -6091,6 +6179,9 @@ const Machine = struct {
                 const fd = std.math.cast(std.posix.fd_t, number) orelse return .{ .boolean = false };
                 return .{ .boolean = fd >= 0 and std.c.isatty(fd) == 1 };
             },
+            .user_current, .user_lookup, .user_by_uid, .user_groups, .group_current, .group_lookup, .group_by_gid, .unix_id => return self.identityCall(scratch, call, args, result_type, span),
+            .applet_current_euid => return .{ .int = std.c.geteuid() },
+            .fs_umask => return self.successValue(.{ .int = host_identity.umask() }),
             .unix_tty => {
                 var name: [1024]u8 = undefined;
                 const code: std.posix.E = @enumFromInt(ttyname_r(0, &name, name.len));
@@ -6262,11 +6353,16 @@ const Machine = struct {
                 if (self.host.stdin_closed) return self.hostFailure(kind, null, .BADF, span);
                 const stdin: std.posix.fd_t = 0;
                 var fds = [_]std.posix.pollfd{.{ .fd = stdin, .events = std.posix.POLL.IN, .revents = 0 }};
+                const fifo = builtin.os.tag == .macos and switch (hostStat(stdin, null, false)) {
+                    .stat => |stat| stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO,
+                    .errno => false,
+                };
                 while (true) {
                     try self.checkInputWait();
                     const ready = std.c.poll(&fds, fds.len, 10);
                     const polled = std.posix.errno(ready);
-                    if (polled == .INTR or ready == 0) continue;
+                    if (polled == .INTR) continue;
+                    if (ready == 0 and !(fifo and host_process.darwinFifoReadiness(stdin) != 0)) continue;
                     if (polled != .SUCCESS) return self.hostFailure(kind, null, polled, span);
                     const count = std.c.read(stdin, data.ptr, data.len);
                     const code = std.posix.errno(count);
@@ -6585,6 +6681,17 @@ const Machine = struct {
     fn execResolutionFailure(self: *Machine, scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8, span: u32) Error!Slot {
         const failure = try execResolutionError(scratch, resolution, target);
         return self.failureValue(failure.message, failure.kind, span);
+    }
+
+    /// A native test that runs the reference's `xsh-test-helper` beside `xsh`
+    /// reaches a tool zxsh does not ship.
+    fn refuseTestHelper(self: *Machine, target: []const u8, span: u32) (Error || error{Failed})!void {
+        if (self.host.scripts == null) return;
+        const directory = std.fs.path.dirname(self.host.executable) orelse return;
+        if (!std.mem.eql(u8, std.fs.path.basename(target), "xsh-test-helper")) return;
+        const parent = std.fs.path.dirname(target) orelse return;
+        if (!std.mem.eql(u8, parent, directory)) return;
+        return self.fail(.{ .dynamic_unsupported = .{ .message = "the reference `xsh-test-helper` is not supported by zxsh yet", .span = span } });
     }
 
     fn resolveExec(self: *Machine, scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
@@ -8674,7 +8781,7 @@ const Machine = struct {
         return failure;
     }
 
-    fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, atomic: bool, span: u32) Error!Slot {
+    fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, atomic: bool, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const io = self.host.io;
         const host = try self.scopedPath(path);
         defer host.deinit(self.heap);
@@ -8697,6 +8804,12 @@ const Machine = struct {
             return self.successValue(.unit);
         }
         if (!atomic) {
+            if (try self.awaitFifoReader(host.bytes, span)) |fd| {
+                const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
+                defer file.close(io);
+                file.writeStreamingAll(io, data) catch |err| return self.pathFailure("fs-write", err, path, span);
+                return self.successValue(.unit);
+            }
             std.Io.Dir.cwd().writeFile(io, .{ .sub_path = host.bytes, .data = data }) catch |err| return self.pathFailure("fs-write", err, path, span);
             return self.successValue(.unit);
         }
@@ -8705,6 +8818,51 @@ const Machine = struct {
         file.file.writeStreamingAll(io, data) catch |err| return self.pathFailure("fs-write", err, path, span);
         file.replace(io) catch |err| return self.pathFailure("fs-write", err, path, span);
         return self.successValue(.unit);
+    }
+
+    /// A write to a FIFO waits for its reader, as a blocking open does, while
+    /// still honoring the test deadline and a spawned child's refusal; null
+    /// leaves any other path, or a failed open, to the ordinary write.
+    fn awaitFifoReader(self: *Machine, host_path: []const u8, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!?std.posix.fd_t {
+        const path_z = try self.heap.dupeSentinel(u8, host_path, 0);
+        defer self.heap.free(path_z);
+        const fifo = switch (hostStat(-1, path_z, true)) {
+            .stat => |stat| stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO,
+            .errno => false,
+        };
+        if (!fifo) return null;
+        while (true) {
+            const fd = std.c.open(path_z, .{ .ACCMODE = .WRONLY, .NONBLOCK = true, .CLOEXEC = true });
+            if (fd >= 0) {
+                const flags = std.c.fcntl(fd, std.c.F.GETFL);
+                const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
+                if (flags >= 0 and std.c.fcntl(fd, std.c.F.SETFL, flags & ~nonblocking) >= 0) return fd;
+                _ = std.c.close(fd);
+                return null;
+            }
+            if (std.posix.errno(fd) != .NXIO) return null;
+            try self.checkInputWait();
+            try self.checkSpawnRefusals(span);
+            try self.host.io.sleep(.fromMilliseconds(10), .awake);
+        }
+    }
+
+    /// Under `--stop-on-unsupported`, a spawned child that refused its script
+    /// ends the test before it is waited on.
+    fn checkSpawnRefusals(self: *Machine, span: u32) (Error || error{Failed})!void {
+        const host = self.host.scripts orelse return;
+        if (!host.stop_on_refusal) return;
+        var cursor = self.live_handles.first;
+        while (cursor) |node| : (cursor = node.next) {
+            const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+            const observed = handle.observation orelse continue;
+            var marker: [refusal_marker.len]u8 = undefined;
+            const size = observed.file.readPositionalAll(self.host.io, &marker, 0) catch continue;
+            if (size != marker.len or !std.mem.eql(u8, &marker, refusal_marker)) continue;
+            handle.observation = null;
+            defer observed.file.close(self.host.io);
+            try self.notePreparationRefusal(observed.file, &.{ "", observed.source }, span);
+        }
     }
 
     fn pathTouchFailure(self: *Machine, err: anyerror, span: u32) Error!Slot {
@@ -13522,6 +13680,7 @@ const Machine = struct {
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
         const executable = if (inst.op == .process_run) resolved: {
             const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
+            if (resolution == .not_found) try self.refuseTestHelper(target, inst.span);
             if (resolution != .path) {
                 self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
                 return;

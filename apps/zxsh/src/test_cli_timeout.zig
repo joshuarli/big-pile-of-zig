@@ -259,6 +259,43 @@ test "native parity stops the refused case and continues past an ordinary child 
     });
 }
 
+test "native parity ends a FIFO write when a spawned child refuses its script" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\test refused_reader { |ctx|
+        \\  test.timeout(ctx, 10s)
+        \\  let script = test.temp_file(ctx, contents: b"let report = system.memory()\n")?
+        \\  let log = fp"{ctx.temp_root}/err"
+        \\  let fifo = fp"{ctx.temp_root}/fifo"
+        \\  fs.mkfifo(fifo, 0o600)?
+        \\  let child = spawn process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {}, b"", log, log)?
+        \\  fifo.write("never read")
+        \\  p"continued-after-refusal".write("unexpected")
+        \\}
+        \\test helper { |ctx|
+        \\  test.timeout(ctx, 10s)
+        \\  let helper = fp"{ctx.xsh_bin.parent()}/xsh-test-helper"
+        \\  let ran = process.run(process.command_argv(helper, [helper], ctx.temp_root, {}, b""))?
+        \\}
+        \\
+    ;
+    _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true });
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
+    const data = try tmp.dir.readFileAlloc(testing.io, "events.jsonl", arena, .limited(64 * 1024));
+    var rows = std.mem.splitScalar(u8, data, '\n');
+    const reader = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
+    try testing.expectEqualDeep(CaseOutcome{ .case_id = "fixture.xsh::refused_reader", .outcome = "failed", .detail = "err[zxsh.unsupported]: `system.memory` is not supported by zxsh yet\n" }, reader);
+    const helper = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
+    try testing.expectEqualStrings("fixture.xsh::helper", helper.case_id);
+    try testing.expectEqualStrings("failed", helper.outcome);
+    try testing.expect(std.mem.startsWith(u8, helper.detail.?, "err[zxsh.unsupported]: the reference `xsh-test-helper` is not supported by zxsh yet\n"));
+    try testing.expectEqualStrings("", rows.rest());
+}
+
 const FixtureRun = struct {
     watchdog: std.Io.Duration,
     sink: []const u8 = "events.jsonl",

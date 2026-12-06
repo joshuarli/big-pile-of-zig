@@ -121,6 +121,16 @@ pub const Call = enum(u32) {
     float_round,
     float_format,
     str_words,
+    user_current,
+    user_lookup,
+    user_by_uid,
+    user_groups,
+    group_current,
+    group_lookup,
+    group_by_gid,
+    unix_id,
+    applet_current_euid,
+    fs_umask,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -273,7 +283,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, user_record, group_record, unix_id, int_list };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -466,6 +476,19 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .process_which = .{ .owner = .module, .module = "process", .name = "which", .output = .path, .effects = process, .params = &.{.{ .name = "name", .arg = .process_word }} },
     .system_uname = .{ .owner = .module, .module = "system", .name = "uname", .output = .uname, .effects = &.{.env}, .params = &.{} },
     .applet_current_exe = .{ .owner = .module, .module = "applet", .name = "current_exe", .output = .path, .effects = process, .params = &.{} },
+    .applet_current_euid = .{ .owner = .module, .module = "applet", .name = "current_euid", .output = .int, .fallible = false, .effects = process, .params = &.{} },
+    .user_current = .{ .owner = .module, .module = "user", .name = "current", .output = .user_record, .effects = fs, .params = &.{} },
+    .user_lookup = .{ .owner = .module, .module = "user", .name = "lookup", .output = .user_record, .effects = fs, .params = &.{.{ .name = "name", .arg = .str }} },
+    .user_by_uid = .{ .owner = .module, .module = "user", .name = "by_uid", .output = .user_record, .effects = fs, .params = &.{.{ .name = "uid", .arg = .int }} },
+    .user_groups = .{ .owner = .module, .module = "user", .name = "groups", .output = .int_list, .effects = fs, .params = &.{
+        .{ .name = "name", .arg = .str },
+        .{ .name = "primary_gid", .arg = .optional_int, .optional = true },
+    } },
+    .group_current = .{ .owner = .module, .module = "group", .name = "current", .output = .group_record, .effects = fs, .params = &.{} },
+    .group_lookup = .{ .owner = .module, .module = "group", .name = "lookup", .output = .group_record, .effects = fs, .params = &.{.{ .name = "name", .arg = .str }} },
+    .group_by_gid = .{ .owner = .module, .module = "group", .name = "by_gid", .output = .group_record, .effects = fs, .params = &.{.{ .name = "gid", .arg = .int }} },
+    .unix_id = .{ .owner = .module, .module = "unix", .name = "id", .output = .unix_id, .effects = process, .params = &.{} },
+    .fs_umask = .{ .owner = .module, .module = "fs", .name = "umask", .output = .int, .effects = fs, .params = &.{} },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "environment", .arg = .exec_environment },
@@ -762,7 +785,8 @@ pub fn operandOptional(call: Call, index: usize) bool {
 
 const Wrap = enum { plain, optional, list };
 
-const ShapeField = struct { name: []const u8, item: types.Type, wrap: Wrap = .plain };
+/// `shape`, when set, is a record item's fields and replaces `item`.
+const ShapeField = struct { name: []const u8, item: types.Type = .poison, wrap: Wrap = .plain, shape: ?[]const ShapeField = null };
 
 /// `time.to_calendar`'s record, with its fields in record order.
 pub const calendar_fields = [_]ShapeField{
@@ -775,6 +799,38 @@ pub const calendar_fields = [_]ShapeField{
     .{ .name = "second", .item = .int },
     .{ .name = "weekday", .item = .int },
     .{ .name = "year", .item = .int },
+};
+
+/// `UserRecord`, with its fields in record order.
+pub const user_record_fields = [_]ShapeField{
+    .{ .name = "gid", .item = .int },
+    .{ .name = "home", .item = .path },
+    .{ .name = "name", .item = .str },
+    .{ .name = "shell", .item = .str },
+    .{ .name = "uid", .item = .int },
+};
+
+/// `GroupRecord`, with its fields in record order.
+pub const group_record_fields = [_]ShapeField{
+    .{ .name = "gid", .item = .int },
+    .{ .name = "members", .item = .str, .wrap = .list },
+    .{ .name = "name", .item = .str },
+};
+
+/// `UnixGroupId`, with its fields in record order.
+pub const unix_group_id_fields = [_]ShapeField{
+    .{ .name = "gid", .item = .int },
+    .{ .name = "name", .item = .str },
+};
+
+/// `UnixId`, with its fields in record order.
+pub const unix_id_fields = [_]ShapeField{
+    .{ .name = "egid", .item = .int },
+    .{ .name = "euid", .item = .int },
+    .{ .name = "gid", .item = .int },
+    .{ .name = "groups", .shape = &unix_group_id_fields, .wrap = .list },
+    .{ .name = "supplementary", .item = .int, .wrap = .list },
+    .{ .name = "uid", .item = .int },
 };
 
 /// `FsStat`, with its fields in record order.
@@ -916,11 +972,14 @@ const regex_match_fields = [_]ShapeField{
 
 fn shapeType(fields: []const ShapeField, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     const entries = try arena.alloc(types.Field, fields.len);
-    for (fields, entries) |field, *entry| entry.* = .{ .name = field.name, .ty = switch (field.wrap) {
-        .plain => field.item,
-        .optional => try table.optional(arena, field.item),
-        .list => try table.list(arena, field.item),
-    } };
+    for (fields, entries) |field, *entry| {
+        const item = if (field.shape) |shape| try shapeType(shape, table, arena) else field.item;
+        entry.* = .{ .name = field.name, .ty = switch (field.wrap) {
+            .plain => item,
+            .optional => try table.optional(arena, item),
+            .list => try table.list(arena, item),
+        } };
+    }
     return (try table.record(arena, entries)).?;
 }
 
@@ -929,6 +988,10 @@ fn matchesShape(fields: []const ShapeField, view: anytype, ty: types.Type) bool 
     if (record != .record or record.record.len != fields.len) return false;
     for (fields, record.record) |field, entry| {
         if (!std.mem.eql(u8, entry.name, field.name)) return false;
+        if (field.shape) |shape| {
+            if (field.wrap != .list or view.desc(entry.ty) != .list or !matchesShape(shape, view, view.desc(entry.ty).list)) return false;
+            continue;
+        }
         const matches = switch (field.wrap) {
             .plain => entry.ty == field.item,
             .optional => view.isOptional(entry.ty) and view.present(entry.ty) == field.item,
@@ -994,6 +1057,10 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .net_transfers => table.list(arena, try table.result(arena, try host_http.responseType(table, arena, false))),
         .net_pool => shapeType(&net_pool_fields, table, arena),
         .test_calls => table.list(arena, try shapeType(&test_call_fields, table, arena)),
+        .user_record => shapeType(&user_record_fields, table, arena),
+        .group_record => shapeType(&group_record_fields, table, arena),
+        .unix_id => shapeType(&unix_id_fields, table, arena),
+        .int_list => table.list(arena, .int),
     };
 }
 
@@ -1033,6 +1100,10 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .net_transfers => isResponseResults(view, ty, false),
         .net_pool => matchesShape(&net_pool_fields, view, ty),
         .test_calls => view.desc(ty) == .list and matchesShape(&test_call_fields, view, view.desc(ty).list),
+        .user_record => matchesShape(&user_record_fields, view, ty),
+        .group_record => matchesShape(&group_record_fields, view, ty),
+        .unix_id => matchesShape(&unix_id_fields, view, ty),
+        .int_list => view.desc(ty) == .list and view.desc(ty).list == .int,
     };
 }
 
