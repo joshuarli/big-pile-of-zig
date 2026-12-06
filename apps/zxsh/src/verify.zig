@@ -168,7 +168,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             },
             .host_call => switch (std.enums.fromInt(host.Call, inst.c) orelse return false) {
                 .fs_lock, .fs_unlock, .bytes_squeeze, .regex_replace, .system_long_double_precision,
-                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .float_abs, .float_floor, .float_log, .regex_find_bytes, .net_validate_root_bundle => {},
+                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .net_validate_root_bundle => {},
                 else => return false,
             },
             .process_call => switch (std.enums.fromInt(ir.ProcessCall, inst.c) orelse return false) {
@@ -1181,7 +1181,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 } else false;
                 if (!in_action) return "untyped error cannot propagate to a typed return";
             }
-            if (f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
+            if (f.worker_slots != null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result or entry";
             if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
         .enum_new => {
@@ -1225,7 +1225,14 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !pure or inst.c == ir.none or inst.c < 2)) return "bad unsigned argument span";
         },
         .require_uint_schema => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or inst.c > 3 or (inst.c == 1 and s.table().desc(f.ret) != .result) or ((inst.c == 1 or inst.c == 2) and (p.spans.len < 2 or inst.span > p.spans.len - 2))) return "bad require_uint_schema",
-        .require_uint_list => if (!s.list(inst.a) or !s.list(inst.b) or s.item(inst.a) != .uint or s.item(inst.b) != .int) return "bad require_uint_list",
+        .require_uint_list => {
+            if (!s.list(inst.a) or !s.list(inst.b) or inst.c > 1) return "bad require_uint_list";
+            const want = s.item(inst.a);
+            const input = s.item(inst.b);
+            const optional = inst.c == 1;
+            if (optional and (s.table().desc(want) != .optional or s.table().desc(want).optional != .uint or s.table().desc(input) != .optional or s.table().desc(input).optional != .int)) return "bad require_uint_list";
+            if (!optional and (want != .uint or input != .int)) return "bad require_uint_list";
+        },
         .require_uint_record => {
             const dst = s.typeOf(inst.a) orelse return "bad require_uint_record";
             const src = s.typeOf(inst.b) orelse return "bad require_uint_record";
@@ -1404,6 +1411,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .str_parse_int, .str_parse_uint => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad integer parse output");
             if (!s.is(inst.b, .str)) return "bad integer parse input";
+            if (inst.c != ir.none and (inst.op != .str_parse_int or inst.c != ir.parse_decimal)) return "bad integer parse mode";
             if (inst.span == ir.none) {
                 if (result != .result or result.result != .int) return "bad integer parse result";
             } else if (!s.is(inst.a, .int) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad integer parse propagation";
@@ -1411,7 +1419,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .any_require => blk: {
             const dst = s.typeOf(inst.a) orelse return "bad Any requirement";
             const desc = s.table().desc(dst);
-            if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record)) or dst == .unit or s.table().isOpaqueReference(dst) or module_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
+            const source = s.typeOf(inst.b) orelse return "bad Any requirement";
+            const failure = s.table().desc(source) == .failure or s.table().desc(source) == .error_family;
+            if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record) and !failure) or dst == .unit or s.table().isOpaqueReference(dst) or module_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
             break :blk;
         },
         .text_convert => {
@@ -1924,7 +1934,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.is(inst.a, .bool)) return "bad is_type";
             const member: ir.Type = @enumFromInt(inst.c);
             if (!s.table().valid(member) or s.table().desc(member) == .nonempty) return "bad is_type member";
-            if (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)] or nominal_references[@intFromEnum(member)]) return "bad is_type member";
+            const module_test = from == .any and s.table().desc(member) == .module_handle;
+            if (!module_test and (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)]) or nominal_references[@intFromEnum(member)]) return "bad is_type member";
             switch (s.table().desc(from)) {
                 .@"union" => |members| if (std.mem.indexOfScalar(ir.Type, members, member) == null) return "is_type tests for a type that is not a member",
                 .failure => if (s.table().desc(member) != .error_family) return "bad is_type member",

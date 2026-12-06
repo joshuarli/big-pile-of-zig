@@ -90,9 +90,11 @@ pub fn contract(op: []const u8) ?*const Contract {
     return null;
 }
 
-/// The argument record of each mockable call an adapter records, with its
+/// The argument record of each mockable call an adapter builds, with its
 /// fields in record order. An adapter registers a call by passing one of
-/// these with the values to `Machine.mockedCall`.
+/// these with the values to `Machine.mockedCall`; a call whose argument is
+/// already a record, as `net.request`'s is, passes the op and that record
+/// to `Machine.mockedReply` instead.
 pub const Args = enum {
     dns_lookup,
     dns_resolve_host,

@@ -13,6 +13,9 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const Pool = http.client.pool.Pool;
 const Deadline = @FieldType(http.client.RequestOptions, "deadline");
+/// A hook the transfer consults between blocking steps; false abandons it.
+pub const Progress = http.client.transport.Progress;
+pub const Phase = http.client.transport.Phase;
 
 pub const Error = error{OutOfMemory};
 
@@ -480,8 +483,13 @@ pub const Client = struct {
     /// without its timeout; the pool needs a poll-based Io to honor deadlines.
     threaded: *Io.Threaded,
     agents: std.ArrayList(*Agent) = .empty,
+    /// Agents of closed or reconfigured pools. A transfer still running on
+    /// one keeps it until the client is torn down.
+    retired: std.ArrayList(*Agent) = .empty,
+    /// The limits `net.pool` set for a pool name.
+    pools: std.ArrayList(NamedPool) = .empty,
     /// Numbers the staging files of this evaluator's downloads.
-    next_download: u64 = 0,
+    next_download: std.atomic.Value(u64) = .init(0),
 
     pub fn init(gpa: Allocator) Error!Client {
         const threaded = try gpa.create(Io.Threaded);
@@ -490,18 +498,58 @@ pub const Client = struct {
     }
 
     pub fn deinit(self: *Client) void {
-        for (self.agents.items) |agent| {
-            agent.pool.deinit();
-            agent.roots.deinit(self.gpa);
-            if (agent.pem) |pem| self.gpa.free(pem);
-            if (agent.trust_failure) |message| self.gpa.free(message);
-            self.gpa.free(agent.key);
-            self.gpa.destroy(agent);
-        }
+        for (self.retired.items) |agent| self.destroyAgent(agent);
+        for (self.agents.items) |agent| self.destroyAgent(agent);
         self.agents.deinit(self.gpa);
+        self.retired.deinit(self.gpa);
+        for (self.pools.items) |pool| self.gpa.free(pool.name);
+        self.pools.deinit(self.gpa);
         self.threaded.deinit();
         self.gpa.destroy(self.threaded);
         self.* = undefined;
+    }
+
+    fn destroyAgent(self: *Client, agent: *Agent) void {
+        agent.pool.deinit();
+        agent.roots.deinit(self.gpa);
+        if (agent.pem) |pem| self.gpa.free(pem);
+        if (agent.trust_failure) |message| self.gpa.free(message);
+        self.gpa.free(agent.key);
+        self.gpa.destroy(agent);
+    }
+
+    /// Sets the limits of the pool `name` and retires its agents, so its
+    /// next transfer opens a pool with them.
+    pub fn configurePool(self: *Client, name: []const u8, limits: PoolLimits) Error!void {
+        try self.retire(name);
+        for (self.pools.items) |*pool| if (std.mem.eql(u8, pool.name, name)) {
+            pool.limits = limits;
+            return;
+        };
+        const owned = try self.gpa.dupe(u8, name);
+        errdefer self.gpa.free(owned);
+        try self.pools.append(self.gpa, .{ .name = owned, .limits = limits });
+    }
+
+    /// Retires the agents of the pool `name`, or of every pool when null.
+    pub fn retire(self: *Client, name: ?[]const u8) Error!void {
+        try self.retired.ensureUnusedCapacity(self.gpa, self.agents.items.len);
+        var index: usize = 0;
+        while (index < self.agents.items.len) {
+            const agent = self.agents.items[index];
+            const pool = agent.key[0..std.mem.indexOfScalar(u8, agent.key, 0).?];
+            if (name != null and !std.mem.eql(u8, pool, name.?)) {
+                index += 1;
+                continue;
+            }
+            self.retired.appendAssumeCapacity(agent);
+            _ = self.agents.orderedRemove(index);
+        }
+    }
+
+    fn limitsOf(self: *const Client, name: []const u8) PoolLimits {
+        for (self.pools.items) |pool| if (std.mem.eql(u8, pool.name, name)) return pool.limits;
+        return .{};
     }
 
     fn agentFor(self: *Client, arena: Allocator, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!*Agent {
@@ -539,20 +587,29 @@ pub const Client = struct {
             config.trust = .{ .bundle = &agent.roots };
         }
         agent.connector = .init(config);
+        const limits = self.limitsOf(options.pool);
         agent.pool.init(.{
             .allocator = self.gpa,
             .io = self.threaded.io(),
             .tls = agent.connector.handle(),
-            .limits = .{ .max_idle_per_origin = 8, .idle_timeout_ns = 90 * std.time.ns_per_s },
+            .limits = .{ .max_idle_per_origin = limits.max_idle_per_host, .idle_timeout_ns = limits.idle_timeout_ms *| std.time.ns_per_ms },
         }) catch return error.OutOfMemory;
         try self.agents.append(self.gpa, agent);
         return agent;
     }
 };
 
+/// `net.pool`'s limits; a pool it never named has XSH's defaults.
+pub const PoolLimits = struct {
+    max_idle_per_host: usize = 8,
+    idle_timeout_ms: u64 = 90 * std.time.ms_per_s,
+};
+
+const NamedPool = struct { name: []u8, limits: PoolLimits };
+
 /// One pool with the trust its key selects. The connector and the roots it
 /// borrows live as long as the pool.
-const Agent = struct {
+pub const Agent = struct {
     key: []u8,
     pool: Pool,
     connector: http.tls.client.Connector,
@@ -625,11 +682,24 @@ const Exchange = struct {
     arena: Allocator,
     timeouts: Timeouts,
     total_deadline: ?u64,
+    progress: ?Progress,
 };
+
+/// Transport deadlines wait in poll(2), whose millisecond timeout can wake
+/// just before the nanosecond deadline it stands for.
+const poll_slack_ns = std.time.ns_per_ms;
 
 fn timedOut(exchange: *const Exchange) bool {
     const deadline = exchange.total_deadline orelse return false;
-    return nowNs() >= deadline;
+    return nowNs() +| poll_slack_ns >= deadline;
+}
+
+/// A phase budget in nanoseconds, or null when the total deadline ends first
+/// and so reports the timeout itself.
+fn phaseBudget(exchange: *const Exchange, ms: ?u64) ?u64 {
+    const budget = (ms orelse return null) *| std.time.ns_per_ms;
+    if (exchange.total_deadline) |deadline| if (deadline -| nowNs() <= budget) return null;
+    return budget;
 }
 
 fn refuse(kind: []const u8, message: []const u8) Failure {
@@ -651,7 +721,7 @@ fn sendFailure(exchange: *const Exchange, err: anyerror, dial_deadline: ?u64) Er
     if (code) |value| return refuse("net-connect", try osMessage(exchange.arena, value));
     switch (err) {
         error.UnknownHostName, error.InvalidHost => return refuse("dns-lookup", try std.fmt.allocPrint(exchange.arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(std.c.EAI.NONAME)))})),
-        error.TimedOut => if (dial_deadline) |deadline| if (nowNs() >= deadline) {
+        error.TimedOut => if (dial_deadline) |deadline| if (nowNs() +| poll_slack_ns >= deadline) {
             if (exchange.timeouts.connect == null) return refuse("net-dns-timeout", "DNS resolution timed out");
             return refuse("net-connect-timeout", "TCP connection establishment timed out");
         },
@@ -663,8 +733,37 @@ fn sendFailure(exchange: *const Exchange, err: anyerror, dial_deadline: ?u64) Er
 fn bodyFailure(exchange: *const Exchange, response: *http.client.Response, err: anyerror) Error!Failure {
     if (err == error.OutOfMemory) return error.OutOfMemory;
     if (timedOut(exchange)) return request_timeout;
-    if (response.body.outcome()) |outcome| if (outcome == .local and outcome.local == .timed_out) return request_timeout;
+    if (response.body.outcome()) |outcome| if (outcome == .local and outcome.local == .timed_out) {
+        if (exchange.timeouts.body_idle != null) return refuse("net-body-idle-timeout", "response body was idle for too long");
+        return request_timeout;
+    };
     return refuse("net-io", "error reading a body from connection");
+}
+
+/// Give the next body read the idle budget from now, as XSH times each body
+/// frame, unless the total deadline ends first.
+fn armIdle(exchange: *const Exchange, response: *http.client.Response) void {
+    const idle = exchange.timeouts.body_idle orelse return;
+    const at = if (phaseBudget(exchange, idle)) |budget| nowNs() +| budget else exchange.total_deadline;
+    response.body.setDeadline(deadlineAt(at)) catch |err| switch (err) {
+        error.DeadlineUnsupported => {},
+    };
+}
+
+const Chunk = union(enum) { bytes: []u8, end, failure: Failure };
+
+fn readChunk(exchange: *const Exchange, response: *http.client.Response, buffer: []u8) Error!Chunk {
+    armIdle(exchange, response);
+    var data: [1][]u8 = .{buffer};
+    const count = response.body.reader.readVec(&data) catch |err| switch (err) {
+        error.EndOfStream => return .end,
+        error.ReadFailed => return .{ .failure = try bodyFailure(exchange, response, err) },
+    };
+    return .{ .bytes = buffer[0..count] };
+}
+
+fn bodyLimit(exchange: *const Exchange, limit: u64) Error!Failure {
+    return refuse("net-body-limit", try std.fmt.allocPrint(exchange.arena, "response body exceeds {d} bytes", .{limit}));
 }
 
 /// A handshake failure: `NetError.Certificate` when the peer's certificate
@@ -694,6 +793,9 @@ fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, he
         const at = nowNs() +| budget *| std.time.ns_per_ms;
         if (exchange.total_deadline == null or at < exchange.total_deadline.?) dial_deadline = at;
     }
+    const head_budget = phaseBudget(exchange, exchange.timeouts.headers);
+    const head_timeout: stdx.time.OptionalDuration = if (head_budget) |ns| stdx.time.OptionalDuration.init(.fromNanoseconds(ns)) catch .none else .none;
+    const sent_at = nowNs();
     const response = pool.fetch(try url.absolute(arena), .{
         .method = http.Method.parse(method),
         .headers = fields,
@@ -701,8 +803,11 @@ fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, he
         .body = body,
         .deadline = deadlineAt(exchange.total_deadline),
         .connect_deadline = deadlineAt(dial_deadline),
+        .head_timeout = head_timeout,
+        .progress = exchange.progress,
     }) catch |err| {
         if (url.https) if (tlsFailure(err)) |refused| return .{ .failure = refused };
+        if (head_budget) |ns| if (!timedOut(exchange) and (nowNs() -| sent_at) +| poll_slack_ns >= ns) return .{ .failure = refuse("net-headers-timeout", "request dispatch or response headers timed out") };
         return .{ .failure = try sendFailure(exchange, err, dial_deadline) };
     };
     return .{ .response = response };
@@ -710,27 +815,37 @@ fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, he
 
 fn discardBody(exchange: *const Exchange, response: *http.client.Response) Error!?Failure {
     var buffer: [4096]u8 = undefined;
-    var sink: Io.Writer.Discarding = .init(&buffer);
-    _ = response.body.reader.streamRemaining(&sink.writer) catch |err| {
-        const refused = try bodyFailure(exchange, response, err);
-        response.body.abort();
-        return refused;
+    while (true) switch (try readChunk(exchange, response, &buffer)) {
+        .bytes => {},
+        .end => break,
+        .failure => |refused| {
+            response.body.abort();
+            return refused;
+        },
     };
     response.body.close();
     return null;
 }
 
 fn collectBody(exchange: *const Exchange, response: *http.client.Response, limit: u64) Error!union(enum) { bytes: []u8, failure: Failure } {
-    const bytes = response.body.reader.allocRemaining(exchange.arena, .limited(@intCast(@min(limit, std.math.maxInt(usize))))) catch |err| {
-        const refused = if (err == error.StreamTooLong)
-            refuse("net-body-limit", try std.fmt.allocPrint(exchange.arena, "response body exceeds {d} bytes", .{limit}))
-        else
-            try bodyFailure(exchange, response, err);
-        response.body.abort();
-        return .{ .failure = refused };
+    var bytes: std.ArrayList(u8) = .empty;
+    var buffer: [64 * 1024]u8 = undefined;
+    while (true) switch (try readChunk(exchange, response, &buffer)) {
+        .bytes => |chunk| {
+            if (bytes.items.len +| chunk.len > limit) {
+                response.body.abort();
+                return .{ .failure = try bodyLimit(exchange, limit) };
+            }
+            try bytes.appendSlice(exchange.arena, chunk);
+        },
+        .end => break,
+        .failure => |refused| {
+            response.body.abort();
+            return .{ .failure = refused };
+        },
     };
     response.body.close();
-    return .{ .bytes = bytes };
+    return .{ .bytes = bytes.items };
 }
 
 fn isRedirect(status: u16) bool {
@@ -779,17 +894,30 @@ fn redirectStep(arena: Allocator, status: u16, location: ?[]const u8, base: Url,
     };
 }
 
-/// Run a request to completion, following redirects. Everything returned is
-/// allocated in `arena`.
-pub fn perform(client: *Client, arena: Allocator, request: Request, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!Outcome {
+pub const Prepared = union(enum) { agent: *Agent, failure: Failure };
+
+/// The agent a call's options select, or the trust failure that refuses it.
+/// Only the evaluator's thread prepares; transfers may run on others.
+pub fn prepare(client: *Client, arena: Allocator, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!Prepared {
     if (try trustFailure(arena, options, bundleRejection)) |refused| return .{ .failure = refused };
-    const agent = try client.agentFor(arena, options, bundleRejection);
+    return .{ .agent = try client.agentFor(arena, options, bundleRejection) };
+}
+
+/// The monotonic time a transfer is admitted at, from which its total
+/// deadline runs.
+pub fn admittedNow() u64 {
+    return nowNs();
+}
+
+/// Run a request admitted at `accepted` to completion over `agent`,
+/// following redirects. Everything returned is allocated in `arena`.
+pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Request, accepted: u64, progress: ?Progress) Error!Outcome {
     const pool = &agent.pool;
-    const accepted = nowNs();
     var exchange: Exchange = .{
         .arena = arena,
         .timeouts = request.timeouts,
         .total_deadline = if (request.timeouts.total) |ms| accepted +| ms *| std.time.ns_per_ms else null,
+        .progress = progress,
     };
     var body = request.body;
     var headers = request.headers;
@@ -916,23 +1044,24 @@ fn hasName(headers: []const Header, name: []const u8) bool {
 fn writeBody(exchange: *const Exchange, response: *http.client.Response, output: *Output, limit: u64) Error!union(enum) { bytes: u64, failure: Failure } {
     var buffer: [64 * 1024]u8 = undefined;
     var written: u64 = 0;
-    while (true) {
-        const count = response.body.reader.readSliceShort(&buffer) catch |err| {
-            const refused = try bodyFailure(exchange, response, err);
+    while (true) switch (try readChunk(exchange, response, &buffer)) {
+        .bytes => |chunk| {
+            written +|= chunk.len;
+            if (written > limit) {
+                response.body.abort();
+                return .{ .failure = try bodyLimit(exchange, limit) };
+            }
+            if (try output.append(exchange.arena, chunk)) |refused| {
+                response.body.abort();
+                return .{ .failure = refused };
+            }
+        },
+        .end => break,
+        .failure => |refused| {
             response.body.abort();
             return .{ .failure = refused };
-        };
-        if (count == 0) break;
-        written +|= count;
-        if (written > limit) {
-            response.body.abort();
-            return .{ .failure = refuse("net-body-limit", try std.fmt.allocPrint(exchange.arena, "response body exceeds {d} bytes", .{limit})) };
-        }
-        if (try output.append(exchange.arena, buffer[0..count])) |refused| {
-            response.body.abort();
-            return .{ .failure = refused };
-        }
-    }
+        },
+    };
     response.body.close();
     return .{ .bytes = written };
 }
@@ -1063,8 +1192,7 @@ fn prepareDestination(client: *Client, arena: Allocator, download: Download) Err
     const name = std.fs.path.basename(download.dest);
     const directory = download.dest[0 .. download.dest.len - name.len];
     while (true) {
-        const path = try std.fmt.allocPrintSentinel(arena, "{s}{s}.tmp.{d}.{d}", .{ directory, if (name.len == 0) "download" else name, std.c.getpid(), client.next_download }, 0);
-        client.next_download += 1;
+        const path = try std.fmt.allocPrintSentinel(arena, "{s}{s}.tmp.{d}.{d}", .{ directory, if (name.len == 0) "download" else name, std.c.getpid(), client.next_download.fetchAdd(1, .monotonic) }, 0);
         const flags: std.posix.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true };
         const opened = std.posix.system.open(path, flags, @as(std.posix.mode_t, 0o666));
         switch (std.posix.errno(opened)) {

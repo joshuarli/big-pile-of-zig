@@ -180,10 +180,18 @@ fn leaseAbort(ptr: *anyopaque) void {
     lease.finish(false);
 }
 
+fn leaseSetDeadline(ptr: *anyopaque, deadline: time.OptionalTimestamp) error{DeadlineUnsupported}!void {
+    const lease: *Lease = @ptrCast(@alignCast(ptr));
+    const slot = lease.slot orelse return error.DeadlineUnsupported;
+    if (lease.closed) return;
+    try slot.connection.setDeadline(deadline);
+}
+
 const lease_vtable: Body.VTable = .{
     .outcome = leaseOutcome,
     .close = leaseClose,
     .abort = leaseAbort,
+    .set_deadline = leaseSetDeadline,
 };
 
 /// Retry only a connection-level failure that happened before a response
@@ -488,16 +496,14 @@ pub const Pool = struct {
 
         const slot = state.slot.?;
         slot.connection.setCancel(options.progress);
-        slot.connection.setDeadline(deadline) catch |err| switch (err) {
-            // A transport without a socket deadline still bounds reads in its
-            // own adapter; the error only says the raw socket cannot be armed.
-            error.DeadlineUnsupported => {},
-        };
+        const head_deadline = headDeadline(options.head_timeout, deadline);
+        armDeadline(slot, head_deadline);
         if (options.body_reader) |reader| {
             response = try slot.client.requestStream(value, reader);
         } else {
             response = try slot.client.request(value);
         }
+        if (head_deadline.nanoseconds != deadline.nanoseconds) armDeadline(slot, deadline);
         const lease = try self.allocator.create(Lease);
         errdefer self.allocator.destroy(lease);
         lease.* = .{
@@ -512,6 +518,20 @@ pub const Pool = struct {
             .vtable = &lease_vtable,
             .reader = response.body.reader,
         } };
+    }
+
+    fn armDeadline(slot: *Slot, deadline: time.OptionalTimestamp) void {
+        slot.connection.setDeadline(deadline) catch |err| switch (err) {
+            // A transport without a socket deadline still bounds reads in its
+            // own adapter; the error only says the raw socket cannot be armed.
+            error.DeadlineUnsupported => {},
+        };
+    }
+
+    fn headDeadline(head_timeout: time.OptionalDuration, deadline: time.OptionalTimestamp) time.OptionalTimestamp {
+        const budget = head_timeout.get() orelse return deadline;
+        const at = time.Timestamp.now(.awake).add(budget) catch return deadline;
+        return transport.earlier(time.OptionalTimestamp.init(at) catch return deadline, deadline);
     }
 
     fn submitStreaming(

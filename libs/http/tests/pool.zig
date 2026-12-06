@@ -41,6 +41,8 @@ const Fake = struct {
     b_dials: usize = 0,
     /// Which dial number (1-based) serves a failed read instead of a response.
     stale_at: usize = 0,
+    /// The most recent connection, for tests that inspect what it was armed with.
+    last: ?*State = null,
 
     const State = struct {
         allocator: std.mem.Allocator,
@@ -52,6 +54,8 @@ const Fake = struct {
         stale_at: usize = 0,
         uses: usize = 0,
         stale: bool = false,
+        deadlines: [4]time.OptionalTimestamp = undefined,
+        deadline_count: usize = 0,
     };
 
     fn handle(self: *Fake) transport.Connector {
@@ -80,6 +84,7 @@ const Fake = struct {
         };
         state.dial_index = index;
         state.stale_at = self.stale_at;
+        self.last = state;
         {
             const letter: u8 = if (std.mem.eql(u8, context.url.host, "b.test")) 'B' else 'A';
             const text = std.fmt.bufPrint(&state.response,
@@ -139,7 +144,11 @@ fn connectionDeinit(ptr: *anyopaque) void {
     state.allocator.destroy(state);
 }
 
-fn connectionSetDeadline(_: *anyopaque, _: time.OptionalTimestamp) error{DeadlineUnsupported}!void {}
+fn connectionSetDeadline(ptr: *anyopaque, deadline: time.OptionalTimestamp) error{DeadlineUnsupported}!void {
+    const state: *Fake.State = @ptrCast(@alignCast(ptr));
+    if (state.deadline_count < state.deadlines.len) state.deadlines[state.deadline_count] = deadline;
+    state.deadline_count += 1;
+}
 
 fn connectionReadCause(_: *const anyopaque) ?anyerror {
     return null;
@@ -222,6 +231,49 @@ test "an expired idle connection is retired before reuse" {
     try expectGet(&pool, "https://a.test/after-idle", "A");
     try testing.expectEqual(@as(usize, 2), fake.dials);
     try testing.expectEqual(@as(usize, 1), pool.stats().idle_connections);
+}
+
+test "a head timeout bounds the response head, then reads return to the exchange deadline" {
+    var fake: Fake = .{ .allocator = testing.allocator };
+    var pool = try fakePool(&fake, .{}, 5 * std.time.ns_per_ms);
+    defer pool.deinit();
+
+    const exchange = try deadlineAfter(60 * std.time.ns_per_s);
+    const before = time.now(.awake).nanoseconds;
+    var response = try pool.fetch("https://a.test/head", .{
+        .method = .GET,
+        .deadline = exchange,
+        .head_timeout = try time.OptionalDuration.init(.fromNanoseconds(std.time.ns_per_s)),
+    });
+    const state = fake.last.?;
+    try testing.expectEqual(@as(usize, 2), state.deadline_count);
+    const head = state.deadlines[0].get().?.nanoseconds;
+    try testing.expect(head >= before + std.time.ns_per_s);
+    try testing.expect(head < exchange.get().?.nanoseconds);
+    try testing.expectEqual(exchange.nanoseconds, state.deadlines[1].nanoseconds);
+
+    const idle = try deadlineAfter(std.time.ns_per_s);
+    try response.body.setDeadline(idle);
+    try testing.expectEqual(@as(usize, 3), state.deadline_count);
+    try testing.expectEqual(idle.nanoseconds, state.deadlines[2].nanoseconds);
+
+    const body = try readBody(response.body);
+    defer testing.allocator.free(body);
+    try testing.expectEqualStrings("A", body);
+    response.body.close();
+}
+
+test "without a head timeout one deadline covers the exchange" {
+    var fake: Fake = .{ .allocator = testing.allocator };
+    var pool = try fakePool(&fake, .{}, 5 * std.time.ns_per_ms);
+    defer pool.deinit();
+
+    const exchange = try deadlineAfter(60 * std.time.ns_per_s);
+    var response = try pool.fetch("https://a.test/plain", .{ .method = .GET, .deadline = exchange });
+    const state = fake.last.?;
+    try testing.expectEqual(@as(usize, 1), state.deadline_count);
+    try testing.expectEqual(exchange.nanoseconds, state.deadlines[0].nanoseconds);
+    response.body.close();
 }
 
 test "sequential requests to one origin reuse one connection" {

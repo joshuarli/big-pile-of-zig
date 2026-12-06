@@ -2715,11 +2715,14 @@ const Lowerer = struct {
                         .global => |g| irType(self.facts.globals.items[g]),
                         .constant, .module, .callable => unreachable,
                     };
-                    if (wanted == .uint and self.slots.items[value] == .int) {
+                    if (self.facts.table.view().present(wanted) == .uint and self.slots.items[value] == .int) {
                         const converted = try self.temp(.uint);
+                        const optional = wanted != .uint;
                         if (ref == .local) {
-                            const message = try self.string("value violates UInt constraint in UInt");
+                            const message = try self.string(if (optional) "value violates UInt constraint in UInt?" else "value violates UInt constraint in UInt");
                             try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.spanThroughLine(s.span) });
+                        } else if (optional) {
+                            try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = try self.string("expected UInt?, found Int") + 2, .span = try self.span(l.value.span) });
                         } else try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .span = try self.span(l.value.span) });
                         value = converted;
                     }
@@ -4441,7 +4444,7 @@ const Lowerer = struct {
                     }
                     if (source_type == self.typeOf(e)) return dst;
                     const checked = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .span = try self.span(e.span) });
+                    try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .c = @intFromBool(self.facts.table.desc(self.facts.table.item(self.typeOf(e))) == .optional), .span = try self.span(e.span) });
                     return checked;
                 }
                 var operands: std.ArrayList(u32) = .empty;
@@ -4451,12 +4454,17 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands.items) });
                 if (source_type == self.typeOf(e)) return dst;
                 const checked = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .span = try self.span(e.span) });
+                try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .c = @intFromBool(self.facts.table.desc(self.facts.table.item(self.typeOf(e))) == .optional), .span = try self.span(e.span) });
                 return checked;
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
                 if (self.facts.value_collections.contains(e.id) and std.mem.eql(u8, m.name, "collect")) return self.collectValue(e, m.receiver);
+                if (self.facts.method_collections.contains(e.id)) {
+                    var receiver = m.receiver;
+                    while (receiver.kind == .paren) receiver = receiver.kind.paren;
+                    return self.collectStreamValue(e, receiver);
+                }
                 if (self.facts.empty_map_calls.contains(e.id)) {
                     if (self.typeOf(e) == .unit) return ir.none;
                     const dst = try self.temp(self.typeOf(e));
@@ -5097,6 +5105,7 @@ const Lowerer = struct {
                     const failable = try self.temp(self.facts.fs_results.get(e.id).?);
                     const spans = try self.spanPair(e.span, e.span);
                     try self.emit(.{ .op = .path_mkdir, .a = failable, .b = receiver, .c = parents, .span = spans });
+                    if (self.facts.fs_result_subjects.contains(e.id)) return failable;
                     return self.propagateResult(failable, .unit, spans, e.span);
                 }
                 if (self.facts.builtins[e.id] == .path_write or self.facts.builtins[e.id] == .path_write_atomic) {
@@ -5117,6 +5126,7 @@ const Lowerer = struct {
                     const failable = try self.temp(self.facts.fs_results.get(e.id).?);
                     const spans = try self.spanThroughLinePair(e.span, e.span);
                     try self.emit(.{ .op = if (self.facts.builtins[e.id] == .path_write_atomic) .path_write_atomic else .path_write, .a = failable, .b = receiver, .c = data, .d = mode, .span = spans });
+                    if (self.facts.fs_result_subjects.contains(e.id)) return failable;
                     return self.propagateResult(failable, .unit, spans, e.span);
                 }
                 if (method_builtin == .path_bytes) {
@@ -5161,7 +5171,7 @@ const Lowerer = struct {
                 if (method_builtin == .str_parse_int or method_builtin == .str_parse_uint) {
                     const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
                     const dst = try self.temp(if (guard != null) self.facts.table.view().present(self.typeOf(e)) else self.typeOf(e));
-                    try self.emit(.{ .op = if (method_builtin == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = if (guard) |selection| selection.present else receiver });
+                    try self.emit(.{ .op = if (method_builtin == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = if (guard) |selection| selection.present else receiver, .c = self.integerParseMode(e) });
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (method_builtin == .path_parent or method_builtin == .path_normalize) {
@@ -5277,7 +5287,7 @@ const Lowerer = struct {
                 if (inner.kind == .method and (self.facts.builtins[inner.id] == .str_parse_int or self.facts.builtins[inner.id] == .str_parse_uint)) {
                     const source = try self.expr(inner.kind.method.receiver);
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, propagation_span) });
+                    try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .c = self.integerParseMode(inner), .span = try self.spanPair(inner.span, propagation_span) });
                     return dst;
                 }
                 if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .within_scope or inner.kind == .spawn or inner.kind == .wait or inner.kind == .scope or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
@@ -5493,7 +5503,10 @@ const Lowerer = struct {
             .aggregate_pipeline => |aggregate| {
                 const direct = self.pipelineStream(e.id);
                 const bound = self.facts.bound_stream_collections.get(e.id);
-                const source_type = if (direct) |stream| stream.cursor else if (bound) |stream| stream.cursor else self.typeOf(aggregate.source);
+                var files_call = aggregate.source;
+                while (files_call.kind == .paren) files_call = files_call.kind.paren;
+                const files = direct == null and bound == null and aggregate.operator == .first and self.facts.host_calls.get(files_call.id) == .fs_files;
+                const source_type = if (direct) |stream| stream.cursor else if (bound) |stream| stream.cursor else if (files) self.facts.table.desc(self.typeOf(files_call)).result else self.typeOf(aggregate.source);
                 const next_type = if (direct) |stream| stream.next else if (bound) |stream| stream.next else self.facts.aggregate_stream_next.get(source_type);
                 if (next_type) |next| {
                     const where = try self.span(aggregate.source.span);
@@ -5503,6 +5516,10 @@ const Lowerer = struct {
                     const cursor = if (direct) |stream| try self.openStream(stream, where) else if (bound) |stream| bound: {
                         try self.emit(.{ .op = .stream_own, .a = stream.slot, .span = where });
                         break :bound stream.slot;
+                    } else if (files) files: {
+                        const slot = try self.hostMethod(files_call, .fs_files, source_type);
+                        try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
+                        break :files slot;
                     } else try self.expr(aggregate.source);
                     const result = try switch (aggregate.operator) {
                         .sum => self.sumCursor(cursor, next, where, e.span),
@@ -5546,6 +5563,15 @@ const Lowerer = struct {
                 return ir.none;
             },
             .take_stream => |take| {
+                if (self.facts.collected_streams.get(e.id)) |direct| {
+                    const where = try self.span(take.source.span);
+                    try self.emit(.{ .op = .scope_enter, .span = where });
+                    self.cleanup_depth += 1;
+                    defer self.cleanup_depth -= 1;
+                    const rows = try self.collectStream(try self.openStream(direct, where), direct.next, self.typeOf(e), where);
+                    try self.leaveWithValue(rows, where);
+                    return rows;
+                }
                 const result = try self.temp(self.typeOf(e));
                 const source = try self.temp(self.typeOf(take.source));
                 try self.copyInto(source, try self.expr(take.source));
@@ -5553,26 +5579,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .list_take, .a = result, .b = source, .c = limit, .span = try self.span(take.stage) });
                 return result;
             },
-            .collect_stream => |iterable| {
-                if (self.facts.value_collections.contains(e.id)) return self.collectValue(e, iterable);
-                if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
-                const where = try self.span(iterable.span);
-                try self.emit(.{ .op = .scope_enter, .span = where });
-                self.cleanup_depth += 1;
-                defer self.cleanup_depth -= 1;
-                const stream: check.BoundStream = if (self.facts.collected_streams.get(e.id)) |direct| .{
-                    .slot = try self.openStream(direct, where),
-                    .cursor = direct.cursor,
-                    .next = direct.next,
-                } else bound: {
-                    const bound = self.facts.bound_stream_collections.get(e.id).?;
-                    try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = where });
-                    break :bound bound;
-                };
-                const rows = try self.collectStream(stream.slot, stream.next, self.typeOf(e), where);
-                try self.leaveWithValue(rows, where);
-                return rows;
-            },
+            .collect_stream => |iterable| return self.collectStreamValue(e, iterable),
             .if_let_expr => |branch| {
                 if (branch.kind.if_let.list_match) {
                     _ = try self.expr(branch.kind.if_let.value);
@@ -5634,9 +5641,11 @@ const Lowerer = struct {
     }
 
     fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, method_span: Span, use_span: Span) Error!u32 {
+        const view = self.facts.table.view();
+        const failure = view.desc(self.slots.items[receiver]) == .failure or view.desc(self.slots.items[receiver]) == .error_family;
         const input = switch (self.slots.items[receiver]) {
             .any, .erased_record => receiver,
-            else => blk: {
+            else => if (failure) receiver else blk: {
                 const erased = try self.temp(.any);
                 try self.copyInto(erased, receiver);
                 break :blk erased;
@@ -5751,7 +5760,13 @@ const Lowerer = struct {
         const method = expression.kind.method;
         const receiver: ?u32 = if (call.signature().owner.receiver() != null) try self.lowerGivenArgument(method.receiver, .snapshot) else null;
         const args = try self.argumentsWithMode(method.args, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
-        const operands = if (receiver) |value| try std.mem.concat(self.arena, u32, &.{ &.{value}, args }) else args;
+        const operands = try std.mem.concat(self.arena, u32, &.{ if (receiver) |*value| value[0..1] else &.{}, args });
+        for (operands, 0..) |*operand, index| {
+            if (operand.* == ir.none or self.slots.items[operand.*] != .uint or @import("host.zig").operandArg(call, index) != .int) continue;
+            const widened = try self.temp(.int);
+            try self.copyInto(widened, operand.*);
+            operand.* = widened;
+        }
         const result = try self.temp(result_type);
         try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .span = try self.spanPair(expression.span, expression.span) });
         return result;
@@ -6279,6 +6294,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = op, .a = slot, .b = subject, .span = try self.spanPair(arm.span, arm.span) });
             }
         }
+        if (self.facts.diverging_match_arms.contains(arm.value.id)) return self.block(arm.value.kind.block);
         const value = try self.expr(arm.value);
         try self.copyIfValue(dst, value, arm.value.span);
     }
@@ -6514,6 +6530,31 @@ const Lowerer = struct {
             slot = result;
         }
         try self.emit(.{ .op = .ret, .a = slot });
+    }
+
+    fn collectStreamValue(self: *Lowerer, e: *const ast.Expr, iterable: *const ast.Expr) Error!u32 {
+        if (self.facts.value_collections.contains(e.id)) return self.collectValue(e, iterable);
+        if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
+        const where = try self.span(if (iterable.kind == .take_stream) iterable.kind.take_stream.source.span else iterable.span);
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        const stream: check.BoundStream = if (self.facts.collected_streams.get(e.id)) |direct| .{
+            .slot = try self.openStream(direct, where),
+            .cursor = direct.cursor,
+            .next = direct.next,
+        } else bound: {
+            const bound = self.facts.bound_stream_collections.get(e.id).?;
+            try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = where });
+            break :bound bound;
+        };
+        const rows = try self.collectStream(stream.slot, stream.next, self.typeOf(e), where);
+        try self.leaveWithValue(rows, where);
+        return rows;
+    }
+
+    fn integerParseMode(self: *const Lowerer, e: *const ast.Expr) u32 {
+        return if (self.facts.decimal_int_parses.contains(e.id)) ir.parse_decimal else ir.none;
     }
 
     fn canReturnAs(self: *const Lowerer, slot: u32, ret: ir.Type) bool {
@@ -6792,8 +6833,19 @@ const Lowerer = struct {
         return .{ .subject = payload, .side_branch = side_branch, .variant_branch = variant_branch };
     }
 
+    fn statusRunTry(e: *const ast.Expr) bool {
+        if (e.kind != .@"try") return false;
+        var inner = e.kind.@"try";
+        while (inner.kind == .paren) inner = inner.kind.paren;
+        return inner.kind == .run_capture and inner.kind.run_capture.form == .status;
+    }
+
     fn statementExpr(self: *Lowerer, e: *const ast.Expr) Error!void {
         if (e.kind == .block) return self.block(e.kind.block);
+        if (statusRunTry(e)) {
+            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "`?` after a statement-position `run.status` is not supported by zxsh yet", .span = e.span, .label = "unsupported" });
+            return error.Reported;
+        }
         if (e.kind == .error_context) {
             const scope = e.kind.error_context;
             return self.blockWithLabel(scope.body, try self.expr(scope.label));

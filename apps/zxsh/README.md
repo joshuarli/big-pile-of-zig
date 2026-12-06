@@ -43,7 +43,7 @@ also observes a launcher that replaces itself with the same zxsh through
 `unix.exec_env`. A program's own exit status 2 and stderr retain their usual
 meaning.
 
-`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht test` without explicit files walks `tests/` when the starting directory has no project config. Configured discovery and ignore rules remain unsupported.
+`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht test` without explicit files walks `tests/` when the starting directory has no project config. Configured discovery and ignore rules remain unsupported, and so does `--list`.
 
 `zxsht check FILE...` checks files without running them.
 `zxsht lint FILE...` reports source and checker errors and flags legacy
@@ -56,8 +56,9 @@ simple procedures whose surrounding layout already follows the default
 formatter. It refuses files outside that subset and files governed by a project
 configuration. Directory discovery and edits to imported files remain
 unsupported. The lint commands omit Rust XSH's timing summary.
-`zxsht lint --only lint.dead-code FILE...` also reports unreachable statements.
-It exits 1 when it reports a warning and 2 when preparation rejects a file.
+`zxsht lint --only lint.dead-code FILE...` also reports unreachable statements:
+one finding for each statement sequence, at its first statement after one that
+cannot complete, including a `match` whose arms all exit. It exits 1 when it reports a warning and 2 when preparation rejects a file.
 `zxsht trace FILE` reports preparation errors with exit 2. A checker error
 includes the empty trace summary. A script that prepares successfully receives
 `zxsh.unsupported` before execution, including scripts that would fail at runtime.
@@ -165,7 +166,7 @@ and 8,192 items) and nothing is live at the end.
   The `args:` lists for `test.run_script` and `test.expect` can contain Str and Path
   values. Both pass each argument as a single word, preserving Path bytes.
   They write the source to the test's temporary root and run it with the
-  `zxsh` beside `zxsht`. Relative paths resolve from the runner's working
+  `zxsh` beside `zxsht`, with `--` between the script and its arguments. Relative paths resolve from the runner's working
   directory. The result contains the child's status, stdout and stderr. When a nested script exits
   with only `zxsh.unsupported` diagnostics and no stdout, the enclosing test
   fails with those diagnostics instead of treating the refusal as a script
@@ -332,7 +333,8 @@ and 8,192 items) and nothing is live at the end.
   `run.capture --text WORDS` and `run.capture --bytes WORDS` return
   `{status, stdout, stderr}`. `--accept=[...]` validates exit statuses,
   and `NAME=WORD` sets a value in the child's environment. File redirections
-  are `<`, `>`, `>>`, `2>` and `2>>`. On macOS, `--cpumax=` checks
+  are `<`, `>`, `>>`, `2>` and `2>>`. A `b"..."` word is a typed `Bytes`
+  argument, unsupported in `run` words and redirections. On macOS, `--cpumax=` checks
   that its value is positive. zxsh refuses the option on Linux.
   `run.stream --text WORDS`, with an optional trailing `?`, is a
   `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
@@ -683,6 +685,13 @@ and 8,192 items) and nothing is live at the end.
   Each entry parses its own arguments. Help at the root or at a group
   lists the commands below it. Parsing and help run before top-level
   statements. Omitted defaults run afterward.
+  As in XSH, when the last argument is a help word or the script's leading
+  comments include `# xsh: selected-cli`, an entry script whose top level
+  holds only imports, `cli main` entries, constants and type declarations is
+  first prepared as its interface, without entry bodies or imports. Declared
+  help it answers is printed without loading the imports. Under
+  `# xsh: selected-cli`, the entry the arguments select is prepared with only
+  the imports its body names, in their source order.
   Test files cannot declare a CLI entry.
 
 Anything else is refused at check time with `zxsh.unsupported` and exit

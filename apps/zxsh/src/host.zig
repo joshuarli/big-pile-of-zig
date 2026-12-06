@@ -68,6 +68,7 @@ pub const Call = enum(u32) {
     process_set_signal_action,
     regex_find_bytes,
     time_format,
+    time_monotonic,
     fs_children,
     process_argv_words,
     path_ext,
@@ -90,6 +91,8 @@ pub const Call = enum(u32) {
     archive_extract,
     root_extract,
     net_validate_root_bundle,
+    fs_set_times,
+    time_to_calendar,
     time_seconds,
     time_measure,
     ssh_connect,
@@ -97,11 +100,26 @@ pub const Call = enum(u32) {
     ssh_info,
     ssh_close,
     ssh_certainty,
+    ssh_exec,
     net_request,
     net_download,
     net_upload,
     test_mock,
     test_calls,
+    net_start,
+    net_job_wait,
+    net_job_cancel,
+    net_request_many,
+    net_download_many,
+    net_pool,
+    net_close_pool,
+    net_close_all_pools,
+    time_from_calendar,
+    io_stdin_text,
+    io_stdin_line,
+    float_round,
+    float_format,
+    str_words,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -145,6 +163,7 @@ pub const Arg = enum {
     ssh_error,
     test_context,
     any,
+    net_job,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
@@ -176,6 +195,7 @@ pub const Arg = enum {
             .duration => .duration,
             .ssh_session => .ssh_session,
             .any => .any,
+            .net_job => .net_job,
             .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership => null,
             .uint => .uint,
         };
@@ -252,7 +272,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, net_response, net_transfer, test_calls };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -264,7 +284,9 @@ pub const Owner = enum {
     regex_method,
     bytes_method,
     float_method,
+    str_method,
     status_method,
+    net_job_method,
 
     pub fn receiver(owner: Owner) ?Arg {
         return switch (owner) {
@@ -274,7 +296,9 @@ pub const Owner = enum {
             .regex_method => .regex,
             .bytes_method => .bytes,
             .float_method => .float,
+            .str_method => .str,
             .status_method => .process_status,
+            .net_job_method => .net_job,
         };
     }
 };
@@ -505,6 +529,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "format", .arg = .str },
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
+    .time_monotonic = .{ .owner = .module, .module = "time", .name = "monotonic", .output = .int, .effects = &.{.time}, .params = &.{} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "stat", .arg = .bool, .optional = true },
@@ -521,6 +546,22 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
     .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
+    .fs_set_times = .{ .owner = .module, .module = "fs", .name = "set_times", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "atime_ns", .arg = .optional_int, .optional = true },
+        .{ .name = "mtime_ns", .arg = .optional_int, .optional = true },
+        .{ .name = "atime_now", .arg = .bool, .optional = true },
+        .{ .name = "mtime_now", .arg = .bool, .optional = true },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+        .{ .name = "atime_sec", .arg = .optional_int, .optional = true },
+        .{ .name = "atime_nsec", .arg = .optional_int, .optional = true },
+        .{ .name = "mtime_sec", .arg = .optional_int, .optional = true },
+        .{ .name = "mtime_nsec", .arg = .optional_int, .optional = true },
+    } },
+    .time_to_calendar = .{ .owner = .module, .module = "time", .name = "to_calendar", .output = .calendar, .effects = &.{.time}, .params = &.{
+        .{ .name = "epoch_ns", .arg = .int },
+        .{ .name = "utc", .arg = .bool, .optional = true },
+    } },
     .env_bool = .{ .owner = .module, .module = "env", .name = "bool", .output = .bool, .effects = &.{.env}, .params = &.{
         .{ .name = "name", .arg = .str },
         .{ .name = "fallback", .arg = .bool, .optional = true },
@@ -638,6 +679,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .ssh_connect_all = .{ .owner = .module, .module = "ssh", .name = "connect_all", .output = .ssh_sessions, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "options", .arg = .record }} },
     .ssh_info = .{ .owner = .module, .module = "ssh", .name = "info", .output = .ssh_info, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
     .ssh_close = .{ .owner = .module, .module = "ssh", .name = "close", .output = .unit, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
+    .ssh_exec = .{ .owner = .module, .module = "ssh", .name = "exec", .output = .ssh_exec, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{ .{ .name = "session", .arg = .ssh_session }, .{ .name = "command", .arg = .str }, .{ .name = "options", .arg = .record } } },
     .ssh_certainty = .{ .owner = .module, .module = "ssh", .name = "certainty", .output = .ssh_certainty, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "error", .arg = .ssh_error }} },
     .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_download = .{ .owner = .module, .module = "net", .name = "download", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
@@ -653,6 +695,35 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "ctx", .arg = .test_context },
         .{ .name = "op", .arg = .str, .optional = true },
     } },
+    .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
+    .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .effects = net, .params = &.{} },
+    .net_job_cancel = .{ .owner = .net_job_method, .module = "NetJob", .name = "cancel", .output = .unit, .effects = net, .params = &.{} },
+    .net_request_many = .{ .owner = .module, .module = "net", .name = "request_many", .output = .net_responses, .effects = net, .params = &.{.{ .name = "batch", .arg = .record }} },
+    .net_download_many = .{ .owner = .module, .module = "net", .name = "download_many", .output = .net_transfers, .effects = net, .params = &.{.{ .name = "batch", .arg = .record }} },
+    .net_pool = .{ .owner = .module, .module = "net", .name = "pool", .output = .net_pool, .effects = net, .params = &.{
+        .{ .name = "name", .arg = .str, .optional = true },
+        .{ .name = "max_idle_per_host", .arg = .int, .optional = true },
+        .{ .name = "idle_timeout", .arg = .duration, .optional = true },
+    } },
+    .net_close_pool = .{ .owner = .module, .module = "net", .name = "close_pool", .output = .unit, .effects = net, .params = &.{.{ .name = "name", .arg = .str, .optional = true }} },
+    .net_close_all_pools = .{ .owner = .module, .module = "net", .name = "close_all_pools", .output = .unit, .effects = net, .params = &.{} },
+    .time_from_calendar = .{ .owner = .module, .module = "time", .name = "from_calendar", .output = .int, .effects = &.{.time}, .params = &.{
+        .{ .name = "year", .arg = .int },
+        .{ .name = "month", .arg = .int },
+        .{ .name = "day", .arg = .int },
+        .{ .name = "hour", .arg = .int, .optional = true },
+        .{ .name = "minute", .arg = .int, .optional = true },
+        .{ .name = "second", .arg = .int, .optional = true },
+        .{ .name = "utc", .arg = .bool, .optional = true },
+        .{ .name = "normalize", .arg = .bool, .optional = true },
+    } },
+    .io_stdin_text = .{ .owner = .module, .module = "io", .name = "stdin_text", .output = .str, .effects = &.{.io}, .params = &.{} },
+    .io_stdin_line = .{ .owner = .module, .module = "io", .name = "stdin_line", .output = .str, .effects = &.{.io}, .params = &.{} },
+    .float_round = .{ .owner = .float_method, .module = "Float", .name = "round", .output = .int, .effects = &.{}, .params = &.{} },
+    .float_format = .{ .owner = .float_method, .module = "Float", .name = "format", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "precision", .arg = .int, .optional = true },
+    } },
+    .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -685,6 +756,19 @@ pub fn operandOptional(call: Call, index: usize) bool {
 const Wrap = enum { plain, optional, list };
 
 const ShapeField = struct { name: []const u8, item: types.Type, wrap: Wrap = .plain };
+
+/// `time.to_calendar`'s record, with its fields in record order.
+pub const calendar_fields = [_]ShapeField{
+    .{ .name = "day", .item = .int },
+    .{ .name = "hour", .item = .int },
+    .{ .name = "minute", .item = .int },
+    .{ .name = "month", .item = .int },
+    .{ .name = "nanosecond", .item = .int },
+    .{ .name = "offset_seconds", .item = .int },
+    .{ .name = "second", .item = .int },
+    .{ .name = "weekday", .item = .int },
+    .{ .name = "year", .item = .int },
+};
 
 /// `FsStat`, with its fields in record order.
 pub const uname_fields = [_]ShapeField{
@@ -779,6 +863,15 @@ pub const ssh_info_fields = [_]ShapeField{
     .{ .name = "user", .item = .str },
 };
 
+/// `ssh.exec`'s record, with its fields in record order.
+pub const ssh_exec_fields = [_]ShapeField{
+    .{ .name = "exit_code", .item = .int },
+    .{ .name = "missing", .item = .bool },
+    .{ .name = "signal", .item = .str },
+    .{ .name = "stderr", .item = .bytes },
+    .{ .name = "stdout", .item = .bytes },
+};
+
 /// `TestContext`, with its fields in record order.
 const test_context_fields = [_]ShapeField{
     .{ .name = "core_dir", .item = .path },
@@ -789,6 +882,21 @@ const test_context_fields = [_]ShapeField{
 };
 
 /// `TestCall`, with its fields in record order.
+/// `net.pool`'s record, with its fields in record order.
+const net_pool_fields = [_]ShapeField{
+    .{ .name = "idle_timeout_ms", .item = .int },
+    .{ .name = "max_idle_per_host", .item = .int },
+    .{ .name = "name", .item = .str },
+};
+
+/// Whether `ty` is a batch's `List[Result[NetResponse]]`.
+fn isResponseResults(view: types.RuntimeView, ty: types.Type, include_body: bool) bool {
+    const list = view.desc(ty);
+    if (list != .list) return false;
+    const item = view.desc(list.list);
+    return item == .result and host_http.matchesResponse(view, item.result, include_body);
+}
+
 const test_call_fields = [_]ShapeField{
     .{ .name = "args", .item = .erased_record },
     .{ .name = "op", .item = .str },
@@ -838,18 +946,24 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
         const response = try host_http.responseType(table, arena, true);
         return response;
     }
+    if (std.mem.eql(u8, name, "NetPool")) {
+        const pool = try shapeType(&net_pool_fields, table, arena);
+        return pool;
+    }
     return null;
 }
 
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job => |scalar| @field(types.Type, @tagName(scalar)),
         .measured_command => shapeType(&measured_command_fields, table, arena),
         .ssh_sessions => table.list(arena, try table.typedResult(arena, .ssh_session, try host_ssh.family(table, arena))),
         .ssh_info => shapeType(&ssh_info_fields, table, arena),
+        .ssh_exec => shapeType(&ssh_exec_fields, table, arena),
         .ssh_certainty => host_ssh.certaintyType(table, arena),
         .uname => shapeType(&uname_fields, table, arena),
+        .calendar => shapeType(&calendar_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
@@ -865,6 +979,9 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .archive_entries => table.stream(arena, try archive_list.entryType(table, arena)),
         .net_response => host_http.responseType(table, arena, true),
         .net_transfer => host_http.responseType(table, arena, false),
+        .net_responses => table.list(arena, try table.result(arena, try host_http.responseType(table, arena, true))),
+        .net_transfers => table.list(arena, try table.result(arena, try host_http.responseType(table, arena, false))),
+        .net_pool => shapeType(&net_pool_fields, table, arena),
         .test_calls => table.list(arena, try shapeType(&test_call_fields, table, arena)),
     };
 }
@@ -878,12 +995,14 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .measured_command => matchesShape(&measured_command_fields, view, ty),
         .ssh_sessions => view.desc(ty) == .list and isSshResult(view, view.desc(ty).list),
         .ssh_info => matchesShape(&ssh_info_fields, view, ty),
+        .ssh_exec => matchesShape(&ssh_exec_fields, view, ty),
         .ssh_certainty => view.desc(ty) == .enumeration and host_ssh.isCertainty(view.desc(ty).enumeration.module, view.desc(ty).enumeration.name),
         .uname => matchesShape(&uname_fields, view, ty),
+        .calendar => matchesShape(&calendar_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),
@@ -899,6 +1018,9 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .archive_entries => view.desc(ty) == .stream and archive_list.matchesEntry(view, view.desc(ty).stream),
         .net_response => host_http.matchesResponse(view, ty, true),
         .net_transfer => host_http.matchesResponse(view, ty, false),
+        .net_responses => isResponseResults(view, ty, true),
+        .net_transfers => isResponseResults(view, ty, false),
+        .net_pool => matchesShape(&net_pool_fields, view, ty),
         .test_calls => view.desc(ty) == .list and matchesShape(&test_call_fields, view, view.desc(ty).list),
     };
 }

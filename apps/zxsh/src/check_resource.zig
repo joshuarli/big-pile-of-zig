@@ -219,6 +219,7 @@ const Analyzer = struct {
                 .root_close => .{ .expression = method.receiver, .ty = .fs_root },
                 .fs_unlock => .{ .expression = if (method.args.len != 0) method.args[0] else method.named[0].value, .ty = .fs_lock },
                 .ssh_close => .{ .expression = if (method.args.len != 0) method.args[0] else method.named[0].value, .ty = .ssh_session },
+                .net_job_wait, .net_job_cancel => .{ .expression = method.receiver, .ty = .net_job },
                 else => null,
             },
             else => null,
@@ -278,7 +279,7 @@ fn hasResources(facts: *const check.Facts) bool {
 
 fn tracks(ty: Type) bool {
     return switch (ty) {
-        .process_handle, .fs_root, .fs_lock, .sqlite_db, .ssh_session => true,
+        .process_handle, .fs_root, .fs_lock, .sqlite_db, .ssh_session, .net_job => true,
         else => false,
     };
 }

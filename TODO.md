@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 255
+Next: 262
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -128,6 +128,15 @@ Next: 255
 - **Recommendation:** Make a partly refused nested check refuse the test, as nested runs do, and regenerate nothing by hand: any id that leaves passing.txt because of it is listed in the commit. Add the four controls. Decide and document the two recorded limits in docs/roadmap.md "Progress ratchet".
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-255 · P1 · Constructs merged for Z4 unmask 35 native differs
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src check, lint, CLI entry and xsht tools
+- **Problem:** The native gate on a62f8f12 scored 38 differ. None passed before: batch 2 (BPOZ-245, 251, 252, 253) let these tests run further. Groups on main 675964c5: (1) 21 IDs in core/tests/test-bb-readlink.xsh, test-bb-realpath.xsh and test-gnu-readlink.xsh: the applet check reports check.redundant-parens on `match fs_misc.canonical(...) {...}` and `match Path.parse_bytes(name)?.resolve() {...}`, which Rust accepts. (2) tests/xsh/checker-commands.xsh: no check.try-context for `proc bad() [process] -> Unit { run.status false ? }`. (3) tests/xsh/full-inference-pattern-guards.xsh: two error-variant subject inference tests. (4) tests/xsh/lint-dead-code.xsh: three dead-code reports after a match or loop whose branches all exit. (5) tests/xsh/signature-cli.xsh: five tests (rest after option termination, explicit CLI help, selected CLI imports). (6) tests/xsh/without.xsh: nested without regions. (7) tests/xsh/api-tool.xsh stdin queries and tests/xsh/tooling-config.xsh `xsht test --list`. test-wget TLS and the archive-unpack cancellation test belong to BPOZ-246 and BPOZ-105.
+- **Recommendation:** For each group find the Rust rule, prove a paired case against the Rust binary and implement the rule. A tool surface held for a later milestone must be refused with zxsh.unsupported so the test scores unsupported. End with 0 differ on each file under --native-only.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -711,6 +720,60 @@ Next: 255
 - **Where:** apps/zxsh/src/parser.zig, check.zig, lower.zig, eval.zig
 - **Problem:** After BPOZ-251 and BPOZ-253 the Z4 files still stop at constructs no ticket owns. core/lib/monotonic.xsh uses `export nominal`, which alone keeps zxsh from checking core/curl.xsh and core/wget.xsh (test-curl.xsh and test-wget.xsh, 60+ IDs). tests/xsh/runtime-type-contracts.xsh: `is` tests against module-contract types (lines 123-126) and `EnvPathList` (133), a `List[UInt?]` literal type mismatch (32), `|>` (68), `process_error.require(Str)` (102), a `module.load` type mismatch (121). tests/xsh/resource-ownership.xsh: non-scalar stream items, `|>`, Result propagation from a worker, calls through a type alias. SSH witnesses: `match` with `as`, a `??` handler block on an SSH error, `ssh.Certainty.X` as a plain value, `connect_all` given records of different shapes. `Err(.Variant {field})` with a binding in an `is` test is refused where Rust reports check.pattern-test-binding.
 - **Recommendation:** Take `export nominal` first: it unblocks two applets. Then the forms file by file, each paired against Rust before it is implemented; record what each file refuses next and its owner.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-256 · P2 · curl and wget applets use constructs zxsh refuses
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src checker, lowering and host tables; core/curl.xsh, core/wget.xsh, core/lib/monotonic.xsh, core/lib/http_transfer.xsh
+- **Problem:** core/tests/test-curl.xsh (39 IDs) and core/tests/test-wget.xsh (21 IDs) are in the Z4 closing set. With net.* bound (BPOZ-246) they match 6 of 60. After `export nominal` (BPOZ-254), core/curl.xsh and core/wget.xsh still refuse: time.monotonic, Float.round, Float.format, Str.words, time.from_calendar, io.stdin_line, io.stdin_text, `if let Err(_) = path.mkdir()` and `path.write()` subjects, and a constructor match on an fs write result ("constructor patterns require a Result value").
+- **Recommendation:** Implement each rule from the Rust source with paired cases, then drive both test files to 60 of 60 with the TLS fixture tools the runner now names. Record TLS 1.2, h2 or trust-policy needs only if a test measures them.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-257 · P2 · Type-alias calls, module-contract is tests and optional scalar annotations are refused
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src checker and lowering; tests/xsh/runtime-type-contracts.xsh, core/curl.xsh
+- **Problem:** tests/xsh/runtime-type-contracts.xsh (Z4 closing set) still refuses `loaded is <module contract type>` (lines 123-126, "a module type in this position") and test.mock with a typed failure (line 94, "erasing a typed error or Result"). Calling a type alias as a constructor (curl.xsh:895 `Request(...)`, resource-ownership `ResourceJobHolder(null)`) and `let b: UInt? = 2` are refused too. In Rust test mode `stats is Record` is false where zxsh says true.
+- **Recommendation:** Implement each rule from the Rust source with paired cases and drive runtime-type-contracts.xsh to all IDs matching. Decide the `is Record` case from the Rust source: match what Rust does, and write the reproduction down if it is a Rust defect.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-258 · P2 · resource-ownership.xsh is refused by stream, schema and handle forms
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src checker, lowering, evaluator; tests/xsh/resource-ownership.xsh and fixtures/runtime/resource_producers.xsh
+- **Problem:** tests/xsh/resource-ownership.xsh (29 Z4 closing IDs) matches 0 of 29 after net jobs (BPOZ-248) and the BPOZ-254 forms. The file and its fixture still refuse: non-scalar stream items and stream yields of resources (yield @children(), @roots(), fs.lock, net.start), a non-scalar error field (FsRoot), .require() with a handle type schema (ProcessHandle, NetJob), handle.cancel, a command in a defer block, calling a stream before stream execution, a proc call in a try block, a match subject at line 388, process.wait_any and process.wait_ready, and == on an inferred type.
+- **Recommendation:** Take the refusals in file order. For each, implement the Rust rule with paired cases; a form Z5 owns is recorded with its owner only if no resource-ownership ID needs it. End with 29 of 29.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-259 · P2 · zxsh net transfers do not offer HTTP/2
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src host_http.zig, net_transport.zig; libs/http h2 client; scripts fixtures; apps/zxsh/compat/progress/Z4.witnesses.txt
+- **Problem:** The Z4 gate uses the unchanged H2 sibling-cancellation ID in tests/xsh/stdlib/net.xsh with its fixture. The adapter offers only http/1.1 over ALPN, so request_many_https_h2, download_many_https_h2 and job_cancel_keeps_h2_siblings cannot run. They read XSH_NET_TEST_H2_URL, XSH_NET_TEST_H2_CANCEL_URL and XSH_NET_TEST_CA, which the runner does not supply.
+- **Recommendation:** Offer h2 through ALPN as Rust XSH auto mode does and multiplex batch and job transfers on one connection per origin with per-stream cancellation. Add an owned fixture script in the style of scripts/zxsh-ssh-fixture.sh, record the three IDs as fixture witnesses and prove each executes in the reference before counting it.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-260 · P2 · Z4 witnesses: three DNS ids score extra and one net mock id is spurious
+
+- **Area:** XSH campaign Z4
+- **Where:** scripts/zxsh-parity.py witness mode, apps/zxsh/src check.zig, test_mock.zig
+- **Problem:** On main 243a8339 `--witnesses Z4` matches 35 of 49. tests/xsh/stdlib/dns.xsh::test_dns_explicit_server_transport, test_dns_module_rejects_invalid_arguments and test_dns_module_with_mocks score extra. tests/xsh/stdlib/net.xsh::test_net_mock_empty_headers_require_a_material_response_schema is spurious: zxsh reports check.local-inference at 6:14 and check.type-mismatch at 12:63 where Rust reports check.local-inference at 2:18. The other eleven are SQLite ids (BPOZ-104).
+- **Recommendation:** Find why the DNS ids are extra (exact-id selection or the recorded inventory) and fix the cause. Match the Rust diagnostic for the mock schema case with a paired case under --diagnostics exact.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-261 · P2 · Typed environment reads, functions as Proc values and Stream type tests are refused
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src checker, lowering, evaluator; tests/xsh/runtime-type-contracts.xsh
+- **Problem:** tests/xsh/runtime-type-contracts.xsh::test_runtime_stream_type_tests_and_dynamic_arguments_do_not_pull is the last of the file's 8 Z4 closing IDs. Its nested script is refused for `held is Stream[Int]` ("this type"), a function used as a value (`let callable: Proc = hold`, then `callable.call(held)?`), a stream called before stream execution, and `env.Path.NAME?`, where zxsh reports check.unresolved-name `env` and Rust accepts. tests/xsh/stdlib/env.xsh and core/ls.xsh also use typed environment reads.
+- **Recommendation:** Implement each rule from the Rust source with paired cases; end with the file at 8 of 8. The stream call before execution is shared with BPOZ-258.
 - **Fix with:** reference-parity
 - **Effort:** L
 
