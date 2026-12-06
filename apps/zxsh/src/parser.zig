@@ -5434,12 +5434,19 @@ const Parser = struct {
                 .value = value, .payload = if (ok) .{ .ok = null } else .{ .err = null }, .pattern = start.join(close.span), .literal = literal,
             } });
         }
+        if (!ok and payload.tag == .dot) return self.parseInferredErrorPatternTest(value, start, payload.span, probe);
         if (payload.tag != .ident) return null;
         if (!ok and std.mem.eql(u8, self.text(payload.span), "is")) {
             const pattern = try self.parseFacetResultPattern(value);
             return pattern;
         }
         const after_payload = probe.next();
+        if (after_payload.tag == .ident and std.mem.eql(u8, self.text(after_payload.span), "is")) {
+            self.lex = probe;
+            self.advance();
+            const tested = try self.parseResultPayloadTypeTest(value, start, ok, payload.span);
+            return tested;
+        }
         if (ok and after_payload.tag == .lparen and eqlAny(self.text(payload.span), &.{ "Ok", "Err" })) {
             const discard = probe.next();
             if (discard.tag != .ident or !std.mem.eql(u8, self.text(discard.span), "_") or probe.next().tag != .rparen) return null;
@@ -5494,6 +5501,60 @@ const Parser = struct {
         return self.newExpr(value.span.join(close.span), .{ .is_type = .{
             .value = value, .ty = ty, .error_variant = self.text(variant.span),
         } });
+    }
+
+    fn parseResultPayloadTypeTest(self: *Parser, value: *ast.Expr, start: Span, ok: bool, payload: Span) Error!*ast.Expr {
+        const ty = try self.parseType();
+        const pattern_span = payload.join(ty.span);
+        const close = try self.expect(.rparen, "`)`");
+        const span = value.span.join(close.span);
+        if (!std.mem.eql(u8, self.text(payload), "_")) {
+            return self.newExpr(span, .{ .is_result = .{
+                .value = value, .payload = if (ok) .{ .ok = pattern_span } else .{ .err = pattern_span }, .pattern = start.join(close.span),
+            } });
+        }
+        const hidden = "\x00payload-test";
+        const bound = try self.newExpr(pattern_span, .{ .name = hidden });
+        const tested = try self.newExpr(pattern_span, .{ .is_type = .{ .value = bound, .ty = ty, .pattern_span = pattern_span } });
+        const no = try self.newExpr(pattern_span, .{ .boolean = false });
+        const branch = try self.newStmt(span, .{ .if_let = .{
+            .pattern = if (ok) .ok else .err, .name = hidden, .name_span = pattern_span, .value = value,
+            .then = try self.singleStatementBlock(try self.newStmt(pattern_span, .{ .expr = tested })),
+            .otherwise = try self.singleStatementBlock(try self.newStmt(pattern_span, .{ .expr = no })),
+        } });
+        return self.newExpr(span, .{ .if_let_expr = branch });
+    }
+
+    fn parseInferredErrorPatternTest(self: *Parser, value: *ast.Expr, start: Span, dot: Span, after_dot: lexer.Lexer) Error!?*ast.Expr {
+        var probe = after_dot;
+        const variant = probe.next();
+        if (variant.tag != .ident or !std.ascii.isUpper(self.text(variant.span)[0])) return null;
+        const close = probe.next();
+        var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+        var pattern_end = variant.span;
+        if (close.tag == .lbrace) {
+            self.lex = probe;
+            self.tok = close;
+            const fields = try self.parseBindingFields(&literals);
+            if (fields.fields.len != 0) return self.unsupported(fields.close, "bindings in an error field test");
+            pattern_end = fields.close;
+        } else if (close.tag == .rparen) {
+            self.lex = probe;
+            self.tok = close;
+        } else return null;
+        const end = (try self.expect(.rparen, "`)`")).span;
+        const matched = try self.newExpr(value.span.join(end), .{ .result_match = .{
+            .value = value,
+            .module = null,
+            .family = "",
+            .variant = self.text(variant.span),
+            .fields = &.{},
+            .literals = try literals.toOwnedSlice(self.arena),
+            .failure = try self.newExpr(start, .{ .boolean = true }),
+            .otherwise = try self.newExpr(start, .{ .boolean = false }),
+            .inferred = dot.join(pattern_end),
+        } });
+        return matched;
     }
 
     fn parseFacetResultPattern(self: *Parser, value: *ast.Expr) Error!*ast.Expr {

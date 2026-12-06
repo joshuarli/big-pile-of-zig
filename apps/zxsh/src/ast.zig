@@ -329,7 +329,7 @@ pub const Expr = struct {
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         if_let_expr: *Stmt,
         scope: *Stmt,
-        result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr },
+        result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr, inferred: ?Span = null },
         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
         scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm, pattern_condition: bool = false, pattern_test: bool = false },
         block: *Block,
@@ -409,7 +409,7 @@ pub const Expr = struct {
         /// `value is Type`
         path_conversion: *Expr,
         text_conversion: *Expr,
-        is_type: struct { value: *Expr, ty: *TypeExpr, error_variant: ?[]const u8 = null },
+        is_type: struct { value: *Expr, ty: *TypeExpr, error_variant: ?[]const u8 = null, pattern_span: ?Span = null },
         is_result: struct {
             value: *Expr,
             payload: union(enum) { ok: ?Span, err: ?Span, err_facet: Span },

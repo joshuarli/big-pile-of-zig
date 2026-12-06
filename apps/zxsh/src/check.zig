@@ -9202,6 +9202,7 @@ const Checker = struct {
             break :blk binding.ref.module;
         } else self.module;
         const family_type = if (descriptor == .typed_result) descriptor.typed_result.failure else blk: {
+            if (match.inferred) |pattern| return self.patternVariantMiss(match.variant, try self.facts.table.errorValue(self.arena), pattern);
             if (match.module == null and std.mem.eql(u8, match.family, "AssertionError"))
                 break :blk try self.facts.table.assertionError(self.arena);
             const index = self.module_types[module].get(match.family) orelse {
@@ -9213,8 +9214,11 @@ const Checker = struct {
         const failure_descriptor = self.facts.table.desc(family_type);
         if (failure_descriptor != .error_family) return self.unsupportedTypeExpr(expression, "this error match pattern");
         const family = failure_descriptor.error_family;
-        const variant_index = errorVariantIndex(family, match.variant) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
-        if (((family.module != null or match.module != null) and family.module != module) or !std.mem.eql(u8, family.name, match.family)) return self.unsupportedTypeExpr(expression, "this error match pattern");
+        const variant_index = errorVariantIndex(family, match.variant) orelse {
+            if (match.inferred) |pattern| return self.patternVariantMiss(match.variant, family_type, pattern);
+            return self.unsupportedTypeExpr(expression, "this error match pattern");
+        };
+        if (match.inferred == null and (((family.module != null or match.module != null) and family.module != module) or !std.mem.eql(u8, family.name, match.family))) return self.unsupportedTypeExpr(expression, "this error match pattern");
         const variant = family.variants[variant_index];
         if (match.module != null) {
             const index = self.module_types[module].get(match.family) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
@@ -11960,7 +11964,18 @@ const Checker = struct {
                     try self.facts.tested_error_variants.put(self.arena, e.id, @intCast(variant));
                     return .bool;
                 }
-                if (value_desc == .failure and view.desc(tested) == .error_family) {
+                const tested_desc = view.desc(tested);
+                if ((tested_desc == .error_family or tested_desc == .failure) and value != .any and !view.isUnion(value)) {
+                    const applicable = switch (value_desc) {
+                        .failure => true,
+                        .error_family => tested_desc == .failure or tested == value,
+                        else => false,
+                    };
+                    if (!applicable) {
+                        const message = "error type pattern does not match value type";
+                        try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
+                        return .bool;
+                    }
                     self.facts.tested[e.id] = tested;
                     return .bool;
                 }
@@ -11970,12 +11985,12 @@ const Checker = struct {
                 }
                 if (!view.isUnion(value) and value != .any) {
                     const message = "type patterns require a dynamic value";
-                    try self.err("check.pattern-type", message, x.ty.span, message);
+                    try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
                     return .bool;
                 }
                 if (!view.within(tested, value) or view.isUnion(tested)) {
                     const message = try self.diags.fmt("`{s}` is not a member of {s}", .{ try self.typeName(tested), try self.typeName(value) });
-                    try self.err("check.pattern-type", message, x.ty.span, message);
+                    try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
                     return .bool;
                 }
                 self.facts.tested[e.id] = tested;
@@ -18974,6 +18989,17 @@ const Checker = struct {
         const message = try self.diags.fmt("`{s}` has no variant `{s}`", .{ try self.typeName(want), name });
         try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = span, .label = "target-typed variant", .note = note });
         return .poison;
+    }
+
+    fn patternVariantMiss(self: *Checker, name: []const u8, subject: Type, span: Span) error{OutOfMemory}!Type {
+        const first = self.diags.items.items.len;
+        const result = try self.variantMiss(name, subject, span, true);
+        if (self.diags.items.items.len > first) {
+            const notes = try self.arena.alloc([]const u8, 1);
+            notes[0] = try self.diags.fmt("a `.{s}` pattern takes its enum or error family from the matched value, which has type `{s}`", .{ name, try self.typeName(subject) });
+            self.diags.items.items[first].additional_notes = notes;
+        }
+        return result;
     }
 
     fn constrainOrderedListIndex(self: *Checker, operand: *const ast.Expr, inferred: Type, other: Type) error{OutOfMemory}!Type {
