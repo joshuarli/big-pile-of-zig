@@ -4481,7 +4481,11 @@ const Parser = struct {
             var probe = self.lex;
             break :blk probe.next().tag == .lparen;
         };
-        if (self.tok.tag == .dot or call_key) {
+        const operand_key = switch (self.tok.tag) {
+            .dot, .bang, .string, .fstring, .int => true,
+            else => call_key,
+        };
+        if (operand_key) {
             const saved_item = self.key_item;
             const saved_explicit = self.explicit_item;
             const saved_used = self.item_used;

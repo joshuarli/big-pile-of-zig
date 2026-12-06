@@ -13416,6 +13416,7 @@ const Checker = struct {
             const iterable = try self.checkExpr(reduce.source);
             if (iterable == .poison) return .poison;
             if (self.isList(iterable)) break :blk self.itemOf(iterable);
+            if (try self.hostStreamItem(reduce.source, iterable)) |item| break :blk item;
             if (self.facts.table.desc(iterable) != .variable) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             break :blk (try self.inferProjection(iterable, reduce.source.span, .reduce_source)) orelse
                 return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -13709,8 +13710,9 @@ const Checker = struct {
         if (self.namedStreamProducer(count.source) != null) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const input = try self.checkExpr(count.source);
         if (input == .poison) return .poison;
-        if (!self.isList(input) or !plainValueCallback(count.key.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
-        const keyed = try self.checkKeyCallback(count.key, self.itemOf(input));
+        const streamed = try self.hostStreamItem(count.source, input);
+        if ((!self.isList(input) and streamed == null) or !plainValueCallback(count.key.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const keyed = try self.checkKeyCallback(count.key, streamed orelse self.itemOf(input));
         if (keyed.ty == .poison or !try self.requirePipelineKey(.count, keyed.ty, count.stage)) return .poison;
         try self.facts.key_stages.put(self.arena, expression.id, .{ .item = keyed.local });
         return self.facts.table.map(self.arena, .str, .int);
@@ -20820,6 +20822,18 @@ const Checker = struct {
         return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .named = call.named, .plan = plan, .application = if (info.scheme != null or (provisional and consumer == .delegate)) iterable.id else null, .limit = limit };
     }
 
+    fn hostStreamItem(self: *Checker, source: *const ast.Expr, ty: Type) error{OutOfMemory}!?Type {
+        const cursor = switch (self.facts.table.desc(ty)) {
+            .stream => ty,
+            .result => |item| if (self.hostStreamCall(unparen(source)) != null and self.facts.table.desc(item) == .stream) item else return null,
+            else => return null,
+        };
+        if (unparen(source).kind == .name) return null;
+        const item = self.facts.table.desc(cursor).stream;
+        try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
+        return item;
+    }
+
     fn hostStreamCall(self: *Checker, expression: *const ast.Expr) ?host.Call {
         const call = self.facts.host_calls.get(expression.id) orelse return null;
         return switch (call) {
@@ -26081,7 +26095,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
         else => return false,
     }
     for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
-        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .@"return", .assert => {},
+        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .if_let, .@"return", .assert => {},
         else => return false,
     };
     return true;
