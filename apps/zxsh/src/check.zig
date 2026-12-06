@@ -890,6 +890,7 @@ pub const Facts = struct {
     /// The member each `is` test checks for.
     tested: []Type,
     tested_error_variants: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    schema_type_tests: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     tested_error_facets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     /// How each call with named or defaulted arguments fills its
     /// parameters, by call expression id.
@@ -11951,6 +11952,20 @@ const Checker = struct {
                 const tested = try self.resolveType(&family_type);
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
+                if (heldNominal(view, tested)) |nominal| {
+                    const subject = if (value_desc == .optional) value_desc.optional else value;
+                    const vouched = switch (view.desc(subject)) {
+                        .@"union" => |members| std.mem.indexOfScalar(Type, members, tested) != null,
+                        else => subject == tested,
+                    };
+                    if (!vouched) {
+                        const nominal_name = view.nominal(nominal).?.name;
+                        const message = try self.diags.fmt("`{s}` cannot be tested on a value of type {s}: `{s}` is a nominal type, and a value does not carry that identity at run time", .{ try self.typeName(tested), try self.typeName(value), nominal_name });
+                        const note = try self.diags.fmt("convert the value with `.require({s})?`, which checks the fields and returns a `{s}`", .{ nominal_name, nominal_name });
+                        try self.diags.add(.{ .code = "check.pattern-type", .message = message, .span = x.pattern_span orelse x.ty.span, .label = "this test could only compare fields", .note = note });
+                        return .bool;
+                    }
+                }
                 if (view.desc(tested) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty type pattern");
                 if (x.error_variant orelse bare_variant) |name| {
                     const result = view.desc(value);
@@ -11980,7 +11995,14 @@ const Checker = struct {
                     return .bool;
                 }
                 if (value == .any and tested != .null and tested != .unit and !tested.isScalar()) {
-                    try self.unsupported(x.ty.span, "a non-scalar type pattern");
+                    const present = view.present(tested);
+                    const schema = present == .erased_record or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration;
+                    if (!schema or view.isOpaqueReference(tested)) {
+                        try self.unsupported(x.ty.span, "a non-scalar type pattern");
+                        return .bool;
+                    }
+                    try self.facts.schema_type_tests.put(self.arena, e.id, try self.facts.table.result(self.arena, tested));
+                    self.facts.tested[e.id] = tested;
                     return .bool;
                 }
                 if (!view.isUnion(value) and value != .any) {
@@ -25247,6 +25269,23 @@ fn plainValueCallback(body: *const ast.Block) bool {
         else => return false,
     };
     return true;
+}
+
+fn heldNominal(view: types.View, ty: Type) ?Type {
+    if (view.nominal(ty) != null) return ty;
+    return switch (view.rawDesc(ty)) {
+        .list, .nonempty, .stream, .optional, .set => |inner| heldNominal(view, inner),
+        .map => |map| heldNominal(view, map.key) orelse heldNominal(view, map.value),
+        .result => |item| heldNominal(view, item),
+        .typed_result => |result| heldNominal(view, result.item) orelse heldNominal(view, result.failure),
+        .record => |fields| for (fields) |field| {
+            if (heldNominal(view, field.ty)) |found| break found;
+        } else null,
+        .@"union" => |members| for (members) |member| {
+            if (heldNominal(view, member)) |found| break found;
+        } else null,
+        else => null,
+    };
 }
 
 fn isAssertionFamily(view: types.View, ty: Type) bool {

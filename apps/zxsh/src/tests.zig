@@ -3223,10 +3223,17 @@ test "map schema requirements are named as unsupported" {
     }
 }
 
-test "record type patterns on Any are named as unsupported" {
+test "record type patterns on Any check the value's fields" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type R = {a: Int}\nlet x: Any = {a: 1}\nassert x is R\n", .run)) {
+    const ran = try runCounted(arena_state.allocator(), "type R = {a: Int}\nlet x: Any = {a: 1}\nlet y: Any = {a: \"one\"}\nassert x is R\nlet refused = y is R\nassert !refused\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Result type patterns on Any are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let x: Any = 1\nlet b = x is Result[Int]\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);

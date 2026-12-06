@@ -4172,3 +4172,6 @@ local/bpoz251-is-inferred-error-variant	local:cases/bpoz251/is-inferred-error-va
 local/bpoz251-is-inferred-error-variant-diagnostics	local:cases/bpoz251/is-inferred-error-variant-diagnostics.xsh	[]
 local/bpoz251-is-error-payload-type	local:cases/bpoz251/is-error-payload-type.xsh	[]
 local/bpoz251-is-error-payload-type-diagnostics	local:cases/bpoz251/is-error-payload-type-diagnostics.xsh	[]
+local/bpoz251-is-any-schema	local:cases/bpoz251/is-any-schema.xsh	[]
+local/bpoz251-is-any-nominal-diagnostics	local:cases/bpoz251/is-any-nominal-diagnostics.xsh	[]
+local/bpoz251-is-any-collections	local:cases/bpoz251/is-any-collections.xsh	[]

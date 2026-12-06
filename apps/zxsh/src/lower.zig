@@ -4248,7 +4248,12 @@ const Lowerer = struct {
             .is_type => |x| {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
-                if (self.facts.table.desc(self.typeOf(x.value)) == .failure and x.ty.module == null and ir.ErrorFacet.fromName(x.ty.name) != null) {
+                if (self.facts.schema_type_tests.get(e.id)) |checked_type| {
+                    const checked = try self.requireSchema(value, checked_type, x.ty.span, e.span);
+                    const failed = try self.temp(.bool);
+                    try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
+                    try self.emit(.{ .op = .not, .a = dst, .b = failed });
+                } else if (self.facts.table.desc(self.typeOf(x.value)) == .failure and x.ty.module == null and ir.ErrorFacet.fromName(x.ty.name) != null) {
                     try self.emit(.{ .op = .is_result_error_facet, .a = dst, .b = value, .c = @intFromEnum(ir.ErrorFacet.fromName(x.ty.name).?) });
                 } else if (self.facts.scalar_pattern_variants.get(e)) |variant| {
                     try self.emit(.{ .op = .enum_is, .a = dst, .b = value, .c = variant });

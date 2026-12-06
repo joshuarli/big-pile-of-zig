@@ -11015,6 +11015,12 @@ const Machine = struct {
                 return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
             },
             .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, replacement),
+            .set => |item_ty| {
+                if (value != .set) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+                for (value.set.items.items) |item| {
+                    if (try self.checkSchema(item, item_ty, path, depth + 1, null)) |failure| return failure;
+                }
+            },
             else => if (!self.holds(value, wanted)) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value },
         }
         return null;
