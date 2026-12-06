@@ -4703,3 +4703,4 @@ local/bpoz284-sigpipe-child-disposition	local:cases/bpoz284/sigpipe-child-dispos
 local/bpoz294-fs-xattr	local:cases/bpoz294/fs-xattr.xsh	[]
 local/bpoz294-fs-xattr-diagnostics	local:cases/bpoz294/fs-xattr-diagnostics.xsh	[]
 local/bpoz294-host-not-found-facet	local:cases/bpoz294/host-not-found-facet.xsh	[]
+local/bpoz294-root-relpath-argument	local:cases/bpoz294/root-relpath-argument.xsh	[]	{}	xsht-test

@@ -890,7 +890,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     if (!host.operandOptional(call, index)) return "bad host call argument";
                     continue;
                 }
-                if (!host.operandArg(call, index).matches(view, s.typeOf(arg) orelse return "bad host call argument")) return "bad host call argument";
+                const actual = s.typeOf(arg) orelse return "bad host call argument";
+                const want = host.operandArg(call, index);
+                if (!want.matches(view, actual) and !(want == .path and actual == .rel_path)) return "bad host call argument";
             }
         },
         .fs_lock_field => if (!s.is(inst.b, .fs_lock) or !(s.is(inst.a, .path) or s.is(inst.a, .bool))) return "bad FsLock field",
