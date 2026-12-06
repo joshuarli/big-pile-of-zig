@@ -2580,6 +2580,7 @@ const Lowerer = struct {
             }
         }
         var value = try self.dataExpr(rhs);
+        var wrote_in_place = false;
         if (ref == .global) try self.emit(.{ .op = .check_global_write, .a = ref.global, .span = try self.spanAssignment(statement.span) });
         var current = try self.read(ref, cursor.span);
         remaining = steps.items.len;
@@ -2608,6 +2609,7 @@ const Lowerer = struct {
         }
         if (op != .set) {
             const in_place = steps.items.len == 0 and ref == .local and self.facts.table.view().isList(wanted);
+            wrote_in_place = in_place;
             const result = if (in_place) ref.local else try self.temp(if (wanted == .uint) .int else wanted);
             const operation: ir.Op = if (self.facts.table.view().isList(wanted)) .list_concat else if (wanted == .str) .concat else switch (op) {
                 .add => .add,
@@ -2628,6 +2630,7 @@ const Lowerer = struct {
         for (steps.items, 0..) |step, step_index| {
             const parent_type = self.slots.items[step.parent];
             const in_place = step_index + 1 == steps.items.len and ref == .local and step.expr.kind == .index;
+            if (in_place) wrote_in_place = true;
             const result = if (in_place) ref.local else try self.temp(parent_type);
             switch (step.expr.kind) {
                 .field => |field| {
@@ -2638,6 +2641,9 @@ const Lowerer = struct {
                 else => unreachable,
             }
             value = result;
+        }
+        if (wrote_in_place and self.cleanup_depth -| self.slot_depths.items[ref.local] != 0) {
+            try self.emit(.{ .op = .copy, .a = ref.local, .b = ref.local });
         }
         try self.write(ref, value);
     }
