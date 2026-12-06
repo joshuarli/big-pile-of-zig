@@ -143,6 +143,7 @@ pub const ErrorFacet = enum {
     mismatched_export,
     unexpected_export,
     timeout,
+    invalid_data,
 
     pub fn fromName(name: []const u8) ?ErrorFacet {
         if (std.mem.eql(u8, name, "NotFound")) return .not_found;
@@ -151,6 +152,11 @@ pub const ErrorFacet = enum {
         if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
         if (std.mem.eql(u8, name, "UnexpectedExport")) return .unexpected_export;
         return null;
+    }
+
+    pub fn fromDeclaredName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "InvalidData")) return .invalid_data;
+        return fromName(name);
     }
 };
 
@@ -1160,6 +1166,18 @@ fn ViewFor(comptime Descriptor: type) type {
             if (!self.recordListItemFitsAt(source[index].ty, field_value.ty, depth + 1)) return false;
         }
         return true;
+    }
+
+    /// An optional Int or UInt compared with a plain Int or UInt, in either
+    /// order: each integer type matches the other.
+    pub fn optionalIntegerEquality(self: Self, left: Type, right: Type) bool {
+        const pair = [2][2]Type{ .{ left, right }, .{ right, left } };
+        for (pair) |sides| {
+            if (!self.isOptional(sides[0]) or (sides[1] != .int and sides[1] != .uint)) continue;
+            const inner = self.present(sides[0]);
+            if (inner == .int or inner == .uint) return true;
+        }
+        return false;
     }
 
     pub fn recordNumericEquality(self: Self, left: Type, right: Type) bool {

@@ -7,6 +7,7 @@ const cli_form = @import("cli_form.zig");
 const cli_schema = @import("cli_schema.zig");
 const ast = @import("ast.zig");
 const types = @import("types.zig");
+const archive_codec = @import("archive_codec.zig");
 const infer = @import("infer.zig");
 const ir = @import("ir.zig");
 const host = @import("host.zig");
@@ -12121,7 +12122,10 @@ const Checker = struct {
                         try self.err("check.pattern-type", message, x.pattern, message);
                     }
                 } else if (x.payload == .err_facet) {
-                    if (ty != .result or types.ErrorFacet.fromName(self.source.slice(x.payload.err_facet)) == null) {
+                    const facet = self.source.slice(x.payload.err_facet);
+                    const declared = ty == .typed_result and archive_codec.isErrorFamily(self.facts.table.view(), ty.typed_result.failure) and
+                        types.ErrorFacet.fromDeclaredName(facet) != null and (try self.errorFacetVariants(self.facts.table.desc(ty.typed_result.failure).error_family, facet)).len != 0;
+                    if (!declared and (ty != .result or types.ErrorFacet.fromName(facet) == null)) {
                         return self.unsupportedTypeExpr(e, "this Result error facet");
                     }
                 }
@@ -12636,7 +12640,7 @@ const Checker = struct {
                 try self.condition(i.cond, "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or (self.facts.table.view().isRecord(ty) and spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or (self.facts.table.view().isRecord(ty) and spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable or self.facts.table.desc(ty) == .enumeration) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| try self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -14521,6 +14525,20 @@ const Checker = struct {
         return self.unsupportedTypeExpr(e, "the `as` operator");
     }
 
+    /// Path.mkdir with its optional `parents`, positional or named.
+    fn pathMkdirType(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        const parents = if (m.args.len != 0) m.args[0] else if (m.named.len != 0) m.named[0].value else null;
+        if (parents) |value| {
+            const given = try self.checkExprExpected(value, .bool);
+            if (given != .bool and given != .poison) try self.mismatch(value.span, .bool, given);
+        }
+        if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+        try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
+        try self.requirePathFailureEffect(e);
+        self.facts.builtins[e.id] = .path_mkdir;
+        return .unit;
+    }
+
     fn collectStreamType(self: *Checker, e: *const ast.Expr, iterable: *const ast.Expr) error{OutOfMemory}!Type {
         const source = unparen(iterable);
         if ((source.kind == .pipeline and (source.kind.pipeline.stage.transformsItems() or source.kind.pipeline.stage == .tee)) or source.kind == .sort_pipeline) {
@@ -14532,6 +14550,7 @@ const Checker = struct {
         if (source.kind == .name) {
             if (self.lookup(source.kind.name)) |binding| {
                 if (try self.boundStream(binding)) |stream| {
+                    if (self.ctx.in_recovery or self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "collecting a stream inside a recovery");
                     try self.redundantParens(iterable, .none);
                     try self.facts.bound_stream_collections.put(self.arena, e.id, stream);
                     return (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse .poison;
@@ -15147,6 +15166,7 @@ const Checker = struct {
             if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
+            if (receiver == .path and std.mem.eql(u8, m.name, "mkdir") and m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "parents")) return self.pathMkdirType(e, m);
             if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
             if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
                 try self.noteErasedPureCall(e.span);
@@ -15791,13 +15811,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
             return .unit;
         }
-        if (receiver == .path and m.args.len == 0 and std.mem.eql(u8, m.name, "mkdir")) {
-            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-            try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
-            try self.requirePathFailureEffect(e);
-            self.facts.builtins[e.id] = .path_mkdir;
-            return .unit;
-        }
+        if (receiver == .path and m.args.len <= 1 and std.mem.eql(u8, m.name, "mkdir")) return self.pathMkdirType(e, m);
         if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len") and !propagated) {
             if (m.args.len != 0) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -16811,6 +16825,22 @@ const Checker = struct {
         })).?;
     }
 
+    /// The type of an archive source named by a local Stream[Bytes] binding,
+    /// which the call takes as a stream rather than a value.
+    fn byteStreamSource(self: *Checker, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!?Type {
+        const source = if (args.len != 0) args[0] else for (named) |arg| {
+            if (std.mem.eql(u8, arg.name, "source")) break arg.value;
+        } else return null;
+        const expression = unparen(source);
+        if (expression.kind != .name) return null;
+        const binding = self.lookup(expression.kind.name) orelse return null;
+        if (binding.ref != .local or (binding.entry_stream and self.ctx.func != null)) return null;
+        const descriptor = self.facts.table.desc(binding.ty);
+        if (descriptor != .stream or descriptor.stream != .bytes) return null;
+        try self.splice_checked.put(self.arena, source.id, try self.checkExprExpected(source, binding.ty));
+        return binding.ty;
+    }
+
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
@@ -16841,7 +16871,7 @@ const Checker = struct {
                 .optional_path => try self.facts.table.optional(self.arena, .path),
                 .str_list => try self.facts.table.list(self.arena, .str),
                 .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
-                .archive_source => try self.facts.table.@"union"(self.arena, &.{ .path, .bytes }),
+                .archive_source => try self.byteStreamSource(args, named) orelse try self.facts.table.@"union"(self.arena, &.{ .path, .bytes }),
                 .path_list => try self.facts.table.list(self.arena, .path),
                 .record => .erased_record,
                 .ssh_error => try host_ssh.family(&self.facts.table, self.arena),
@@ -19945,6 +19975,7 @@ const Checker = struct {
                     try self.unsupported(e.span, "comparing records of different shapes");
                     return .poison;
                 }
+                if (view.optionalIntegerEquality(lhs, rhs)) return .bool;
                 // Either side may be the optional one.
                 if (!self.facts.table.assignable(lhs, rhs)) try self.mismatch(b.rhs.span, lhs, rhs);
                 return .bool;

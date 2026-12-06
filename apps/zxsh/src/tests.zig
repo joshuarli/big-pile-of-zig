@@ -575,6 +575,7 @@ test "filesystem adapters preserve host cancellation" {
 test {
     _ = @import("archive_list.zig");
     _ = @import("archive_create.zig");
+    _ = @import("archive_extract.zig");
     _ = @import("cli_main.zig");
     _ = @import("handler_format.zig");
     _ = @import("sqlite_adapter.zig");
@@ -7110,7 +7111,7 @@ test "every archive call fails with the one ArchiveError family" {
     const arena = arena_state.allocator();
     var table = try types.Table.init(arena);
     const family = try @import("archive_codec.zig").errorType(&table, arena);
-    for ([_]host.Call{ .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list }) |call| {
+    for ([_]host.Call{ .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list, .archive_extract }) |call| {
         const result = try host.resultType(call.signature(), &table, arena);
         try testing.expectEqual(family, table.view().desc(result).typed_result.failure);
     }
@@ -8432,6 +8433,38 @@ test "failed child status assertion records only an unsupported preparation" {
             try testing.expectEqual(@as(usize, 1), records.items.len);
             try testing.expect(records.items[0].preparation_refused);
         } else try testing.expectEqual(@as(usize, 0), records.items.len);
+    }
+}
+
+test "spawned zxsh refusal is recorded whether or not the test waits for it" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const source =
+        \\test waited { |ctx|
+        \\  let child = spawn process.command_argv(ctx.xsh_bin, [ctx.xsh_bin.display(), fp"{ctx.temp_root}/child.xsh".display()], ctx.temp_root, {}, b"", p"/dev/null", p"/dev/null")?
+        \\  assert (wait child?).exited_with(2)
+        \\}
+        \\test abandoned { |ctx|
+        \\  let child = spawn process.command_argv(ctx.xsh_bin, [ctx.xsh_bin.display(), fp"{ctx.temp_root}/child.xsh".display()], ctx.temp_root, {}, b"", p"/dev/null", p"/dev/null")?
+        \\  time.sleep(500ms)
+        \\  assert false
+        \\}
+    ;
+    for ([_]struct { child: []const u8, refused: bool }{
+        .{ .child = "exit 2\n", .refused = false },
+        .{ .child = "let report = system.memory()\n", .refused = true },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
+        var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
+        const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
+        try testing.expectEqualSlices(zxsh.eval.TestOutcome, &.{ .passed, .failed }, outcomes);
+        try testing.expectEqual(@as(usize, if (case.refused) 2 else 0), records.items.len);
+        for (records.items) |record| try testing.expect(record.preparation_refused);
     }
 }
 

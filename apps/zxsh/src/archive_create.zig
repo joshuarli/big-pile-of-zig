@@ -10,6 +10,7 @@ const builtin = @import("builtin");
 const archive = @import("archive");
 const cpio = @import("cpio");
 const rootfs = @import("rootfs");
+const archive_codec = @import("archive_codec.zig");
 
 const c = std.c;
 const posix = std.posix;
@@ -33,6 +34,7 @@ pub const Kind = enum {
     @"unsafe",
     collision,
     limit,
+    canceled,
     options,
 
     pub fn name(kind: Kind) []const u8 {
@@ -44,6 +46,7 @@ pub const Kind = enum {
             .@"unsafe" => "Unsafe",
             .collision => "Collision",
             .limit => "Limit",
+            .canceled => "Canceled",
             .options => "Options",
         };
     }
@@ -66,13 +69,13 @@ pub const Request = struct {
     compression: Compression = .auto,
     level: ?i64 = null,
     collision: Collision = .refuse,
+    /// Polled between reads; a true result fails the operation as Canceled.
+    canceled: *const fn () bool,
 };
 
 pub const Outcome = union(enum) {
     created,
     failed: Failure,
-    /// The archive needs a compressing writer (BPOZ-242).
-    compressed: Codec,
 };
 
 const max_entries = 4_194_304;
@@ -90,10 +93,18 @@ pub fn create(arena: Allocator, request: Request) Allocator.Error!Outcome {
         .refused => |message| return failed(.@"unsafe", message),
     };
     const dest = splitDestination(request.dest) orelse return failed(.options, "destination has no final name");
-    if (resolveCodec(request.compression, dest.leaf)) |codec| return .{ .compressed = codec };
-    if (request.level != null) return failed(.options, "a level needs a compression");
+    const compression: ?archive_codec.Compression = if (resolveCodec(request.compression, dest.leaf)) |codec| switch (codec) {
+        .gzip => .Gzip,
+        .bzip2 => .Bzip2,
+        .xz => .Xz,
+        .lzma => .Lzma,
+        .zstd => .Zstd,
+    } else null;
+    if (compression) |codec| {
+        if (try archive_codec.Encoder.levelFailure(arena, codec, request.level)) |message| return failed(.options, message);
+    } else if (request.level != null) return failed(.options, "a level needs a compression");
 
-    var w: Walk = .{ .arena = arena };
+    var w: Walk = .{ .arena = arena, .canceled = request.canceled };
     const source = w.openDirectory(request.root) catch return w.outcome(.open);
     defer _ = c.close(source);
     const parent = w.openDirectory(dest.parent) catch return w.outcome(.open);
@@ -121,13 +132,23 @@ pub fn create(arena: Allocator, request: Request) Allocator.Error!Outcome {
     w.source = source;
     var sink: Sink = .{ .fd = temp, .interface = .{ .vtable = &Sink.vtable, .buffer = try arena.alloc(u8, 64 * 1024) } };
     w.sink = &sink;
+    var encoder: ?archive_codec.Encoder = if (compression) |codec| switch (try archive_codec.Encoder.open(arena, codec, request.level, &sink.interface)) {
+        .ok => |opened| opened,
+        .failed => |failure| {
+            _ = c.close(temp);
+            return discard(arena, parent, temp_name, .{ .kind = .io, .message = failure.message });
+        },
+    } else null;
+    defer if (encoder) |*opened| opened.deinit();
+    w.out = if (encoder) |*opened| opened.writer() else &sink.interface;
     const written = switch (request.format) {
         .tar => w.writeTar(roots),
         .cpio => w.writeCpio(roots),
         .zip => unreachable,
     };
+    const finished = if (written) |_| (if (encoder) |*opened| opened.finish() catch w.writeFailure() else {}) else |err| err;
     _ = c.close(temp);
-    written catch |err| switch (err) {
+    finished catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Reported => return discard(arena, parent, temp_name, w.failure.?),
     };
@@ -334,9 +355,11 @@ const Error = Allocator.Error || error{Reported};
 
 const Walk = struct {
     arena: Allocator,
+    canceled: *const fn () bool,
     source: posix.fd_t = -1,
     identity: [2]u64 = .{ 0, 0 },
     sink: *Sink = undefined,
+    out: *std.Io.Writer = undefined,
     failure: ?Failure = null,
     entries: u64 = 0,
     output: u64 = 0,
@@ -509,6 +532,7 @@ const Walk = struct {
         var buffer: [64 * 1024]u8 = undefined;
         var remaining = size;
         while (remaining != 0) {
+            if (w.canceled()) return w.report(.canceled, "operation canceled");
             const want: usize = @intCast(@min(remaining, buffer.len));
             const rc = c.read(fd, &buffer, want);
             const code = posix.errno(rc);
@@ -524,7 +548,7 @@ const Walk = struct {
     }
 
     fn writeTar(w: *Walk, roots: []const []const []const u8) Error!void {
-        w.tar = .init(&w.sink.interface, try w.arena.alloc(u8, 16 * 1024), .{ .format = .gnu, .checksum = .nul, .blocking_factor = 1, .blank_devices = true });
+        w.tar = .init(w.out, try w.arena.alloc(u8, 16 * 1024), .{ .format = .gnu, .checksum = .nul, .blocking_factor = 1, .blank_devices = true });
         try w.walk(roots, tarEntry);
         w.tar.finish() catch return w.writeFailure();
     }
@@ -572,10 +596,10 @@ const Walk = struct {
     }
 
     fn writeCpio(w: *Walk, roots: []const []const []const u8) Error!void {
-        w.cpio = .{ .out = &w.sink.interface };
+        w.cpio = .{ .out = w.out };
         try w.walk(roots, cpioEntry);
         w.cpio.finish() catch return w.writeFailure();
-        w.sink.interface.flush() catch return w.writeFailure();
+        w.out.flush() catch return w.writeFailure();
     }
 
     fn cpioEntry(w: *Walk, parts: []const []const u8, name: []const u8, stat: Stat) Error!void {
@@ -609,9 +633,9 @@ const Walk = struct {
         if (kind == .file) {
             const body = try w.openSource(name);
             defer _ = c.close(body);
-            try w.copyBody(body, stat.size, &w.sink.interface);
+            try w.copyBody(body, stat.size, w.out);
         } else {
-            w.sink.interface.writeAll(link) catch return w.writeFailure();
+            w.out.writeAll(link) catch return w.writeFailure();
         }
         w.cpio.end(size) catch return w.writeFailure();
     }
