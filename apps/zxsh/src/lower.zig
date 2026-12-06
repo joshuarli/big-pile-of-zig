@@ -1004,8 +1004,13 @@ const Lowerer = struct {
         const direct = self.pipelineStream(first.id);
         var input_call = input;
         while (input_call.kind == .paren) input_call = input_call.kind.paren;
-        const files = self.facts.host_calls.get(input_call.id) == .fs_files;
-        const streaming = direct != null or files;
+        const host_call = self.facts.host_calls.get(input_call.id);
+        const files = host_call != null and self.facts.table.desc(self.typeOf(input_call)) == .result and switch (host_call.?) {
+            .fs_files, .fs_children, .fs_walk => true,
+            else => false,
+        };
+        const host_stream = direct == null and !files and input.kind != .take_stream and self.facts.table.desc(self.typeOf(input)) == .stream;
+        const streaming = direct != null or files or host_stream;
         const where = try self.span(input.span);
         if (streaming) {
             try self.emit(.{ .op = .scope_enter, .span = where });
@@ -1017,7 +1022,11 @@ const Lowerer = struct {
         const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
         const source = if (direct) |stream| try self.openStream(stream, where) else if (files) blk: {
             const cursor = self.facts.table.desc(self.typeOf(input_call)).result;
-            const slot = try self.hostMethod(input_call, .fs_files, cursor);
+            const slot = try self.hostMethod(input_call, host_call.?, cursor);
+            try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
+            break :blk slot;
+        } else if (host_stream) blk: {
+            const slot = try self.expr(input);
             try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
             break :blk slot;
         } else blk: {
@@ -1046,7 +1055,7 @@ const Lowerer = struct {
                 try self.copyInto(limit, try self.expr(pipeline.suffix.take));
             } else try self.capListLength(limit, pipeline.suffix.take);
         }
-        const next = if (direct) |stream| try self.temp(stream.next) else if (files) try self.temp(self.facts.aggregate_stream_next.get(self.slots.items[source]).?) else ir.none;
+        const next = if (direct) |stream| try self.temp(stream.next) else if (files or host_stream) try self.temp(self.facts.aggregate_stream_next.get(self.slots.items[source]).?) else ir.none;
         const top = self.here();
         const bound_branch = if (bounded) blk: {
             const more = try self.temp(.bool);
@@ -1232,12 +1241,25 @@ const Lowerer = struct {
     fn countBy(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
         const count = expression.kind.count_pipeline;
         const result = try self.temp(self.typeOf(expression));
-        const source = try self.temp(self.typeOf(count.source));
-        try self.copyInto(source, try self.expr(count.source));
+        const where = try self.span(count.source.span);
+        const streamed = self.countsStream(self.typeOf(count.source));
+        if (streamed) {
+            try self.emit(.{ .op = .scope_enter, .span = where });
+            self.cleanup_depth += 1;
+        }
+        defer if (streamed) {
+            self.cleanup_depth -= 1;
+        };
+        const host_stream = if (streamed) try self.openHostStream(count.source, where) else null;
+        const source = if (host_stream) |stream| stream.cursor else blk: {
+            const saved = try self.temp(self.typeOf(count.source));
+            try self.copyInto(saved, try self.expr(count.source));
+            break :blk saved;
+        };
         try self.emit(.{ .op = .map_new, .a = result, .b = try self.list(&.{}) });
         const one = try self.constInt(1);
         const item = self.keyStageLayout(expression.id).item;
-        const iteration = try self.beginKeyIteration(source, null, item, try self.span(count.source.span));
+        const iteration = try self.beginKeyIteration(source, if (host_stream) |stream| stream.next else null, item, where);
         const projected = try self.blockValue(count.key.body);
         const key = if (self.slots.items[projected] == .str) projected else blk: {
             const text = try self.temp(.str);
@@ -1246,6 +1268,7 @@ const Lowerer = struct {
         };
         try self.emit(.{ .op = .map_reduce, .a = result, .b = key, .c = one, .d = @intFromEnum(ir.ReduceOp.sum), .span = try self.span(count.stage) });
         try self.endKeyIteration(iteration);
+        if (streamed) try self.leaveWithValue(result, where);
         return result;
     }
 
@@ -1506,6 +1529,7 @@ const Lowerer = struct {
 
     fn shapeInput(self: *Lowerer, expression: *const ast.Expr, direct: ?check.ForStream, where: u32) Error!ShapeInput {
         if (direct) |stream| return .{ .slot = try self.openStream(stream, where), .next = stream.next };
+        if (try self.openHostStream(expression, where)) |stream| return .{ .slot = stream.cursor, .next = stream.next };
         const ty = self.typeOf(expression);
         const value = try self.expr(expression);
         if (self.facts.aggregate_stream_next.get(ty)) |next| return .{ .slot = value, .next = next };
@@ -1537,7 +1561,9 @@ const Lowerer = struct {
         const where = try self.span(expression.span);
         const direct = self.pipelineStream(stage.source.id);
         const other_direct = if (stage.operator == .zip) self.pipelineStream(stage.operator.zip.id) else null;
-        const owned = direct != null or other_direct != null;
+        const host_owned = (direct == null and self.countsStream(self.typeOf(stage.source))) or
+            (stage.operator == .zip and other_direct == null and self.countsStream(self.typeOf(stage.operator.zip)));
+        const owned = direct != null or other_direct != null or host_owned;
         if (owned) {
             try self.emit(.{ .op = .scope_enter, .span = source_span });
             self.cleanup_depth += 1;
@@ -1560,7 +1586,7 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = negative, .b = branch + 2, .c = branch + 1 });
                 try self.copyInto(start, amount);
-                const items = try self.shapeList(input.slot, where);
+                const items = if (input.next) |next| try self.collectStream(input.slot, next, ty, source_span) else try self.shapeList(input.slot, where);
                 try self.emit(.{ .op = .slice, .a = output, .b = items, .c = start, .d = ir.none });
             },
             .range => |bounds| {
@@ -1738,14 +1764,16 @@ const Lowerer = struct {
         const reduce = expression.kind.reduce_by;
         const source_span = try self.span(reduce.source.span);
         const direct = self.pipelineStream(expression.id);
-        if (direct != null) {
+        const streamed = direct == null and self.countsStream(self.typeOf(reduce.source));
+        if (direct != null or streamed) {
             try self.emit(.{ .op = .scope_enter, .span = source_span });
             self.cleanup_depth += 1;
         }
-        defer if (direct != null) {
+        defer if (direct != null or streamed) {
             self.cleanup_depth -= 1;
         };
-        const source = if (direct) |stream| try self.openStream(stream, source_span) else blk: {
+        const host_stream = if (streamed) try self.openHostStream(reduce.source, source_span) else null;
+        const source = if (direct) |stream| try self.openStream(stream, source_span) else if (host_stream) |stream| stream.cursor else blk: {
             const saved = try self.temp(self.typeOf(reduce.source));
             try self.copyInto(saved, try self.expr(reduce.source));
             break :blk saved;
@@ -1768,7 +1796,7 @@ const Lowerer = struct {
         const result = try self.temp(self.typeOf(expression));
         try self.emit(.{ .op = .map_new, .a = result, .b = try self.list(&.{}) });
         const item = self.facts.reduce_items.get(expression.id).?;
-        const iteration = try self.beginKeyIteration(source, if (direct) |stream| stream.next else null, item, source_span);
+        const iteration = try self.beginKeyIteration(source, if (direct) |stream| stream.next else if (host_stream) |stream| stream.next else null, item, source_span);
         const projection = try self.blockValue(reduce.body);
         const view = self.facts.table.view();
         const projection_type = self.slots.items[projection];
@@ -1801,7 +1829,7 @@ const Lowerer = struct {
             .invalid_literal => unreachable,
         }
         try self.endKeyIteration(iteration);
-        if (direct != null) try self.leaveWithValue(result, source_span);
+        if (direct != null or streamed) try self.leaveWithValue(result, source_span);
         return result;
     }
 
@@ -4520,6 +4548,7 @@ const Lowerer = struct {
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
+                if (m.pipeline_count and self.countsStream(self.typeOf(m.receiver))) return self.countStreamValue(m.receiver);
                 if (self.facts.value_collections.contains(e.id) and std.mem.eql(u8, m.name, "collect")) return self.collectValue(e, m.receiver);
                 if (self.facts.method_collections.contains(e.id)) {
                     var receiver = m.receiver;
@@ -6023,6 +6052,52 @@ const Lowerer = struct {
         try self.emit(.{ .op = .jump, .a = top });
         self.body.items[step.end_branch].b = self.here();
         return rows;
+    }
+
+    const HostStream = struct { cursor: u32, next: ir.Type };
+
+    fn openHostStream(self: *Lowerer, source: *const ast.Expr, where: u32) Error!?HostStream {
+        if (!self.countsStream(self.typeOf(source))) return null;
+        var call = source;
+        while (call.kind == .paren) call = call.kind.paren;
+        const fallible = self.facts.table.desc(self.typeOf(source)) == .result;
+        const ty = if (fallible) self.facts.table.desc(self.typeOf(source)).result else self.typeOf(source);
+        const next = self.facts.aggregate_stream_next.get(ty) orelse return null;
+        const cursor = if (fallible) try self.hostMethod(call, self.facts.host_calls.get(call.id).?, ty) else try self.expr(source);
+        try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
+        return .{ .cursor = cursor, .next = next };
+    }
+
+    fn countsStream(self: *Lowerer, ty: ir.Type) bool {
+        return switch (self.facts.table.desc(ty)) {
+            .stream => true,
+            .result => |item| self.facts.table.desc(item) == .stream,
+            else => false,
+        };
+    }
+
+    fn countStreamValue(self: *Lowerer, source: *const ast.Expr) Error!u32 {
+        var call = source;
+        while (call.kind == .paren) call = call.kind.paren;
+        const host_call = self.facts.host_calls.get(call.id);
+        const fallible = self.facts.table.desc(self.typeOf(source)) == .result;
+        const ty = if (fallible) self.facts.table.desc(self.typeOf(source)).result else self.typeOf(source);
+        const cursor = if (fallible) try self.hostMethod(call, host_call.?, ty) else try self.expr(source);
+        const where = try self.span(source.span);
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
+        const total = try self.constInt(0);
+        const one = try self.constInt(1);
+        const next = try self.temp(self.facts.aggregate_stream_next.get(ty).?);
+        const top = self.here();
+        const step = try self.nextStreamValue(cursor, next, self.facts.table.desc(ty).stream, where);
+        try self.emit(.{ .op = .add, .a = total, .b = total, .c = one, .span = where });
+        try self.emit(.{ .op = .jump, .a = top });
+        self.body.items[step.end_branch].b = self.here();
+        try self.leaveWithValue(total, where);
+        return total;
     }
 
     fn sumCursor(self: *Lowerer, cursor: u32, next_type: ir.Type, where: u32, stage_span: Span) Error!u32 {

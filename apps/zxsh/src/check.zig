@@ -8668,14 +8668,20 @@ const Checker = struct {
             if (self.ctx.kind == .pure) {
                 const message = "`tempdir` scopes are not allowed in pure functions";
                 try self.err("check.pure-effect", message, stmt.span, message);
-            } else if (!self.ctx.in_recovery) try self.requireEffect(.@"error", stmt.span, "`tempdir` requires the `error` effect");
+            } else {
+                try self.requireEffect(.fs, stmt.span, "`tempdir` requires the `fs` effect");
+                if (!self.ctx.in_recovery) try self.requireEffect(.@"error", stmt.span, "`tempdir` requires the `error` effect");
+            }
         } else if (self.ctx.kind == .pure) {
             const message = "context scopes are not allowed in pure functions";
             try self.err("check.pure-effect", message, stmt.span, message);
         } else try self.requireEffect(.env, stmt.span, "context scopes requires the `env` effect");
         switch (exit) {
             .propagate => try self.requirePropagation(stmt.span),
-            .statement => try self.noteInferredFailure(.ordinary, stmt.span),
+            .statement => {
+                try self.noteInferredFailure(.ordinary, stmt.span);
+                if (kind == .tempdir and self.ctx.kind != .pure and !self.ctx.in_recovery) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+            },
             .result => {},
         }
         if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
@@ -13344,6 +13350,10 @@ const Checker = struct {
         }
         const input = try self.checkExpr(source);
         if (input == .poison) return .poison;
+        if (try self.hostStreamItem(source, input)) |item| {
+            _ = try self.facts.table.list(self.arena, item);
+            return item;
+        }
         if (self.sumSourceItem(input)) |item| {
             _ = try self.facts.table.list(self.arena, item);
             return item;
@@ -13426,6 +13436,7 @@ const Checker = struct {
             const iterable = try self.checkExpr(reduce.source);
             if (iterable == .poison) return .poison;
             if (self.isList(iterable)) break :blk self.itemOf(iterable);
+            if (try self.hostStreamItem(reduce.source, iterable)) |item| break :blk item;
             if (self.facts.table.desc(iterable) != .variable) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             break :blk (try self.inferProjection(iterable, reduce.source.span, .reduce_source)) orelse
                 return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -13548,10 +13559,15 @@ const Checker = struct {
             const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
             const iterable = try self.checkExpr(if (leading) |take| take.source else input);
             if (iterable == .poison) return .poison;
-            if (leading == null and self.facts.host_calls.get(unparen(input).id) == .fs_files) {
+            if (leading == null and self.hostStreamCall(unparen(input)) != null) {
                 const cursor = self.facts.table.desc(iterable).result;
                 const item = self.facts.table.desc(cursor).stream;
                 try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
+                break :blk item;
+            }
+            if (leading == null and self.facts.table.desc(iterable) == .stream) {
+                const item = self.facts.table.desc(iterable).stream;
+                try self.facts.aggregate_stream_next.put(self.arena, iterable, try self.facts.table.optional(self.arena, item));
                 break :blk item;
             }
             if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -13714,8 +13730,9 @@ const Checker = struct {
         if (self.namedStreamProducer(count.source) != null) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const input = try self.checkExpr(count.source);
         if (input == .poison) return .poison;
-        if (!self.isList(input) or !plainValueCallback(count.key.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
-        const keyed = try self.checkKeyCallback(count.key, self.itemOf(input));
+        const streamed = try self.hostStreamItem(count.source, input);
+        if ((!self.isList(input) and streamed == null) or !plainValueCallback(count.key.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const keyed = try self.checkKeyCallback(count.key, streamed orelse self.itemOf(input));
         if (keyed.ty == .poison or !try self.requirePipelineKey(.count, keyed.ty, count.stage)) return .poison;
         try self.facts.key_stages.put(self.arena, expression.id, .{ .item = keyed.local });
         return self.facts.table.map(self.arena, .str, .int);
@@ -15666,6 +15683,12 @@ const Checker = struct {
         }
         if (m.pipeline_count and !self.isList(receiver)) {
             if (receiver == .poison) return .poison;
+            const counted = if (self.hostStreamCall(unparen(m.receiver)) != null and self.facts.table.desc(receiver) == .result) self.facts.table.desc(receiver).result else receiver;
+            if (self.facts.table.desc(counted) == .stream and unparen(m.receiver).kind != .name) {
+                const item = self.facts.table.desc(counted).stream;
+                try self.facts.aggregate_stream_next.put(self.arena, counted, try self.facts.table.optional(self.arena, item));
+                return .int;
+            }
             if (self.facts.table.isOpen(receiver) or self.facts.table.desc(receiver) == .stream) return self.unsupportedTypeExpr(e, "pipeline count on this input");
             const message = "structured pipelines require Stream or List input";
             try self.err("check.stream-input", message, m.receiver.span, message);
@@ -20856,6 +20879,26 @@ const Checker = struct {
         return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .named = call.named, .plan = plan, .application = if (info.scheme != null or (provisional and consumer == .delegate)) iterable.id else null, .limit = limit };
     }
 
+    fn hostStreamItem(self: *Checker, source: *const ast.Expr, ty: Type) error{OutOfMemory}!?Type {
+        const cursor = switch (self.facts.table.desc(ty)) {
+            .stream => ty,
+            .result => |item| if (self.hostStreamCall(unparen(source)) != null and self.facts.table.desc(item) == .stream) item else return null,
+            else => return null,
+        };
+        if (unparen(source).kind == .name) return null;
+        const item = self.facts.table.desc(cursor).stream;
+        try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
+        return item;
+    }
+
+    fn hostStreamCall(self: *Checker, expression: *const ast.Expr) ?host.Call {
+        const call = self.facts.host_calls.get(expression.id) orelse return null;
+        return switch (call) {
+            .fs_files, .fs_children, .fs_walk => call,
+            else => null,
+        };
+    }
+
     fn boundStream(self: *Checker, binding: Binding) error{OutOfMemory}!?BoundStream {
         const descriptor = self.facts.table.desc(binding.ty);
         if (binding.ref != .local or descriptor != .stream or (binding.entry_stream and self.ctx.func != null)) return null;
@@ -26032,6 +26075,20 @@ const Checker = struct {
 
     /// Parentheses are an error unless removing them would change the parse
     /// or break a grouping rule.
+    fn followsOperator(self: *Checker, start: u32) bool {
+        const text = self.source.text[0..start];
+        const trimmed = std.mem.trimEnd(u8, text, " \t");
+        if (trimmed.len == 0) return false;
+        const last = trimmed[trimmed.len - 1];
+        if (last == '=') return trimmed.len >= 2 and std.mem.indexOfScalar(u8, "=!<>", trimmed[trimmed.len - 2]) != null;
+        if (std.mem.indexOfScalar(u8, "!-+*/%<>&|", last) != null) return true;
+        var word = trimmed.len;
+        while (word > 0 and std.ascii.isAlphabetic(trimmed[word - 1])) word -= 1;
+        if (word != 0 and (std.ascii.isAlphanumeric(trimmed[word - 1]) or trimmed[word - 1] == '_' or trimmed[word - 1] == '.')) return false;
+        for ([_][]const u8{ "not", "and", "or", "in" }) |keyword| if (std.mem.eql(u8, trimmed[word..], keyword)) return true;
+        return false;
+    }
+
     fn redundantParens(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
         const inner = switch (e.kind) {
             .paren => |inner| inner,
@@ -26039,6 +26096,7 @@ const Checker = struct {
         };
         if (position == .none and self.ctx.statement_root == e.id and (inner.kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
         if (parensRequired(inner, position)) return;
+        if (inner.kind == .take_stream and position == .postfix and self.followsOperator(e.span.start)) return;
         if (inner.kind == .@"try") {
             const written = std.mem.trimEnd(u8, self.source.slice(.{ .start = e.span.start + 1, .end = e.span.end - 1 }), " \t\r\n");
             if (std.mem.endsWith(u8, written, " ?") or std.mem.endsWith(u8, written, "\t?")) return;
@@ -26099,7 +26157,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
         else => return false,
     }
     for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
-        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .@"return", .assert => {},
+        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .if_let, .@"return", .assert => {},
         else => return false,
     };
     return true;
@@ -26398,6 +26456,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or
         inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline or inner.kind == .buffer_adapter or inner.kind == .shape_pipeline) return position != .none;
     if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
+    if (inner.kind == .take_stream) return position != .none and position != .postfix;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
     // A conversion binds looser than a prefix operator and takes no postfix.
     const conversion = inner.kind == .text_conversion or inner.kind == .path_conversion or
