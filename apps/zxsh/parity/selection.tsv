@@ -4709,3 +4709,5 @@ local/bpoz294-root-relpath-argument	local:cases/bpoz294/root-relpath-argument.xs
 local/bpoz294-fifo-write-waits-for-reader	local:cases/bpoz294/fifo-write-waits-for-reader.xsh	[]
 local/bpoz294-fs-devices	local:cases/bpoz294/fs-devices.xsh	[]
 local/bpoz294-fs-devices-diagnostics	local:cases/bpoz294/fs-devices-diagnostics.xsh	[]
+local/bpoz294-fs-set-owner	local:cases/bpoz294/fs-set-owner.xsh	[]
+local/bpoz294-fs-set-owner-diagnostics	local:cases/bpoz294/fs-set-owner-diagnostics.xsh	[]

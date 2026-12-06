@@ -38,6 +38,7 @@ pub const Call = enum(u32) {
     fs_dev_major,
     fs_dev_minor,
     fs_data_ranges,
+    fs_set_owner,
     path_parse_bytes,
     path_metadata,
     path_is_file,
@@ -468,6 +469,12 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .fs_data_ranges = .{ .owner = .module, .module = "fs", .name = "data_ranges", .output = .data_ranges, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
+    } },
+    .fs_set_owner = .{ .owner = .module, .module = "fs", .name = "set_owner", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "uid", .arg = .optional_int, .optional = true },
+        .{ .name = "gid", .arg = .optional_int, .optional = true },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
     .path_parse_bytes = .{ .owner = .path_type, .module = "Path", .name = "parse_bytes", .output = .path, .effects = &.{}, .params = &.{
         .{ .name = "bytes", .arg = .bytes },

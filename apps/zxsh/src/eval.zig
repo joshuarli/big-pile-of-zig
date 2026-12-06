@@ -6012,6 +6012,18 @@ const Machine = struct {
             },
             .fs_sync_path => return self.syncPath(scratch, args, span),
             .fs_mknod => return self.makeNode(scratch, args, span),
+            .fs_set_owner => {
+                const kind = "fs-set-owner";
+                var ids: [2]u32 = .{ std.math.maxInt(u32), std.math.maxInt(u32) };
+                for (&ids, [_]usize{ 1, 2 }, [_][]const u8{ "uid is out of range", "gid is out of range" }) |*id, index, refusal| {
+                    const requested = args.optionalInt(index) orelse continue;
+                    if (requested < 0 or requested >= std.math.maxInt(u32)) return self.failureValue(refusal, kind, span);
+                    id.* = @intCast(requested);
+                }
+                const path = try self.hostPath(scratch, args.path(0));
+                const flags: u32 = if (args.flag(3, false)) 0 else std.c.AT.SYMLINK_NOFOLLOW;
+                return self.hostUnit(std.posix.errno(std.c.fchownat(std.c.AT.FDCWD, path, ids[0], ids[1], flags)), kind, try lossyUtf8(scratch, path), span);
+            },
             .fs_makedev => return .{ .int = DeviceNumber.make(args.int(0), args.int(1)) },
             .fs_dev_major => return .{ .int = DeviceNumber.major(args.int(0)) },
             .fs_dev_minor => return .{ .int = DeviceNumber.minor(args.int(0)) },
