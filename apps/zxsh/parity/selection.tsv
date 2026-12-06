@@ -4706,3 +4706,4 @@ local/bpoz294-host-not-found-facet	local:cases/bpoz294/host-not-found-facet.xsh	
 local/bpoz294-fs-control	local:cases/bpoz294/fs-control.xsh	[]
 local/bpoz294-fs-control-diagnostics	local:cases/bpoz294/fs-control-diagnostics.xsh	[]
 local/bpoz294-root-relpath-argument	local:cases/bpoz294/root-relpath-argument.xsh	[]	{}	xsht-test
+local/bpoz294-fifo-write-waits-for-reader	local:cases/bpoz294/fifo-write-waits-for-reader.xsh	[]
