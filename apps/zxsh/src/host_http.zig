@@ -627,9 +627,21 @@ const Exchange = struct {
     total_deadline: ?u64,
 };
 
+/// Transport deadlines wait in poll(2), whose millisecond timeout can wake
+/// just before the nanosecond deadline it stands for.
+const poll_slack_ns = std.time.ns_per_ms;
+
 fn timedOut(exchange: *const Exchange) bool {
     const deadline = exchange.total_deadline orelse return false;
-    return nowNs() >= deadline;
+    return nowNs() +| poll_slack_ns >= deadline;
+}
+
+/// A phase budget in nanoseconds, or null when the total deadline ends first
+/// and so reports the timeout itself.
+fn phaseBudget(exchange: *const Exchange, ms: ?u64) ?u64 {
+    const budget = (ms orelse return null) *| std.time.ns_per_ms;
+    if (exchange.total_deadline) |deadline| if (deadline -| nowNs() <= budget) return null;
+    return budget;
 }
 
 fn refuse(kind: []const u8, message: []const u8) Failure {
@@ -651,7 +663,7 @@ fn sendFailure(exchange: *const Exchange, err: anyerror, dial_deadline: ?u64) Er
     if (code) |value| return refuse("net-connect", try osMessage(exchange.arena, value));
     switch (err) {
         error.UnknownHostName, error.InvalidHost => return refuse("dns-lookup", try std.fmt.allocPrint(exchange.arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(std.c.EAI.NONAME)))})),
-        error.TimedOut => if (dial_deadline) |deadline| if (nowNs() >= deadline) {
+        error.TimedOut => if (dial_deadline) |deadline| if (nowNs() +| poll_slack_ns >= deadline) {
             if (exchange.timeouts.connect == null) return refuse("net-dns-timeout", "DNS resolution timed out");
             return refuse("net-connect-timeout", "TCP connection establishment timed out");
         },
@@ -663,8 +675,37 @@ fn sendFailure(exchange: *const Exchange, err: anyerror, dial_deadline: ?u64) Er
 fn bodyFailure(exchange: *const Exchange, response: *http.client.Response, err: anyerror) Error!Failure {
     if (err == error.OutOfMemory) return error.OutOfMemory;
     if (timedOut(exchange)) return request_timeout;
-    if (response.body.outcome()) |outcome| if (outcome == .local and outcome.local == .timed_out) return request_timeout;
+    if (response.body.outcome()) |outcome| if (outcome == .local and outcome.local == .timed_out) {
+        if (exchange.timeouts.body_idle != null) return refuse("net-body-idle-timeout", "response body was idle for too long");
+        return request_timeout;
+    };
     return refuse("net-io", "error reading a body from connection");
+}
+
+/// Give the next body read the idle budget from now, as XSH times each body
+/// frame, unless the total deadline ends first.
+fn armIdle(exchange: *const Exchange, response: *http.client.Response) void {
+    const idle = exchange.timeouts.body_idle orelse return;
+    const at = if (phaseBudget(exchange, idle)) |budget| nowNs() +| budget else exchange.total_deadline;
+    response.body.setDeadline(deadlineAt(at)) catch |err| switch (err) {
+        error.DeadlineUnsupported => {},
+    };
+}
+
+const Chunk = union(enum) { bytes: []u8, end, failure: Failure };
+
+fn readChunk(exchange: *const Exchange, response: *http.client.Response, buffer: []u8) Error!Chunk {
+    armIdle(exchange, response);
+    var data: [1][]u8 = .{buffer};
+    const count = response.body.reader.readVec(&data) catch |err| switch (err) {
+        error.EndOfStream => return .end,
+        error.ReadFailed => return .{ .failure = try bodyFailure(exchange, response, err) },
+    };
+    return .{ .bytes = buffer[0..count] };
+}
+
+fn bodyLimit(exchange: *const Exchange, limit: u64) Error!Failure {
+    return refuse("net-body-limit", try std.fmt.allocPrint(exchange.arena, "response body exceeds {d} bytes", .{limit}));
 }
 
 /// A handshake failure: `NetError.Certificate` when the peer's certificate
@@ -694,6 +735,9 @@ fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, he
         const at = nowNs() +| budget *| std.time.ns_per_ms;
         if (exchange.total_deadline == null or at < exchange.total_deadline.?) dial_deadline = at;
     }
+    const head_budget = phaseBudget(exchange, exchange.timeouts.headers);
+    const head_timeout: stdx.time.OptionalDuration = if (head_budget) |ns| stdx.time.OptionalDuration.init(.fromNanoseconds(ns)) catch .none else .none;
+    const sent_at = nowNs();
     const response = pool.fetch(try url.absolute(arena), .{
         .method = http.Method.parse(method),
         .headers = fields,
@@ -701,8 +745,10 @@ fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, he
         .body = body,
         .deadline = deadlineAt(exchange.total_deadline),
         .connect_deadline = deadlineAt(dial_deadline),
+        .head_timeout = head_timeout,
     }) catch |err| {
         if (url.https) if (tlsFailure(err)) |refused| return .{ .failure = refused };
+        if (head_budget) |ns| if (!timedOut(exchange) and (nowNs() -| sent_at) +| poll_slack_ns >= ns) return .{ .failure = refuse("net-headers-timeout", "request dispatch or response headers timed out") };
         return .{ .failure = try sendFailure(exchange, err, dial_deadline) };
     };
     return .{ .response = response };
@@ -710,27 +756,37 @@ fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, he
 
 fn discardBody(exchange: *const Exchange, response: *http.client.Response) Error!?Failure {
     var buffer: [4096]u8 = undefined;
-    var sink: Io.Writer.Discarding = .init(&buffer);
-    _ = response.body.reader.streamRemaining(&sink.writer) catch |err| {
-        const refused = try bodyFailure(exchange, response, err);
-        response.body.abort();
-        return refused;
+    while (true) switch (try readChunk(exchange, response, &buffer)) {
+        .bytes => {},
+        .end => break,
+        .failure => |refused| {
+            response.body.abort();
+            return refused;
+        },
     };
     response.body.close();
     return null;
 }
 
 fn collectBody(exchange: *const Exchange, response: *http.client.Response, limit: u64) Error!union(enum) { bytes: []u8, failure: Failure } {
-    const bytes = response.body.reader.allocRemaining(exchange.arena, .limited(@intCast(@min(limit, std.math.maxInt(usize))))) catch |err| {
-        const refused = if (err == error.StreamTooLong)
-            refuse("net-body-limit", try std.fmt.allocPrint(exchange.arena, "response body exceeds {d} bytes", .{limit}))
-        else
-            try bodyFailure(exchange, response, err);
-        response.body.abort();
-        return .{ .failure = refused };
+    var bytes: std.ArrayList(u8) = .empty;
+    var buffer: [64 * 1024]u8 = undefined;
+    while (true) switch (try readChunk(exchange, response, &buffer)) {
+        .bytes => |chunk| {
+            if (bytes.items.len +| chunk.len > limit) {
+                response.body.abort();
+                return .{ .failure = try bodyLimit(exchange, limit) };
+            }
+            try bytes.appendSlice(exchange.arena, chunk);
+        },
+        .end => break,
+        .failure => |refused| {
+            response.body.abort();
+            return .{ .failure = refused };
+        },
     };
     response.body.close();
-    return .{ .bytes = bytes };
+    return .{ .bytes = bytes.items };
 }
 
 fn isRedirect(status: u16) bool {
@@ -916,23 +972,24 @@ fn hasName(headers: []const Header, name: []const u8) bool {
 fn writeBody(exchange: *const Exchange, response: *http.client.Response, output: *Output, limit: u64) Error!union(enum) { bytes: u64, failure: Failure } {
     var buffer: [64 * 1024]u8 = undefined;
     var written: u64 = 0;
-    while (true) {
-        const count = response.body.reader.readSliceShort(&buffer) catch |err| {
-            const refused = try bodyFailure(exchange, response, err);
+    while (true) switch (try readChunk(exchange, response, &buffer)) {
+        .bytes => |chunk| {
+            written +|= chunk.len;
+            if (written > limit) {
+                response.body.abort();
+                return .{ .failure = try bodyLimit(exchange, limit) };
+            }
+            if (try output.append(exchange.arena, chunk)) |refused| {
+                response.body.abort();
+                return .{ .failure = refused };
+            }
+        },
+        .end => break,
+        .failure => |refused| {
             response.body.abort();
             return .{ .failure = refused };
-        };
-        if (count == 0) break;
-        written +|= count;
-        if (written > limit) {
-            response.body.abort();
-            return .{ .failure = refuse("net-body-limit", try std.fmt.allocPrint(exchange.arena, "response body exceeds {d} bytes", .{limit})) };
-        }
-        if (try output.append(exchange.arena, buffer[0..count])) |refused| {
-            response.body.abort();
-            return .{ .failure = refused };
-        }
-    }
+        },
+    };
     response.body.close();
     return .{ .bytes = written };
 }
