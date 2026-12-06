@@ -3591,7 +3591,7 @@ const Checker = struct {
             try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label, .note = note });
             return;
         };
-        if (view.isRecord(expected) and view.isRecord(found) and containsAny(self.facts.table, found, 0)) {
+        if (view.isRecord(expected) and (found == .erased_record or (view.isRecord(found) and containsAny(self.facts.table, found, 0)))) {
             const message = "unchecked Record cannot establish Record; validate with `.require(Type)` or use a checked type pattern";
             return self.err("check.dynamic-boundary", message, span, message);
         }
