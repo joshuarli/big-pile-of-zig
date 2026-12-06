@@ -30,7 +30,10 @@ with `Reader.err() == error.ChecksumMismatch` from `contents()`. A CRC archive
 whose entries were never read cannot be finished successfully.
 
 `cpio.Writer` writes newc members to a `std.Io.Writer`; `add()` writes one
-entry and `finish()` writes the trailer. A writer never buffers the archive.
+entry, `begin()` and `end()` frame a payload the caller streams to `out`, and
+`finish()` writes the trailer with mode 0, as GNU cpio and XSH do. `Entry.rdev`
+is a device's own numbers (rdevmajor, rdevminor); `Entry.device` is the
+devmajor and devminor fields. A writer never buffers the archive.
 
 ## Parity with XSH
 

@@ -382,6 +382,7 @@ Progress is recorded in `apps/zxsh/compat/progress/`, never in prose:
 | `passing.txt` | Every native test id that matches its recorded macOS outcome |
 | `frontier.tsv` | Per native test file, the distinct constructs `zxsht check` refuses on that file and its module closure: each `zxsh.unsupported` label, and `ERR <code>` for any other error; `test: ` prefixes labels from failed test reports in check-clean files |
 | `Z<n>.closing.txt` | A milestone's closing set (see [Closing sets](#closing-sets)) |
+| `Z<n>.witnesses.txt` | Test ids a milestone needs from files outside its closing set, each with the fixture variables it reads |
 
 `./zig build zxsh-progress` builds `zxsh` and `zxsht` and runs both checks
 (about a minute; `./zig build zxsh-parity` runs them too):
@@ -430,7 +431,19 @@ first commit did this to 248 `defer` labels and was reverted.
 `--self-test` holds negative controls for both ratchets.
 
 `--native` prints each closing set's progress; `--milestone Z<n>` fails
-unless every test id in that milestone's closing set matches.
+unless every test id in that milestone's closing set matches and every
+witness id it lists matches. `--native ZXSHT --witnesses Z<n>` runs only
+the witness ids. Each id runs alone under `zxsht test --exact-id` and the
+pinned `xsht test --exact-id`, which name single tests of an unchanged file.
+An id matches only when both runs report it passed. A skip in either run, a
+refusal, an id either run lacks, a test it did not name, or a fixture
+variable unset in the runner's environment fails it; the runner passes the
+listed variables through to both runs. When zxsh refuses part of a file,
+`zxsht` prepares only the named tests and the helpers whose names they
+still mention, so an unrelated body cannot reject them; a file it fully
+prepares is checked whole, as XSH checks it. A witness file names only ids
+with a recorded outcome in `tests.tsv`. The witness controls in
+`--self-test` fail on each of those cases.
 For a passing native test with a failing nested script, `--native` compares
 the diagnostic codes and primary locations with Rust. When a test depends on
 an unmatched code, its pass is spurious and cannot satisfy the passing ratchet.
@@ -438,9 +451,12 @@ an unmatched code, its pass is spurious and cannot satisfy the passing ratchet.
 A native test whose nested `xsh` or `xsht check` refused any part of its
 subject counts as unsupported, even when another file or diagnostic in the
 same invocation was checked. The refusal reaches the test through any
-non-zxsh process that inherits the observation descriptor, such as `sh -c`;
-a zxsh child does not pass the descriptor on, so a refusal in a zxsh
-grandchild leaves the test failing as a difference, never as a pass.
+non-zxsh process that inherits the observation descriptor, such as `sh -c`,
+and through each zxsh, which passes the descriptor on to the `zxsh` and
+`zxsht` processes it starts. A refusal at any depth therefore marks the
+test, even when a process between them ignores the refused exit status. A
+descendant that fails without a refusal, or a process the test did not
+start, never marks it.
 
 The ratchets accept three recorded limits:
 
@@ -830,6 +846,7 @@ The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `n
 | BPOZ-251 `try` forms and `is` patterns | `test-curl.xsh`, `test-wget.xsh`, `net_redirects.xsh`, `runtime-type-contracts.xsh` past their first refusals | Z3 |
 | BPOZ-252 tar applet and archive test constructs | `test-tar.xsh` (10 IDs), `archive.xsh` and `test-archive-unpack.xsh` past their first refusals | Z3 |
 | BPOZ-253 ownership, duration and effect-bound constructs | `resource-ownership.xsh`, `duration-arithmetic.xsh`, `test-wait-for.xsh`, `lexical-effect-bounds.xsh` past their first refusals | Z3 |
+| BPOZ-254 constructs found unowned by the second wave | `export nominal` for the curl and wget applets, then `runtime-type-contracts.xsh`, `resource-ownership.xsh` and the SSH witnesses past their next refusals | BPOZ-251, BPOZ-253 |
 | BPOZ-238 native test selection | Paired witness IDs in the unchanged SQLite, DNS, net and SSH files | Z3 |
 | BPOZ-242 archive file compression | `core/tests/test-tar.xsh` (10 IDs) and selected `tests/xsh/stdlib/archive.xsh` cases | BPOZ-238 |
 | BPOZ-241 compression transform | `tests/xsh/stdlib/compression.xsh` (5 IDs), gzip response in `core/tests/test-curl.xsh` | BPOZ-238 |

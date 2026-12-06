@@ -11,6 +11,7 @@ const infer = @import("infer.zig");
 const ir = @import("ir.zig");
 const host = @import("host.zig");
 const host_net = @import("host_net.zig");
+const host_ssh = @import("host_ssh.zig");
 
 const loader = @import("loader.zig");
 const diag = @import("diag.zig");
@@ -304,6 +305,7 @@ pub const Builtin = enum {
     sqlite_begin,
     sqlite_commit,
     sqlite_rollback,
+    sqlite_in_transaction,
     test_skip,
     test_fail,
     test_timeout,
@@ -890,6 +892,7 @@ pub const Facts = struct {
     /// The member each `is` test checks for.
     tested: []Type,
     tested_error_variants: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    schema_type_tests: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     tested_error_facets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     /// How each call with named or defaulted arguments fills its
     /// parameters, by call expression id.
@@ -977,7 +980,7 @@ pub const Facts = struct {
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_match_value_forms: std.AutoHashMapUnmanaged(*const ast.Stmt, *const ast.Expr) = .empty,
     list_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, []const Ref) = .empty,
-    if_error_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, struct { variant: u32, fields: []const BindingField }) = .empty,
+    if_error_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, struct { family: Type, variant: u32, fields: []const BindingField }) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
     scalar_match_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
@@ -5190,11 +5193,14 @@ const Checker = struct {
             }
         };
         if (t.module) |alias| {
+            if (t.args.len == 0 and self.lookup(alias) == null) if (try @import("archive_codec.zig").moduleType(&self.facts.table, self.arena, alias, t.name)) |named| return named;
             const binding = if (self.module == self.scope_module) self.lookup(alias) else blk: {
                 for (self.module_top[self.module]) |member| if (std.mem.eql(u8, member.name, alias)) break :blk member;
                 break :blk null;
             };
+            if (binding == null and t.args.len == 0 and std.mem.eql(u8, alias, "ssh") and std.mem.eql(u8, t.name, "Certainty")) return host_ssh.certaintyType(&self.facts.table, self.arena);
             const module = if (binding != null and binding.?.ref == .module) binding.?.ref.module else {
+                if (binding == null and t.args.len == 0) if (host.namedEnumeration(alias, t.name)) |found| return self.hostEnumeration(found);
                 try self.err("check.unknown-type", "unknown type namespace", t.span, "unknown type namespace");
                 return .poison;
             };
@@ -5240,11 +5246,14 @@ const Checker = struct {
             return self.resolveDecl(index, t.span);
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
+        if (t.args.len == 0) if (try host.standardRecord(t.name, &self.facts.table, self.arena)) |record| return record;
         if (std.mem.eql(u8, t.name, "AssertionError") and t.args.len == 0) return self.facts.table.assertionError(self.arena);
         if (std.mem.eql(u8, t.name, "ProcessError") and t.args.len == 0) return self.facts.table.processError(self.arena);
+        if (t.args.len == 0) if (try @import("archive_codec.zig").namedType(&self.facts.table, self.arena, t.name)) |named| return named;
+        if (std.mem.eql(u8, t.name, host_ssh.family_name) and t.args.len == 0) return host_ssh.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -7064,7 +7073,7 @@ const Checker = struct {
                 defer self.stream_annotation = saved_stream_annotation;
                 self.stream_annotation = self.ctx.kind == .entry and !l.mutable and !l.exported and l.name != null and l.fields == null and
                     if (l.ty) |annotation| streamResultAnnotation(annotation) else false;
-                const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc else false;
+                const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc or self.facts.funcs[index].decl.kind == .@"test" else false;
                 const can_bind_stream = (in_proc or (self.ctx.kind == .entry and !l.mutable)) and !l.exported and l.fields == null and l.ty == null;
                 const initializer = unparen(l.value);
                 const stream_alias: ?Binding = alias: {
@@ -7437,7 +7446,7 @@ const Checker = struct {
                 if (target_type) |ty| {
                     if (a.op != .set and self.facts.table.desc(ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
                     if (a.value.kind == .list or unparen(a.value).kind == .collect) {
-                        self.list_expected = if (a.op == .add and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
+                        self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
                     }
                     const kind = unparen(a.value).kind;
                     if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
@@ -7528,7 +7537,8 @@ const Checker = struct {
                         break :item info.signature == .active and self.sameIndexedLoopItem(info, binding.ty, value_ty);
                     } else false;
                     const set_replacement = a.op == .set and binding.ref == .local and self.facts.table.desc(binding.ty) == .set and self.facts.table.desc(value_ty) == .set;
-                    if (!list_append and !same_item and !set_replacement) {
+                    const list_replacement = a.op == .set and binding.ref == .local and self.isList(binding.ty) and self.isList(value_ty);
+                    if (!list_append and !same_item and !set_replacement and !list_replacement) {
                         self.invalidate(binding.ref);
                         return self.unsupported(stmt.span, "a var store involving an inferred type");
                     }
@@ -8242,6 +8252,7 @@ const Checker = struct {
             switch (ty) {
                 .fs_root, .fs_lock => try self.requireEffect(.fs, stmt.span, "a `with` resource scope requires the `fs` effect"),
                 .sqlite_db => {},
+                .ssh_session => try self.requireEffect(.fs, stmt.span, "`with` requires the `fs` effect"),
                 .poison => return .poison,
                 else => {
                     const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `SshSession` and `SqliteDb`", .{try self.typeName(ty)});
@@ -8256,7 +8267,7 @@ const Checker = struct {
                         .span = binding.value.span,
                         .label = message,
                         .note = switch (item) {
-                            .fs_root, .fs_lock, .sqlite_db => "propagate the `Result` with `?` to bind its value",
+                            .fs_root, .fs_lock, .sqlite_db, .ssh_session => "propagate the `Result` with `?` to bind its value",
                             else => "to group fallible bindings under one handler, write `with ... { ... } else { ... }`",
                         },
                     });
@@ -9047,7 +9058,12 @@ const Checker = struct {
                 else => null,
             };
             var foreign_fields: ?[]const Type = null;
-            if (qualified) |selection| {
+            const certainty = if (qualified) |selection| host_ssh.isCertainty(descriptor.enumeration.module, descriptor.enumeration.name) and
+                selection.target.kind == .field and selection.target.kind.field.target.kind == .name and
+                std.mem.eql(u8, selection.target.kind.field.target.kind.name, "ssh") and std.mem.eql(u8, selection.target.kind.field.name, "Certainty") and
+                self.lookup("ssh") == null else false;
+            if (qualified != null and !certainty) {
+                const selection = qualified.?;
                 if (selection.target.kind != .name) return self.unsupported(pattern.span, "this qualified enum match pattern");
                 const binding = self.lookup(selection.target.kind.name) orelse return self.unsupported(pattern.span, "this qualified enum match pattern");
                 if (binding.ref != .module) return self.unsupported(pattern.span, "this qualified enum match pattern");
@@ -9234,6 +9250,7 @@ const Checker = struct {
             break :blk binding.ref.module;
         } else self.module;
         const family_type = if (descriptor == .typed_result) descriptor.typed_result.failure else blk: {
+            if (match.inferred) |pattern| return self.patternVariantMiss(match.variant, try self.facts.table.errorValue(self.arena), pattern);
             if (match.module == null and std.mem.eql(u8, match.family, "AssertionError"))
                 break :blk try self.facts.table.assertionError(self.arena);
             const index = self.module_types[module].get(match.family) orelse {
@@ -9245,8 +9262,11 @@ const Checker = struct {
         const failure_descriptor = self.facts.table.desc(family_type);
         if (failure_descriptor != .error_family) return self.unsupportedTypeExpr(expression, "this error match pattern");
         const family = failure_descriptor.error_family;
-        const variant_index = errorVariantIndex(family, match.variant) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
-        if (((family.module != null or match.module != null) and family.module != module) or !std.mem.eql(u8, family.name, match.family)) return self.unsupportedTypeExpr(expression, "this error match pattern");
+        const variant_index = errorVariantIndex(family, match.variant) orelse {
+            if (match.inferred) |pattern| return self.patternVariantMiss(match.variant, family_type, pattern);
+            return self.unsupportedTypeExpr(expression, "this error match pattern");
+        };
+        if (match.inferred == null and (((family.module != null or match.module != null) and family.module != module) or !std.mem.eql(u8, family.name, match.family))) return self.unsupportedTypeExpr(expression, "this error match pattern");
         const variant = family.variants[variant_index];
         if (match.module != null) {
             const index = self.module_types[module].get(match.family) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
@@ -11769,10 +11789,20 @@ const Checker = struct {
             .method => |m| return self.methodType(e, m, false, result_expected),
             .@"try" => |inner| return self.tryType(e, inner, result_expected),
             .run_capture => |run_form| {
+                if (run_form.captured and self.ctx.kind == .pure) {
+                    const message = "`run` forms are not allowed in pure functions";
+                    try self.err("check.pure-run", message, e.span, message);
+                    return .poison;
+                }
                 try self.checkCommand(e.span, run_form.command, switch (run_form.form) {
                     .status => .status,
                     .text, .bytes, .capture_text, .capture_bytes => .capture,
                 });
+                if (run_form.captured and run_form.form == .status) {
+                    const message = "`try` captures a run form that can fail, and this one yields `Status`";
+                    try self.err("check.try-result", message, e.span, message);
+                    return .poison;
+                }
                 return switch (run_form.form) {
                     .status => .process_status,
                     .text => .str,
@@ -12002,6 +12032,20 @@ const Checker = struct {
                 const tested = try self.resolveType(&family_type);
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
+                if (heldNominal(view, tested, 0)) |nominal| {
+                    const subject = if (value_desc == .optional) value_desc.optional else value;
+                    const vouched = switch (view.desc(subject)) {
+                        .@"union" => |members| std.mem.indexOfScalar(Type, members, tested) != null,
+                        else => subject == tested,
+                    };
+                    if (!vouched) {
+                        const nominal_name = view.nominal(nominal).?.name;
+                        const message = try self.diags.fmt("`{s}` cannot be tested on a value of type {s}: `{s}` is a nominal type, and a value does not carry that identity at run time", .{ try self.typeName(tested), try self.typeName(value), nominal_name });
+                        const note = try self.diags.fmt("convert the value with `.require({s})?`, which checks the fields and returns a `{s}`", .{ nominal_name, nominal_name });
+                        try self.diags.add(.{ .code = "check.pattern-type", .message = message, .span = x.pattern_span orelse x.ty.span, .label = "this test could only compare fields", .note = note });
+                        return .bool;
+                    }
+                }
                 if (view.desc(tested) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty type pattern");
                 if (x.error_variant orelse bare_variant) |name| {
                     const result = view.desc(value);
@@ -12015,22 +12059,40 @@ const Checker = struct {
                     try self.facts.tested_error_variants.put(self.arena, e.id, @intCast(variant));
                     return .bool;
                 }
-                if (value_desc == .failure and view.desc(tested) == .error_family) {
+                const tested_desc = view.desc(tested);
+                if ((tested_desc == .error_family or tested_desc == .failure) and value != .any and !view.isUnion(value)) {
+                    const applicable = switch (value_desc) {
+                        .failure => true,
+                        .error_family => tested_desc == .failure or tested == value,
+                        else => false,
+                    };
+                    if (!applicable) {
+                        const message = "error type pattern does not match value type";
+                        try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
+                        return .bool;
+                    }
                     self.facts.tested[e.id] = tested;
                     return .bool;
                 }
                 if (value == .any and tested != .null and tested != .unit and !tested.isScalar()) {
-                    try self.unsupported(x.ty.span, "a non-scalar type pattern");
+                    const present = view.present(tested);
+                    const schema = present == .erased_record or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration;
+                    if (!schema or view.isOpaqueReference(tested)) {
+                        try self.unsupported(x.ty.span, "a non-scalar type pattern");
+                        return .bool;
+                    }
+                    try self.facts.schema_type_tests.put(self.arena, e.id, try self.facts.table.result(self.arena, tested));
+                    self.facts.tested[e.id] = tested;
                     return .bool;
                 }
                 if (!view.isUnion(value) and value != .any) {
                     const message = "type patterns require a dynamic value";
-                    try self.err("check.pattern-type", message, x.ty.span, message);
+                    try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
                     return .bool;
                 }
                 if (!view.within(tested, value) or view.isUnion(tested)) {
                     const message = try self.diags.fmt("`{s}` is not a member of {s}", .{ try self.typeName(tested), try self.typeName(value) });
-                    try self.err("check.pattern-type", message, x.ty.span, message);
+                    try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
                     return .bool;
                 }
                 self.facts.tested[e.id] = tested;
@@ -13560,6 +13622,7 @@ const Checker = struct {
             .process_status => "`Status` is a runtime-only type and cannot be constructed with a record literal; obtain it from `process.run`, `run.status`, or similar",
             .fs_root => "`FsRoot` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from a filesystem root factory",
             .sqlite_db => "`SqliteDb` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `sqlite.open` or `sqlite.memory`",
+            .ssh_session => "`SshSession` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `ssh.connect`",
             else => null,
         };
     }
@@ -14334,6 +14397,13 @@ const Checker = struct {
         return (try self.listOf(item)) orelse .poison;
     }
 
+    fn archiveListing(self: *Checker, operand: *const ast.Expr) bool {
+        const call = unparen(operand);
+        if (call.kind != .method or call.kind.method.receiver.kind != .name) return false;
+        const module = call.kind.method.receiver.kind.name;
+        return self.lookup(module) == null and host.find(.module, module, call.kind.method.name) == .archive_list;
+    }
+
     fn plainMethodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
         if (std.mem.eql(u8, m.name, "collect") and m.args.len == 0 and m.named.len == 0) {
             const receiver = unparen(m.receiver);
@@ -14341,6 +14411,12 @@ const Checker = struct {
                 try self.redundantParens(m.receiver, .postfix);
                 if (try self.checkRangeBounds(receiver, receiver.kind.call)) |bounds| try self.facts.range_collections.put(self.arena, e.id, bounds);
                 return (try self.listOf(.int)) orelse .poison;
+            }
+            if (receiver.kind == .@"try" and self.archiveListing(receiver.kind.@"try")) {
+                const item = try self.forItemType(null, e.id, m.receiver);
+                if (item == .poison) return .poison;
+                if (!self.facts.value_collections.contains(e.id)) return self.unsupportedTypeExpr(e, "this method");
+                return (try self.listOf(item)) orelse .poison;
             }
             const module_receiver = receiver.kind == .name and if (self.lookup(receiver.kind.name)) |binding| binding.ref == .module else false;
             if (!module_receiver) {
@@ -14770,7 +14846,7 @@ const Checker = struct {
             const receiver = try self.checkOperand(m.receiver);
             if (receiver == .sqlite_db and std.mem.eql(u8, m.name, "close") and m.args.len == 0 and m.named.len == 0) {
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 self.facts.builtins[e.id] = .sqlite_close;
                 return self.facts.table.result(self.arena, .unit);
             }
@@ -14791,7 +14867,7 @@ const Checker = struct {
                     try self.mismatch(m.args[1].span, list, actual);
                 }
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 const query = std.mem.eql(u8, m.name, "query");
                 self.facts.builtins[e.id] = if (query) .sqlite_query else .sqlite_execute;
                 const result_type = if (query) try self.sqliteTable() else Type.int;
@@ -14810,15 +14886,21 @@ const Checker = struct {
                     try self.mismatch(arg.value.span, mode, try self.checkExpr(arg.value));
                 }
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 self.facts.builtins[e.id] = .sqlite_begin;
                 return self.facts.table.result(self.arena, .unit);
             }
             if (receiver == .sqlite_db and (std.mem.eql(u8, m.name, "commit") or std.mem.eql(u8, m.name, "rollback")) and m.args.len == 0 and m.named.len == 0) {
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "commit")) .sqlite_commit else .sqlite_rollback;
                 return self.facts.table.result(self.arena, .unit);
+            }
+            if (receiver == .sqlite_db and std.mem.eql(u8, m.name, "in_transaction") and m.args.len == 0 and m.named.len == 0) {
+                if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
+                self.facts.builtins[e.id] = .sqlite_in_transaction;
+                return self.facts.table.result(self.arena, .bool);
             }
         }
         if (!propagated and (std.mem.eql(u8, m.name, "fields") or std.mem.eql(u8, m.name, "wrap"))) {
@@ -16577,8 +16659,7 @@ const Checker = struct {
 
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
-        const payload = try host.outputType(signature.output, &self.facts.table, self.arena);
-        const result = if (signature.fallible) try self.facts.table.result(self.arena, payload) else payload;
+        const result = try host.resultType(signature, &self.facts.table, self.arena);
         const written = @min(args.len, signature.params.len);
         for (signature.params[0..written], args[0..written]) |param, argument| {
             if (!param.labeled) continue;
@@ -16603,10 +16684,14 @@ const Checker = struct {
                 .exec_environment => .poison,
                 .process_word => try self.facts.table.@"union"(self.arena, &types.argv_word_types),
                 .optional_str => try self.facts.table.optional(self.arena, .str),
-                .optional_int => try self.facts.table.optional(self.arena, .int),
+                .optional_path => try self.facts.table.optional(self.arena, .path),
                 .str_list => try self.facts.table.list(self.arena, .str),
                 .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
-                else => param.arg.scalar().?,
+                .archive_source => try self.facts.table.@"union"(self.arena, &.{ .path, .bytes }),
+                .path_list => try self.facts.table.list(self.arena, .path),
+                .record => .erased_record,
+                .ssh_error => try host_ssh.family(&self.facts.table, self.arena),
+                else => try param.arg.wanted(&self.facts.table, self.arena),
             };
         }
         const method = signature.owner.receiver() != null;
@@ -16623,7 +16708,7 @@ const Checker = struct {
             }
         }
         if (self.diags.items.items.len != before) return result;
-        if (signature.effects.len != 0 and self.ctx.kind == .pure) {
+        if (signature.forbidsPure() and self.ctx.kind == .pure) {
             const message = if (method) "effectful method is not allowed in pure functions" else "effectful module API is not allowed in pure functions";
             try self.diags.add(.{ .phase = phase_purity, .code = "check.pure-effect", .message = message, .span = e.span, .label = message });
         }
@@ -16637,6 +16722,10 @@ const Checker = struct {
         self.facts.builtins[e.id] = .host_call;
         try self.facts.host_calls.put(self.arena, e.id, call);
         return result;
+    }
+
+    fn hostEnumeration(self: *Checker, found: host.Enumeration) error{OutOfMemory}!Type {
+        return self.facts.table.enumeration(self.arena, std.math.maxInt(u32), found.name, found.variants, null);
     }
 
     fn checkHostOverload(self: *Checker, e: *const ast.Expr, signature: []const host.Param, params: []const ast.Param, wanted: []const Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
@@ -17159,13 +17248,20 @@ const Checker = struct {
             self.facts.builtins[e.id] = .bytes_from_text;
             return .bytes;
         }
-        if (std.mem.eql(u8, module, "sqlite") and m.named.len == 0 and
-            ((std.mem.eql(u8, m.name, "memory") and m.args.len == 0) or (std.mem.eql(u8, m.name, "open") and m.args.len == 1)))
-        {
-            if (m.args.len == 1) try self.mismatch(m.args[0].span, .path, try self.checkExpr(m.args[0]));
+        if (std.mem.eql(u8, module, "sqlite") and (std.mem.eql(u8, m.name, "memory") or std.mem.eql(u8, m.name, "open"))) {
+            const open = std.mem.eql(u8, m.name, "open");
+            var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
+            const params = [_]ast.Param{ .{ .name = "path", .span = e.span, .ty = null }, .{ .name = "mode", .span = e.span, .ty = null, .default = &omitted }, .{ .name = "busy_timeout", .span = e.span, .ty = null, .default = &omitted } };
+            const mode = try self.facts.table.enumeration(self.arena, std.math.maxInt(u32), "sqlite.OpenMode", &.{ "ReadOnly", "ReadWrite", "Create" }, null);
+            const wanted = [_]Type{ .path, mode, .duration };
+            const first: usize = if (open) 0 else 2;
+            const before = self.diags.items.items.len;
+            _ = try self.bindNamedArguments(e, params[first..], wanted[first..], .runtime, m.args, m.named);
+            for (m.named) |argument| self.spanNamedArgumentMismatch(before, argument);
+            if (self.diags.items.items.len != before) return .poison;
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
-            try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
-            self.facts.builtins[e.id] = if (m.args.len == 0) .sqlite_memory else .sqlite_open;
+            try self.requireEffect(.fs, e.span, try self.diags.fmt("`sqlite.{s}` requires the `fs` effect", .{m.name}));
+            self.facts.builtins[e.id] = if (open) .sqlite_open else .sqlite_memory;
             return self.facts.table.result(self.arena, .sqlite_db);
         }
         if (std.mem.eql(u8, module, "test")) {
@@ -18175,6 +18271,12 @@ const Checker = struct {
             try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
             return ty;
         }
+        if (self.facts.builtins[inner.id] == .host_call and self.facts.table.desc(ty) == .typed_result) return self.checkPropagationType(ty, e.span);
+        if (self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.failure == try @import("archive_list.zig").errorType(&self.facts.table, self.arena))
+            return self.checkPropagationType(ty, e.span);
+        if (self.facts.table.desc(ty) == .typed_result and host.isSshError(self.facts.table.view(), self.facts.table.desc(ty).typed_result.failure)) {
+            return self.checkPropagationType(ty, e.span);
+        }
         try self.requirePropagation(e.span);
         if (self.facts.table.desc(ty) == .result) return self.facts.table.desc(ty).result;
         return ty;
@@ -18516,8 +18618,9 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
                 else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
             },
-            .error_variant => switch (self.facts.table.desc(subject)) {
+            .error_variant => |pattern| switch (self.facts.table.desc(subject)) {
                 .typed_result => |value| value.failure,
+                .result => if (pattern.family != null) try self.facts.table.errorValue(self.arena) else return self.unsupportedTypeExpr(branch.value, "this error variant subject"),
                 else => return self.unsupportedTypeExpr(branch.value, "this error variant subject"),
             },
             .err => switch (self.facts.table.desc(subject)) {
@@ -18649,13 +18752,26 @@ const Checker = struct {
                 try self.facts.list_pattern_bindings.put(self.arena, stmt, try bindings.toOwnedSlice(self.arena));
             }
             if (branch.pattern == .error_variant) {
-                const descriptor = view.desc(item);
-                if (descriptor != .error_family) return self.unsupportedTypeExpr(branch.value, "this error variant subject");
                 const pattern = branch.pattern.error_variant;
+                var family = item;
+                if (pattern.family) |written| {
+                    const named = try self.errorFamilyReceiver(written);
+                    if (named == null or errorVariantIndex(view.desc(named.?).error_family, pattern.name) == null) {
+                        try self.err("check.pattern-constructor", "unknown error variant pattern", pattern.span.?, "unknown error variant pattern");
+                        return .poison;
+                    }
+                    family = named.?;
+                    if (view.desc(item) == .error_family and item != family) {
+                        try self.err("check.pattern-type", "error variant pattern does not match value type", pattern.span.?, "error variant pattern does not match value type");
+                        return .poison;
+                    }
+                }
+                const descriptor = view.desc(family);
+                if (descriptor != .error_family) return self.unsupportedTypeExpr(branch.value, "this error variant subject");
                 const index = errorVariantIndex(descriptor.error_family, pattern.name) orelse return self.unsupportedTypeExpr(branch.value, "this error match pattern");
                 var fields: std.ArrayList(BindingField) = .empty;
                 if (!try self.bindVariantFields(branch.value, descriptor.error_family.variants[index], pattern.fields, &fields)) return .poison;
-                try self.facts.if_error_variants.put(self.arena, stmt, .{ .variant = @intCast(index), .fields = try fields.toOwnedSlice(self.arena) });
+                try self.facts.if_error_variants.put(self.arena, stmt, .{ .family = family, .variant = @intCast(index), .fields = try fields.toOwnedSlice(self.arena) });
             }
             if (branch.name) |name| {
                 const ref = try self.declare(name, item, false, branch.name_span);
@@ -19053,6 +19169,17 @@ const Checker = struct {
         return .poison;
     }
 
+    fn patternVariantMiss(self: *Checker, name: []const u8, subject: Type, span: Span) error{OutOfMemory}!Type {
+        const first = self.diags.items.items.len;
+        const result = try self.variantMiss(name, subject, span, true);
+        if (self.diags.items.items.len > first) {
+            const notes = try self.arena.alloc([]const u8, 1);
+            notes[0] = try self.diags.fmt("a `.{s}` pattern takes its enum or error family from the matched value, which has type `{s}`", .{ name, try self.typeName(subject) });
+            self.diags.items.items[first].additional_notes = notes;
+        }
+        return result;
+    }
+
     fn constrainOrderedListIndex(self: *Checker, operand: *const ast.Expr, inferred: Type, other: Type) error{OutOfMemory}!Type {
         const value = unparen(operand);
         if (value.kind != .index or self.facts.table.desc(inferred) != .variable or !orderingOperand(other)) return inferred;
@@ -19168,7 +19295,7 @@ const Checker = struct {
                     _ = try self.divergingBlockValue(handler, .expression, payload);
                     try self.facts.exiting_fallbacks.put(self.arena, b.rhs.id, {});
                     break :blk payload;
-                } else try self.blockValue(handler, .expression);
+                } else if (diverges(handler)) try self.divergingBlockValue(handler, .expression, null) else try self.blockValue(handler, .expression);
                 self.facts.types[b.rhs.id] = value;
                 if (inferred) {
                     if (value == .poison) return .poison;
@@ -19870,7 +19997,10 @@ const Checker = struct {
                     self.facts.builtins[value.kind.@"try".id] == .str_parse_int and
                     self.streamSimpleExpr(value.kind.@"try".kind.method.receiver, 0);
                 const clock = self.facts.builtins[value.id] == .time_now;
-                if (!parse and !clock and !self.streamSimpleExpr(binding.value, 0)) {
+                const fallible_read = value.kind == .@"try" and value.kind.@"try".kind == .method and
+                    self.streamSimpleExpr(value.kind.@"try".kind.method.receiver, 0) and
+                    self.streamValueArgs(value.kind.@"try".kind.method.args, value.kind.@"try".kind.method.named, 0);
+                if (!parse and !clock and !fallible_read and !self.streamSimpleExpr(binding.value, 0)) {
                     try self.unsupported(part.span, "this stream binding");
                     return false;
                 }
@@ -19913,10 +20043,7 @@ const Checker = struct {
                 }
                 if (!try self.runnableStreamBlock(loop.body, chain, stream_depth, block_depth + 1)) return false;
             },
-            .command => |command| if (command.kind == .run) {
-                try self.unsupported(part.span, "this stream command");
-                return false;
-            },
+            .command => {},
             .expr => |expression| {
                 if (expression.kind == .error_context) {
                     if (!try self.runnableStreamBlock(expression.kind.error_context.body, chain, stream_depth, block_depth + 1)) return false;
@@ -19932,6 +20059,7 @@ const Checker = struct {
                     if (descriptor == .typed_result and descriptor.typed_result.item == .unit and
                         self.facts.table.desc(descriptor.typed_result.failure) == .error_family) continue;
                 }
+                if (expression.kind == .method and self.facts.builtins[expression.id] == .path_write and self.streamValueArgs(expression.kind.method.args, expression.kind.method.named, 0) and self.streamSimpleExpr(expression.kind.method.receiver, 0)) continue;
                 try self.unsupported(part.span, "this stream producer body");
                 return false;
             },
@@ -20085,7 +20213,9 @@ const Checker = struct {
         }
         const cursor = try self.facts.table.stream(self.arena, item);
         const next = try self.facts.table.optional(self.arena, item);
-        if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span, .expression = iterable.id, .source = iterable } });
+        const site: @FieldType(EffectSite, "call") = .{ .callee = index, .span = iterable.span, .expression = iterable.id, .source = iterable };
+        if (self.ctx.excluded.len != 0) try self.excluded_calls.append(self.arena, .{ .call = site, .caller = self.ctx.func, .span = iterable.span, .bounds = self.ctx.excluded });
+        if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = site });
         return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .named = call.named, .plan = plan, .application = if (info.scheme != null or (provisional and consumer == .delegate)) iterable.id else null, .limit = limit };
     }
 
@@ -21638,8 +21768,8 @@ const Checker = struct {
             }
         }
         if (arg.kind == .variant or arg.kind == .variant_payload) self.variant_expected = view.present(want);
-        if (want == .erased_record) self.erased_record_literal_depth += 1;
-        defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
+        if (want == .erased_record or want == .any) self.erased_record_literal_depth += 1;
+        defer if (want == .erased_record or want == .any) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
         const opaque_record = (child.kind == .record or child.kind == .record_spread) and opaqueRecordLiteralMessage(want) != null;
         const context = opaque_record or contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or
@@ -25245,6 +25375,10 @@ const Checker = struct {
         };
         if (position == .none and self.ctx.statement_root == e.id and (inner.kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
         if (parensRequired(inner, position)) return;
+        if (inner.kind == .@"try") {
+            const written = std.mem.trimEnd(u8, self.source.slice(.{ .start = e.span.start + 1, .end = e.span.end - 1 }), " \t\r\n");
+            if (std.mem.endsWith(u8, written, " ?") or std.mem.endsWith(u8, written, "\t?")) return;
+        }
         if (e.span.start != 0 and self.source.text[e.span.start - 1] == '{' and self.source.text[inner.span.start] == '{') return;
         try self.diags.add(.{
             .phase = phase_grouping,
@@ -25304,6 +25438,24 @@ fn plainValueCallback(body: *const ast.Block) bool {
         else => return false,
     };
     return true;
+}
+
+fn heldNominal(view: types.View, ty: Type, depth: usize) ?Type {
+    std.debug.assert(depth <= types.max_type_depth);
+    if (view.nominal(ty) != null) return ty;
+    return switch (view.rawDesc(ty)) {
+        .list, .nonempty, .stream, .optional, .set => |inner| heldNominal(view, inner, depth + 1),
+        .map => |map| heldNominal(view, map.key, depth + 1) orelse heldNominal(view, map.value, depth + 1),
+        .result => |item| heldNominal(view, item, depth + 1),
+        .typed_result => |result| heldNominal(view, result.item, depth + 1) orelse heldNominal(view, result.failure, depth + 1),
+        .record => |fields| for (fields) |field| {
+            if (heldNominal(view, field.ty, depth + 1)) |found| break found;
+        } else null,
+        .@"union" => |members| for (members) |member| {
+            if (heldNominal(view, member, depth + 1)) |found| break found;
+        } else null,
+        else => null,
+    };
 }
 
 fn isAssertionFamily(view: types.View, ty: Type) bool {

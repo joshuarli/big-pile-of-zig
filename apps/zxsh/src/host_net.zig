@@ -47,6 +47,13 @@ pub fn variantIndex(comptime name: []const u8) u32 {
     @compileError("not a NetError variant: " ++ name);
 }
 
+pub fn variantNamed(name: []const u8) u32 {
+    for (variants, 0..) |variant, index| {
+        if (std.mem.eql(u8, variant.name, name)) return @intCast(index);
+    }
+    return variantIndex("Other");
+}
+
 /// The error kind XSH reports for an unusable trust store.
 pub const trust_store_kind = "net-ca-certificate";
 

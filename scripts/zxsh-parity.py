@@ -11,6 +11,7 @@ nested helper that silently invokes either interpreter fails the case.
 usage: zxsh-parity.py --candidate ZXSH [--reference XSH [--reference-provenance JSON]] [--case ID ...]
        zxsh-parity.py --sweep --candidate ZXSH [--reference XSH ...]
        zxsh-parity.py --self-test [--native ZXSHT] [--reference XSH ...]
+       zxsh-parity.py --native ZXSHT --witnesses Z<n>
 
 Verdicts:
   match        the candidate did what the reference did
@@ -101,6 +102,7 @@ PASSING = PROGRESS / 'passing.txt'
 CHECK_TIMEOUT = 60.0
 TEST_TIMEOUT = 60.0
 UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
+REFUSED_CALL = 'crypto.ed25519_verify(b"", b"", b"")'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 # Per stream, enforced while the process runs.
@@ -154,7 +156,7 @@ class Case:
     source: str
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
-    mode: Literal['script', 'missing-module', 'xsht-trace'] = 'script'
+    mode: Literal['script', 'missing-module', 'xsht-trace', 'xsht-test'] = 'script'
 
 
 @dataclass(frozen=True)
@@ -232,8 +234,8 @@ def load_selection(path: Path) -> list[Case]:
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
         if len(fields) == 5:
             mode = fields[4]
-            if kind != 'local' or (mode != 'missing-module' and mode != 'xsht-trace'):
-                die(f'{path}:{number}: expected missing-module or xsht-trace on an authored case')
+            if kind != 'local' or mode not in ('missing-module', 'xsht-trace', 'xsht-test'):
+                die(f'{path}:{number}: expected missing-module, xsht-trace or xsht-test on an authored case')
         else:
             mode = 'script'
         cases.append(Case(case_id, source, parsed, env, mode))
@@ -798,7 +800,8 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
         'LC_ALL': 'C.UTF-8',
     }
     child = subprocess.Popen(
-        [str(binary), *(['trace'] if case.mode == 'xsht-trace' else []), operand, *case.args],
+        [str(binary), 'test', *case.args] if case.mode == 'xsht-test'
+        else [str(binary), *(['trace'] if case.mode == 'xsht-trace' else []), operand, *case.args],
         cwd=workdir,
         env=env,
         stdin=subprocess.DEVNULL,
@@ -928,6 +931,10 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
     if script is None:
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
     operand, files = staging(case, target, script)
+    if case.mode == 'xsht-test':
+        # `xsht test` discovers native tests under tests/; ARGS name them.
+        operand = f'tests/{Path(operand).name}'
+        files = {operand: script}
     ref = observe(reference, case, operand, files, base / 'reference', timeout)
     cand = observe(candidate, case, operand, files, base / 'candidate', timeout)
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace')
@@ -1035,17 +1042,17 @@ def print_outcome(label: str, outcome: Outcome) -> None:
 def run_selection(reference: Path, candidate: Path, cases: list[Case], target: str, run_dir: Path, timeout: float,
                   receipt: Receipt, trace_tool: Path | None) -> int:
     trace_binaries = (reference.with_name('xsht'), trace_tool or candidate.with_name('zxsht'))
-    if any(case.mode == 'xsht-trace' for case in cases):
+    if any(case.mode in ('xsht-trace', 'xsht-test') for case in cases):
         for tool in trace_binaries:
             if not tool.is_file():
-                die(f'xsht-trace cases need the trace tool at {tool}')
+                die(f'xsht-trace and xsht-test cases need the trace tool at {tool}')
         receipt.data['trace_tools'] = {
             label: {'path': str(tool), 'sha256': digest(tool)}
             for label, tool in zip(('reference', 'candidate'), trace_binaries, strict=True)
         }
     counts = {'match': 0, 'differ': 0, 'invalid': 0}
     for case in cases:
-        ref, cand = trace_binaries if case.mode == 'xsht-trace' else (reference, candidate)
+        ref, cand = trace_binaries if case.mode in ('xsht-trace', 'xsht-test') else (reference, candidate)
         outcome = run_case(ref, cand, case, target, run_dir / case.case_id.replace('/', '__'), timeout, False)
         counts[outcome.verdict] += 1
         receipt.record(case.case_id, outcome)
@@ -1214,7 +1221,7 @@ def native_case_verdict(expected: str, event: dict | None, preparation_refusals:
 
 
 def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], base: Path,
-                         observation: Observation) -> tuple[dict[str, str], dict[str, list[str]], float]:
+                         observation: Observation, exact: bool = False) -> tuple[dict[str, str], dict[str, list[str]], float]:
     if observation.problems:
         return dict.fromkeys(expected, 'rejected'), {}, 0.0
     events = base / 'events.jsonl'
@@ -1229,7 +1236,9 @@ def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], b
                 finished.append(item)
             elif item['event'] == 'file_rejected':
                 rejection = item['reason']
-    if rejection is not None or not (observation.exited(0) or observation.exited(1)):
+    # An exact selection that skipped a test exits 2 after reporting every case.
+    incomplete = exact and observation.exited(2) and bool(finished)
+    if rejection is not None or not (observation.exited(0) or observation.exited(1) or incomplete):
         return dict.fromkeys(expected, 'unsupported' if rejection == 'unsupported' else 'rejected'), {}, 0.0
     captures = completed_captures(base / 'work' / 'tmp', finished)
     if captures is None:
@@ -1316,17 +1325,22 @@ def native_tools(tool: Path, directory: Path) -> dict[str, Path]:
     return tools
 
 
+def recorded_outcomes() -> dict[str, dict[str, str]]:
+    recorded: dict[str, dict[str, str]] = {}
+    for line in TESTS.read_text(encoding='utf-8').splitlines()[1:]:
+        case_id, outcome = line.split('\t', 1)
+        path, _, _ = case_id.partition('::')
+        recorded.setdefault(path, {})[case_id] = outcome.split(':', 1)[0]
+    return recorded
+
+
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
            milestone: str | None, drop: frozenset[str] = frozenset()) -> int:
     """Runs every native test file of the inventory through `zxsht test`
     and compares each test id's outcome with the outcome the reference
     recorded on macOS (tests.tsv). A file zxsh refuses as unsupported counts
     its tests as unsupported; any other disagreement fails the run."""
-    recorded: dict[str, dict[str, str]] = {}
-    for line in TESTS.read_text(encoding='utf-8').splitlines()[1:]:
-        case_id, outcome = line.split('\t', 1)
-        path, _, _ = case_id.partition('::')
-        recorded.setdefault(path, {})[case_id] = outcome.split(':', 1)[0]
+    recorded = recorded_outcomes()
     paths = sorted(p for p in recorded if not only or any(p.startswith(prefix) for prefix in only))
     # A refused file counts every test; a test failing on a refused nested
     # script counts once.
@@ -1386,9 +1400,141 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] or counts['spurious'])
     ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed, drop=drop)
     closing = closing_report(recorded, as_recorded, milestone)
+    witnessed = milestone is None or witness_report(tool, target, run_dir, receipt, milestone, recorded)
     counts['ratchet'] = ratchet
     receipt.write(counts)
-    return 1 if disagreed or ratchet != 'held' or not closing else 0
+    return 1 if disagreed or ratchet != 'held' or not closing or not witnessed else 0
+
+
+WITNESS_SUFFIX = '.witnesses.txt'
+
+
+@dataclass(frozen=True)
+class Witness:
+    """A test id a milestone needs to execute and pass under both runners,
+    and the environment variables its fixture reads, passed through from the
+    runner's own environment."""
+    case_id: str
+    fixture: tuple[str, ...] = ()
+
+
+def read_witnesses(path: Path, recorded: dict[str, dict[str, str]]) -> list[Witness]:
+    witnesses = []
+    for line in read_lines(path):
+        case_id, _, names = line.partition('\t')
+        fixture = tuple(names.split())
+        file, separator, name = case_id.rpartition('::')
+        if not separator or not file or not name:
+            die(f'{path.relative_to(ROOT)}: {case_id} is not FILE::NAME')
+        if case_id not in recorded.get(file, {}):
+            die(f'{path.relative_to(ROOT)}: {case_id} has no recorded outcome in {TESTS.relative_to(ROOT)}')
+        reserved = [n for n in fixture if n in RESERVED_ENV]
+        if reserved:
+            die(f'{path.relative_to(ROOT)}: {case_id} may not pass through {", ".join(reserved)}')
+        if any(w.case_id == case_id for w in witnesses):
+            die(f'{path.relative_to(ROOT)}: duplicate witness {case_id}')
+        witnesses.append(Witness(case_id, fixture))
+    return witnesses
+
+
+def witness_file_verdicts(reference_tool: Path, tools: dict[str, Path], path: str, witnesses: list[Witness],
+                          files: dict[str, Staged], base: Path, environ: dict[str, str]) -> dict[str, str]:
+    """Runs only the witnesses of one file, by `test --exact-id`, under zxsht
+    and the reference xsht, and scores each id by both reports: `match` when
+    both ran it and it passed. A fixture variable missing from `environ`, a
+    skip in either run, a refusal or an id either run lacks fails it."""
+    verdicts: dict[str, str] = {}
+    runnable = []
+    for witness in witnesses:
+        if all(environ.get(name) for name in witness.fixture):
+            runnable.append(witness)
+        else:
+            verdicts[witness.case_id] = 'fixture-absent'
+    if not runnable:
+        return verdicts
+    fixture = {name: environ[name] for witness in runnable for name in witness.fixture}
+    case = Case(f'witness/{path}', f'xsh:{path}', [], fixture)
+    selection = [arg for witness in runnable for arg in ('--exact-id', witness.case_id)]
+    events = base / 'events.jsonl'
+    candidate = observe_tool(tools['xsht'], ['test', '--keep-temp', '--stop-on-unsupported', '--events-jsonl',
+                             str(events), *selection], case, files, base / 'work', NATIVE_TIMEOUT, tools=tools)
+    expected = {witness.case_id: 'passed' for witness in runnable}
+    got, _, _ = native_file_verdicts(reference_tool.with_name('xsh'), path, expected, base, candidate, exact=True)
+    outcomes = {}
+    if events.exists():
+        for line in events.read_text(encoding='utf-8').splitlines():
+            item = json.loads(line)
+            if item['event'] == 'case_finished':
+                outcomes[item['case_id']] = item['outcome']
+    for case_id in expected:
+        if b'xsht: missing exact test ID: ' + case_id.encode() + b'\n' in candidate.stderr:
+            got[case_id] = 'missing'
+        elif outcomes.get(case_id) == 'skipped':
+            got[case_id] = 'skipped'
+    reference_events = base / 'reference-events.jsonl'
+    reference = observe_tool(reference_tool, ['test', '--events-jsonl', str(reference_events), *selection], case, files,
+                             base / 'reference', NATIVE_REFERENCE_TIMEOUT, tools={'xsht': reference_tool, 'xsh': reference_tool.with_name('xsh')})
+    reference_outcomes = {}
+    if reference_events.exists() and not reference_invalid(reference):
+        for line in reference_events.read_text(encoding='utf-8').splitlines():
+            item = json.loads(line)
+            if item['event'] == 'case_finished':
+                reference_outcomes[item['case_id']] = item['outcome']
+    for case_id, verdict in got.items():
+        if case_id not in expected:
+            verdicts[case_id] = verdict
+            continue
+        theirs = reference_outcomes.get(case_id, 'missing')
+        if verdict == 'passed' and theirs == 'passed':
+            verdicts[case_id] = 'match'
+        elif verdict == 'passed':
+            verdicts[case_id] = f'reference-{theirs}'
+        else:
+            verdicts[case_id] = verdict
+    return verdicts
+
+
+def witness_report(tool: Path, target: str, run_dir: Path, receipt: Receipt, milestone: str,
+                   recorded: dict[str, dict[str, str]]) -> bool:
+    """Runs the milestone's witness ids, if it lists any, and prints how many
+    match. True only when every one does."""
+    path = PROGRESS / f'{milestone}{WITNESS_SUFFIX}'
+    if not path.exists():
+        return True
+    witnesses = read_witnesses(path, recorded)
+    by_file: dict[str, list[Witness]] = {}
+    for witness in witnesses:
+        by_file.setdefault(witness.case_id.rpartition('::')[0], []).append(witness)
+    tree = TargetTree.at(target)
+    tools = native_tools(tool, run_dir / 'witness-tools')
+    reference_tool = Path(receipt.data['reference']['path']).with_name('xsht')
+    if not reference_tool.is_file():
+        die(f'witnesses need the reference test tool at {reference_tool}')
+    matched = 0
+    for file, listed in sorted(by_file.items()):
+        # One run per id, so a refusal in one selected test hides no other.
+        verdicts: dict[str, str] = {}
+        files = tree.native_files(file)
+        for index, witness in enumerate(listed):
+            base = run_dir / f'witness__{file.replace("/", "__")}__{index}'
+            verdicts.update(witness_file_verdicts(reference_tool, tools, file, [witness], files, base, dict(os.environ)))
+            shutil.rmtree(base, ignore_errors=True)
+        matched += sum(1 for w in listed if verdicts.get(w.case_id) == 'match')
+        bad = sorted((case_id, verdict) for case_id, verdict in verdicts.items() if verdict != 'match')
+        outcome = Outcome('match' if not bad else 'differ', [f'{case_id}: {verdict}' for case_id, verdict in bad])
+        if bad:
+            print_outcome(f'witness/{file}', outcome)
+        receipt.record(f'witness/{file}', outcome)['tests'] = verdicts
+    print(f'zxsh-parity: {milestone} witnesses: {matched} of {len(witnesses)} ids match')
+    return matched == len(witnesses)
+
+
+def native_witnesses(tool: Path, target: str, run_dir: Path, receipt: Receipt, milestone: str) -> int:
+    if not (PROGRESS / f'{milestone}{WITNESS_SUFFIX}').exists():
+        die(f'no witness ids for {milestone} in {PROGRESS.relative_to(ROOT)}')
+    witnessed = witness_report(tool, target, run_dir, receipt, milestone, recorded_outcomes())
+    receipt.write({'witnesses': milestone, 'matched': witnessed})
+    return 0 if witnessed else 1
 
 
 def read_lines(path: Path) -> list[str]:
@@ -1817,7 +1963,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         failures += not ok
     text_detail_cases = [
         ('assertion failed: "err[check.type-mismatch]" in checked.stderr: '
-         'err[zxsh.unsupported]: `dns.lookup` is not supported by zxsh yet', 'unsupported'),
+         f'err[zxsh.unsupported]: `{refused_call_name()}`{UNSUPPORTED_SUFFIX}', 'unsupported'),
         ('assertion failed: "err[check.type-mismatch]" in checked.stderr: err[check.unknown-name]', 'differ'),
     ]
     for detail, expected in text_detail_cases:
@@ -2000,18 +2146,87 @@ def fixture_controls(target: str, directory: Path) -> tuple[int, int]:
     return len(cases) + len(commands) + 1, failures
 
 
+def witness_controls(directory: Path) -> tuple[int, int]:
+    """A witness id must fail when either run lacks it, skips it, refuses it
+    or runs a test it did not name, and when its fixture is not set."""
+    directory.mkdir()
+    path = 'control.xsh'
+    case_id = f'{path}::a'
+    finished = lambda name, outcome: json.dumps({'event': 'case_finished', 'case_id': f'{path}::{name}', 'outcome': outcome})
+    rejected = json.dumps({'event': 'file_rejected', 'file': path, 'reason': 'unsupported'})
+    def events(*lines: str) -> str:
+        return ''.join(f'{shlex.quote(line)} ' for line in lines)
+    passed = events(finished('a', 'passed'))
+    selected = '[ "$6" = --exact-id ] && [ "$7" = control.xsh::a ] && [ $# = 7 ] || exit 3\n'
+    fixture = '[ "$ZXSH_PARITY_FIXTURE" = ready ] || exit 3\n'
+    # label: (candidate body, reference events, fixture names, environment, expected verdicts)
+    cases = {
+        'match': (selected + f'printf "%s\\n" {passed}> "$5"\n', passed, (), {}, {case_id: 'match'}),
+        'skipped': (f'printf "%s\\n" {events(finished("a", "skipped"))}> "$5"; exit 2\n', passed, (), {}, {case_id: 'skipped'}),
+        'reference-skipped': (f'printf "%s\\n" {passed}> "$5"\n', events(finished('a', 'skipped')), (), {},
+                              {case_id: 'reference-skipped'}),
+        'reference-missing': (f'printf "%s\\n" {passed}> "$5"\n', None, (), {}, {case_id: 'reference-missing'}),
+        'refused': (f'printf "%s\\n" {events(rejected)}> "$5"; exit 2\n', passed, (), {}, {case_id: 'unsupported'}),
+        'missing': (f'echo "xsht: missing exact test ID: {case_id}" >&2; exit 2\n', passed, (), {}, {case_id: 'missing'}),
+        'unselected-ran': (f'printf "%s\\n" {events(finished("a", "passed"), finished("b", "passed"))}> "$5"\n', passed, (), {},
+                           {case_id: 'match', f'{path}::b': 'extra'}),
+        'fixture-absent': (f'printf "%s\\n" {passed}> "$5"\n', passed, ('ZXSH_PARITY_FIXTURE',), {},
+                           {case_id: 'fixture-absent'}),
+        'fixture-passed': (fixture + f'printf "%s\\n" {passed}> "$5"\n', passed, ('ZXSH_PARITY_FIXTURE',),
+                           {'ZXSH_PARITY_FIXTURE': 'ready'}, {case_id: 'match'}),
+    }
+    failures = 0
+    for label, (candidate, reference_events, names, environ, expected) in cases.items():
+        base = directory / label
+        base.mkdir()
+        fake(base, 'xsh', 'exit 0\n')
+        write = 'exit 0\n' if reference_events is None else f'printf "%s\\n" {reference_events}> "$3"\n'
+        reference = fake(base, 'xsht', (fixture if names else '') + write)
+        tool = fake(base, 'zxsht', candidate)
+        verdicts = witness_file_verdicts(reference, {'xsht': tool, 'xsh': base / 'xsh'}, path, [Witness(case_id, names)],
+                                         {path: b'fixture\n'}, base / 'run', environ)
+        ok = verdicts == expected
+        print(f'{"ok  " if ok else "FAIL"} control witness-{label}: {verdicts}')
+        failures += not ok
+    return len(cases), failures
+
+
+def witness_zxsht_control(reference: Path, tool: Path, base: Path) -> bool:
+    """zxsht runs a named test of a file whose other body it refuses, and
+    both runners score the ids alike."""
+    xsht = reference.with_name('xsht')
+    path = 'tests/exact-ids.xsh'
+    files = {path: (APP / 'parity' / 'cases' / 'bpoz238' / 'exact-ids.xsh').read_bytes()}
+    if not xsht.is_file():
+        print(f'FAIL control witness-zxsht: no reference test tool at {xsht}')
+        return False
+    base.mkdir(parents=True)
+    tools = native_tools(tool, base / 'tools')
+    witnesses = [Witness(f'{path}::selected'), Witness(f'{path}::skipped')]
+    verdicts = witness_file_verdicts(xsht, tools, path, witnesses, files, base / 'run', {})
+    refused = witness_file_verdicts(xsht, tools, path, [Witness(f'{path}::refused')], files, base / 'refused', {})
+    ok = (verdicts == {f'{path}::selected': 'match', f'{path}::skipped': 'skipped'}
+          and refused == {f'{path}::refused': 'unsupported'})
+    print(f'{"ok  " if ok else "FAIL"} control witness-zxsht: {verdicts} {refused}')
+    return ok
+
+
 def native_case_controls(reference: Path, tool: Path, base: Path, source: str, controls: dict[str, str]) -> tuple[int, int]:
     """Runs an authored native test file with zxsht and checks each test's verdict."""
     name = Path(source).stem
     path = f'tests/{name}.xsh'
     case = Case(f'control/{name}', f'local:{source}', [])
     files = {path: (APP / 'parity' / source).read_bytes()}
+    failures = 0
+    refused = REFUSED_CALL.replace('"', '\\"').encode()
+    if refused not in files[path]:
+        print(f'FAIL control {name}-refused-call: {source} does not stage {REFUSED_CALL}')
+        failures += 1
     events = base / 'events.jsonl'
     observation = observe_tool(tool, ['test', '--keep-temp', '--events-jsonl', str(events), path],
                                case, files, base / 'work', DEFAULT_TIMEOUT, tools={'xsht': tool, 'xsh': tool.with_name('zxsh')})
     expected = {f'{path}::{test}': 'passed' for test in controls}
     verdicts, _, _ = native_file_verdicts(reference, path, expected, base, observation)
-    failures = 0
     for test, want in controls.items():
         got = verdicts[f'{path}::{test}']
         ok = got == want
@@ -2020,11 +2235,24 @@ def native_case_controls(reference: Path, tool: Path, base: Path, source: str, c
     return len(controls), failures
 
 
+def refused_call_name() -> str:
+    return REFUSED_CALL.partition('(')[0]
+
+
 def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple[int, int]:
+    """The refusal controls here, in preparation_descriptor_controls, preparation_output_control and the
+    native text-detail control need a call that Rust XSH accepts with the effects their sources declare and
+    that zxsh refuses. REFUSED_CALL is that call, and both authored case files spell it as an escaped byte
+    string. Rust checks it clean in a [net, error] proc, an [io, error] proc and an unannotated proc, so it
+    needs no effect; every linux.* call, which Z6 owns, requires the process effect and fails the [net, error]
+    proc. Among the effect-free calls zxsh refuses, ed25519 verification is outside the Z4 net, ssh, test.mock
+    and archive tickets, only its own stdlib test and snippet use it, and it exposes the native crypto backend
+    whose production claim waits for the BPOZ-11 sign-off at Z7. When zxsh supports it, change REFUSED_CALL and
+    the two case files to another such call."""
     return native_case_controls(reference, tool, base, 'cases/bpoz202/check-preparation.xsh', {
-        'dns_net': 'unsupported',
-        'dns_io': 'unsupported',
-        'dns_inferred': 'unsupported',
+        'refused_net': 'unsupported',
+        'refused_io': 'unsupported',
+        'refused_inferred': 'unsupported',
         'splice': 'unsupported',
         'checked_only': 'passed',
         'ordinary_error': 'passed',
@@ -2044,9 +2272,13 @@ def preparation_descriptor_controls(reference: Path, tool: Path, base: Path) -> 
     return native_case_controls(reference, tool, base, 'cases/bpoz232/preparation-descriptor.xsh', {
         'via_shell': 'unsupported',
         'check_via_shell': 'unsupported',
-        'via_grandchild': 'differ',
-        'check_via_grandchild': 'differ',
+        'via_grandchild': 'unsupported',
+        'check_via_grandchild': 'unsupported',
+        'via_great_grandchild': 'unsupported',
+        'swallowed_via_grandchild': 'unsupported',
         'ordinary_via_grandchild': 'passed',
+        'ordinary_via_great_grandchild': 'passed',
+        'check_error_via_grandchild': 'passed',
     })
 
 
@@ -2062,7 +2294,7 @@ def preparation_output_control(reference: Path, tool: Path, base: Path) -> bool:
               b'  let status = run.status xsh invalid.xsh\n'
               b'  assert status.exited_with(2)\n'
               b'}\n',
-        'refused.xsh': b'proc lookup() [net, error] { let _ = dns.lookup("g.com")? }\n',
+        'refused.xsh': f'proc refused() [net, error] {{ let _ = {REFUSED_CALL}? }}\n'.encode(),
         'invalid.xsh': b'let n: Int = "bad"\n',
     }
     events = base / 'events.jsonl'
@@ -2184,13 +2416,16 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += frontier_watchdog_failures
     selections, selection_failures = selection_controls(run_dir / 'selection-controls')
     failures += selection_failures
+    witnesses, witness_failures = witness_controls(run_dir / 'witness-controls')
+    failures += witness_failures
     provenances, provenance_failures = provenance_controls(run_dir / 'provenance-controls', target)
     failures += provenance_failures
     fixtures, fixture_failures = fixture_controls(target, run_dir)
     failures += fixture_failures
     trace_tools, trace_tool_failures = missing_trace_tool_controls(reference, target, run_dir / 'trace-tools', receipt, traced)
     failures += trace_tool_failures
-    count = len(table) + ratchets + captures + watchdogs + frontier_watchdogs + selections + provenances + fixtures + trace_tools
+    count = (len(table) + ratchets + captures + watchdogs + frontier_watchdogs + selections + witnesses + provenances
+             + fixtures + trace_tools)
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations
@@ -2199,7 +2434,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         count += descriptors
         failures += descriptor_failures
         failures += not preparation_output_control(reference, native_tool, run_dir / 'preparation-output')
-        count += 1
+        failures += not witness_zxsht_control(reference, native_tool, run_dir / 'witness-zxsht')
+        count += 2
     receipt.write({'controls': count, 'failed': failures})
     if failures:
         print(f'zxsh-parity: {failures} control(s) did not produce their expected verdict', file=sys.stderr)
@@ -2375,7 +2611,10 @@ def main() -> int:
                         help='with --native --update-baseline: let this lost ratchet id leave passing.txt')
     parser.add_argument('--allow-check-regression', action='append', default=[], metavar='PATH',
                         help='with --frontier --update-baseline: let this upstream-changed file leave the check-clean set')
-    parser.add_argument('--milestone', metavar='NAME', help="with --native: fail unless NAME's closing set matches")
+    parser.add_argument('--milestone', metavar='NAME',
+                        help="with --native: fail unless NAME's closing set and witness ids match")
+    parser.add_argument('--witnesses', metavar='NAME',
+                        help="with --native: run only NAME's witness ids and fail unless each matches")
     parser.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
     parser.add_argument('--diagnostics', choices=('structure', 'exact'), default='structure')
     options = parser.parse_args()
@@ -2391,6 +2630,9 @@ def main() -> int:
         die('--allow-check-regression needs --frontier and --update-baseline')
     if options.milestone is not None and options.native is None:
         die('--milestone needs --native')
+    if options.witnesses is not None and (options.native is None or options.milestone is not None or options.native_only
+                                          or options.update_baseline or options.self_test):
+        die('--witnesses needs --native, without --milestone, --native-only, --update-baseline or --self-test')
     if options.candidate_from_build and options.candidate is None and options.native is None:
         die('--candidate-from-build needs --candidate or --native')
     if options.frontier is not None:
@@ -2412,7 +2654,7 @@ def main() -> int:
             die(f'unknown case id(s): {", ".join(sorted(unknown))}')
         cases = [case for case in cases if case.case_id in wanted]
     if options.reference is None:
-        build_trace = not options.self_test and not options.sweep and any(case.mode == 'xsht-trace' for case in cases)
+        build_trace = not options.self_test and not options.sweep and any(case.mode in ('xsht-trace', 'xsht-test') for case in cases)
         reference = reference_binary(target, build_xsht=native_only or build_trace).resolve()
         provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
     else:
@@ -2427,10 +2669,14 @@ def main() -> int:
         if not (tool.parent / 'zxsh').is_file():
             die(f'{tool} runs nested scripts with the zxsh beside it, and {tool.parent} has none')
         case_set = digest(TESTS) + (' restricted to ' + ','.join(options.native_only) if options.native_only else '')
+        if options.witnesses is not None:
+            case_set = digest(TESTS) + f' witnesses of {options.witnesses}'
         receipt = Receipt('native', target, reference, provenance, tool, case_set,
                           'build' if options.candidate_from_build else 'supplied')
         run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
         try:
+            if options.witnesses is not None:
+                return native_witnesses(tool, target, run_dir, receipt, options.witnesses)
             return native(tool, target, run_dir, receipt, options.native_only, options.update_baseline, options.milestone,
                           frozenset(options.drop))
         except (OSError, ValueError) as error:
