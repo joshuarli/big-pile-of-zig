@@ -10348,6 +10348,13 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .result_error_value => {
+                    if (s[inst.b] == .typed_error) {
+                        const ty = self.p.slot_types[f.slots.start + inst.a];
+                        const view: ir.types.View = .{ .descs = self.p.types };
+                        if (view.desc(ty) != .failure and s[inst.b].typed_error.family != ty) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                        self.store(&s[inst.a], share(s[inst.b]));
+                        continue;
+                    }
                     if (s[inst.b] != .result_fail) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                     const failure = s[inst.b].result_fail;
                     const ty = self.p.slot_types[f.slots.start + inst.a];
@@ -10414,7 +10421,11 @@ const Machine = struct {
                 },
                 .is_result_error_variant => {
                     const value = s[inst.b];
-                    const variant = if (value == .result_fail) value.result_fail.errorVariant() else null;
+                    const variant: ?ErrorVariantIdentity = switch (value) {
+                        .result_fail => |failure| failure.errorVariant(),
+                        .typed_error => |typed| .{ .family = typed.family, .variant = typed.variant },
+                        else => null,
+                    };
                     s[inst.a] = .{ .boolean = if (variant) |tag| @intFromEnum(tag.family) == inst.c and tag.variant == inst.d else false };
                 },
                 .is_result_error_facet => {

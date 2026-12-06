@@ -4323,3 +4323,5 @@ local/bpoz255-postfix-operand-parens-diagnostics	local:cases/bpoz255/postfix-ope
 local/bpoz255-result-match-constructor-arms	local:cases/bpoz255/result-match-constructor-arms.xsh	[]
 local/bpoz255-run-try-context-diagnostics	local:cases/bpoz255/run-try-context-diagnostics.xsh	[]
 local/bpoz255-run-try-statements	local:cases/bpoz255/run-try-statements.xsh	[]
+local/bpoz255-error-variant-inferred-subject	local:cases/bpoz255/error-variant-inferred-subject.xsh	[]
+local/bpoz255-error-variant-inferred-subject-diagnostics	local:cases/bpoz255/error-variant-inferred-subject-diagnostics.xsh	[]

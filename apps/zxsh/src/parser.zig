@@ -1530,7 +1530,7 @@ const Parser = struct {
             var probe = self.lex;
             var next = probe.next();
             while (next.tag == .newline or next.tag == .semicolon) next = probe.next();
-            if (next.tag == .rbrace) {
+            if (next.tag == .rbrace or (next.tag == .ident and self.braceForm() == .record and self.braceStartsShorthand())) {
                 const body = try self.parseBlock();
                 const value = try self.newExpr(body.span, .{ .block = body });
                 return self.newStmt(body.span, .{ .expr = value });
@@ -5101,6 +5101,13 @@ const Parser = struct {
             if (first.tag == .ident and !dotted and !block_only and (next.tag == .comma or next.tag == .rbrace)) return .record;
         }
         return if (self.braceStartsSet(first)) .set else .block;
+    }
+
+    fn braceStartsShorthand(self: *const Parser) bool {
+        var probe = self.lex;
+        if (nextBraceToken(&probe).tag != .ident) return false;
+        const next = nextBraceToken(&probe);
+        return next.tag == .comma or next.tag == .rbrace;
     }
 
     fn braceStartsSet(self: *Parser, first: Token) bool {

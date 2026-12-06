@@ -8603,7 +8603,8 @@ const Checker = struct {
                 } else inferred_family = family;
             }
             if (inferred_family != null and !mixed_error_families) {
-                try self.unifyTypes(subject, inferred_family.?, match.subject.span);
+                const plain_error = self.facts.table.desc(inferred_family.?) == .error_family and (match.pattern_test or match.pattern_condition or hasCatchAllArm(match.arms));
+                try self.unifyTypes(subject, if (plain_error) try self.facts.table.errorValue(self.arena) else inferred_family.?, match.subject.span);
                 subject = self.solver.resolve(subject);
             }
         }
@@ -9005,6 +9006,13 @@ const Checker = struct {
         };
         const ty = try self.resolveDecl(index, value.span);
         return if (self.facts.table.desc(ty) == .error_family) ty else null;
+    }
+
+    fn inferErrorVariantSubject(self: *Checker, subject: Type, family_name: []const u8, span: Span) error{OutOfMemory}!Type {
+        const index = self.module_types[self.module].get(family_name) orelse return subject;
+        if (self.facts.table.desc(try self.resolveDecl(index, span)) != .error_family) return subject;
+        try self.unifyTypes(subject, try self.facts.table.errorValue(self.arena), span);
+        return self.solver.resolve(subject);
     }
 
     fn errorPatternFamily(self: *Checker, pattern: *const ast.Expr) error{OutOfMemory}!?Type {
@@ -12044,7 +12052,8 @@ const Checker = struct {
                 return .bool;
             },
             .is_type => |x| {
-                const value = try self.checkExpr(x.value);
+                const checked = try self.checkExpr(x.value);
+                const value = if (x.error_variant == null and x.ty.module != null and self.facts.table.desc(checked) == .variable) try self.inferErrorVariantSubject(checked, x.ty.module.?, x.value.span) else checked;
                 const value_desc = self.facts.table.desc(value);
                 if (value_desc == .failure and x.ty.module == null and x.error_variant == null and types.ErrorFacet.fromName(x.ty.name) != null) return .bool;
                 if (value_desc == .enumeration and x.error_variant == null and x.ty.module == null) {
@@ -25435,6 +25444,11 @@ const Checker = struct {
         });
     }
 };
+
+fn hasCatchAllArm(arms: []const ast.ScalarMatchArm) bool {
+    for (arms) |arm| if (arm.pattern == null and arm.constructor == null and arm.type_pattern == null and arm.guard == null) return true;
+    return false;
+}
 
 fn hasConstructorArm(arms: []const ast.ScalarMatchArm) bool {
     for (arms) |arm| if (arm.constructor != null) return true;
