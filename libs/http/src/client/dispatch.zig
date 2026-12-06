@@ -75,6 +75,10 @@ pub const RequestOptions = struct {
     deadline: time.OptionalTimestamp = .none,
     /// Dial budget for this exchange, overriding the client's.
     connect_deadline: time.OptionalTimestamp = .none,
+    /// Budget from writing the request to receiving the response head, after
+    /// which body reads fall back to `deadline`. Only `Pool` honors it, and
+    /// only on h1; `Client` and h2 exchanges are bounded by `deadline` alone.
+    head_timeout: time.OptionalDuration = .none,
     /// Runs during resolve and between connect poll slices.
     progress: ?transport.Progress = null,
     /// Connect here instead of resolving the URL's host.
