@@ -6347,11 +6347,16 @@ const Machine = struct {
                 if (self.host.stdin_closed) return self.hostFailure(kind, null, .BADF, span);
                 const stdin: std.posix.fd_t = 0;
                 var fds = [_]std.posix.pollfd{.{ .fd = stdin, .events = std.posix.POLL.IN, .revents = 0 }};
+                const fifo = builtin.os.tag == .macos and switch (hostStat(stdin, null, false)) {
+                    .stat => |stat| stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO,
+                    .errno => false,
+                };
                 while (true) {
                     try self.checkInputWait();
                     const ready = std.c.poll(&fds, fds.len, 10);
                     const polled = std.posix.errno(ready);
-                    if (polled == .INTR or ready == 0) continue;
+                    if (polled == .INTR) continue;
+                    if (ready == 0 and !(fifo and host_process.darwinFifoReadiness(stdin) != 0)) continue;
                     if (polled != .SUCCESS) return self.hostFailure(kind, null, polled, span);
                     const count = std.c.read(stdin, data.ptr, data.len);
                     const code = std.posix.errno(count);
