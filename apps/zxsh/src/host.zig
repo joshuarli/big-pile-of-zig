@@ -771,8 +771,14 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
         const measured = try shapeType(&measured_command_fields, table, arena);
         return measured;
     }
-    if (std.mem.eql(u8, name, "NetHeader")) return try host_http.headerType(table, arena);
-    if (std.mem.eql(u8, name, "NetResponse")) return try host_http.responseType(table, arena, true);
+    if (std.mem.eql(u8, name, "NetHeader")) {
+        const header = try host_http.headerType(table, arena);
+        return header;
+    }
+    if (std.mem.eql(u8, name, "NetResponse")) {
+        const response = try host_http.responseType(table, arena, true);
+        return response;
+    }
     return null;
 }
 
