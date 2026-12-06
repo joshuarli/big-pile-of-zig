@@ -5294,22 +5294,40 @@ const Parser = struct {
                         if (self.tok.tag == .lbrace and !self.field_before_block) return self.unsupported(self.tok.span, "a block after a field");
                         continue;
                     }
-                    if (std.mem.eql(u8, self.text(name_span), "require")) {
+                    if (eqlAny(self.text(name_span), &.{ "require", "require_stripped", "require_exact" })) {
                         var probe = self.lex;
                         const first = probe.next();
                         if (first.tag == .ident and probe.next().tag == .lbracket) {
-                            if (!std.mem.eql(u8, self.text(first.span), "List")) return self.unsupported(first.span, "a generic schema argument");
+                            var nested_comma = false;
                             var depth: usize = 1;
                             while (depth != 0) {
                                 const token = probe.next();
                                 switch (token.tag) {
                                     .lbracket => depth += 1,
                                     .rbracket => depth -= 1,
-                                    .comma => return self.unsupported(first.span, "a generic schema argument"),
+                                    .comma => nested_comma = true,
                                     .eof => break,
                                     else => {},
                                 }
                             }
+                            const generic = eqlAny(self.text(first.span), &.{ "Map", "Set", "NonEmpty" }) or (nested_comma and std.mem.eql(u8, self.text(first.span), "List"));
+                            if (generic and !std.mem.eql(u8, self.text(name_span), "require")) return self.unsupported(first.span, "a generic schema argument");
+                            if (generic) {
+                                self.advance();
+                                const ty = try self.parseType();
+                                const argument = try self.newExpr(ty.span, .{ .schema_type = ty });
+                                const close = try self.expect(.rparen, "`)` after require schema");
+                                const positional = try self.arena.alloc(*ast.Expr, 1);
+                                positional[0] = argument;
+                                e = try self.newExpr(e.span.join(close.span), .{ .method = .{
+                                    .receiver = e,
+                                    .name = self.text(name_span),
+                                    .name_span = name_span,
+                                    .args = positional,
+                                } });
+                                continue;
+                            }
+                            if (!std.mem.eql(u8, self.text(first.span), "List")) return self.unsupported(first.span, "a generic schema argument");
                         }
                     }
                     const args = try self.parseArgs(name_span);
@@ -7147,9 +7165,9 @@ test "unsupported generic schema arguments remain unsupported syntax" {
     defer state.deinit();
     const arena = state.allocator();
     const cases = [_][]const u8{
-        "let x = raw.require(Map[Str, Any])\n",
-        "let x = raw.require(Map[Int, Int])\n",
-        "let x = raw.require(List[Map[Str, Int]])\n",
+        "let x = raw.require(Union[Str, Int])\n",
+        "let x = raw.require_stripped(Map[Int, Int])\n",
+        "let x = raw.require_exact(List[Map[Str, Int]])\n",
     };
     for (cases) |text| {
         const source = try Source.init(arena, "schema.xsh", text);

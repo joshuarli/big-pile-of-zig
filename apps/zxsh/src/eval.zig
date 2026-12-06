@@ -14335,8 +14335,10 @@ const Machine = struct {
         missing_field: ?[]const u8 = null,
         map_key_path: ?[]const u8 = null,
         bad_wire: ?[]const u8 = null,
+        detail: ?[]const u8 = null,
 
         fn render(self: SchemaFailure, arena: std.mem.Allocator, view: ir.types.View) Error![]const u8 {
+            if (self.detail) |detail| return std.fmt.allocPrint(arena, "schema check failed at {s}: {s}", .{ self.path, detail });
             if (self.bad_wire) |input| {
                 var message: std.Io.Writer.Allocating = .init(arena);
                 try message.writer.print("schema check failed at {s}: unknown wire string ", .{self.path});
@@ -14347,8 +14349,10 @@ const Machine = struct {
             if (self.missing_field) |name| return std.fmt.allocPrint(arena, "schema check failed at {s}: missing required field {s}", .{ self.path, name });
             if (self.map_key_path) |key_path| return std.fmt.allocPrint(arena, "schema check failed at {s}: expected {s} key at {s}", .{ self.path, try view.name(arena, self.ty), key_path });
             const name = switch (view.desc(self.ty)) {
-                .list => "List",
+                .list, .nonempty => "List",
                 .record => "Record",
+                .map => "Map",
+                .set => "Set",
                 else => try view.name(arena, self.ty),
             };
             return std.fmt.allocPrint(arena, "schema check failed at {s}: expected {s}, found {s}", .{ self.path, name, slotTypeName(self.value) });
@@ -14405,7 +14409,10 @@ const Machine = struct {
                 return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
             },
             .list, .nonempty => |item_ty| {
-                if (value != .list or (view.desc(wanted) == .nonempty and value.list.items.items.len == 0)) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+                if (value != .list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+                if (view.desc(wanted) == .nonempty and value.list.items.items.len == 0) {
+                    return .{ .path = try path.format(self.arena), .ty = wanted, .detail = try std.fmt.allocPrint(self.arena, "expected {s}, found an empty list", .{try view.name(self.arena, wanted)}) };
+                }
                 for (value.list.items.items, 0..) |item, i| {
                     const previous_len = path.len;
                     path.push(.{ .index = i });
@@ -14498,6 +14505,7 @@ const Machine = struct {
             },
             .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, replacement),
             .set => |item_ty| {
+                if (value == .list and replacement != null) return self.checkSetSchema(value.list.items.items, item_ty, path, depth, replacement.?);
                 if (value != .set) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
                 for (value.set.items.items) |item| {
                     if (try self.checkSchema(item, item_ty, path, depth + 1, null)) |failure| return failure;
@@ -14505,6 +14513,45 @@ const Machine = struct {
             },
             else => if (!self.holds(value, wanted)) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value },
         }
+        return null;
+    }
+
+    fn checkSetSchema(self: *Machine, items: []const Slot, item_ty: ir.Type, path: *SchemaPath, depth: usize, replacement: *?Slot) Error!?SchemaFailure {
+        var typed: usize = 0;
+        var mistyped: ?SchemaFailure = null;
+        while (typed < items.len) : (typed += 1) {
+            const previous_len = path.len;
+            path.push(.{ .index = typed });
+            defer path.len = previous_len;
+            mistyped = try self.checkSchema(items[typed], item_ty, path, depth + 1, null);
+            if (mistyped != null) break;
+        }
+        const sorted = try self.heap.alloc(usize, typed);
+        defer self.heap.free(sorted);
+        for (sorted, 0..) |*index, i| index.* = i;
+        std.mem.sort(usize, sorted, items, struct {
+            fn less(values: []const Slot, left: usize, right: usize) bool {
+                return switch (setKeyOrder(values[left], values[right])) {
+                    .lt => true,
+                    .gt => false,
+                    .eq => left < right,
+                };
+            }
+        }.less);
+        var repeated: ?usize = null;
+        if (typed > 1) for (sorted[1..], 1..) |index, at| {
+            if (setKeyOrder(items[sorted[at - 1]], items[index]) == .eq) repeated = @min(repeated orelse index, index);
+        };
+        if (repeated) |index| {
+            const previous_len = path.len;
+            path.push(.{ .index = index });
+            defer path.len = previous_len;
+            return .{ .path = try path.format(self.arena), .ty = item_ty, .detail = "a set holds each element once, and this one repeats an earlier element" };
+        }
+        if (mistyped) |failure| return failure;
+        const set = try self.newList(&.{items}, 0);
+        std.mem.sort(Slot, set.items.items, {}, setKeyLess);
+        replacement.* = .{ .set = set };
         return null;
     }
 

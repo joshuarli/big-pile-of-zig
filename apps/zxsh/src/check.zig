@@ -4061,7 +4061,7 @@ const Checker = struct {
                 else => unreachable,
             },
             .if_let_expr, .error_context, .recovery, .retry_delays, .within_scope => true,
-            .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .glob_literal, .bytes, .boolean, .null, .name, .variant => false,
+            .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .glob_literal, .bytes, .boolean, .null, .name, .variant, .schema_type => false,
         };
     }
 
@@ -5056,6 +5056,7 @@ const Checker = struct {
                 if (try self.refuseDepth(expression.span)) return .poison;
                 return list;
             },
+            .schema_type => |syntax| return try self.resolveType(syntax),
             .@"try" => |inner| {
                 const item = (try self.schemaArgument(inner)) orelse return null;
                 if (item == .poison) return .poison;
@@ -5065,6 +5066,14 @@ const Checker = struct {
             },
             else => return null,
         }
+    }
+
+    fn genericSchema(self: *Checker, args: []const *ast.Expr, present: Type) bool {
+        if (args.len != 1 or args[0].kind != .schema_type) return false;
+        return switch (self.facts.table.desc(present)) {
+            .map, .set, .nonempty => true,
+            else => false,
+        };
     }
 
     fn resolveType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
@@ -10346,8 +10355,13 @@ const Checker = struct {
             for (expression.kind.list, values) |value, *out| {
                 const constant = try self.constExpr(value, depth + 1);
                 if (constant == .failed) return constant;
+                if (item == .path and constant.value == .str and unparen(value).kind == .string and std.mem.indexOfScalar(u8, constant.value.str, 0) != null) {
+                    return .{ .failed = .{ .span = value.span, .message = "constant path contains a NUL byte" } };
+                }
                 out.* = if (item == .uint and constant.value == .int and constant.value.int >= 0)
                     .{ .uint = @intCast(constant.value.int) }
+                else if (item == .path and constant.value == .str and unparen(value).kind == .string)
+                    .{ .path = constant.value.str }
                 else
                     constant.value;
                 if (out.typeOf() != item) return .{ .failed = .{ .span = value.span, .message = "constant value does not match its expected type" } };
@@ -10573,7 +10587,7 @@ const Checker = struct {
             },
             .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn, .wait => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
-            .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
+            .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload, .schema_type => return unsupported_form,
             .call => |call| {
                 if (try self.enumConstructor(call.callee, e.span)) |constructor| {
                     if (call.named.len != 0 or call.args.len != constructor.fields.len) return unsupported_form;
@@ -11669,6 +11683,7 @@ const Checker = struct {
         }
         switch (e.kind) {
             .result_match => return self.resultMatchValue(e),
+            .schema_type => return self.unsupportedTypeExpr(e, "a generic schema argument"),
             .result_match_values => return self.resultMatchConstructors(e, result_expected),
             .scalar_match => return self.scalarMatchType(e, result_expected),
             .int => return .int,
@@ -16006,7 +16021,7 @@ const Checker = struct {
             if (wanted == .poison) return .poison;
             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
             const present = self.facts.table.view().present(wanted);
-            if (present != .null and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar()) {
+            if (present != .null and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar() and !self.genericSchema(m.args, present)) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }
@@ -20228,6 +20243,7 @@ const Checker = struct {
         const lhs_span = unparen(b.lhs).span;
         const rhs_span = unparen(b.rhs).span;
         const arithmetic = isArithmeticOperator(b.op);
+        if (arithmetic and (lhs == .poison or rhs == .poison) and self.diags.has()) return .poison;
         if (arithmetic) {
             if (lhs == .any or rhs == .any) {
                 var result: Type = .any;
