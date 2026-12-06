@@ -73,6 +73,7 @@ pub const Call = enum(u32) {
     dns_resolve_host,
     dns_reverse,
     dns_nameservers,
+    net_validate_root_bundle,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -392,6 +393,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "addr", .arg = .str },
     } },
     .dns_nameservers = .{ .owner = .module, .module = "dns", .name = "nameservers", .output = .str_list, .effects = net, .params = &.{} },
+    .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {

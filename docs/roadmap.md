@@ -412,6 +412,9 @@ make it pass again.
 For check-clean files, the frontier also runs tests and prefixes each failed
 test report label with `test: `. A failure without a diagnostic has the label
 `test: FAIL without a diagnostic`. The check-clean guard uses check labels only.
+A test run that outlives the frontier's 60 s limit is timed in the reference
+and, when the reference takes at least half the limit, rerun under three times
+the reference's wall time, the native gate's rule for a slow file.
 
 The frontier is a lower bound. After a refusal, the parser skips the rest
 of that statement, so a statement shows only its first refused construct;

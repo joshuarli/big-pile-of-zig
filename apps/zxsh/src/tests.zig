@@ -6315,6 +6315,43 @@ test "discarded sqlite and module failures stay bounded during execution" {
     }
 }
 
+test "root bundle failures release their payloads with and without NetError patterns" {
+    var preparation: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer preparation.deinit();
+    const arena = preparation.allocator();
+    const typed = try zxsh.prepare(arena, "test.xsh",
+        \\let count = args[1].parse_int()?
+        \\var index = 0
+        \\while index < count {
+        \\  match net.validate_root_bundle(b"-----BEGIN CERTIFICATE-----\nAAAA\n") {
+        \\    Err(NetError.TrustStore {message, status}) => assert message == "missing certificate PEM end marker" and status == null
+        \\    else => assert false
+        \\  }
+        \\  index += 1
+        \\}
+        \\
+    , .run);
+    const untyped = try zxsh.prepare(arena, "test.xsh",
+        \\let count = args[1].parse_int()?
+        \\var index = 0
+        \\while index < count {
+        \\  match net.validate_root_bundle(b"") {
+        \\    Ok(_) => assert false
+        \\    Err(failure) => assert failure.message == "root bundle contains no certificates"
+        \\  }
+        \\  index += 1
+        \\}
+        \\
+    , .run);
+    for ([_]zxsh.Prepared{ typed, untyped }) |prepared_program| {
+        try testing.expect(prepared_program == .program);
+        const small = try failureLoopStorage(prepared_program, "unused", "100");
+        const large = try failureLoopStorage(prepared_program, "unused", "10000");
+        try testing.expect(large.arena <= small.arena + 4096);
+        try testing.expect(large.heap.peak_live_bytes <= small.heap.peak_live_bytes * 2);
+    }
+}
+
 fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8, count: []const u8) !usize {
     var heap = test_heap.init();
     defer _ = heap.deinit();
