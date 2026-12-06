@@ -252,6 +252,8 @@ pub const ScriptHost = struct {
     xsh_bin: []const u8,
     /// Directory for generated scripts and the test's temporary files.
     temp_root: []const u8,
+    /// XSH_MODULE_PATH for each nested script, before the test's own overrides.
+    module_path: ?[]const u8 = null,
     /// When the running test's time limit ends. A script still running then
     /// is killed with its process group and the test fails.
     deadline: std.Io.Timeout,
@@ -12913,8 +12915,9 @@ const Machine = struct {
         const ops = self.operands(inst.b);
         const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
         var overrides: std.ArrayList(InvocationEnvironment) = .empty;
-        var environment: ?std.process.Environ.Map = if (inst.op == .test_script_io and ops[7] != ir.none) try self.activeEnv().clone(self.heap) else null;
+        var environment: ?std.process.Environ.Map = if ((inst.op == .test_script_io and ops[7] != ir.none) or host.module_path != null) try self.activeEnv().clone(self.heap) else null;
         defer if (environment) |*env| env.deinit();
+        if (host.module_path) |module_path| try environment.?.put("XSH_MODULE_PATH", module_path);
         if (inst.op == .test_script_io and ops[7] != ir.none) {
             const record = s[ops[7]].record;
             for (record.names, record.values) |field, value| {

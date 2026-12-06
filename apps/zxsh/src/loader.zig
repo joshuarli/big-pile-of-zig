@@ -244,6 +244,29 @@ fn identity(arena: std.mem.Allocator, io: std.Io, path: []const u8) error{OutOfM
     };
 }
 
+/// XSH_MODULE_PATH for the xsh children of the tests in `entry_path`: the
+/// inherited `module_path` entries, then that file's project module roots
+/// as absolute paths, without repeats; null when there are none. A project
+/// config the file cannot use contributes no roots.
+pub fn childModulePath(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, entry_path: []const u8, module_path: ?[]const u8) error{OutOfMemory}!?[]const u8 {
+    var entries: std.ArrayList([]const u8) = .empty;
+    if (module_path) |list| {
+        var dirs = std.mem.tokenizeScalar(u8, list, ':');
+        while (dirs.next()) |dir| try entries.append(arena, dir);
+    }
+    var roots: std.ArrayList([]const u8) = .empty;
+    if (try projectRoots(arena, io, cwd, entry_path, try absolute(arena, cwd, entry_path), &roots) == null) {
+        for (roots.items) |root| {
+            const full = try absolute(arena, cwd, root);
+            for (entries.items) |entry| {
+                if (std.mem.eql(u8, entry, full)) break;
+            } else try entries.append(arena, full);
+        }
+    }
+    if (entries.items.len == 0) return null;
+    return try std.mem.join(arena, ":", entries.items);
+}
+
 fn absolute(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) error{OutOfMemory}![]const u8 {
     return std.fs.path.resolvePosix(arena, &.{ cwd, path });
 }

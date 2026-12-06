@@ -3362,6 +3362,22 @@ test "a module function in an inferred callable list retains its import" {
     }
 }
 
+test "test children search the inherited module path, then the test file's project roots" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "project/tests");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "project/xsht-config.ini", .data = "module_path = lib\n  .\n" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const entry = try std.fs.path.join(arena, &.{ root, "project/tests/t.xsh" });
+    const expected = try std.fmt.allocPrint(arena, "/inherited:{s}/project/lib:{s}/project", .{ root, root });
+    try testing.expectEqualStrings(expected, (try zxsh.loader.childModulePath(arena, testing.io, root, entry, "/inherited")).?);
+    const alone = try std.fs.path.join(arena, &.{ root, "t.xsh" });
+    try testing.expectEqual(@as(?[]const u8, null), try zxsh.loader.childModulePath(arena, testing.io, root, alone, null));
+}
+
 test "indexing a module with a runtime key is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

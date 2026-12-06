@@ -662,6 +662,8 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
         return;
     }
     const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(run.arena, "./{s}", .{path}) else path;
+    const cwd = std.process.currentPathAlloc(run.io, run.arena) catch ".";
+    const child_module_path = try zxsh.loader.childModulePath(run.arena, run.io, cwd, path, run.env.get("XSH_MODULE_PATH"));
     const prepared = prepareTests(run, path, display, text) catch |e| switch (e) {
         error.VerificationFailed => {
             try run.err.print("zxsht: internal error: {s} failed verification\n", .{path});
@@ -727,6 +729,7 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
                 .scripts = .{
                     .xsh_bin = run.xsh_bin,
                     .temp_root = temp_root,
+                    .module_path = child_module_path,
                     .stop_on_refusal = run.stop_on_refusal,
                     .records = if (run.keep_temp or run.stop_on_refusal) &records else null,
                     .deadline = clock.deadline(),
