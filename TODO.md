@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 303
+Next: 304
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -12,20 +12,11 @@ Next: 303
 - **Fix with:** make-it-fast
 - **Effort:** L
 
-### BPOZ-285 · P1 · zxsh lacks the identity functions: unix.id, user.current, user.by_uid, user.lookup, user.groups, group.by_gid, applet.current_euid, fs.umask
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/host.zig, apps/zxsh/src/eval.zig, libs/ (passwd and group lookup)
-- **Problem:** At the frontier of 32ef6027 `unix.id` is on 76 native test files (2,287 ids), `user.current` on 19, `group.by_gid` and `user.by_uid` on 14 each, `applet.current_euid` on 11, `user.lookup` on 10 and `fs.umask` on 7. 26 files (410 ids) carry only these labels, among them core/tests/test-[.xsh, core/tests/test-bb-cp.xsh, core/tests/test-bb-test.xsh, core/tests/test-chroot.xsh, core/tests/test-gnu-chmod.xsh, core/tests/test-gnu-df.xsh, core/tests/test-gnu-rmdir.xsh, core/tests/test-gnu-shuf.xsh.
-- **Recommendation:** Read the Rust signatures in crates/xsh-registry and the implementations under src/modules (user, group, unix, applet, fs); bind each with its result and error types, named arguments and effects; pair each call including a missing user, a missing group and the root and current ids. Then make the 26 files check clean and their tests match their recorded macOS outcomes.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-287 · P1 · zxsh reports check and parse errors on corpus files that Rust accepts
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/check.zig, parser.zig, infer.zig
-- **Problem:** At the frontier of 32ef6027, 112 of the 895 Z5 closing files carry these labels. Labels: ERR check.type-mismatch (58 files), ERR check.local-inference (36), ERR check.unresolved-name (12), ERR parse.expected-token (7), and other ERR codes. Each is a program Rust prepares cleanly and zxsh rejects, or an error that follows a refusal in the same file.
+- **Problem:** At the frontier of 32ef6027, 112 of the 895 Z5 closing files carry these labels. Labels: ERR check.type-mismatch (58 files), ERR check.local-inference (36), ERR check.unresolved-name (12), ERR parse.expected-token (7), and other ERR codes. Each is a program Rust prepares cleanly and zxsh rejects, or an error that follows a refusal in the same file. More false check errors found by the BPOZ-284 and BPOZ-285 lanes: core/lib/perm.xsh:162-163 (a bare record returned into Result[Owner, Error] is not wrapped in Ok as Rust does; blocks test-chroot and test-uu-chroot), core/wc.xsh (Error? against Error; test-uu-wc.xsh), and a check.type-mismatch in core/tests/test-ln.xsh.
 - **Recommendation:** For each file run `zxsht check` and reduce the first error that is not a consequence of a refusal to a minimal script; fix the rule against Rust's checker. Report errors that only follow a refusal with the label that causes them. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -196,7 +187,7 @@ Next: 303
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/check.zig, infer.zig, lower.zig
-- **Problem:** At the frontier of 32ef6027, 209 of the 895 Z5 closing files carry these labels. Labels: assignment whose target type could not be checked (52 files), a value conditional with no completing branch (30), a var store involving an inferred type (25), this compound assignment (20), a generic schema argument (11), this dynamic module signature (11), `==` on an inferred type (10), an open argument to a nullable parameter (10), and about twenty rarer inference and try-block labels.
+- **Problem:** At the frontier of 32ef6027, 209 of the 895 Z5 closing files carry these labels. Labels: assignment whose target type could not be checked (52 files), a value conditional with no completing branch (30), a var store involving an inferred type (25), this compound assignment (20), a generic schema argument (11), this dynamic module signature (11), `==` on an inferred type (10), an open argument to a nullable parameter (10), and about twenty rarer inference and try-block labels. Also owned here (found by the BPOZ-285 lane in core/chroot.xsh and core/tests/test-uu-whoami.xsh:40): "this Unit and Result[Unit] type join", "named argument spreads", "recursion with an inferred signature", "forward inference with an unavailable declaration-scope name".
 - **Recommendation:** Group the labels by the inference rule behind them (bounded checking problem, nullable storage, module signatures), read Rust's src/sema/constraints.rs for each, and implement them in order of files unblocked. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -232,7 +223,7 @@ Next: 303
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/host.zig, eval.zig
-- **Problem:** At the frontier of 32ef6027, 47 of the 895 Z5 closing files carry these labels. Calls: unix.cpu_features (23 files, with the checksum applets), duplicate_fd, set_fd_flags, poll_fds, fadvise, set_credentials, set_uid, set_gid, set_groups, set_resuid, set_resgid, load_average, uptime_seconds, read_utmp, set_hostname.
+- **Problem:** At the frontier of 32ef6027, 47 of the 895 Z5 closing files carry these labels. Calls: unix.cpu_features (23 files, with the checksum applets), duplicate_fd, set_fd_flags, poll_fds, fadvise, set_credentials, set_uid, set_gid, set_groups, set_resuid, set_resgid, load_average, uptime_seconds, read_utmp, set_hostname. Also owned here (found by the BPOZ-285 lane, no other ticket names it): `unix.exec` (core/chroot.xsh, test-uu-tail-2.xsh).
 - **Recommendation:** Bind each; credential changes are tested for their refusal without privilege, which must match Rust's error. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -286,7 +277,7 @@ Next: 303
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/host.zig, eval.zig, libs/process
-- **Problem:** At the frontier of 32ef6027, 124 of the 895 Z5 closing files carry these labels. Calls: process.affinity, group_id, io_priority, new_session, nice, priority, rlimit, rlimits, scheduler, scheduler_priorities, session_id, set_affinity, set_io_priority, set_rlimit, set_scheduler, signals, spawn, and the new_session, detach and cpu_max options of process.command_argv; system.execution_units, format_long_double, hostname, locale_numeric_info, locale_time_info, memory, os_release, parse_long_double; time.boottime, clock_resolution, duration_compact; cpu.count; applet.hash_password, login_session, su_session, sulogin_session, test_host, verify_password; user.add, group.add, group.current, group.lookup; env.list, path, path_entries, path_list; utils.cache; map.empty; io.write_stderr_bytes; cli.tokens, cli.usage; the tui module (colors, cells, cursor, read_secret). (The identity calls are BPOZ-285.) Also owned here (found by the BPOZ-284 and BPOZ-296 lanes, no other ticket names them): `process.signals` (test-uu-env-1.xsh, test-uu-kill.xsh), `tui.left_pad` (test-uu-wc.xsh), `tui.red` (tests/xsh/tooling-check.xsh), `io.write_stderr_bytes` (test-gnu-printf.xsh, test-uu-printf-2.xsh).
+- **Problem:** At the frontier of 32ef6027, 124 of the 895 Z5 closing files carry these labels. Calls: process.affinity, group_id, io_priority, new_session, nice, priority, rlimit, rlimits, scheduler, scheduler_priorities, session_id, set_affinity, set_io_priority, set_rlimit, set_scheduler, signals, spawn, and the new_session, detach and cpu_max options of process.command_argv; system.execution_units, format_long_double, hostname, locale_numeric_info, locale_time_info, memory, os_release, parse_long_double; time.boottime, clock_resolution, duration_compact; cpu.count; applet.hash_password, login_session, su_session, sulogin_session, test_host, verify_password; user.add, group.add, group.current, group.lookup; env.list, path, path_entries, path_list; utils.cache; map.empty; io.write_stderr_bytes; cli.tokens, cli.usage; the tui module (colors, cells, cursor, read_secret). (The identity calls are BPOZ-285.) Also owned here (found by the BPOZ-284 and BPOZ-296 lanes, no other ticket names them): `process.signals` (test-uu-env-1.xsh, test-uu-kill.xsh), `tui.left_pad` (test-uu-wc.xsh), `tui.red` (tests/xsh/tooling-check.xsh), `io.write_stderr_bytes` (test-gnu-printf.xsh, test-uu-printf-2.xsh). `group.current` and `group.lookup` were bound by BPOZ-285 and are no longer part of this ticket.
 - **Recommendation:** Several slices by module, one commit each; a call that Rust refuses on macOS must refuse the same way. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -315,6 +306,15 @@ Next: 303
 - **Where:** apps/zxsh/src/main_xsht.zig, apps/zxsh/src/
 - **Problem:** Found by the BPOZ-296 lane (report .work/tmp/codex/bpoz-296.last): once the regex refusals left tests/xsh/tooling-check.xsh and tests/xsh/tooling-lint.xsh, 31 of their tests differ from Rust XSH 2c92eebef because zxsht check and zxsht lint lack parts of the command surface: directory arguments (zxsht reports IsDir, 9 tests), `--annotate` (8), the stderr timing line "xsht check: N files in ... (thread time by stage: ...)" (5), `--compare-with` (2), the `--strict` removal message (2), `--summary` (1), rejection of a duplicate test name or callable collision (1), attribution of a parse error in an imported file (1), and in lint the missing-module-doc finding on an imported module and the help text of the bool-statement fix (2). Four tests of tests/xsh/parser-forms.xsh also differ on parse forms: a spaced call `f (1, 2)`, `xs |> first .name`, `run --accept= spawn - ! value? (` and a multi-line set literal reported as parse.expected-terminator where Rust reports parse.set-literal.
 - **Recommendation:** Read the Rust xsht crate for each option and message, pair each against Rust first (the runner's xsht modes), then implement; an option not yet implemented is refused by name as zxsh.unsupported, never run as something else. Closes when the 35 tests match their recorded outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-303 · P2 · zxsh ships no xsh-test-helper, so native tests that run it are refused
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/, build.zig
+- **Problem:** Rust XSH builds a small `xsh-test-helper` binary beside `xsh` (crate in the Rust checkout; modes such as fifo-write-acked) that native tests run through process.executable's directory. zxsh ships none; since BPOZ-285 a native test that runs it is refused by name ("the reference `xsh-test-helper` is not supported by zxsh yet", eval.zig refuseTestHelper) instead of failing with not-found. Five FIFO tests of core/tests/test-uu-dd-2.xsh reach it, and other files may once their other refusals are gone.
+- **Recommendation:** Port the helper as a second small Zig executable installed beside zxsh under the same name, mode by mode from the Rust source, with a paired case per mode; then remove refuseTestHelper.
 - **Fix with:** reference-parity
 - **Effort:** M
 
