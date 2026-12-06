@@ -6,6 +6,7 @@
 const std = @import("std");
 const http = @import("http");
 const stdx = @import("stdx");
+const tls = @import("tls");
 const types = @import("types.zig");
 
 const Io = std.Io;
@@ -77,6 +78,9 @@ pub const CallOptions = struct {
     tls_verify: bool = true,
     /// Absolute path of an explicit CA bundle.
     ca_certificate: ?[]const u8 = null,
+    /// The evaluator's `SSL_CERT_FILE` and `SSL_CERT_DIR`.
+    cert_file: ?[]const u8 = null,
+    cert_dir: ?[]const u8 = null,
 };
 
 pub const Response = struct {
@@ -478,8 +482,6 @@ pub const Client = struct {
     /// Numbers the staging files of this evaluator's downloads.
     next_download: u64 = 0,
 
-    const Agent = struct { key: []u8, pool: Pool };
-
     pub fn init(gpa: Allocator) Error!Client {
         const threaded = try gpa.create(Io.Threaded);
         threaded.* = .init(std.heap.smp_allocator, .{});
@@ -489,6 +491,9 @@ pub const Client = struct {
     pub fn deinit(self: *Client) void {
         for (self.agents.items) |agent| {
             agent.pool.deinit();
+            agent.roots.deinit(self.gpa);
+            if (agent.pem) |pem| self.gpa.free(pem);
+            if (agent.trust_failure) |message| self.gpa.free(message);
             self.gpa.free(agent.key);
             self.gpa.destroy(agent);
         }
@@ -498,25 +503,122 @@ pub const Client = struct {
         self.* = undefined;
     }
 
-    fn agentPool(self: *Client, options: CallOptions) Error!*Pool {
-        const key = try std.fmt.allocPrint(self.gpa, "{s}\x00{}\x00{s}", .{ options.pool, options.tls_verify, options.ca_certificate orelse "" });
+    fn agentFor(self: *Client, arena: Allocator, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!*Agent {
+        const key = try std.fmt.allocPrint(self.gpa, "{s}\x00{}\x00{s}\x00{s}\x00{s}", .{ options.pool, options.tls_verify, options.ca_certificate orelse "", options.cert_file orelse "", options.cert_dir orelse "" });
         errdefer self.gpa.free(key);
         for (self.agents.items) |agent| if (std.mem.eql(u8, agent.key, key)) {
             self.gpa.free(key);
-            return &agent.pool;
+            return agent;
         };
         const agent = try self.gpa.create(Agent);
         errdefer self.gpa.destroy(agent);
-        agent.key = key;
+        agent.* = .{ .key = key, .pool = undefined, .connector = undefined };
+        errdefer {
+            agent.roots.deinit(self.gpa);
+            if (agent.pem) |pem| self.gpa.free(pem);
+            if (agent.trust_failure) |message| self.gpa.free(message);
+        }
+        var config: http.tls.client.Config = .{ .alpn = &.{"http/1.1"} };
+        if (!options.tls_verify) {
+            config.insecure_no_chain_anchor = true;
+        } else if (options.ca_certificate) |path| {
+            if (try readTrust(arena, path, bundleRejection)) |bytes| agent.pem = try self.gpa.dupe(u8, bytes);
+            config.trust = .{ .pem = agent.pem orelse "" };
+        } else if (try systemRoots(arena, options, bundleRejection)) |roots| switch (roots) {
+            .pem => |bytes| {
+                agent.pem = try self.gpa.dupe(u8, bytes);
+                config.trust = .{ .pem = agent.pem.? };
+            },
+            .failure => |message| agent.trust_failure = try self.gpa.dupe(u8, message),
+        } else {
+            agent.roots.rescan(self.gpa, self.threaded.io(), Io.Clock.real.now(self.threaded.io())) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => agent.trust_failure = try std.fmt.allocPrint(self.gpa, "platform trust store: {t}", .{err}),
+            };
+            config.trust = .{ .bundle = &agent.roots };
+        }
+        agent.connector = .init(config);
         agent.pool.init(.{
             .allocator = self.gpa,
             .io = self.threaded.io(),
+            .tls = agent.connector.handle(),
             .limits = .{ .max_idle_per_origin = 8, .idle_timeout_ns = 90 * std.time.ns_per_s },
         }) catch return error.OutOfMemory;
         try self.agents.append(self.gpa, agent);
-        return &agent.pool;
+        return agent;
     }
 };
+
+/// One pool with the trust its key selects. The connector and the roots it
+/// borrows live as long as the pool.
+const Agent = struct {
+    key: []u8,
+    pool: Pool,
+    connector: http.tls.client.Connector,
+    roots: http.tls.Bundle = .empty,
+    pem: ?[]u8 = null,
+    /// Why system trust is unusable; an https request fails with it.
+    trust_failure: ?[]u8 = null,
+};
+
+/// The explicit bundle's bytes, or null when the call's trust check already
+/// reported it.
+fn readTrust(arena: Allocator, path: []const u8, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!?[]const u8 {
+    return switch (try readFile(arena, path, false)) {
+        .bytes => |bytes| if (try bundleRejection(arena, bytes) == null) bytes else null,
+        .failure, .irregular => null,
+    };
+}
+
+const SystemRoots = union(enum) { pem: []const u8, failure: []const u8 };
+
+/// XSH's system roots: `SSL_CERT_FILE` replaces the platform verifier, and
+/// every root file, including each regular file in `SSL_CERT_DIR`, must be
+/// readable and hold only certificates. Null selects the platform store.
+fn systemRoots(arena: Allocator, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!?SystemRoots {
+    var pem: std.ArrayList(u8) = .empty;
+    if (options.cert_file) |path| {
+        switch (try rootFile(arena, path, bundleRejection)) {
+            .pem => |bytes| try pem.appendSlice(arena, bytes),
+            .failure => |message| return .{ .failure = message },
+        }
+    }
+    if (options.cert_dir) |directory| {
+        var paths: std.ArrayList([]const u8) = .empty;
+        const c_directory = try arena.dupeSentinel(u8, directory, 0);
+        const handle = std.c.opendir(c_directory) orelse return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ directory, try osMessage(arena, std.posix.errno(@as(c_int, -1))) }) };
+        defer _ = std.c.closedir(handle);
+        while (std.c.readdir(handle)) |entry| {
+            const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&entry.name)), 0);
+            if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
+            const path = try std.fs.path.join(arena, &.{ directory, name });
+            var info: std.c.Stat = undefined;
+            if (std.c.stat(try arena.dupeSentinel(u8, path, 0), &info) != 0) return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, try osMessage(arena, std.posix.errno(@as(c_int, -1))) }) };
+            if (std.posix.S.ISREG(info.mode)) try paths.append(arena, path);
+        }
+        std.mem.sort([]const u8, paths.items, {}, struct {
+            fn lessThan(_: void, left: []const u8, right: []const u8) bool {
+                return std.mem.lessThan(u8, left, right);
+            }
+        }.lessThan);
+        for (paths.items) |path| switch (try rootFile(arena, path, bundleRejection)) {
+            .pem => |bytes| if (options.cert_file != null) try pem.appendSlice(arena, bytes),
+            .failure => |message| return .{ .failure = message },
+        };
+    }
+    if (options.cert_file == null) return null;
+    return .{ .pem = pem.items };
+}
+
+fn rootFile(arena: Allocator, path: []const u8, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!SystemRoots {
+    const bytes = switch (try readFile(arena, path, false)) {
+        .bytes => |bytes| bytes,
+        .failure => |code| return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, try osMessage(arena, code) }) },
+        .irregular => unreachable,
+    };
+    if (try bundleRejection(arena, bytes)) |rejection| return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, rejection }) };
+    return .{ .pem = bytes };
+}
 
 const Exchange = struct {
     arena: Allocator,
@@ -564,6 +666,18 @@ fn bodyFailure(exchange: *const Exchange, response: *http.client.Response, err: 
     return refuse("net-io", "error reading a body from connection");
 }
 
+/// A handshake failure: `NetError.Certificate` when the peer's certificate
+/// did not authenticate, `NetError.Tls` otherwise, with XSH's one message.
+fn tlsFailure(err: anyerror) ?Failure {
+    const message = "TLS negotiation or certificate validation failed";
+    if (err == error.WrongAlpn) return refuse("net-tls", message);
+    inline for (@typeInfo(tls.errors.HandshakeError).error_set.error_names.?) |name| {
+        const known = @field(tls.errors.HandshakeError, name);
+        if (err == known) return refuse(if (tls.errors.classify(known) == .certificate) "net-certificate" else "net-tls", message);
+    }
+    return null;
+}
+
 const Sent = union(enum) { response: http.client.Response, failure: Failure };
 
 fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, headers: []const Header, body: []const u8) Error!Sent {
@@ -586,7 +700,10 @@ fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, he
         .body = body,
         .deadline = deadlineAt(exchange.total_deadline),
         .connect_deadline = deadlineAt(dial_deadline),
-    }) catch |err| return .{ .failure = try sendFailure(exchange, err, dial_deadline) };
+    }) catch |err| {
+        if (url.https) if (tlsFailure(err)) |refused| return .{ .failure = refused };
+        return .{ .failure = try sendFailure(exchange, err, dial_deadline) };
+    };
     return .{ .response = response };
 }
 
@@ -665,7 +782,8 @@ fn redirectStep(arena: Allocator, status: u16, location: ?[]const u8, base: Url,
 /// allocated in `arena`.
 pub fn perform(client: *Client, arena: Allocator, request: Request, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!Outcome {
     if (try trustFailure(arena, options, bundleRejection)) |refused| return .{ .failure = refused };
-    const pool = try client.agentPool(options);
+    const agent = try client.agentFor(arena, options, bundleRejection);
+    const pool = &agent.pool;
     const accepted = nowNs();
     var exchange: Exchange = .{
         .arena = arena,
@@ -707,6 +825,7 @@ pub fn perform(client: *Client, arena: Allocator, request: Request, options: Cal
     var method = request.method;
     var followed: u64 = 0;
     while (true) {
+        if (url.https) if (agent.trust_failure) |message| return .{ .failure = trustStore(try arena.dupe(u8, message)) };
         var response = switch (try send(pool, &exchange, method, url, headers, body)) {
             .response => |value| value,
             .failure => |refused| return .{ .failure = refused },

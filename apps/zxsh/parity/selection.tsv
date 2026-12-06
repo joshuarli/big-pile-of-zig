@@ -4202,3 +4202,6 @@ local/bpoz246-download-dest-type	local:cases/bpoz246/download-dest-type.xsh	[]
 local/bpoz246-download-atomic-type	local:cases/bpoz246/download-atomic-type.xsh	[]
 local/bpoz246-upload-missing-source	local:cases/bpoz246/upload-missing-source.xsh	[]
 local/bpoz246-upload-method-type	local:cases/bpoz246/upload-method-type.xsh	[]
+local/bpoz246-https-trust	local:cases/bpoz246/https-trust.xsh	[]
+local/bpoz246-https-cert-file	local:cases/bpoz246/https-cert-file.xsh	[]	{"SSL_CERT_FILE": "tls/ca.pem"}
+local/bpoz246-https-empty-store	local:cases/bpoz246/https-empty-store.xsh	[]	{"SSL_CERT_DIR": "store", "SSL_CERT_FILE": "store/absent.pem"}

@@ -4440,6 +4440,8 @@ const Machine = struct {
             .tls_verify = try self.netBool(record, "tls_verify", true, span),
         };
         if (netField(record, "ca_certificate")) |value| options.ca_certificate = try self.netPath(scratch, value, "ca_certificate", span);
+        options.cert_file = self.activeEnv().get("SSL_CERT_FILE");
+        options.cert_dir = self.activeEnv().get("SSL_CERT_DIR");
         var request: host_http.Request = .{ .method = "GET", .url = "", .headers = &.{} };
         switch (call) {
             .net_request => {

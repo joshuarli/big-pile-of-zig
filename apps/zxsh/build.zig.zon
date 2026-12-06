@@ -15,6 +15,7 @@
         .sqlite = .{ .path = "../../libs/sqlite" },
         .stdx = .{ .path = "../../libs/stdx" },
         .text = .{ .path = "../../libs/text" },
+        .tls = .{ .path = "../../libs/tls" },
         .trust = .{ .path = "../../libs/trust" },
         .walk = .{ .path = "../../libs/walk" },
         .zio = .{ .path = "../../vendor/zio" },
