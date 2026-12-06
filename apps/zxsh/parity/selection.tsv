@@ -4547,3 +4547,6 @@ local/bpoz262-standard-record-type-name	local:cases/bpoz262/standard-record-type
 local/bpoz262-type-size-at-limit	local:cases/bpoz262/type-size-at-limit.xsh	[]
 local/bpoz262-type-size-annotation	local:cases/bpoz262/type-size-annotation.xsh	[]
 local/bpoz262-type-size-record-literal	local:cases/bpoz262/type-size-record-literal.xsh	[]
+local/bpoz268-illegal-byte-sequence	local:cases/bpoz268/illegal-byte-sequence.xsh	[]
+local/bpoz268-splice-union-argv	local:cases/bpoz268/splice-union-argv.xsh	[]
+local/bpoz268-splice-union-argv-refused	local:cases/bpoz268/splice-union-argv-refused.xsh	[]

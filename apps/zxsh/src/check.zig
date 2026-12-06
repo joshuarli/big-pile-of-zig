@@ -9938,15 +9938,11 @@ const Checker = struct {
             return self.err("check.splice-target", message, word.span, message);
         }
         if (kind != .run) return self.displayConversion(word.span, ty, "print");
-        switch (self.itemOf(ty)) {
-            .str, .path, .int, .bool, .duration => {},
-            else => {
-                const message = "splice item cannot convert to argv";
-                try self.err("check.argv-conversion", message, word.span, message);
-            },
+        if (!self.facts.table.view().isArgvItem(self.itemOf(ty))) {
+            const message = "splice item cannot convert to argv";
+            try self.err("check.argv-conversion", message, word.span, message);
         }
     }
-
     fn refuseSplices(self: *Checker, cmd: ast.Command) error{OutOfMemory}!bool {
         for (cmd.words) |word| if (word.splice) {
             try self.unsupported(word.span, "splices");

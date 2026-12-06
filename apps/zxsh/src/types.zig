@@ -956,6 +956,18 @@ fn ViewFor(comptime Descriptor: type) type {
         return true;
     }
 
+    pub fn isArgvItem(self: Self, ty: Type) bool {
+        return switch (ty) {
+            .str, .path, .int, .uint, .bool, .duration => true,
+            else => switch (self.desc(ty)) {
+                .@"union" => |members| for (members) |member| {
+                    if (!self.isArgvItem(member)) break false;
+                } else true,
+                else => false,
+            },
+        };
+    }
+
     pub fn isDisplayable(self: Self, ty: Type) bool {
         if (ty.isDisplayable()) return true;
         const descriptor = self.desc(ty);
