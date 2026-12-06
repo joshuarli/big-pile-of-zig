@@ -549,6 +549,9 @@ const Parser = struct {
                 return self.removedScopeCommand(.cwd);
             }
             if (std.mem.eql(u8, word, "tempdir") and self.startsTempdirScope()) return self.parseEnvScope(.tempdir);
+            if (std.mem.eql(u8, word, "atomically") and !self.nextIsReplaceWord()) {
+                return self.fail("parse.expected-expression", "expected expression", start, "expected expression");
+            }
             if (eqlAny(word, &unsupported_heads) and !eqlAny(word, &.{ "try", "within", "spawn" }) and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
@@ -758,6 +761,12 @@ const Parser = struct {
     fn nextIsIdent(self: *Parser) bool {
         var probe = self.lex;
         return probe.next().tag == .ident;
+    }
+
+    fn nextIsReplaceWord(self: *Parser) bool {
+        var probe = self.lex;
+        const next = probe.next();
+        return next.tag == .ident and std.mem.eql(u8, self.text(next.span), "replace");
     }
 
     fn startsTempdirScope(self: *Parser) bool {
@@ -5763,6 +5772,7 @@ const Parser = struct {
                     const scope = try self.parseWith();
                     return self.newExpr(scope.span, .{ .scope = scope });
                 }
+                if (std.mem.eql(u8, word, "atomically")) return self.fail("parse.expected-expression", "expected expression", t.span, "expected expression");
                 if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try" })) {
                     const what = try self.diags.fmt("`{s}`", .{word});
                     return self.unsupported(t.span, what);

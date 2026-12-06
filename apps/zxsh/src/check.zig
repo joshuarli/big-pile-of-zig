@@ -1458,6 +1458,7 @@ const Checker = struct {
     inference_conflicts: std.ArrayList(Span) = .empty,
     origins: ?*OriginChecks = null,
     depth_refused: bool = false,
+    rejected_pattern_catch_all: bool = false,
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     const_default_module: ?u32 = null,
@@ -8582,7 +8583,15 @@ const Checker = struct {
                 if (arm.pattern) |pattern| {
                     const dynamic_family = if (subject == .any) try self.enumPatternFamily(pattern) else null;
                     if (dynamic_family) |family| {
-                        if (arm.alternatives.len != 0) return self.unsupportedTypeExpr(pattern, "alternative dynamic enum patterns");
+                        if (arm.alternatives.len != 0) {
+                            var rejected = false;
+                            for (arm.alternatives) |alternative| {
+                                const named = unparen(alternative);
+                                if (named.kind == .name and try self.rejectNamedPattern(named.kind.name, named.span, subject)) rejected = true;
+                            }
+                            if (rejected) return .poison;
+                            return self.unsupportedTypeExpr(pattern, "alternative dynamic enum patterns");
+                        }
                         if (unparen(pattern).kind != .call) return self.unsupportedTypeExpr(pattern, "this dynamic enum pattern");
                         if (self.facts.table.desc(family).enumeration.payloads) |payloads| {
                             for (payloads) |fields| for (fields) |field| {
@@ -8622,11 +8631,17 @@ const Checker = struct {
                     break :named;
                 }
                 if (subject == .any and binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) {
-                    const family = (try self.enumVariantFamily(binding.name, binding.span)) orelse return self.unsupportedTypeExpr(expression, "this dynamic named pattern");
+                    const family = (try self.enumVariantFamily(binding.name, binding.span)) orelse {
+                        if (try self.rejectNamedPattern(binding.name, binding.span, subject)) break :named;
+                        return self.unsupportedTypeExpr(expression, "this dynamic named pattern");
+                    };
                     const enumeration = self.facts.table.desc(family).enumeration;
                     const variant = for (enumeration.variants, 0..) |name, index| {
                         if (!std.mem.eql(u8, name, binding.name)) continue;
-                        if (enumeration.payloads) |payloads| if (payloads[index].len != 0) return self.unsupportedTypeExpr(expression, "this dynamic named pattern");
+                        if (enumeration.payloads) |payloads| if (payloads[index].len != 0) {
+                            if (try self.rejectNamedPattern(binding.name, binding.span, subject)) break :named;
+                            return self.unsupportedTypeExpr(expression, "this dynamic named pattern");
+                        };
                         break index;
                     } else unreachable;
                     enum_variant = @intCast(variant);
@@ -8646,10 +8661,7 @@ const Checker = struct {
                     try self.facts.scalar_match_variants.put(self.arena, arm, variant);
                     if (arm.guard == null) covered[variant] = true;
                 } else {
-                    if ((enum_desc == .enumeration or enum_desc == .error_family) and binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) {
-                        const message = try self.diags.fmt("`{s}` would bind a new name that matches anything; write `is {s}` for an error facet, `Family.{s}` for a variant, or a lowercase name to bind", .{ binding.name, binding.name, binding.name });
-                        try self.err("check.pattern-capitalized-binding", message, binding.span, message);
-                    }
+                    if (try self.rejectNamedPattern(binding.name, binding.span, subject)) break :named;
                     const ref = try self.declare(binding.name, subject, false, binding.span);
                     try self.facts.scalar_match_bindings.put(self.arena, arm, ref);
                 }
@@ -8659,6 +8671,8 @@ const Checker = struct {
                 const ref = try self.declare(alias.name, subject, false, alias.span);
                 try self.facts.scalar_match_aliases.put(self.arena, arm, ref);
             }
+            if (self.rejected_pattern_catch_all) has_else = true;
+            self.rejected_pattern_catch_all = false;
             if (arm.guard == null and (arm.wildcard or (arm.pattern == null and enum_variant == null and arm.facet == null and arm.type_pattern == null))) {
                 if (arm.constructor) |constructor| {
                     if (constructor.side == .ok) ok_covered = true else err_covered = true;
@@ -8729,7 +8743,7 @@ const Checker = struct {
         const descriptor = self.facts.table.desc(payload.*);
         if (arm.binding) |binding| {
             if (binding.name.len != 0 and std.ascii.isUpper(binding.name[0])) {
-                try self.unsupported(binding.span, "this capitalized name inside a match pattern");
+                if (!try self.rejectNamedPattern(binding.name, binding.span, payload.*)) try self.unsupported(binding.span, "this capitalized name inside a match pattern");
                 return false;
             }
             const ref = try self.declare(binding.name, payload.*, false, binding.span);
@@ -8816,6 +8830,38 @@ const Checker = struct {
             }
         }
         return found;
+    }
+
+    fn payloadFreeVariantFamily(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!?Type {
+        var declarations = self.module_types[self.module].iterator();
+        while (declarations.next()) |entry| {
+            const variants = self.type_decls.items[entry.value_ptr.*].stmt.kind.type_decl.value.variants orelse continue;
+            for (variants) |variant| {
+                if (!std.mem.eql(u8, variant, name)) continue;
+                const ty = try self.resolveDecl(entry.value_ptr.*, span);
+                if (ty == .poison or self.facts.table.desc(ty) != .enumeration) continue;
+                const enumeration = self.facts.table.desc(ty).enumeration;
+                const index = for (enumeration.variants, 0..) |declared, position| {
+                    if (std.mem.eql(u8, declared, name)) break position;
+                } else continue;
+                if (enumeration.payloads) |payloads| if (payloads[index].len != 0) continue;
+                return ty;
+            }
+        }
+        return null;
+    }
+
+    fn rejectNamedPattern(self: *Checker, name: []const u8, span: Span, subject: Type) error{OutOfMemory}!bool {
+        if (try self.payloadFreeVariantFamily(name, span)) |family| {
+            if (subject == family or subject == .any or self.facts.table.desc(subject) == .variable) return false;
+            const message = try self.diags.fmt("tag pattern `{s}` is for type `{s}`, but value has type `{s}`", .{ name, try self.typeName(family), try self.typeName(subject) });
+            try self.err("check.pattern-type", message, span, message);
+            return true;
+        }
+        if (name.len == 0 or !std.ascii.isUpper(name[0])) return false;
+        const message = try self.diags.fmt("`{s}` would bind a new name that matches anything; write `is {s}` for an error facet, `Family.{s}` for a variant, or a lowercase name to bind", .{ name, name, name });
+        try self.err("check.pattern-capitalized-binding", message, span, message);
+        return true;
     }
 
     fn knownNonerrorScalar(self: *Checker, original: *const ast.Expr) bool {
@@ -8978,6 +9024,10 @@ const Checker = struct {
                     const message = "constructor patterns require a Result value";
                     return self.err("check.pattern-type", message, pattern.span, message);
                 }
+                if (pattern.kind == .name and try self.rejectNamedPattern(name, pattern.span, subject.*)) {
+                    if (unguarded) self.rejected_pattern_catch_all = true;
+                    return;
+                }
                 return self.unsupported(pattern.span, "this enum match pattern");
             };
             const subject_fields: []const Type = if (descriptor.enumeration.payloads) |payloads| payloads[ordinal] else &.{};
@@ -8993,7 +9043,10 @@ const Checker = struct {
                     if (arg.kind == .name and std.mem.eql(u8, arg.kind.name, "_")) continue;
                     if (arg.kind == .name) {
                         if (arm.alternatives.len != 0) return self.unsupported(arg.span, "bindings in alternative enum patterns");
-                        if (arg.kind.name.len != 0 and std.ascii.isUpper(arg.kind.name[0])) return self.unsupported(arg.span, "this enum payload pattern");
+                        if (arg.kind.name.len != 0 and std.ascii.isUpper(arg.kind.name[0])) {
+                            if (try self.rejectNamedPattern(arg.kind.name, arg.span, expected)) continue;
+                            return self.unsupported(arg.span, "this enum payload pattern");
+                        }
                         const ref = try self.declare(arg.kind.name, expected, false, arg.span);
                         try bindings.append(self.arena, .{ .ref = ref, .field = @intCast(index) });
                         continue;
@@ -9004,7 +9057,10 @@ const Checker = struct {
                             if (entry.kind == .name and std.mem.eql(u8, entry.kind.name, "_")) continue;
                             if (entry.kind == .name) {
                                 if (arm.alternatives.len != 0) return self.unsupported(entry.span, "bindings in alternative enum patterns");
-                                if (entry.kind.name.len != 0 and std.ascii.isUpper(entry.kind.name[0])) return self.unsupported(entry.span, "this enum payload pattern");
+                                if (entry.kind.name.len != 0 and std.ascii.isUpper(entry.kind.name[0])) {
+                                    if (try self.rejectNamedPattern(entry.kind.name, entry.span, element)) continue;
+                                    return self.unsupported(entry.span, "this enum payload pattern");
+                                }
                                 const ref = try self.declare(entry.kind.name, element, false, entry.span);
                                 try bindings.append(self.arena, .{ .ref = ref, .field = @intCast(index), .element = @intCast(position) });
                                 continue;
@@ -9020,12 +9076,22 @@ const Checker = struct {
                     total = false;
                 }
                 if (bindings.items.len != 0) try self.facts.scalar_pattern_bindings.put(self.arena, arm, try bindings.toOwnedSlice(self.arena));
-            } else if (payload_count != 0) return self.unsupported(pattern.span, "this enum payload pattern");
+            } else if (payload_count != 0) {
+                if (pattern.kind == .name and try self.rejectNamedPattern(name, pattern.span, subject.*)) {
+                    if (unguarded) self.rejected_pattern_catch_all = true;
+                    return;
+                }
+                return self.unsupported(pattern.span, "this enum payload pattern");
+            }
             try self.facts.scalar_pattern_variants.put(self.arena, original, @intCast(ordinal));
             if (unguarded and total) covered[ordinal] = true;
             return;
         }
         if (pattern.kind == .name or pattern.kind == .variant or pattern.kind == .call or pattern.kind == .field or pattern.kind == .method) {
+            if (pattern.kind == .name and try self.rejectNamedPattern(pattern.kind.name, pattern.span, subject.*)) {
+                if (unguarded) self.rejected_pattern_catch_all = true;
+                return;
+            }
             return self.unsupported(pattern.span, "this match pattern");
         }
         const ty = try self.checkExpr(pattern);

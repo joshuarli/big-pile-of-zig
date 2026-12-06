@@ -4396,6 +4396,16 @@ test "capitalized patterns on Any are not treated as catch-all bindings" {
     ;
     switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("check.pattern-capitalized-binding", result.diagnostics[0].code),
+    }
+    const alternatives =
+        \\enum E { A, B, C }
+        \\pure decode(value: Any) -> Bool { match value { A | B => true, else => false } }
+        \\assert !decode(3)
+        \\
+    ;
+    switch (try zxsh.prepare(state.allocator(), "t.xsh", alternatives, .run)) {
+        .program => return error.TestUnexpectedResult,
         .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
     }
     const ran = try runCounted(state.allocator(),
@@ -4526,8 +4536,8 @@ test "a value Result match needs a catch-all for each side" {
         "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(_) => false }\n",
         "pure f() -> Result[Bool] { Ok(true) }\nlet v = match f() {\n  Ok(true) => 1\n  Ok(false) => 2\n  Err(_) => 3\n}\n",
     }) |source| try expectFirstCode(state.allocator(), source, "check.match-value-exhaustive");
+    try expectFirstCode(state.allocator(), "pure f() -> Result[Int] { Ok(1) }\nmatch f() { Ok(P) => print $P; Err(_) => print \"e\" }\n", "check.pattern-capitalized-binding");
     for ([_][]const u8{
-        "pure f() -> Result[Int] { Ok(1) }\nmatch f() { Ok(P) => print $P; Err(_) => print \"e\" }\n",
         "pure f() -> Result[Int] { Ok(1) }\nmatch f() {\n  Ok(_) => print \"a\"\n  Ok(1) => print \"b\"\n  Err(_) => print \"c\"\n}\n",
         "enum E { P, Q }\npure f() -> Result[E] { Ok(P) }\nproc show() {\n  match f() {\n    Ok(P) => print \"p\"\n    Err(_) => print \"e\"\n  }\n}\n",
     }) |source| try expectRefusedSource(state.allocator(), source);
@@ -8158,7 +8168,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
     const source =
         \\test rejected { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"atomically {}\n")?
+        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { atomically replace dest as partial {} }\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -8168,7 +8178,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test shared_redirect { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"atomically {}\n")?
+        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { atomically replace dest as partial {} }\n")?
         \\  let out = fp"{dir}/combined"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, out))?
         \\  assert status.exit_code()? == 2
@@ -8206,7 +8216,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test runtime_refusal_after_output { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"atomically {}\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
+        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"proc publish(dest: Path) { atomically replace dest as partial {} }\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -8335,7 +8345,7 @@ test "replacement zxsh reports preparation refusal without exposing its observat
         .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let name = system.uname()\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let report = system.memory()\n", .refused = true },
-        .{ .child = "atomically {}\n", .refused = true },
+        .{ .child = "proc publish(dest: Path) { atomically replace dest as partial {} }\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
@@ -9560,6 +9570,59 @@ test "the verifier rejects host calls without complete failure spans" {
         var changed = try Mutable.init(arena, program);
         changed.code[changed.find(0, .process_script_path)].span = @intCast(program.spans.len - 1);
         try expectRejected(arena, changed.program(), "bad process.script_path result");
+    }
+}
+
+test "the verifier checks process wait_timeout and signal operand and payload shapes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\type Pair = {a: Str, b: Int}
+        \\let child = spawn run true ?
+        \\let finished = process.wait_timeout([child], 1s)
+        \\let named = process.signal("TERM")
+        \\let other: Result[Pair, Error] = Ok({a: "x", b: 1})
+        \\let maybe: Result[Pair?, Error] = Ok(null)
+        \\
+    );
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, program));
+    const view: ir.types.View = .{ .descs = program.types };
+    var record_result: ?ir.Type = null;
+    var optional_result: ?ir.Type = null;
+    for (0..program.types.len) |index| {
+        const ty: ir.Type = @enumFromInt(index);
+        const descriptor = view.desc(ty);
+        if (descriptor != .result) continue;
+        if (view.isRecord(descriptor.result) and view.field(descriptor.result, "a") != null) record_result = ty;
+        const inner = view.desc(descriptor.result);
+        if (inner == .optional and view.isRecord(inner.optional) and view.field(inner.optional, "a") != null) optional_result = ty;
+    }
+    const call = struct {
+        fn find(m: Mutable, which: ir.ProcessCall) usize {
+            for (m.code, 0..) |inst, i| {
+                if (inst.op == .process_call and inst.c == @intFromEnum(which)) return i;
+            }
+            @panic("process call not found");
+        }
+    };
+    const slots = program.functions[0].slots.start;
+    {
+        var changed = try Mutable.init(arena, program);
+        const inst = changed.code[call.find(changed, .wait_timeout)];
+        const args = changed.extra[inst.b + 1 ..][0..changed.extra[inst.b]];
+        args[0] = args[1];
+        try expectRejected(arena, changed.program(), "bad process call operands");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        changed.slot_types[slots + changed.code[call.find(changed, .wait_timeout)].a] = optional_result.?;
+        try expectRejected(arena, changed.program(), "bad process call operands");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        changed.slot_types[slots + changed.code[call.find(changed, .signal)].a] = record_result.?;
+        try expectRejected(arena, changed.program(), "bad process call operands");
     }
 }
 
