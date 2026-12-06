@@ -5138,6 +5138,7 @@ const Machine = struct {
             .test_mock => return self.installMock(args, span),
             .test_calls => return self.recordedCalls(if (args.get(1)) |op| op.str.bytes else "", result_type),
             .archive_compress, .archive_decompress, .archive_decompress_bytes => return self.archiveCodecCall(call, args, result_type, scratch),
+            .path_with_ext => return self.ownPath(try withExtension(self.heap, args.path(0), args.get(1).?.str.bytes)),
             .path_ext => {
                 const extension = std.fs.path.extension(args.path(0));
                 const text = if (extension.len == 0) "" else try lossyUtf8(scratch, extension[1..]);
@@ -7906,6 +7907,16 @@ const Machine = struct {
         return self.successValue(value);
     }
 
+    fn pathErrnoFailure(self: *Machine, kind: []const u8, code: std.posix.E, path: []const u8, span: u32) Error!Slot {
+        var buffer = std.heap.ArenaAllocator.init(self.heap);
+        defer buffer.deinit();
+        const scratch = buffer.allocator();
+        const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
+        const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ shown, try osErrorMessage(scratch, code) }), kind, span);
+        failure.result_fail.errno = @intFromEnum(code);
+        return failure;
+    }
+
     fn pathFailure(self: *Machine, kind: []const u8, err: anyerror, path: []const u8, span: u32) Error!Slot {
         if (err == error.Canceled) return error.Canceled;
         if (err == error.OutOfMemory) return error.OutOfMemory;
@@ -9979,10 +9990,11 @@ const Machine = struct {
                     const path = s[inst.b].path.bytes;
                     const host = try self.scopedPath(path);
                     defer host.deinit(self.heap);
-                    std.Io.Dir.cwd().createDirPath(self.host.io, host.bytes) catch |err| {
-                        self.store(&s[inst.a], try self.pathFailure("fs-mkdir", err, path, inst.span));
+                    const code = try makeDirectory(self.heap, host.bytes, inst.c == ir.none or s[inst.c].boolean);
+                    if (code != .SUCCESS) {
+                        self.store(&s[inst.a], try self.pathErrnoFailure("fs-mkdir", code, path, inst.span));
                         continue;
-                    };
+                    }
                     self.store(&s[inst.a], try self.successValue(.unit));
                 },
                 .const_bool => s[inst.a] = .{ .boolean = inst.b == 1 },
@@ -14746,4 +14758,48 @@ extern "c" fn __libc_current_sigrtmax() c_int;
 fn osErrorMessage(allocator: std.mem.Allocator, errno: std.posix.E) std.mem.Allocator.Error![]const u8 {
     const number = @intFromEnum(errno);
     return std.fmt.allocPrint(allocator, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
+}
+
+/// Rust's fs::create_dir and fs::create_dir_all: an existing directory
+/// satisfies create_dir_all, and its failure is the errno of the last mkdir.
+fn makeDirectory(gpa: std.mem.Allocator, path: []const u8, parents: bool) error{OutOfMemory}!std.posix.E {
+    if (path.len == 0) return if (parents) .SUCCESS else .NOENT;
+    const path_z = try gpa.dupeSentinel(u8, path, 0);
+    defer gpa.free(path_z);
+    const first = std.posix.errno(std.c.mkdir(path_z, 0o777));
+    if (first == .SUCCESS or !parents) return first;
+    if (first != .NOENT) return if (isDirectory(path_z)) .SUCCESS else first;
+    const parent = std.fs.path.dirname(path) orelse return first;
+    const made = try makeDirectory(gpa, parent, true);
+    if (made != .SUCCESS) return made;
+    const second = std.posix.errno(std.c.mkdir(path_z, 0o777));
+    if (second == .SUCCESS or isDirectory(path_z)) return .SUCCESS;
+    return second;
+}
+
+fn isDirectory(path: [*:0]const u8) bool {
+    var info: std.c.Stat = undefined;
+    if (std.c.stat(path, &info) != 0) return false;
+    return info.mode & std.c.S.IFMT == std.c.S.IFDIR;
+}
+
+/// Rust's Path::with_extension: the path cut after its file stem, then
+/// `.ext` when ext is not empty; a path without a file name is unchanged.
+fn withExtension(gpa: std.mem.Allocator, path: []const u8, ext: []const u8) error{OutOfMemory}![]u8 {
+    var end = path.len;
+    const name = while (true) {
+        while (end > 0 and path[end - 1] == '/') end -= 1;
+        if (end == 0) return gpa.dupe(u8, path);
+        const start = if (std.mem.lastIndexOfScalar(u8, path[0..end], '/')) |slash| slash + 1 else 0;
+        const component = path[start..end];
+        if (std.mem.eql(u8, component, "..")) return gpa.dupe(u8, path);
+        if (!std.mem.eql(u8, component, ".")) break component;
+        if (start == 0) return gpa.dupe(u8, path);
+        end = start;
+    };
+    const name_start = end - name.len;
+    const stem_len = if (std.mem.lastIndexOfScalar(u8, name, '.')) |dot| (if (dot == 0) name.len else dot) else name.len;
+    const stem_end = name_start + stem_len;
+    if (ext.len == 0) return gpa.dupe(u8, path[0..stem_end]);
+    return std.mem.concat(gpa, u8, &.{ path[0..stem_end], ".", ext });
 }

@@ -71,6 +71,7 @@ pub const Call = enum(u32) {
     fs_children,
     process_argv_words,
     path_ext,
+    path_with_ext,
     fs_files,
     status_signal_number,
     env_bool,
@@ -508,6 +509,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .process_argv_words = .{ .owner = .module, .module = "process", .name = "argv_words", .output = .str_list, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
     .path_ext = .{ .owner = .path_method, .module = "Path", .name = "ext", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
+    .path_with_ext = .{ .owner = .path_method, .module = "Path", .name = "with_ext", .output = .path, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "ext", .arg = .str }} },
     .fs_files = .{ .owner = .module, .module = "fs", .name = "files", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "gitignore", .arg = .bool, .optional = true },

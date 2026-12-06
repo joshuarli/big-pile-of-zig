@@ -5093,9 +5093,10 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_mkdir) {
+                    const parents = try self.mkdirParents(m);
                     const failable = try self.temp(self.facts.fs_results.get(e.id).?);
                     const spans = try self.spanPair(e.span, e.span);
-                    try self.emit(.{ .op = .path_mkdir, .a = failable, .b = receiver, .span = spans });
+                    try self.emit(.{ .op = .path_mkdir, .a = failable, .b = receiver, .c = parents, .span = spans });
                     return self.propagateResult(failable, .unit, spans, e.span);
                 }
                 if (self.facts.builtins[e.id] == .path_write or self.facts.builtins[e.id] == .path_write_atomic) {
@@ -5294,8 +5295,9 @@ const Lowerer = struct {
                 const spans = try self.spanPair(inner.span, propagation_span);
                 if (self.facts.builtins[inner.id] == .path_mkdir) {
                     const receiver = try self.expr(m.receiver);
+                    const parents = try self.mkdirParents(m);
                     const failable = try self.temp(self.facts.fs_results.get(inner.id).?);
-                    try self.emit(.{ .op = .path_mkdir, .a = failable, .b = receiver, .span = spans });
+                    try self.emit(.{ .op = .path_mkdir, .a = failable, .b = receiver, .c = parents, .span = spans });
                     return self.propagateResult(failable, .unit, spans, propagation_span);
                 }
                 if (self.facts.builtins[inner.id] == .path_write or self.facts.builtins[inner.id] == .path_write_atomic) {
@@ -5702,6 +5704,11 @@ const Lowerer = struct {
             },
             .propagated => return selected,
         }
+    }
+
+    fn mkdirParents(self: *Lowerer, m: anytype) Error!u32 {
+        const parents = if (m.args.len != 0) m.args[0] else if (m.named.len != 0) m.named[0].value else return ir.none;
+        return self.expr(parents);
     }
 
     fn mapSetArgument(self: *Lowerer, expression: *const ast.Expr, expected: ir.Type) Error!u32 {

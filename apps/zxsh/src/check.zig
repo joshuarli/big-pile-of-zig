@@ -12508,7 +12508,7 @@ const Checker = struct {
                 try self.condition(i.cond, "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or (self.facts.table.view().isRecord(ty) and spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or (self.facts.table.view().isRecord(ty) and spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable or self.facts.table.desc(ty) == .enumeration) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| try self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -14383,6 +14383,20 @@ const Checker = struct {
         return self.unsupportedTypeExpr(e, "the `as` operator");
     }
 
+    /// Path.mkdir with its optional `parents`, positional or named.
+    fn pathMkdirType(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        const parents = if (m.args.len != 0) m.args[0] else if (m.named.len != 0) m.named[0].value else null;
+        if (parents) |value| {
+            const given = try self.checkExprExpected(value, .bool);
+            if (given != .bool and given != .poison) try self.mismatch(value.span, .bool, given);
+        }
+        if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+        try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+        try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
+        self.facts.builtins[e.id] = .path_mkdir;
+        return .unit;
+    }
+
     fn archiveListing(self: *Checker, operand: *const ast.Expr) bool {
         const call = unparen(operand);
         if (call.kind != .method or call.kind.method.receiver.kind != .name) return false;
@@ -14980,6 +14994,7 @@ const Checker = struct {
             if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
+            if (receiver == .path and std.mem.eql(u8, m.name, "mkdir") and m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "parents")) return self.pathMkdirType(e, m);
             if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
             if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
                 try self.noteErasedPureCall(e.span);
@@ -15616,13 +15631,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
             return .unit;
         }
-        if (receiver == .path and m.args.len == 0 and std.mem.eql(u8, m.name, "mkdir")) {
-            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-            try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
-            try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
-            self.facts.builtins[e.id] = .path_mkdir;
-            return .unit;
-        }
+        if (receiver == .path and m.args.len <= 1 and std.mem.eql(u8, m.name, "mkdir")) return self.pathMkdirType(e, m);
         if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len") and !propagated) {
             if (m.args.len != 0) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
