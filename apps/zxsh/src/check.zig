@@ -20020,6 +20020,18 @@ const Checker = struct {
         };
     }
 
+    fn streamHandleYield(self: *Checker, yielded: @FieldType(ast.Stmt.Kind, "yield")) bool {
+        if (yielded.splice or !self.facts.types[yielded.value.id].isOwnedHandle()) return false;
+        const operand = unparen(yielded.value);
+        if (operand.kind != .@"try") return false;
+        const inner = unparen(operand.kind.@"try");
+        return switch (inner.kind) {
+            .spawn => true,
+            .method => |method| self.streamSimpleExpr(method.receiver, 0) and self.streamValueArgs(method.args, method.named, 0),
+            else => false,
+        };
+    }
+
     fn streamValueArm(self: *Checker, block: *const ast.Block, depth: usize) bool {
         return block.stmts.len == 1 and block.stmts[0].kind == .expr and self.streamSimpleExpr(block.stmts[0].kind.expr, depth);
     }
@@ -20081,7 +20093,7 @@ const Checker = struct {
                     for (operand.kind.@"try".kind.method.args) |argument| {
                         if (!self.streamSimpleExpr(argument, 0)) break false;
                     } else true;
-                if (!propagated and !env_read and !self.streamSimpleExpr(yielded.value, 0)) {
+                if (!propagated and !env_read and !self.streamHandleYield(yielded) and !self.streamSimpleExpr(yielded.value, 0)) {
                     try self.unsupported(part.span, "this stream yield");
                     return false;
                 }
