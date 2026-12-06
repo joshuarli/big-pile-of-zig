@@ -1563,6 +1563,7 @@ const Checker = struct {
     /// Where Rust reports it: the enclosing function, or the script start.
     generic_argument_too_deep: ?Span = null,
     env_typed_reads: std.ArrayList(u32) = .empty,
+    propagated_any: ?Span = null,
     excluded_calls: std.ArrayList(ExcludedCall) = .empty,
     unsolved_retry_calls: std.ArrayList(@FieldType(EffectSite, "call")) = .empty,
     recovery_calls: std.ArrayList(@FieldType(EffectSite, "call")) = .empty,
@@ -11844,7 +11845,15 @@ const Checker = struct {
                 }
                 const value = try self.blockValue(body, .expression);
                 if (self.ctx.recovery_invalid_failure) return .poison;
-                if (value == .poison) return .poison;
+                if (value == .poison) {
+                    const tail = if (body.stmts.len != 0) body.stmts[body.stmts.len - 1] else null;
+                    const any_tail = if (tail) |stmt| stmt.kind == .expr and self.propagated_any != null and std.meta.eql(stmt.kind.expr.span, self.propagated_any.?) else false;
+                    if (!has_expected_result and any_tail) {
+                        const message = "cannot infer try success type; annotate Result success type";
+                        try self.err("check.try-success-type", message, e.span, message);
+                    }
+                    return .poison;
+                }
                 if (!has_expected_result and body.stmts.len != 0) {
                     const tail = body.stmts[body.stmts.len - 1];
                     if (tail.kind == .expr) {
@@ -12160,7 +12169,13 @@ const Checker = struct {
                 const saved_stream_annotation = self.stream_annotation;
                 const saved_stream_span = self.signature_stream_span;
                 self.stream_annotation = saved_stream_annotation or stream_test;
-                const tested = try self.resolveType(&family_type);
+                var unit_stream = false;
+                const tested = if (stream_test) stream: {
+                    const item = try self.resolveType(family_type.args[0]);
+                    if (item == .poison) break :stream .poison;
+                    unit_stream = item == .unit;
+                    break :stream try self.facts.table.stream(self.arena, if (unit_stream) .any else item);
+                } else try self.resolveType(&family_type);
                 self.stream_annotation = saved_stream_annotation;
                 self.signature_stream_span = saved_stream_span;
                 if (value == .poison or tested == .poison) return .bool;
@@ -12228,7 +12243,8 @@ const Checker = struct {
                     return .bool;
                 }
                 if (!view.within(tested, value) or view.isUnion(tested)) {
-                    const message = try self.diags.fmt("`{s}` is not a member of {s}", .{ try self.typeName(tested), try self.typeName(value) });
+                    const tested_name = if (unit_stream) "Stream[Unit]" else try self.typeName(tested);
+                    const message = try self.diags.fmt("`{s}` is not a member of {s}", .{ tested_name, try self.typeName(value) });
                     try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
                     return .bool;
                 }
@@ -18173,7 +18189,11 @@ const Checker = struct {
                 return item;
             },
             else => {
-                try self.unsupported(at, "`?` on this expression");
+                if (ty == .any) {
+                    const message = "unchecked Any used as a propagated value must be validated; validate with `.require(Type)` or use a checked type pattern";
+                    try self.err("check.dynamic-boundary", message, at, message);
+                    self.propagated_any = at;
+                } else try self.unsupported(at, "`?` on this expression");
                 return .poison;
             },
         }
@@ -18325,6 +18345,7 @@ const Checker = struct {
                     return descriptor.typed_result.item;
                 }
                 if (ty == .poison) return .poison;
+                if (ty == .any) return self.checkPropagationType(ty, e.span);
                 if (inner.kind == .method and descriptor != .typed_result and descriptor != .stream) {
                     self.ctx.recovery_broad = true;
                     return ty;
@@ -18423,6 +18444,7 @@ const Checker = struct {
             try self.err("check.dynamic-boundary", label ++ "; validate with `.require(Type)` or use a checked type pattern", e.span, label);
             return .poison;
         }
+        if (ty == .any) return self.checkPropagationType(ty, e.span);
         if (ty != .poison and ((isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) or self.facts.builtins[inner.id] == .int_bitset)) {
             const message = "`?` can be applied only to Result values";
             try self.err("check.try-result", message, e.span, message);
