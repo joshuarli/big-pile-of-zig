@@ -15951,7 +15951,10 @@ const Machine = struct {
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
                 .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
                 .time_millis => s[inst.a] = .{ .duration = @intCast(@max(0, s[inst.b].int)) },
-                .retry_sleep => try self.sleepDuration(s[inst.a].duration, inst.span),
+                .retry_sleep => {
+                    try self.checkSpawnRefusals(inst.span);
+                    try self.sleepDuration(s[inst.a].duration, inst.span);
+                },
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
                     if (inst.c & ir.main_call_arity != 0) {
