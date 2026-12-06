@@ -25928,7 +25928,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
         else => return false,
     }
     for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
-        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .@"return" => {},
+        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .@"return", .assert => {},
         else => return false,
     };
     return true;
