@@ -12,6 +12,7 @@
         .http = .{ .path = "../../libs/http" },
         .json = .{ .path = "../../libs/json" },
         .net = .{ .path = "../../libs/net" },
+        .patch = .{ .path = "../../libs/patch" },
         .posix_regex = .{ .path = "../../libs/posix-regex" },
         .process = .{ .path = "../../libs/process" },
         .regex = .{ .path = "../../libs/regex" },

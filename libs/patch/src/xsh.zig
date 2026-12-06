@@ -107,6 +107,10 @@ pub fn diffUnified(
     while (it.next(&.{}) != null) count += 1;
     var out: Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
+    if (count == 0) {
+        out.writer.print("--- {s}\n+++ {s}\n", .{ options.old_name, options.new_name }) catch return error.OutOfMemory;
+        return .{ .files = 0, .hunks = 0, .text = out.toOwnedSlice() catch return error.OutOfMemory };
+    }
     parallax.writeUnified(&out.writer, d, .{
         .hunks = hunk_options,
         .files = .{ .old = options.old_name, .new = options.new_name },
@@ -127,7 +131,22 @@ pub const ApplyOptions = struct {
     /// Read `diff --git`, mode, rename and copy headers. With false, only
     /// the unified `---`/`+++` names decide the operation.
     git_headers: bool = true,
+    /// Receives XSH's message for the failure `apply` returns.
+    failure: ?*Failure = null,
 };
+
+/// XSH's message for a failed `apply`. `hunk` is the 1-based hunk that did
+/// not apply, for `error.Apply`; `message` is static text for the rest, or
+/// empty when the failure is a host error the caller describes.
+pub const Failure = struct {
+    message: []const u8 = "",
+    hunk: ?usize = null,
+};
+
+fn fail(options: ApplyOptions, err: Error, message: []const u8) Error {
+    if (options.failure) |failure| failure.* = .{ .message = message };
+    return err;
+}
 
 pub const ApplyResult = struct {
     files: u64,
@@ -241,23 +260,24 @@ fn fileOperation(file: parallax.patch.File, git_headers: bool) Error!FileOp {
     return error.Parse;
 }
 
-fn cleanPath(alloc: Allocator, raw: []const u8, strip: usize) Error![]u8 {
+fn cleanPath(alloc: Allocator, raw: []const u8, strip: usize, options: ApplyOptions) Error![]u8 {
     var rest = raw;
     for (0..strip) |_| {
-        const slash = std.mem.indexOfScalar(u8, rest, '/') orelse return error.Path;
+        const slash = std.mem.indexOfScalar(u8, rest, '/') orelse return fail(options, error.Path, "empty patch path");
         rest = rest[slash + 1 ..];
     }
-    if (rest.len == 0 or std.fs.path.isAbsolute(rest)) return error.Path;
+    if (rest.len == 0) return fail(options, error.Path, "empty patch path");
+    if (std.fs.path.isAbsolute(rest)) return fail(options, error.Path, "invalid patch path");
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     var parts = std.mem.splitScalar(u8, rest, '/');
     while (parts.next()) |part| {
         if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
-        if (std.mem.eql(u8, part, "..")) return error.Path;
+        if (std.mem.eql(u8, part, "..")) return fail(options, error.Path, "invalid patch path");
         try out.appendSlice(alloc, part);
         try out.append(alloc, '/');
     }
-    if (out.items.len == 0) return error.Path;
+    if (out.items.len == 0) return fail(options, error.Path, "empty patch path");
     out.items.len -= 1;
     return out.toOwnedSlice(alloc);
 }
@@ -277,12 +297,23 @@ fn mapConfine(err: anyerror) Error {
     };
 }
 
-fn readRegular(alloc: Allocator, io: Io, root: Root, path: []const u8) Error![]u8 {
-    const fd = rootfs.confine.open(root.fd, path, .read, 0, true) catch |err| return mapConfine(err);
+/// The confinement failure `err`, with Rust's host message for the
+/// missing-file cases XSH reports by errno.
+fn confined(options: ApplyOptions, err: anyerror) Error {
+    const message = switch (err) {
+        error.FileNotFound => "No such file or directory (os error 2)",
+        error.NotDir => "Not a directory (os error 20)",
+        else => return mapConfine(err),
+    };
+    return fail(options, mapConfine(err), message);
+}
+
+fn readRegular(alloc: Allocator, io: Io, root: Root, path: []const u8, options: ApplyOptions) Error![]u8 {
+    const fd = rootfs.confine.open(root.fd, path, .read, 0, true) catch |err| return confined(options, err);
     var file: Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
     defer file.close(io);
     const info = file.stat(io) catch return error.Read;
-    if (info.kind != .file) return error.Path;
+    if (info.kind != .file) return fail(options, error.Path, "target is not a file");
     var buffer: [8192]u8 = undefined;
     var reader = file.reader(io, &buffer);
     return reader.interface.allocRemaining(alloc, .limited(MaxFileBytes)) catch |err| switch (err) {
@@ -357,12 +388,20 @@ fn removeOutput(io: Io, root: Root, path: []const u8) Error!void {
     root.unlink(io, path) catch |err| return mapConfine(err);
 }
 
-fn patchedBytes(alloc: Allocator, base: []const u8, file: parallax.patch.File) Error![]u8 {
+fn patchedBytes(alloc: Allocator, base: []const u8, file: parallax.patch.File, options: ApplyOptions) Error![]u8 {
     var out: Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
     const results = alloc.alloc(parallax.patch.HunkResult, file.hunks.len) catch return error.OutOfMemory;
     defer alloc.free(results);
-    parallax.patch.apply(alloc, &out.writer, base, file, .{ .rejects = .fail }, results) catch return error.Apply;
+    parallax.patch.apply(alloc, &out.writer, base, file, .{ .rejects = .fail }, results) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            if (options.failure) |failure| failure.* = .{ .hunk = for (results, 0..) |result, index| {
+                if (result == .rejected) break index + 1;
+            } else null };
+            return error.Apply;
+        },
+    };
     return out.toOwnedSlice() catch return error.OutOfMemory;
 }
 
@@ -404,61 +443,68 @@ pub fn apply(
 ) Error!ApplyResult {
     var parsed = parallax.patch.parse(alloc, text, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => return error.Parse,
+        else => return fail(options, error.Parse, "invalid patch"),
     };
     defer parsed.deinit();
+    if (parsed.files.len == 0) return fail(options, error.Parse, "error parsing patches at byte 0: no valid patches found");
     var files: u64 = 0;
     var hunks: u64 = 0;
     for (parsed.files) |file| {
-        const op = try fileOperation(file, options.git_headers);
+        const op = fileOperation(file, options.git_headers) catch |err| return fail(options, err, switch (err) {
+            error.Binary => "binary patches are not supported",
+            error.Mode => "unsupported file mode",
+            else => "invalid patch",
+        });
         const source = if (op.operation == .create)
             try alloc.dupe(u8, "")
         else
-            try cleanPath(alloc, op.source, options.strip_components);
+            try cleanPath(alloc, op.source, options.strip_components, options);
         defer alloc.free(source);
         const target = if (op.operation == .delete)
             try alloc.dupe(u8, "")
         else
-            try cleanPath(alloc, op.target, options.strip_components);
+            try cleanPath(alloc, op.target, options.strip_components, options);
         defer alloc.free(target);
         hunks += file.hunks.len;
 
         switch (op.operation) {
             .create => {
-                if ((try targetState(io, root, target)) != .absent and !options.overwrite) return error.Path;
-                const bytes = try patchedBytes(alloc, "", file);
+                if ((try targetState(io, root, target)) != .absent and !options.overwrite) return fail(options, error.Path, "target exists");
+                const bytes = try patchedBytes(alloc, "", file, options);
                 defer alloc.free(bytes);
                 try writeOutput(io, root, target, bytes, if (op.new_mode) |m| bits(m) else 0o644, options.overwrite);
             },
             .delete => {
-                const base = try readRegular(alloc, io, root, source);
+                const base = try readRegular(alloc, io, root, source, options);
                 defer alloc.free(base);
-                const bytes = try patchedBytes(alloc, base, file);
+                const bytes = try patchedBytes(alloc, base, file, options);
                 defer alloc.free(bytes);
-                if (bytes.len != 0) return error.Apply;
+                if (bytes.len != 0) return fail(options, error.Apply, "delete patch leaves file content");
                 try removeOutput(io, root, source);
             },
             .modify => {
-                const previous = root.statNoFollow(io, source) catch |err| return mapConfine(err);
-                if (previous.kind != .file) return error.Escape;
-                const base = try readRegular(alloc, io, root, source);
+                const previous = root.statNoFollow(io, source) catch |err| return confined(options, err);
+                if (previous.kind == .sym_link) return fail(options, error.Escape, "symlink target");
+                if (previous.kind != .file) return fail(options, error.Path, "target is not a file");
+                const base = try readRegular(alloc, io, root, source, options);
                 defer alloc.free(base);
-                const bytes = try patchedBytes(alloc, base, file);
+                const bytes = try patchedBytes(alloc, base, file, options);
                 defer alloc.free(bytes);
                 const mode: std.posix.mode_t = if (op.new_mode) |m| bits(m) else @as(std.posix.mode_t, @intCast(previous.permissions.toMode() & 0o7777));
                 const in_place = std.mem.eql(u8, source, target);
-                if (!in_place and (try targetState(io, root, target)) != .absent and !options.overwrite) return error.Path;
+                if (!in_place and (try targetState(io, root, target)) != .absent and !options.overwrite) return fail(options, error.Path, "target exists");
                 try writeOutput(io, root, target, bytes, mode, in_place or options.overwrite);
                 if (!in_place) try removeOutput(io, root, source);
             },
             .rename, .copy => {
-                const previous = root.statNoFollow(io, source) catch |err| return mapConfine(err);
-                if (previous.kind != .file) return error.Escape;
-                const base = try readRegular(alloc, io, root, source);
+                const previous = root.statNoFollow(io, source) catch |err| return confined(options, err);
+                if (previous.kind == .sym_link) return fail(options, error.Escape, "symlink target");
+                if (previous.kind != .file) return fail(options, error.Path, "target is not a file");
+                const base = try readRegular(alloc, io, root, source, options);
                 defer alloc.free(base);
-                const bytes = try patchedBytes(alloc, base, file);
+                const bytes = try patchedBytes(alloc, base, file, options);
                 defer alloc.free(bytes);
-                if ((try targetState(io, root, target)) != .absent and !options.overwrite) return error.Path;
+                if ((try targetState(io, root, target)) != .absent and !options.overwrite) return fail(options, error.Path, "target exists");
                 const mode: std.posix.mode_t = if (op.new_mode) |m| bits(m) else @as(std.posix.mode_t, @intCast(previous.permissions.toMode() & 0o7777));
                 try writeOutput(io, root, target, bytes, mode, options.overwrite);
                 if (op.operation == .rename) try removeOutput(io, root, source);

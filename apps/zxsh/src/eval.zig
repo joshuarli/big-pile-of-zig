@@ -38,6 +38,8 @@ const host_process_control = @import("host_process_control.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_shlex = @import("host_shlex.zig");
+const host_mime = @import("host_mime.zig");
+const patch_lib = @import("patch");
 const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
@@ -3315,6 +3317,98 @@ const Machine = struct {
         };
         if (output.written().len > JsonEncoder.max_output) return self.jsonEncodeFailure("codec output exceeds 128 MiB", .codec_limit, span);
         return self.successValue(try self.ownStr(try output.toOwnedSlice()));
+    }
+
+    fn diffUnified(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const context = args.optionalInt(2) orelse 3;
+        if (context < 0) return self.failureValue("context cannot be negative", "diff", span);
+        var texts: [2][]const u8 = undefined;
+        for (&texts, 0..) |*text, index| {
+            const host = try self.hostPath(scratch, args.path(index));
+            text.* = std.Io.Dir.cwd().readFileAlloc(self.host.io, host, scratch, .unlimited) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return self.stdinFailureAs(err, "diff-read", span),
+            };
+            if (!std.unicode.utf8ValidateSlice(text.*)) return self.failureValue("stream did not contain valid UTF-8", "diff-read", span);
+        }
+        var names: [2][]const u8 = .{ "original", "modified" };
+        for (&names, 0..) |*name, index| {
+            const leaf = std.fs.path.basename(args.path(index));
+            if (leaf.len == 0 or std.mem.eql(u8, leaf, "..")) continue;
+            if (!std.unicode.utf8ValidateSlice(leaf)) return self.failureValue("path is not UTF-8", "diff-path", span);
+            name.* = leaf;
+        }
+        const diff = patch_lib.diffUnified(scratch, texts[0], texts[1], context, .{ .old_name = names[0], .new_name = names[1] }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.failureValue(@errorName(err), patch_lib.errorKind(err), span),
+        };
+        const text = try self.ownStr(try self.heap.dupe(u8, diff.text));
+        defer self.release(text);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const values = [_]Slot{ .{ .int = @intCast(diff.files) }, .{ .int = @intCast(diff.hunks) }, text };
+        return self.successValue(.{ .record = try self.newRecord(view.desc(view.desc(result_type).result).record, &values) });
+    }
+
+    fn patchApply(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const strip = args.optionalInt(2) orelse 0;
+        if (strip < 0) return self.failureValue("strip_components cannot be negative", "patch", span);
+        const root = try self.hostPath(scratch, args.path(0));
+        switch (hostStat(-1, root, false)) {
+            .errno => |code| return self.hostFailure("patch-root", null, code, span),
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFDIR) return self.failureValue("root must be a directory", "patch-root", span),
+        }
+        var failure: patch_lib.xsh.Failure = .{};
+        const applied = patch_lib.applyPath(scratch, self.host.io, root, args.get(1).?.str.bytes, .{
+            .strip_components = @intCast(strip),
+            .overwrite = args.flag(3, false),
+            .failure = &failure,
+        }) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const message = if (failure.hunk) |hunk|
+                try std.fmt.allocPrint(scratch, "error applying hunk #{d}", .{hunk})
+            else if (failure.message.len != 0) failure.message else switch (err) {
+                error.Root => "root must be a directory",
+                else => @errorName(err),
+            };
+            return self.failureValue(message, patch_lib.errorKind(err), span);
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const values = [_]Slot{ .{ .int = @intCast(applied.files) }, .{ .int = @intCast(applied.hunks) } };
+        return self.successValue(.{ .record = try self.newRecord(view.desc(view.desc(result_type).result).record, &values) });
+    }
+
+    fn mimeCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        if (call == .mime_parse) {
+            const parsed = try host_mime.parse(scratch, args.get(0).?.str.bytes) orelse return self.failureValue("malformed media type", "mime-parse", span);
+            const params = try self.newList(&.{}, 2 * parsed.params.len);
+            defer self.release(.{ .map = params });
+            for (parsed.params) |param| {
+                params.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, param.name)));
+                params.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, param.value)));
+            }
+            const mime = try self.ownStr(try self.heap.dupe(u8, parsed.mime));
+            defer self.release(mime);
+            const values = [_]Slot{ .{ .map = params }, mime };
+            return self.successValue(.{ .record = try self.newRecord(view.desc(view.desc(result_type).result).record, &values) });
+        }
+        const read = std.Io.Dir.cwd().readFileAlloc(self.host.io, host_mime.overlay_path, scratch, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        };
+        const overlay = if (read) |text| (if (std.unicode.utf8ValidateSlice(text)) text else null) else null;
+        const found = if (call == .mime_lookup_ext)
+            try host_mime.lookupExt(scratch, args.get(0).?.str.bytes, overlay)
+        else
+            try host_mime.lookupPath(scratch, try lossyUtf8(scratch, args.path(0)), overlay);
+        const entry = found orelse return .none;
+        const exts = try self.newList(&.{}, entry.exts.len);
+        defer self.release(.{ .list = exts });
+        for (entry.exts) |ext| exts.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, ext)));
+        const mime = try self.ownStr(try self.heap.dupe(u8, entry.mime));
+        defer self.release(mime);
+        const values = [_]Slot{ .{ .list = exts }, mime };
+        return .{ .record = try self.newRecord(view.desc(view.present(result_type)).record, &values) };
     }
 
     fn jsonHostCall(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
@@ -8253,6 +8347,9 @@ const Machine = struct {
             },
             .archive_create => return self.archiveCreate(scratch, args, span),
             .json_read, .json_write, .json_encode_lines => return self.jsonHostCall(call, args, span),
+            .diff_unified => return self.diffUnified(scratch, args, result_type, span),
+            .patch_apply => return self.patchApply(scratch, args, result_type, span),
+            .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
             .shlex_quote => return self.ownStr(try host_shlex.quote(self.heap, args.get(0).?.str.bytes)),
             .shlex_join => {
                 const items = args.get(0).?.list.items.items;

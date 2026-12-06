@@ -19648,6 +19648,7 @@ const Checker = struct {
             return .unit;
         }
         const fallback_type = if (value_type == null and self.isList(matched) and isEmptyListBlock(other)) matched else value_type;
+        try self.expectEmptyMapTail(other, matched);
         const fallback = if (diverges(other)) blk: {
             try self.checkBlock(other);
             break :blk Type.poison;

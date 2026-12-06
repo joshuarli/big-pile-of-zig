@@ -46,6 +46,7 @@ pub fn build(b: *std.Build) void {
     const http = b.dependency("http", args).module("http");
     const stdx = b.dependency("stdx", args).module("stdx");
     const tls = b.dependency("tls", args).module("tls");
+    const patch = b.dependency("patch", args).module("patch");
     const imports: []const std.Build.Module.Import = &.{
         .{ .name = "compress", .module = compress },
         .{ .name = "archive", .module = archive },
@@ -54,6 +55,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "digest", .module = digest },
         .{ .name = "json", .module = json },
         .{ .name = "net", .module = net },
+        .{ .name = "patch", .module = patch },
         .{ .name = "http", .module = http },
         .{ .name = "stdx", .module = stdx },
         .{ .name = "tls", .module = tls },

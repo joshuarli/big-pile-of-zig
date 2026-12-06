@@ -10,6 +10,7 @@ const archive_extract = @import("archive_extract.zig");
 const host_ssh = @import("host_ssh.zig");
 const host_http = @import("host_http.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
+const host_mime = @import("host_mime.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
@@ -341,6 +342,11 @@ pub const Call = enum(u32) {
     json_encode_lines,
     shlex_quote,
     shlex_join,
+    mime_lookup_ext,
+    mime_lookup_path,
+    mime_parse,
+    diff_unified,
+    patch_apply,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -516,7 +522,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -1527,6 +1533,20 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .shlex_quote = .{ .owner = .module, .module = "shlex", .name = "quote", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .str }} },
     .shlex_join = .{ .owner = .module, .module = "shlex", .name = "join", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "argv", .arg = .str_list }} },
+    .diff_unified = .{ .owner = .module, .module = "diff", .name = "unified", .output = .diff_result, .effects = fs, .params = &.{
+        .{ .name = "original", .arg = .path },
+        .{ .name = "modified", .arg = .path },
+        .{ .name = "context", .arg = .int, .optional = true },
+    } },
+    .patch_apply = .{ .owner = .module, .module = "patch", .name = "apply", .output = .patch_result, .effects = fs, .params = &.{
+        .{ .name = "root", .arg = .path },
+        .{ .name = "text", .arg = .str },
+        .{ .name = "strip_components", .arg = .int, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .mime_lookup_ext = .{ .owner = .module, .module = "mime", .name = "lookup_ext", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "ext", .arg = .str }} },
+    .mime_lookup_path = .{ .owner = .module, .module = "mime", .name = "lookup_path", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .mime_parse = .{ .owner = .module, .module = "mime", .name = "parse", .output = .mime_parse, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .str }} },
     .json_encode_lines = .{ .owner = .module, .module = "json", .name = "encode_lines", .output = .str, .effects = &.{}, .params = &.{.{ .name = "values", .arg = .any_list }} },
 });
 
@@ -2276,8 +2296,35 @@ fn matchesShape(fields: []const ShapeField, view: anytype, ty: types.Type) bool 
     return true;
 }
 
+const diff_result_fields = [_]ShapeField{
+    .{ .name = "files", .item = .int },
+    .{ .name = "hunks", .item = .int },
+    .{ .name = "text", .item = .str },
+};
+
+const patch_result_fields = [_]ShapeField{
+    .{ .name = "files", .item = .int },
+    .{ .name = "hunks", .item = .int },
+};
+
 /// A standard record named in a type position, such as `NetResponse`.
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "DiffResult")) {
+        const record = try shapeType(&diff_result_fields, table, arena);
+        return record;
+    }
+    if (std.mem.eql(u8, name, "PatchResult")) {
+        const record = try shapeType(&patch_result_fields, table, arena);
+        return record;
+    }
+    if (std.mem.eql(u8, name, "MimeInfo")) {
+        const record = try host_mime.infoType(table, arena);
+        return record;
+    }
+    if (std.mem.eql(u8, name, "MimeParse")) {
+        const record = try host_mime.parseType(table, arena);
+        return record;
+    }
     if (std.mem.eql(u8, name, "MeasuredCommand")) {
         const measured = try shapeType(&measured_command_fields, table, arena);
         return measured;
@@ -2394,6 +2441,10 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .unix_window_size => shapeType(&unix_window_size_fields, table, arena),
         .unix_tty_table => shapeType(&unix_tty_table_fields, table, arena),
         .any => .any,
+        .mime_info => table.optional(arena, try host_mime.infoType(table, arena)),
+        .mime_parse => host_mime.parseType(table, arena),
+        .diff_result => shapeType(&diff_result_fields, table, arena),
+        .patch_result => shapeType(&patch_result_fields, table, arena),
     };
 }
 
@@ -2488,6 +2539,10 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .unix_window_size => matchesShape(&unix_window_size_fields, view, ty),
         .unix_tty_table => matchesShape(&unix_tty_table_fields, view, ty),
         .any => ty == .any,
+        .mime_info => view.isOptional(ty) and host_mime.matchesInfo(view, view.present(ty)),
+        .mime_parse => host_mime.matchesParse(view, ty),
+        .diff_result => matchesShape(&diff_result_fields, view, ty),
+        .patch_result => matchesShape(&patch_result_fields, view, ty),
     };
 }
 
