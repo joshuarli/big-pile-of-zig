@@ -5648,9 +5648,11 @@ const Lowerer = struct {
     }
 
     fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, method_span: Span, use_span: Span) Error!u32 {
+        const view = self.facts.table.view();
+        const failure = view.desc(self.slots.items[receiver]) == .failure or view.desc(self.slots.items[receiver]) == .error_family;
         const input = switch (self.slots.items[receiver]) {
             .any, .erased_record => receiver,
-            else => blk: {
+            else => if (failure) receiver else blk: {
                 const erased = try self.temp(.any);
                 try self.copyInto(erased, receiver);
                 break :blk erased;
