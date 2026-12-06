@@ -2841,7 +2841,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "run printf @g\"*.txt\"\n",
         "type Plugin = module {\n  proc run()\n}\n",
         "run.stream --text ls\n",
-        "print @args\n",
         "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
     };
@@ -3072,6 +3071,15 @@ test "compound assignment through an inferred field receiver is refused" {
             try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code);
             try testing.expect(std.mem.indexOf(u8, rejected.diagnostics[0].message, "assignment through this field receiver") != null);
         },
+    }
+}
+
+test "a print splice reports the list display conversion" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "print @args\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("check.display-conversion", r.diagnostics[0].code),
     }
 }
 
@@ -3584,13 +3592,13 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         "let out = run.bytes FOO=bar printenv FOO\n",
         "let out = run.bytes FOO= printenv FOO\n",
         "run PATH=bin LC_ALL=C true\n",
+        "let argv = [\"echo\"]\nlet out = run.bytes @argv\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     };
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
         .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let argv = [\"echo\"]\nlet out = run.bytes @argv\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
         .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`run` is not supported by zxsh yet" },

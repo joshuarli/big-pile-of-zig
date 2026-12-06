@@ -1981,6 +1981,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 },
                 .cpumax => if (!s.is(inst.a, .int)) return "run cpumax is not Int",
                 .word, .argv_item => if (!s.is(inst.a, .str)) return "run word is not Str",
+                .argv_splice, .command_splice => if (!isArgvSplice(s, inst.a)) return "run splice is not a List of argv items",
             }
         },
         .spawn_env_paths => {
@@ -2315,11 +2316,20 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
     return null;
 }
 
+fn isArgvSplice(s: Slots, slot: u32) bool {
+    const descriptor = s.table().desc(s.typeOf(slot) orelse return false);
+    if (descriptor != .list) return false;
+    return switch (descriptor.list) {
+        .str, .path, .int, .bool, .duration => true,
+        else => false,
+    };
+}
+
 fn verifyRunOperands(s: Slots, args: []const u32, flags: ir.RunFlags) ?[]const u8 {
     const trailing = flags.trailing();
     if (args.len <= trailing) return "run has no argv";
     const argv = args[0 .. args.len - trailing];
-    for (argv) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
+    for (argv) |arg| if (!s.is(arg, .str) and !isArgvSplice(s, arg)) return "run argument is not Str";
     var next = argv.len;
     if (flags.timeout) {
         if (!s.is(args[next], .duration)) return "run timeout is not Duration";

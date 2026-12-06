@@ -3359,7 +3359,14 @@ const Lowerer = struct {
         const accept = if (cmd.accept) |codes| try self.expr(codes) else null;
         const cpumax = if (cmd.cpumax) |limit| try self.expr(limit) else null;
         var args: std.ArrayList(u32) = .empty;
-        for (cmd.words) |word| try args.append(self.arena, try self.wordText(word));
+        for (cmd.words, 0..) |word, index| {
+            if (word.splice) {
+                const items = try self.expr(word.parts[0].value);
+                const validation: ir.SpawnOperandCheck = if (index == 0) .command_splice else .argv_splice;
+                try self.emit(.{ .op = .spawn_operand_check, .a = items, .b = @intFromEnum(validation), .span = try self.span(word.span) });
+                try args.append(self.arena, items);
+            } else try args.append(self.arena, try self.wordText(word));
+        }
         if (timeout) |slot| try args.append(self.arena, slot);
         if (accept) |slot| try args.append(self.arena, slot);
         if (cpumax) |slot| try args.append(self.arena, slot);

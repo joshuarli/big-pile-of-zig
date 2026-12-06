@@ -9628,6 +9628,10 @@ const Checker = struct {
             }
         }
         for (cmd.words) |word| {
+            if (word.splice) {
+                try self.checkSplice(word, cmd.kind);
+                continue;
+            }
             if (cmd.kind != .run) {
                 const text = self.source.slice(word.span);
                 switch (word.bare) {
@@ -9691,6 +9695,33 @@ const Checker = struct {
                 },
             };
         }
+    }
+
+    fn checkSplice(self: *Checker, word: ast.Word, kind: ast.CommandKind) error{OutOfMemory}!void {
+        const value = word.parts[0].value;
+        const ty = try self.checkExpr(value);
+        if (ty == .poison) return;
+        if (self.facts.table.isOpen(ty)) return self.unsupported(word.span, "a splice of an inferred type");
+        if (!self.isList(ty)) {
+            const message = "`@` splices require List values";
+            return self.err("check.splice-target", message, word.span, message);
+        }
+        if (kind != .run) return self.displayConversion(word.span, ty, "print");
+        switch (self.itemOf(ty)) {
+            .str, .path, .int, .bool, .duration => {},
+            else => {
+                const message = "splice item cannot convert to argv";
+                try self.err("check.argv-conversion", message, word.span, message);
+            },
+        }
+    }
+
+    fn refuseSplices(self: *Checker, cmd: ast.Command) error{OutOfMemory}!bool {
+        for (cmd.words) |word| if (word.splice) {
+            try self.unsupported(word.span, "splices");
+            return true;
+        };
+        return false;
     }
 
     // Constants --------------------------------------------------------------
@@ -11741,6 +11772,7 @@ const Checker = struct {
                 };
             },
             .run_stream => |command| {
+                if (try self.refuseSplices(command)) return .poison;
                 try self.checkCommand(e.span, command, .statement);
                 return self.facts.table.stream(self.arena, .str);
             },
@@ -11754,6 +11786,7 @@ const Checker = struct {
                         const saved = self.command_spawned;
                         self.command_spawned = true;
                         defer self.command_spawned = saved;
+                        for (segments) |segment| if (try self.refuseSplices(segment.command)) return .poison;
                         for (segments) |segment| try self.checkCommand(e.span, segment.command, .statement);
                         const first = segments[0];
                         if (segments.len != 1) {

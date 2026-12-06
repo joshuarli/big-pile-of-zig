@@ -4167,3 +4167,7 @@ local/bpoz252-match-error-value-variants	local:cases/bpoz252/match-error-value-v
 local/bpoz252-error-variant-pattern-unknown	local:cases/bpoz252/error-variant-pattern-unknown.xsh	[]
 local/bpoz252-record-field-assignment-options	local:cases/bpoz252/record-field-assignment-options.xsh	[]
 local/bpoz252-match-err-target-typed-fields	local:cases/bpoz252/match-err-target-typed-fields.xsh	[]
+local/bpoz252-splice-run-arguments	local:cases/bpoz252/splice-run-arguments.xsh	[]
+local/bpoz252-splice-diagnostics	local:cases/bpoz252/splice-diagnostics.xsh	[]
+local/bpoz252-splice-empty-command	local:cases/bpoz252/splice-empty-command.xsh	[]
+local/bpoz252-splice-nul-argv	local:cases/bpoz252/splice-nul-argv.xsh	[]

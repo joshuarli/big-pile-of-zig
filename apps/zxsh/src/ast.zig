@@ -524,6 +524,7 @@ pub const Word = struct {
     span: Span,
     parts: []const WordPart,
     bare: BareWord,
+    splice: bool = false,
 };
 
 /// How `print` must treat an unquoted word with no interpolation: an

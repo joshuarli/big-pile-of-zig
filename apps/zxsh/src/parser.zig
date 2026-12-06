@@ -3241,6 +3241,7 @@ const Parser = struct {
                 }
                 if (grouped and text_all[pos] == ')') return self.unsupported(at, "redirections and pipelines");
                 const target = try self.parseWord(&pos, grouped, mode);
+                if (target.splice) return self.unsupported(target.span, "splices");
                 end = target.span;
                 try redirects.append(self.arena, .{ .stream = operator.stream, .append = operator.append, .target = target });
                 continue;
@@ -3255,6 +3256,7 @@ const Parser = struct {
                     break;
                 }
                 const value = try self.parseWord(&pos, false, mode);
+                if (value.splice) return self.unsupported(value.span, "splices");
                 end = value.span;
                 try overlays.append(self.arena, .{ .name = self.text(name), .value = value });
                 continue;
@@ -3425,7 +3427,10 @@ const Parser = struct {
                     const e = try self.parseDollar(pos, false);
                     try parts.append(self.arena, .{ .value = e });
                 },
-                '@' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "splices"),
+                '@' => {
+                    if (pos.* != start) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "splices");
+                    return self.parseSplice(pos, mode);
+                },
                 '?' => {
                     if (self.run_capture_head != null and (pos.* + 1 >= t.len or isWordEnd(t[pos.* + 1]) or
                         t[pos.* + 1] == ')' or t[pos.* + 1] == ']')) break;
@@ -3481,6 +3486,30 @@ const Parser = struct {
             .parts = try parts.toOwnedSlice(self.arena),
             .bare = if (only_bare) bareWord(word_text) else .other,
         };
+    }
+
+    fn parseSplice(self: *Parser, pos: *u32, mode: CommandScan) Error!ast.Word {
+        const t = self.source.text[0..self.lex.limit];
+        const start = pos.*;
+        const after = start + 1;
+        const value = if (after < t.len and t[after] == '(') blk: {
+            const grouped = try self.parseEmbedded(after, @intCast(t.len), .prefix);
+            pos.* = grouped.span.end;
+            break :blk switch (grouped.kind) {
+                .paren => |inner| inner,
+                else => grouped,
+            };
+        } else blk: {
+            var end = after;
+            while (end < t.len and (std.ascii.isAlphanumeric(t[end]) or t[end] == '_')) end += 1;
+            if (end == after or !isIdentText(t[after..end]) or (end < t.len and t[end] == '"')) return self.unsupported(.{ .start = start, .end = after }, "splices");
+            pos.* = end;
+            break :blk try self.newExpr(.{ .start = start, .end = end }, .{ .name = t[after..end] });
+        };
+        if (pos.* < t.len and !commandWordEnd(t[pos.*], mode)) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
+        const parts = try self.arena.alloc(ast.WordPart, 1);
+        parts[0] = .{ .value = value };
+        return .{ .span = .{ .start = start, .end = pos.* }, .parts = parts, .bare = .other, .splice = true };
     }
 
     fn parseDollar(self: *Parser, pos: *u32, quoted: bool) Error!*ast.Expr {
