@@ -28,6 +28,7 @@ const host_api = @import("host.zig");
 const archive_codec = @import("archive_codec.zig");
 const archive_list = @import("archive_list.zig");
 const archive_create = @import("archive_create.zig");
+const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
 const host_dns = @import("host_dns.zig");
 const compression = @import("compression.zig");
@@ -4787,6 +4788,7 @@ const Machine = struct {
             },
             .fs_children => return self.openDirectory(scratch, args, result_type, span),
             .archive_list => return self.archiveList(scratch, args, result_type, span),
+            .archive_extract => return self.archiveExtract(scratch, args, result_type),
             .bytes_write_at => return self.bytesWriteAt(scratch, args, span),
             .fs_files => {
                 const view: ir.types.View = .{ .descs = self.p.types };
@@ -7852,29 +7854,75 @@ const Machine = struct {
         return self.successValue(.{ .stream = cursor });
     }
 
+    fn archiveExtract(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const format: archive_list.Format = @enumFromInt(args.get(2).?.tag.ordinal);
+        var request: archive_extract.Request = .{
+            .source = switch (args.get(0).?) {
+                .path => |path| .{ .path = try self.hostPath(scratch, path.bytes) },
+                .bytes => |bytes| .{ .bytes = bytes.bytes },
+                else => unreachable,
+            },
+            .dest = try self.hostPath(scratch, args.path(1)),
+            .format = format,
+        };
+        if (args.get(3)) |value| request.compression = @enumFromInt(value.tag.ordinal);
+        if (args.get(4)) |list| {
+            const names = try scratch.alloc([]const u8, list.list.items.items.len);
+            for (names, list.list.items.items) |*name, item| name.* = item.path.bytes;
+            request.members = names;
+        }
+        if (args.get(5)) |value| request.strip_components = @intCast(@max(value.int, 0));
+        if (args.get(6)) |value| request.collision = @enumFromInt(value.tag.ordinal);
+        if (args.get(7)) |value| request.links = @enumFromInt(value.tag.ordinal);
+        if (args.get(8)) |value| request.special = @enumFromInt(value.tag.ordinal);
+        if (args.get(9)) |value| request.modes = @enumFromInt(value.tag.ordinal);
+        if (args.get(10)) |value| request.ownership = @enumFromInt(value.tag.ordinal);
+        inline for (.{ "total_output", "entry_output", "entries" }, 11..) |field, index| {
+            if (args.get(index)) |value| if (value == .int) {
+                @field(request.limits, field) = @intCast(@max(value.int, 0));
+            };
+        }
+        const failure = try archive_extract.extract(self.heap, scratch, request) orelse return self.successValue(.unit);
+        return self.archiveError(.{ .kind = failure.kind, .message = failure.message, .errno = failure.errno, .entry = failure.entry, .offset = failure.offset }, view.desc(result_type).typed_result.failure, format);
+    }
+
     /// The listing's failure as an ArchiveError. Its fields carry the
     /// archive's own message; a propagated failure shows the variant too.
     fn archiveFailure(self: *Machine, entries: *ArchiveEntries) Error!Slot {
         const failure = entries.listing.failure;
+        if (failure.errno) |code| {
+            const text = try osErrorMessage(self.heap, code);
+            defer self.heap.free(text);
+            var named = failure;
+            named.message = text;
+            return self.archiveError(named, entries.failure, entries.format);
+        }
+        return self.archiveError(failure, entries.failure, entries.format);
+    }
+
+    /// An ArchiveError. Its message field holds what XSH shows for the
+    /// error, "Kind: message", as archive_codec's failures do; errno selects
+    /// the facets of an Open or Io failure.
+    fn archiveError(self: *Machine, failure: archive_list.Failure, family_type: ir.Type, format: archive_list.Format) Error!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
-        const family = view.desc(entries.failure).error_family;
-        const message = if (failure.errno) |code| try osErrorMessage(self.heap, code) else try self.heap.dupe(u8, failure.message);
-        const text = try self.ownStr(@constCast(message));
-        errdefer self.release(text);
-        const shown = try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ @tagName(failure.kind), message });
+        const family = view.desc(family_type).error_family;
+        const shown = try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ @tagName(failure.kind), failure.message });
         const display = if (failure.offset) |offset| with_offset: {
             defer self.heap.free(shown);
             break :with_offset try std.fmt.allocPrint(self.heap, "{s} (offset {d})", .{ shown, offset });
         } else shown;
         const contextual = try self.ownStr(display);
         errdefer self.release(contextual);
+        const text = try self.ownStr(try self.heap.dupe(u8, display));
+        errdefer self.release(text);
         const format_type = view.present(family.variants[0].fields[1].ty);
         const entry: Slot = if (failure.entry) |bytes| .{ .path = (try self.ownStr(try self.heap.dupe(u8, bytes))).str } else .none;
         errdefer self.release(entry);
-        const fields = try self.heap.dupe(Slot, &.{ text, .{ .tag = .{ .declaration = format_type, .ordinal = @intFromEnum(entries.format) } }, entry, if (failure.offset) |offset| .{ .int = @intCast(offset) } else .none });
+        const fields = try self.heap.dupe(Slot, &.{ text, .{ .tag = .{ .declaration = format_type, .ordinal = @intFromEnum(format) } }, entry, if (failure.offset) |offset| .{ .int = @intCast(offset) } else .none });
         errdefer self.heap.free(fields);
         const value = try self.heap.create(TypedError);
-        value.* = .{ .refs = 1, .family = entries.failure, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = contextual.str };
+        value.* = .{ .refs = 1, .family = family_type, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = contextual.str };
         defer self.release(.{ .typed_error = value });
         const result = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(result);

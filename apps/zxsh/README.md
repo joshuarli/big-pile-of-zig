@@ -218,6 +218,20 @@ and 8,192 items) and nothing is live at the end.
   with `Collision` when `dest` exists. Failures are `ArchiveError` variants
   with Rust's messages. A compressed destination (an explicit codec, or
   `.Auto` with a compression suffix) is not supported yet.
+- Archive extraction: `archive.extract(source, dest, format, compression:,
+  members:, strip_components:, collision:, links:, special:, modes:,
+  ownership:, max_output:, max_entry:, max_entries:)` reads a TAR or CPIO
+  from a path or Bytes, plain or behind gzip, bzip2, xz, lzma or zstd, or a
+  ZIP from a path or Bytes. Entries are staged in a private
+  `.xsh-archive-*` directory, every parent opened without following a
+  symlink, and published only after the archive, its checksums and its
+  outer decoder have been read to their ends: a new destination by one
+  no-replace rename, an existing one by a conflict check and per-entry
+  merge. A failure removes the stage and any parent directories it created.
+  The outer decoder runs over the whole compressed input before the TAR or
+  CPIO reader sees it; the reader sees the decoded bytes and then the
+  decoder's failure, as it would reading a stream. `archive.list` uses the
+  same decoding. A `Stream[Bytes]` source is not supported yet.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `loop`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an

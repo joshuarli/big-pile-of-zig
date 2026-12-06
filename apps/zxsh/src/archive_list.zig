@@ -47,6 +47,7 @@ pub const Meta = struct {
     gid: ?u32 = null,
     link: ?[]const u8 = null,
     device: ?[2]u32 = null,
+    link_count: ?u32 = null,
 };
 
 pub const Error = error{ OutOfMemory, Failed };
@@ -83,6 +84,18 @@ pub const Listing = struct {
     padding: u64 = 0,
     ended: bool = false,
     zip: ?ZipState = null,
+    zip_body: ?*ZipBody = null,
+    cpio_check: ?CpioCheck = null,
+
+    const ZipBody = struct {
+        contents: zip.Archive.Contents,
+        buffer: [4096]u8,
+        declared: u64,
+        delivered: u64 = 0,
+        expected: u32,
+    };
+
+    const CpioCheck = struct { expected: u32, sum: u32 = 0 };
 
     const ZipState = struct {
         bytes: []u8,
@@ -92,6 +105,8 @@ pub const Listing = struct {
     };
 
     pub fn deinit(self: *Listing) void {
+        self.closeZipBody();
+        if (self.input.deferred) |failure| failure.deinit(self.gpa);
         self.input.close();
         self.input.pending.deinit(self.gpa);
         if (self.input.owned) self.gpa.free(self.input.memory);
@@ -145,9 +160,94 @@ pub const Listing = struct {
         }
     }
 
-    /// Outer decoders are archive file compression's (BPOZ-242).
+    /// Decodes the whole compressed input up front. The reader sees the
+    /// bytes decoded before any decoder failure and then that failure, as
+    /// it would reading the decoder as a stream.
     fn decode(self: *Listing, codec: Codec) Error!void {
-        return self.failText(.Unsupported, null, "{s} decompression is not supported by zxsh yet", .{@tagName(codec)});
+        var raw: std.ArrayList(u8) = .empty;
+        defer raw.deinit(self.gpa);
+
+        var chunk: [65536]u8 = undefined;
+        while (true) {
+            const count = try self.input.read(self, &chunk);
+            if (count == 0) break;
+            try raw.appendSlice(self.gpa, chunk[0..count]);
+        }
+        const compression: archive_codec.Compression = switch (codec) {
+            .gzip => .Gzip,
+            .bzip2 => .Bzip2,
+            .xz => .Xz,
+            .lzma => .Lzma,
+            .zstd => .Zstd,
+        };
+        const prefix = try archive_codec.decodePrefix(self.gpa, compression, raw.items, self.limits.total_output);
+        self.input.close();
+        self.input.pending.clearRetainingCapacity();
+        self.input.pending_at = 0;
+        if (self.input.owned) self.gpa.free(self.input.memory);
+        self.input.memory = prefix.bytes;
+        self.input.owned = true;
+        self.input.at = 0;
+        self.input.deferred = prefix.failure;
+    }
+
+    /// Reads the body of the entry next returned last; 0 at its end.
+    pub fn readBody(self: *Listing, out: []u8) Error!usize {
+        if (self.format == .zip) return self.readZipBody(out);
+        if (self.remaining == 0 or out.len == 0) return 0;
+        const want: usize = @intCast(@min(out.len, self.remaining));
+        const count = try self.metered(out[0..want]);
+        if (count == 0) return self.failText(.Truncated, null, "archive ended inside an entry body", .{});
+        self.remaining -= count;
+        if (self.cpio_check) |*check| {
+            for (out[0..count]) |byte| check.sum +%= byte;
+            if (self.remaining == 0) {
+                defer self.cpio_check = null;
+                if (check.sum != check.expected) return self.failText(.Corrupt, null, "cpio checksum mismatch", .{});
+            }
+        }
+        return count;
+    }
+
+    fn readZipBody(self: *Listing, out: []u8) Error!usize {
+        const body = self.zip_body orelse return 0;
+        if (out.len == 0) return 0;
+        const count = body.contents.reader().readSliceShort(out) catch {
+            const failure = body.contents.err() orelse return error.OutOfMemory;
+            return switch (failure) {
+                error.CrcMismatch => self.failText(.Corrupt, null, "Invalid checksum: expected 0x{x:0>8}, got 0x{x:0>8}", .{ body.expected, body.contents.checked.crc.final() }),
+                error.Truncated => self.failText(.Truncated, null, "zip entry ended early", .{}),
+                else => self.failText(.Corrupt, null, "zip entry is corrupt: {s}", .{@errorName(failure)}),
+            };
+        };
+        if (count == 0) {
+            self.closeZipBody();
+            return 0;
+        }
+        body.delivered += count;
+        if (body.delivered > body.declared) return self.failText(.Corrupt, null, "zip entry is larger than its declared size", .{});
+        self.output +|= count;
+        if (self.output > self.limits.total_output) return self.failText(.Limit, null, "decoded output exceeds {d} bytes", .{self.limits.total_output});
+        return count;
+    }
+
+    fn closeZipBody(self: *Listing) void {
+        const body = self.zip_body orelse return;
+        body.contents.deinit();
+        self.gpa.destroy(body);
+        self.zip_body = null;
+    }
+
+    fn openZipBody(self: *Listing, record: zip.Record) Error!void {
+        const body = try self.gpa.create(ZipBody);
+        errdefer self.gpa.destroy(body);
+        body.* = .{ .contents = undefined, .buffer = undefined, .declared = record.entry.size, .expected = record.crc };
+        self.zip.?.archive.contents(&body.contents, record, &body.buffer, .{}) catch |err| return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.UnsupportedMethod => self.failText(.Unsupported, null, "zip compression method {d}", .{@backingInt(record.method)}),
+            else => self.failText(.Corrupt, null, "zip entry could not be read: {s}", .{@errorName(err)}),
+        };
+        self.zip_body = body;
     }
 
     fn openZip(self: *Listing, compression: Compression) Error!void {
@@ -304,10 +404,12 @@ pub const Listing = struct {
     }
 
     fn nextZip(self: *Listing) Error!?Meta {
+        self.closeZipBody();
         const state = &self.zip.?;
         const record = state.iterator.next() orelse return null;
         const meta = try self.zipMeta(record);
         try self.declareEntrySize(meta.size.?);
+        if (meta.kind == .File) try self.openZipBody(record);
         if (meta.kind == .Symlink) {
             if (meta.size.? > max_link) return self.failText(.Limit, meta.name, "zip symlink target is too long", .{});
             const linked = try self.zipLink(record, meta);
@@ -690,6 +792,7 @@ pub const Listing = struct {
 
     fn nextCpio(self: *Listing) Error!?Meta {
         try self.skipBody();
+        self.cpio_check = null;
         if (self.ended) return null;
         const header_offset = self.input.position;
         var header: [cpio_header]u8 = undefined;
@@ -729,7 +832,7 @@ pub const Listing = struct {
             else => .Other,
         };
         const size: u64 = fields[6];
-        var meta: Meta = .{ .name = name, .kind = kind, .mode = mode & 0o7777, .modified = fields[5], .uid = fields[2], .gid = fields[3], .size = size };
+        var meta: Meta = .{ .name = name, .kind = kind, .mode = mode & 0o7777, .modified = fields[5], .uid = fields[2], .gid = fields[3], .size = size, .link_count = fields[4] };
         if (kind == .CharDevice or kind == .BlockDevice) meta.device = .{ fields[9], fields[10] };
         try self.countEntry();
         try self.declareEntrySize(size);
@@ -752,6 +855,7 @@ pub const Listing = struct {
         try self.chargeIndex(indexBytes(meta));
         self.remaining = size;
         self.padding = align4(size) - size;
+        if (checked and size > 0) self.cpio_check = .{ .expected = fields[12] };
         return meta;
     }
 
@@ -799,6 +903,7 @@ const Input = struct {
     pending: std.ArrayList(u8) = .empty,
     pending_at: usize = 0,
     position: u64 = 0,
+    deferred: ?archive_codec.Failure = null,
 
     fn close(input: *Input) void {
         if (input.fd) |fd| _ = std.c.close(fd);
@@ -816,6 +921,7 @@ const Input = struct {
             }
         }
         const count = @min(out.len, input.memory.len - input.at);
+        if (count == 0 and out.len != 0) if (input.deferred) |failure| return listing.failText(failure.kind, null, "{s}", .{failure.message});
         @memcpy(out[0..count], input.memory[input.at..][0..count]);
         input.at += count;
         return count;

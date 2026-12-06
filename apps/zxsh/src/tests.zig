@@ -575,6 +575,7 @@ test "filesystem adapters preserve host cancellation" {
 test {
     _ = @import("archive_list.zig");
     _ = @import("archive_create.zig");
+    _ = @import("archive_extract.zig");
     _ = @import("cli_main.zig");
     _ = @import("handler_format.zig");
     _ = @import("sqlite_adapter.zig");
@@ -7047,7 +7048,7 @@ test "every archive call fails with the one ArchiveError family" {
     const arena = arena_state.allocator();
     var table = try types.Table.init(arena);
     const family = try @import("archive_codec.zig").errorType(&table, arena);
-    for ([_]host.Call{ .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list }) |call| {
+    for ([_]host.Call{ .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list, .archive_extract }) |call| {
         const result = try host.resultType(call.signature(), &table, arena);
         try testing.expectEqual(family, table.view().desc(result).typed_result.failure);
     }

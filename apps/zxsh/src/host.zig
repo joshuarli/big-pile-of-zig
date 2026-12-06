@@ -6,6 +6,7 @@ const ast = @import("ast.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
 const archive_codec = @import("archive_codec.zig");
 const archive_list = @import("archive_list.zig");
+const archive_extract = @import("archive_extract.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
@@ -83,6 +84,7 @@ pub const Call = enum(u32) {
     bytes_write_at,
     archive_list,
     archive_create,
+    archive_extract,
     net_validate_root_bundle,
 
     pub fn signature(call: Call) Signature {
@@ -116,12 +118,21 @@ pub const Arg = enum {
     archive_source,
     archive_format,
     path_list,
+    uint,
+    archive_links,
+    archive_special,
+    archive_modes,
+    archive_ownership,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
             .archive_format => archive_format,
             .archive_compression => archive_compression,
             .archive_collision => archive_collision,
+            .archive_links => archive_links,
+            .archive_special => archive_special,
+            .archive_modes => archive_modes,
+            .archive_ownership => archive_ownership,
             else => null,
         };
     }
@@ -140,7 +151,8 @@ pub const Arg = enum {
             .fs_lock => .fs_lock,
             .process_status => .process_status,
             .duration => .duration,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list => null,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .archive_links, .archive_special, .archive_modes, .archive_ownership => null,
+            .uint => .uint,
         };
     }
 
@@ -152,6 +164,10 @@ pub const Arg = enum {
             .archive_compression => archive_codec.compressionType(table, arena),
             .archive_collision => archive_codec.collisionType(table, arena),
             .archive_format => archive_codec.formatType(table, arena),
+            .archive_links => archive_extract.policyType(table, arena, archive_extract.Links),
+            .archive_special => archive_extract.policyType(table, arena, archive_extract.Special),
+            .archive_modes => archive_extract.policyType(table, arena, archive_extract.Modes),
+            .archive_ownership => archive_extract.policyType(table, arena, archive_extract.Ownership),
             else => arg.scalar().?,
         };
     }
@@ -167,7 +183,8 @@ pub const Arg = enum {
             .text_or_bytes => ty == .str or ty == .bytes,
             .optional_int => ty == .null or view.present(ty) == .int,
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
-            .archive_format, .archive_compression, .archive_collision => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, arg.enumeration().?.name),
+            .uint => ty == .uint or ty == .int,
+            .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, arg.enumeration().?.name),
             .archive_source => ty == .path or ty == .bytes,
             .path_list => view.isList(ty) and view.item(ty) == .path,
             else => ty == arg.scalar().?,
@@ -182,10 +199,14 @@ pub const Enumeration = struct { name: []const u8, variants: []const []const u8 
 pub const archive_format: Enumeration = .{ .name = archive_codec.format_name, .variants = &archive_codec.format_variants };
 pub const archive_compression: Enumeration = .{ .name = archive_codec.compression_name, .variants = std.meta.fieldNames(archive_codec.Compression) };
 pub const archive_collision: Enumeration = .{ .name = archive_codec.collision_name, .variants = std.meta.fieldNames(archive_codec.Collision) };
+pub const archive_links: Enumeration = .{ .name = archive_extract.links_name, .variants = std.meta.fieldNames(archive_extract.Links) };
+pub const archive_special: Enumeration = .{ .name = archive_extract.special_name, .variants = std.meta.fieldNames(archive_extract.Special) };
+pub const archive_modes: Enumeration = .{ .name = archive_extract.modes_name, .variants = std.meta.fieldNames(archive_extract.Modes) };
+pub const archive_ownership: Enumeration = .{ .name = archive_extract.ownership_name, .variants = std.meta.fieldNames(archive_extract.Ownership) };
 
 /// The enum a type annotation `module.Name` names.
 pub fn namedEnumeration(module: []const u8, name: []const u8) ?Enumeration {
-    for ([_]Enumeration{ archive_format, archive_compression, archive_collision }) |candidate| {
+    for ([_]Enumeration{ archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
         const dot = std.mem.indexOfScalar(u8, candidate.name, '.').?;
         if (std.mem.eql(u8, candidate.name[0..dot], module) and std.mem.eql(u8, candidate.name[dot + 1 ..], name)) return candidate;
     }
@@ -532,6 +553,22 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "compression", .arg = .archive_compression, .optional = true },
         .{ .name = "level", .arg = .optional_int, .optional = true },
         .{ .name = "collision", .arg = .archive_collision, .optional = true },
+    } },
+    .archive_extract = .{ .owner = .module, .module = "archive", .name = "extract", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .archive_source },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "format", .arg = .archive_format },
+        .{ .name = "compression", .arg = .archive_compression, .optional = true },
+        .{ .name = "members", .arg = .path_list, .optional = true },
+        .{ .name = "strip_components", .arg = .uint, .optional = true },
+        .{ .name = "collision", .arg = .archive_collision, .optional = true },
+        .{ .name = "links", .arg = .archive_links, .optional = true },
+        .{ .name = "special", .arg = .archive_special, .optional = true },
+        .{ .name = "modes", .arg = .archive_modes, .optional = true },
+        .{ .name = "ownership", .arg = .archive_ownership, .optional = true },
+        .{ .name = "max_output", .arg = .optional_uint, .optional = true },
+        .{ .name = "max_entry", .arg = .optional_uint, .optional = true },
+        .{ .name = "max_entries", .arg = .optional_uint, .optional = true },
     } },
     .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });

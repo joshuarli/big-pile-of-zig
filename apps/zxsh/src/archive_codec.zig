@@ -81,7 +81,7 @@ pub fn moduleType(table: *types.Table, arena: Allocator, module: []const u8, nam
     else if (std.mem.eql(u8, name, "Format"))
         try formatType(table, arena)
     else
-        return null;
+        return @import("archive_extract.zig").moduleType(table, arena, name);
     return value;
 }
 
@@ -384,6 +384,25 @@ fn limitFailure(gpa: Allocator, limit: u64) error{OutOfMemory}!Failure {
 
 fn room(limit: u64, used: usize) std.Io.Limit {
     return .limited(@intCast(limit - used + 1));
+}
+
+/// What an archive reader sees of a compressed stream: the bytes decoded
+/// before the decoder failed, then that failure.
+pub const Prefix = struct { bytes: []u8, failure: ?Failure };
+
+pub fn decodePrefix(gpa: Allocator, compression: Compression, input: []const u8, limit: u64) error{OutOfMemory}!Prefix {
+    const codec = Codec.of(compression).?;
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    const failure = switch (codec) {
+        .gzip => try decodeGzip(gpa, input, limit, &out),
+        .zstd => try decodeZstd(gpa, input, limit, &out),
+        .bzip2 => try decodeBzip2(gpa, input, limit, &out),
+        .xz => try decodeXz(gpa, input, limit, &out),
+        .lzma => try decodeLzma(gpa, input, limit, &out),
+    };
+    if (failure != null and codec != .gzip and codec != .zstd) out.clearRetainingCapacity();
+    return .{ .bytes = try out.toOwnedSlice(gpa), .failure = failure };
 }
 
 fn decode(gpa: Allocator, codec: Codec, input: []const u8, limit: u64) error{OutOfMemory}!Outcome([]u8) {
