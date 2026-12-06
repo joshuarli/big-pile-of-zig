@@ -892,6 +892,7 @@ pub const Facts = struct {
     /// The member each `is` test checks for.
     tested: []Type,
     tested_error_variants: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    schema_type_tests: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     tested_error_facets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     /// How each call with named or defaulted arguments fills its
     /// parameters, by call expression id.
@@ -9217,6 +9218,7 @@ const Checker = struct {
             break :blk binding.ref.module;
         } else self.module;
         const family_type = if (descriptor == .typed_result) descriptor.typed_result.failure else blk: {
+            if (match.inferred) |pattern| return self.patternVariantMiss(match.variant, try self.facts.table.errorValue(self.arena), pattern);
             if (match.module == null and std.mem.eql(u8, match.family, "AssertionError"))
                 break :blk try self.facts.table.assertionError(self.arena);
             const index = self.module_types[module].get(match.family) orelse {
@@ -9228,8 +9230,11 @@ const Checker = struct {
         const failure_descriptor = self.facts.table.desc(family_type);
         if (failure_descriptor != .error_family) return self.unsupportedTypeExpr(expression, "this error match pattern");
         const family = failure_descriptor.error_family;
-        const variant_index = errorVariantIndex(family, match.variant) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
-        if (((family.module != null or match.module != null) and family.module != module) or !std.mem.eql(u8, family.name, match.family)) return self.unsupportedTypeExpr(expression, "this error match pattern");
+        const variant_index = errorVariantIndex(family, match.variant) orelse {
+            if (match.inferred) |pattern| return self.patternVariantMiss(match.variant, family_type, pattern);
+            return self.unsupportedTypeExpr(expression, "this error match pattern");
+        };
+        if (match.inferred == null and (((family.module != null or match.module != null) and family.module != module) or !std.mem.eql(u8, family.name, match.family))) return self.unsupportedTypeExpr(expression, "this error match pattern");
         const variant = family.variants[variant_index];
         if (match.module != null) {
             const index = self.module_types[module].get(match.family) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
@@ -11721,10 +11726,20 @@ const Checker = struct {
             .method => |m| return self.methodType(e, m, false, result_expected),
             .@"try" => |inner| return self.tryType(e, inner, result_expected),
             .run_capture => |run_form| {
+                if (run_form.captured and self.ctx.kind == .pure) {
+                    const message = "`run` forms are not allowed in pure functions";
+                    try self.err("check.pure-run", message, e.span, message);
+                    return .poison;
+                }
                 try self.checkCommand(e.span, run_form.command, switch (run_form.form) {
                     .status => .status,
                     .text, .bytes, .capture_text, .capture_bytes => .capture,
                 });
+                if (run_form.captured and run_form.form == .status) {
+                    const message = "`try` captures a run form that can fail, and this one yields `Status`";
+                    try self.err("check.try-result", message, e.span, message);
+                    return .poison;
+                }
                 return switch (run_form.form) {
                     .status => .process_status,
                     .text => .str,
@@ -11952,6 +11967,20 @@ const Checker = struct {
                 const tested = try self.resolveType(&family_type);
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
+                if (heldNominal(view, tested, 0)) |nominal| {
+                    const subject = if (value_desc == .optional) value_desc.optional else value;
+                    const vouched = switch (view.desc(subject)) {
+                        .@"union" => |members| std.mem.indexOfScalar(Type, members, tested) != null,
+                        else => subject == tested,
+                    };
+                    if (!vouched) {
+                        const nominal_name = view.nominal(nominal).?.name;
+                        const message = try self.diags.fmt("`{s}` cannot be tested on a value of type {s}: `{s}` is a nominal type, and a value does not carry that identity at run time", .{ try self.typeName(tested), try self.typeName(value), nominal_name });
+                        const note = try self.diags.fmt("convert the value with `.require({s})?`, which checks the fields and returns a `{s}`", .{ nominal_name, nominal_name });
+                        try self.diags.add(.{ .code = "check.pattern-type", .message = message, .span = x.pattern_span orelse x.ty.span, .label = "this test could only compare fields", .note = note });
+                        return .bool;
+                    }
+                }
                 if (view.desc(tested) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty type pattern");
                 if (x.error_variant orelse bare_variant) |name| {
                     const result = view.desc(value);
@@ -11965,22 +11994,40 @@ const Checker = struct {
                     try self.facts.tested_error_variants.put(self.arena, e.id, @intCast(variant));
                     return .bool;
                 }
-                if (value_desc == .failure and view.desc(tested) == .error_family) {
+                const tested_desc = view.desc(tested);
+                if ((tested_desc == .error_family or tested_desc == .failure) and value != .any and !view.isUnion(value)) {
+                    const applicable = switch (value_desc) {
+                        .failure => true,
+                        .error_family => tested_desc == .failure or tested == value,
+                        else => false,
+                    };
+                    if (!applicable) {
+                        const message = "error type pattern does not match value type";
+                        try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
+                        return .bool;
+                    }
                     self.facts.tested[e.id] = tested;
                     return .bool;
                 }
                 if (value == .any and tested != .null and tested != .unit and !tested.isScalar()) {
-                    try self.unsupported(x.ty.span, "a non-scalar type pattern");
+                    const present = view.present(tested);
+                    const schema = present == .erased_record or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration;
+                    if (!schema or view.isOpaqueReference(tested)) {
+                        try self.unsupported(x.ty.span, "a non-scalar type pattern");
+                        return .bool;
+                    }
+                    try self.facts.schema_type_tests.put(self.arena, e.id, try self.facts.table.result(self.arena, tested));
+                    self.facts.tested[e.id] = tested;
                     return .bool;
                 }
                 if (!view.isUnion(value) and value != .any) {
                     const message = "type patterns require a dynamic value";
-                    try self.err("check.pattern-type", message, x.ty.span, message);
+                    try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
                     return .bool;
                 }
                 if (!view.within(tested, value) or view.isUnion(tested)) {
                     const message = try self.diags.fmt("`{s}` is not a member of {s}", .{ try self.typeName(tested), try self.typeName(value) });
-                    try self.err("check.pattern-type", message, x.ty.span, message);
+                    try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
                     return .bool;
                 }
                 self.facts.tested[e.id] = tested;
@@ -19036,6 +19083,17 @@ const Checker = struct {
         return .poison;
     }
 
+    fn patternVariantMiss(self: *Checker, name: []const u8, subject: Type, span: Span) error{OutOfMemory}!Type {
+        const first = self.diags.items.items.len;
+        const result = try self.variantMiss(name, subject, span, true);
+        if (self.diags.items.items.len > first) {
+            const notes = try self.arena.alloc([]const u8, 1);
+            notes[0] = try self.diags.fmt("a `.{s}` pattern takes its enum or error family from the matched value, which has type `{s}`", .{ name, try self.typeName(subject) });
+            self.diags.items.items[first].additional_notes = notes;
+        }
+        return result;
+    }
+
     fn constrainOrderedListIndex(self: *Checker, operand: *const ast.Expr, inferred: Type, other: Type) error{OutOfMemory}!Type {
         const value = unparen(operand);
         if (value.kind != .index or self.facts.table.desc(inferred) != .variable or !orderingOperand(other)) return inferred;
@@ -25289,6 +25347,24 @@ fn plainValueCallback(body: *const ast.Block) bool {
         else => return false,
     };
     return true;
+}
+
+fn heldNominal(view: types.View, ty: Type, depth: usize) ?Type {
+    std.debug.assert(depth <= types.max_type_depth);
+    if (view.nominal(ty) != null) return ty;
+    return switch (view.rawDesc(ty)) {
+        .list, .nonempty, .stream, .optional, .set => |inner| heldNominal(view, inner, depth + 1),
+        .map => |map| heldNominal(view, map.key, depth + 1) orelse heldNominal(view, map.value, depth + 1),
+        .result => |item| heldNominal(view, item, depth + 1),
+        .typed_result => |result| heldNominal(view, result.item, depth + 1) orelse heldNominal(view, result.failure, depth + 1),
+        .record => |fields| for (fields) |field| {
+            if (heldNominal(view, field.ty, depth + 1)) |found| break found;
+        } else null,
+        .@"union" => |members| for (members) |member| {
+            if (heldNominal(view, member, depth + 1)) |found| break found;
+        } else null,
+        else => null,
+    };
 }
 
 fn isAssertionFamily(view: types.View, ty: Type) bool {

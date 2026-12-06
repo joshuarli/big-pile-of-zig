@@ -3259,10 +3259,17 @@ test "map schema requirements are named as unsupported" {
     }
 }
 
-test "record type patterns on Any are named as unsupported" {
+test "record type patterns on Any check the value's fields" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type R = {a: Int}\nlet x: Any = {a: 1}\nassert x is R\n", .run)) {
+    const ran = try runCounted(arena_state.allocator(), "type R = {a: Int}\nlet x: Any = {a: 1}\nlet y: Any = {a: \"one\"}\nassert x is R\nlet refused = y is R\nassert !refused\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Result type patterns on Any are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let x: Any = 1\nlet b = x is Result[Int]\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
@@ -8768,13 +8775,26 @@ test "a test iterating a typed Result map source propagates its failure" {
 }
 
 
-test "an Err pattern test with an unqualified record variant is named as unsupported" {
+test "an Err pattern test with an unqualified record variant takes the family from the value" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\error E = Missing(message: Str)
+        \\let failure: Result[Int, E] = Err(.Missing(message: "missing"))
+        \\assert failure is Err(.Missing {message: "missing"})
+        \\let other = failure is Err(.Missing {message: "other"})
+        \\assert !other
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "a literal pattern test is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
-        \\error E = Missing(message: Str)
-        \\let failure: Result[Int, E] = Err(.Missing(message: "missing"))
-        \\let matched = failure is Err(.Missing {message: "missing"})
+        \\let n = 3
+        \\let matched = n is 3
         \\
     ;
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
@@ -8786,6 +8806,19 @@ test "an Err pattern test with an unqualified record variant is named as unsuppo
     }
 }
 
+
+test "try before a run.stream form is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "let lines = try run.stream --text sh -c \"echo one\"\nprint (lines is Ok(_))\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "`try` before `run.stream`") != null);
+        },
+    }
+}
 
 test "operators on inferred types are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);

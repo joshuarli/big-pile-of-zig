@@ -1432,7 +1432,7 @@ const Parser = struct {
         var success_pattern: ?Span = null;
         if (explicit_ok) {
             _ = try self.expect(.lparen, "`(`");
-            if (self.tok.tag != .ident or self.capitalized(self.tok.span)) return self.unsupported(self.tok.span, "this match binding");
+            if (self.tok.tag != .ident or self.capitalized(self.tok.span) or eqlAny(self.text(self.tok.span), &.{ "true", "false", "null" })) return self.unsupported(self.tok.span, "this match binding");
             if (isKeyword(self.text(self.tok.span))) {
                 const name = self.text(self.tok.span);
                 const message = try self.diags.fmt("expected pattern, found reserved word `{s}`", .{name});
@@ -3145,6 +3145,24 @@ const Parser = struct {
             .capture => |capture| .{ .run_capture = .{ .form = capture, .command = scanned.command } },
             .stream => .{ .run_stream = scanned.command },
         });
+    }
+
+    fn parseCapturedRun(self: *Parser, keyword: Span, head: Span, form: RunValueForm) Error!*ast.Expr {
+        self.advance();
+        const text_all = self.source.text[0..self.lex.limit];
+        var run = try self.parseRunValue(head, form);
+        var after = run.span.end;
+        while (after < text_all.len and (text_all[after] == ' ' or text_all[after] == '\t')) after += 1;
+        const stream_question = run.kind == .run_stream and after < text_all.len and text_all[after] == '?';
+        if (stream_question or self.tok.tag == .question) {
+            const at: Span = if (stream_question) .{ .start = after, .end = after + 1 } else self.tok.span;
+            const message = "`try` keeps the run form's failure as a value, and `?` would propagate it; write one of them";
+            return self.fail("parse.expected-token", message, at, message);
+        }
+        if (run.kind == .run_stream) return self.unsupported(keyword.join(run.span), "`try` before `run.stream`");
+        run.kind.run_capture.captured = true;
+        const stmt = try self.newStmt(run.span, .{ .expr = run });
+        return self.newExpr(keyword.join(run.span), .{ .recovery = try self.singleStatementBlock(stmt) });
     }
 
     const ScannedCommand = struct { command: ast.Command, end: Span };
@@ -5442,12 +5460,19 @@ const Parser = struct {
                 .value = value, .payload = if (ok) .{ .ok = null } else .{ .err = null }, .pattern = start.join(close.span), .literal = literal,
             } });
         }
+        if (!ok and payload.tag == .dot) return self.parseInferredErrorPatternTest(value, start, payload.span, probe);
         if (payload.tag != .ident) return null;
         if (!ok and std.mem.eql(u8, self.text(payload.span), "is")) {
             const pattern = try self.parseFacetResultPattern(value);
             return pattern;
         }
         const after_payload = probe.next();
+        if (after_payload.tag == .ident and std.mem.eql(u8, self.text(after_payload.span), "is")) {
+            self.lex = probe;
+            self.advance();
+            const tested = try self.parseResultPayloadTypeTest(value, start, ok, payload.span);
+            return tested;
+        }
         if (ok and after_payload.tag == .lparen and eqlAny(self.text(payload.span), &.{ "Ok", "Err" })) {
             const discard = probe.next();
             if (discard.tag != .ident or !std.mem.eql(u8, self.text(discard.span), "_") or probe.next().tag != .rparen) return null;
@@ -5502,6 +5527,60 @@ const Parser = struct {
         return self.newExpr(value.span.join(close.span), .{ .is_type = .{
             .value = value, .ty = ty, .error_variant = self.text(variant.span),
         } });
+    }
+
+    fn parseResultPayloadTypeTest(self: *Parser, value: *ast.Expr, start: Span, ok: bool, payload: Span) Error!*ast.Expr {
+        const ty = try self.parseType();
+        const pattern_span = payload.join(ty.span);
+        const close = try self.expect(.rparen, "`)`");
+        const span = value.span.join(close.span);
+        if (!std.mem.eql(u8, self.text(payload), "_")) {
+            return self.newExpr(span, .{ .is_result = .{
+                .value = value, .payload = if (ok) .{ .ok = pattern_span } else .{ .err = pattern_span }, .pattern = start.join(close.span),
+            } });
+        }
+        const hidden = "\x00payload-test";
+        const bound = try self.newExpr(pattern_span, .{ .name = hidden });
+        const tested = try self.newExpr(pattern_span, .{ .is_type = .{ .value = bound, .ty = ty, .pattern_span = pattern_span } });
+        const no = try self.newExpr(pattern_span, .{ .boolean = false });
+        const branch = try self.newStmt(span, .{ .if_let = .{
+            .pattern = if (ok) .ok else .err, .name = hidden, .name_span = pattern_span, .value = value,
+            .then = try self.singleStatementBlock(try self.newStmt(pattern_span, .{ .expr = tested })),
+            .otherwise = try self.singleStatementBlock(try self.newStmt(pattern_span, .{ .expr = no })),
+        } });
+        return self.newExpr(span, .{ .if_let_expr = branch });
+    }
+
+    fn parseInferredErrorPatternTest(self: *Parser, value: *ast.Expr, start: Span, dot: Span, after_dot: lexer.Lexer) Error!?*ast.Expr {
+        var probe = after_dot;
+        const variant = probe.next();
+        if (variant.tag != .ident or !std.ascii.isUpper(self.text(variant.span)[0])) return null;
+        const close = probe.next();
+        var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+        var pattern_end = variant.span;
+        if (close.tag == .lbrace) {
+            self.lex = probe;
+            self.tok = close;
+            const fields = try self.parseBindingFields(&literals);
+            if (fields.fields.len != 0) return self.unsupported(fields.close, "bindings in an error field test");
+            pattern_end = fields.close;
+        } else if (close.tag == .rparen) {
+            self.lex = probe;
+            self.tok = close;
+        } else return null;
+        const end = (try self.expect(.rparen, "`)`")).span;
+        const matched = try self.newExpr(value.span.join(end), .{ .result_match = .{
+            .value = value,
+            .module = null,
+            .family = "",
+            .variant = self.text(variant.span),
+            .fields = &.{},
+            .literals = try literals.toOwnedSlice(self.arena),
+            .failure = try self.newExpr(start, .{ .boolean = true }),
+            .otherwise = try self.newExpr(start, .{ .boolean = false }),
+            .inferred = dot.join(pattern_end),
+        } });
+        return matched;
     }
 
     fn parseFacetResultPattern(self: *Parser, value: *ast.Expr) Error!*ast.Expr {
@@ -5733,11 +5812,15 @@ const Parser = struct {
                 if (std.mem.eql(u8, word, "match")) return self.parseBoundedResultValue();
                 if (std.mem.eql(u8, word, "try")) {
                     var probe = self.lex;
-                    if (probe.next().tag == .lbrace) {
+                    const next = probe.next();
+                    if (next.tag == .lbrace) {
                         self.advance();
                         const block = try self.parseBlock();
                         return self.newExpr(t.span.join(block.span), .{ .recovery = block });
                     }
+                    if (next.tag == .ident and std.mem.eql(u8, self.text(next.span), "run")) if (runValueForm(self.source.text[0..self.lex.limit], next.span.end)) |form| {
+                        return self.parseCapturedRun(t.span, next.span, form);
+                    };
                 }
                 if (std.mem.eql(u8, word, "within")) {
                     self.advance();

@@ -2341,6 +2341,16 @@ const Lowerer = struct {
         return slot;
     }
 
+    fn staticErrorTypeTest(self: *Lowerer, tested: ir.Type, value: ir.Type) bool {
+        const value_desc = self.facts.table.desc(value);
+        if (value_desc != .failure and value_desc != .error_family) return false;
+        return switch (self.facts.table.desc(tested)) {
+            .failure => true,
+            .error_family => tested == value,
+            else => false,
+        };
+    }
+
     fn typeOf(self: *Lowerer, e: *const ast.Expr) ir.Type {
         const ty = if (self.instance) |instance| instance.types.get(e.id) orelse self.facts.types[e.id] else self.facts.types[e.id];
         std.debug.assert(!self.facts.table.isOpen(ty));
@@ -4238,7 +4248,12 @@ const Lowerer = struct {
             .is_type => |x| {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
-                if (self.facts.table.desc(self.typeOf(x.value)) == .failure and x.ty.module == null and ir.ErrorFacet.fromName(x.ty.name) != null) {
+                if (self.facts.schema_type_tests.get(e.id)) |checked_type| {
+                    const checked = try self.requireSchema(value, checked_type, x.ty.span, e.span);
+                    const failed = try self.temp(.bool);
+                    try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
+                    try self.emit(.{ .op = .not, .a = dst, .b = failed });
+                } else if (self.facts.table.desc(self.typeOf(x.value)) == .failure and x.ty.module == null and ir.ErrorFacet.fromName(x.ty.name) != null) {
                     try self.emit(.{ .op = .is_result_error_facet, .a = dst, .b = value, .c = @intFromEnum(ir.ErrorFacet.fromName(x.ty.name).?) });
                 } else if (self.facts.scalar_pattern_variants.get(e)) |variant| {
                     try self.emit(.{ .op = .enum_is, .a = dst, .b = value, .c = variant });
@@ -4254,6 +4269,8 @@ const Lowerer = struct {
                     }
                 } else if (self.facts.tested_error_variants.get(e.id)) |variant| {
                     try self.emit(.{ .op = .is_result_error_variant, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]), .d = variant });
+                } else if (self.staticErrorTypeTest(self.facts.tested[e.id], self.typeOf(x.value))) {
+                    try self.emit(.{ .op = .const_bool, .a = dst, .b = 1 });
                 } else try self.emit(.{ .op = .is_type, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]) });
                 return dst;
             },
