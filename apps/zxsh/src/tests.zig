@@ -11448,3 +11448,21 @@ test "a nested xsht test, trace or profile command is refused and other nested x
         .rejected => return error.TestUnexpectedResult,
     }
 }
+
+test "a CodecError variant pattern is refused while codec failures still match by message" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const refused = "if let Err(CodecError.Encoding {input_path: actual, ..}) = csv.read(p\"x.csv\") {\n  print \"no\"\n}\n";
+    switch (try zxsh.prepare(arena, "t.xsh", refused, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("a `CodecError` variant pattern is not supported by zxsh yet", r.diagnostics[0].message);
+        },
+    }
+    switch (try zxsh.prepare(arena, "t.xsh", "if let Err(e) = csv.read(p\"x.csv\") {\n  print $e.message\n}\n", .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    }
+}

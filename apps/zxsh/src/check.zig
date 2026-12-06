@@ -19591,6 +19591,9 @@ const Checker = struct {
                 var family = item;
                 if (pattern.family) |written| {
                     const named = try self.errorFamilyReceiver(written);
+                    if (named == null and unparen(written).kind == .name and std.mem.eql(u8, unparen(written).kind.name, "CodecError")) {
+                        return self.unsupportedTypeExpr(written, "a `CodecError` variant pattern");
+                    }
                     if (named == null or errorVariantIndex(view.desc(named.?).error_family, pattern.name) == null) {
                         try self.err("check.pattern-constructor", "unknown error variant pattern", pattern.span.?, "unknown error variant pattern");
                         return .poison;

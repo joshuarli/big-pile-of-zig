@@ -351,6 +351,19 @@ pub const Call = enum(u32) {
     ini_encode,
     ini_read,
     ini_write,
+    csv_decode,
+    csv_encode,
+    csv_read,
+    csv_write,
+    codec_decode,
+    codec_decode_bytes,
+    codec_encode,
+    codec_encode_bytes,
+    codec_encode_all,
+    codec_encode_all_bytes,
+    codec_read,
+    codec_write,
+    codec_formats,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -527,7 +540,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -1561,6 +1574,46 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "value", .arg = .record },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
+    .csv_decode = .{ .owner = .module, .module = "csv", .name = "decode", .output = .any, .effects = &.{}, .params = &.{
+        .{ .name = "text", .arg = .str },
+        .{ .name = "headers", .arg = .bool, .optional = true, .labeled = true },
+        .{ .name = "delimiter", .arg = .str, .optional = true, .labeled = true },
+    } },
+    .csv_encode = .{ .owner = .module, .module = "csv", .name = "encode", .output = .str, .effects = &.{}, .params = &.{
+        .{ .name = "value", .arg = .any },
+        .{ .name = "headers", .arg = .bool, .optional = true, .labeled = true },
+        .{ .name = "delimiter", .arg = .str, .optional = true, .labeled = true },
+        .{ .name = "columns", .arg = .str_list, .optional = true, .labeled = true },
+        .{ .name = "escape_formulas", .arg = .bool, .optional = true, .labeled = true },
+    } },
+    .csv_read = .{ .owner = .module, .module = "csv", .name = "read", .output = .any, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "headers", .arg = .bool, .optional = true, .labeled = true },
+        .{ .name = "delimiter", .arg = .str, .optional = true, .labeled = true },
+    } },
+    .csv_write = .{ .owner = .module, .module = "csv", .name = "write", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "value", .arg = .any },
+        .{ .name = "headers", .arg = .bool, .optional = true, .labeled = true },
+        .{ .name = "delimiter", .arg = .str, .optional = true, .labeled = true },
+        .{ .name = "columns", .arg = .str_list, .optional = true, .labeled = true },
+        .{ .name = "escape_formulas", .arg = .bool, .optional = true, .labeled = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true },
+    } },
+    .codec_decode = .{ .owner = .module, .module = "codec", .name = "decode", .output = .any, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
+    .codec_decode_bytes = .{ .owner = .module, .module = "codec", .name = "decode_bytes", .output = .any, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
+    .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
+    .codec_encode_bytes = .{ .owner = .module, .module = "codec", .name = "encode_bytes", .output = .bytes, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
+    .codec_encode_all = .{ .owner = .module, .module = "codec", .name = "encode_all", .output = .str, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
+    .codec_encode_all_bytes = .{ .owner = .module, .module = "codec", .name = "encode_all_bytes", .output = .bytes, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
+    .codec_read = .{ .owner = .module, .module = "codec", .name = "read", .output = .any, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
+    .codec_write = .{ .owner = .module, .module = "codec", .name = "write", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "format", .arg = .str },
+        .{ .name = "path", .arg = .path },
+        .{ .name = "value", .arg = .any },
+        .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true },
+    } },
+    .codec_formats = .{ .owner = .module, .module = "codec", .name = "formats", .output = .codec_formats, .fallible = false, .effects = &.{}, .params = &.{} },
 });
 
 /// The path overload of a `hash` digest function, which shares its name
@@ -2315,6 +2368,13 @@ const diff_result_fields = [_]ShapeField{
     .{ .name = "text", .item = .str },
 };
 
+const codec_format_fields = [_]ShapeField{
+    .{ .name = "identifier", .item = .str },
+    .{ .name = "lexical_typing", .item = .bool },
+    .{ .name = "sequence", .item = .bool },
+    .{ .name = "single", .item = .bool },
+};
+
 const patch_result_fields = [_]ShapeField{
     .{ .name = "files", .item = .int },
     .{ .name = "hunks", .item = .int },
@@ -2459,6 +2519,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .diff_result => shapeType(&diff_result_fields, table, arena),
         .patch_result => shapeType(&patch_result_fields, table, arena),
         .record => .erased_record,
+        .codec_formats => table.list(arena, try shapeType(&codec_format_fields, table, arena)),
     };
 }
 
@@ -2558,6 +2619,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .diff_result => matchesShape(&diff_result_fields, view, ty),
         .patch_result => matchesShape(&patch_result_fields, view, ty),
         .record => ty == .erased_record,
+        .codec_formats => view.desc(ty) == .list and matchesShape(&codec_format_fields, view, view.desc(ty).list),
     };
 }
 
