@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 259
+Next: 261
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -749,6 +749,24 @@ Next: 259
 - **Recommendation:** Take the refusals in file order. For each, implement the Rust rule with paired cases; a form Z5 owns is recorded with its owner only if no resource-ownership ID needs it. End with 29 of 29.
 - **Fix with:** reference-parity
 - **Effort:** L
+
+### BPOZ-259 · P2 · zxsh net transfers do not offer HTTP/2
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src host_http.zig, net_transport.zig; libs/http h2 client; scripts fixtures; apps/zxsh/compat/progress/Z4.witnesses.txt
+- **Problem:** The Z4 gate uses the unchanged H2 sibling-cancellation ID in tests/xsh/stdlib/net.xsh with its fixture. The adapter offers only http/1.1 over ALPN, so request_many_https_h2, download_many_https_h2 and job_cancel_keeps_h2_siblings cannot run. They read XSH_NET_TEST_H2_URL, XSH_NET_TEST_H2_CANCEL_URL and XSH_NET_TEST_CA, which the runner does not supply.
+- **Recommendation:** Offer h2 through ALPN as Rust XSH auto mode does and multiplex batch and job transfers on one connection per origin with per-stream cancellation. Add an owned fixture script in the style of scripts/zxsh-ssh-fixture.sh, record the three IDs as fixture witnesses and prove each executes in the reference before counting it.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-260 · P2 · Z4 witnesses: three DNS ids score extra and one net mock id is spurious
+
+- **Area:** XSH campaign Z4
+- **Where:** scripts/zxsh-parity.py witness mode, apps/zxsh/src check.zig, test_mock.zig
+- **Problem:** On main 243a8339 `--witnesses Z4` matches 35 of 49. tests/xsh/stdlib/dns.xsh::test_dns_explicit_server_transport, test_dns_module_rejects_invalid_arguments and test_dns_module_with_mocks score extra. tests/xsh/stdlib/net.xsh::test_net_mock_empty_headers_require_a_material_response_schema is spurious: zxsh reports check.local-inference at 6:14 and check.type-mismatch at 12:63 where Rust reports check.local-inference at 2:18. The other eleven are SQLite ids (BPOZ-104).
+- **Recommendation:** Find why the DNS ids are extra (exact-id selection or the recorded inventory) and fix the cause. Match the Rust diagnostic for the mock schema case with a paired case under --diagnostics exact.
+- **Fix with:** root-cause
+- **Effort:** M
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
