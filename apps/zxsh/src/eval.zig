@@ -109,6 +109,14 @@ fn batchArgvLimit() i64 {
     return std.math.clamp((if (limit > 0) @as(i64, limit) else @as(i64, 128 * 1024)) - 4096, 1, 128 * 1024);
 }
 
+var monotonic_origin_ns: std.atomic.Value(i64) = .init(std.math.minInt(i64));
+
+fn monotonicNs(io: std.Io) ?i64 {
+    const now = std.math.cast(i64, std.Io.Clock.Timestamp.now(io, .awake).raw.nanoseconds) orelse return null;
+    const origin = monotonic_origin_ns.cmpxchgStrong(std.math.minInt(i64), now, .acq_rel, .acquire) orelse now;
+    return std.math.sub(i64, now, origin) catch null;
+}
+
 fn epochMillis(nanos: i96) i64 {
     const millis = @divTrunc(nanos, std.time.ns_per_ms);
     return @intCast(std.math.clamp(millis, -@as(i96, std.math.maxInt(i64)), std.math.maxInt(i64)));
@@ -1422,7 +1430,7 @@ const Failure = union(enum) {
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
     membership_key: u32,
-    uint_list: struct { span: u32 },
+    uint_list: struct { span: u32, optional: bool },
     uint_record: struct { span: u32, message: u32 },
     exit_status: struct { code: []const u8, span: u32 },
     abort: struct { status: u8, span: u32 },
@@ -1833,6 +1841,10 @@ const ParallelStop = struct {
         _ = self.cutoff.fetchMin(index, .acq_rel);
     }
 };
+
+fn uintListMessage(optional: bool) []const u8 {
+    return if (optional) "value violates UInt constraint in List[UInt?]" else "value violates UInt constraint in List[UInt]";
+}
 
 fn parallelWorkerCount(jobs: u64, items: usize) usize {
     return @intCast(@min(jobs, items));
@@ -3810,7 +3822,7 @@ const Machine = struct {
             .index => |failure| self.cleanupDiagnostic(worker, "index-out-of-bounds", try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{failure.index}), failure.span),
             .uint_conversion => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.mode == 0) "expected UInt, found Int" else if (failure.mode == 1) "assignment violates UInt constraint in UInt" else if (failure.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[failure.mode - 2], failure.span),
             .uint_schema, .membership_key => |span| self.cleanupDiagnostic(worker, "schema", "schema check failed: expected UInt, found Int", span),
-            .uint_list => |failure| self.cleanupDiagnostic(worker, "type-error", "value violates UInt constraint in List[UInt]", failure.span),
+            .uint_list => |failure| self.cleanupDiagnostic(worker, "type-error", uintListMessage(failure.optional), failure.span),
             .uint_record => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
             .nul_path => |failure| self.cleanupDiagnostic(worker, "nul-path", "paths cannot contain NUL bytes", failure.span),
             .propagated => |failure| self.cleanupDiagnostic(worker, failure.kindName(), failure.message, if (worker != null) failure.span else failure.span + 1),
@@ -5701,6 +5713,10 @@ const Machine = struct {
                 var values: [host_api.calendar_fields.len]Slot = undefined;
                 inline for (host_api.calendar_fields, 0..) |field, i| values[i] = .{ .int = @field(calendar, field.name) };
                 return self.rootObservationRecord(result_type, &values);
+            },
+            .time_monotonic => {
+                const elapsed = monotonicNs(self.host.io) orelse return self.failureValue("monotonic clock exceeds the signed nanosecond range", "time-monotonic", span);
+                return self.successValue(.{ .int = elapsed });
             },
             .system_long_double_precision => return .{ .int = std.math.floatFractionalBits(c_longdouble) + 1 },
             .net_validate_root_bundle => return self.validateRootBundle(args.get(0).?.bytes.bytes, span),
@@ -9490,7 +9506,7 @@ const Machine = struct {
                     s[inst.a] = s[inst.b];
                 },
                 .require_uint_list => {
-                    for (s[inst.b].list.items.items) |value| if (value.int < 0) return self.fail(.{ .uint_list = .{ .span = inst.span } });
+                    for (s[inst.b].list.items.items) |value| if (value != .none and value.int < 0) return self.fail(.{ .uint_list = .{ .span = inst.span, .optional = inst.c == 1 } });
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .require_uint_record => {
@@ -9585,7 +9601,7 @@ const Machine = struct {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
                         const signed = trimmed.len != 0 and (trimmed[0] == '+' or trimmed[0] == '-');
                         const specific: ?[]const u8 = if (decimal) null else if (err == error.ExpectedDigits) "expected integer" else if (kind == .parse_uint and signed) "expected unsigned integer" else null;
-                        if (inst.span != ir.none) {
+                        if (inst.span != ir.none and (f.worker_slots == null or frame.recovery != null)) {
                             const message = specific orelse try allocNumberError(self.arena, kind, text);
                             return self.propagateOrdinary(kind, message, inst.span);
                         }
@@ -9593,6 +9609,13 @@ const Machine = struct {
                         errdefer self.release(message);
                         const failure = try self.heap.create(ResultFailure);
                         failure.* = .{ .kind = kind, .detail = .{ .text = message.str }, .refs = 1 };
+                        if (inst.span != ir.none) {
+                            defer self.release(.{ .result_fail = failure });
+                            const propagated = try self.propagatedFailure(failure, inst.span, null);
+                            self.parallel_worker.?.transferred = true;
+                            self.parallel_worker.?.propagated = true;
+                            return self.returnPropagatedResult(propagated, frame.cleanup_base);
+                        }
                         self.store(&s[inst.a], .{ .result_fail = failure });
                         continue;
                     };
@@ -11025,8 +11048,7 @@ const Machine = struct {
                             std.debug.assert(frame.recovery != null);
                             return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, call) });
                         }
-                        const return_kind = self.p.types[@intFromEnum(f.ret)];
-                        if (return_kind != .result and return_kind != .typed_result) return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, call) });
+                        if (!self.returnsResult(frame.*)) return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, null) });
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(value.result_fail, inst.span, call) } };
                     },
                 },
@@ -11900,6 +11922,7 @@ const Machine = struct {
         if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
         std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
         const view: ir.types.View = .{ .descs = self.p.types };
+        if (wanted == .env_path_list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
         if (wanted == .pure_handle and value == .function_ref and value.function_ref != 0) if (replacement) |output| {
             output.* = .{ .pure_handle = value.function_ref };
             return null;
@@ -13970,7 +13993,7 @@ const Machine = struct {
                 span = m.span;
             },
             .uint_list => |u| {
-                const message = "value violates UInt constraint in List[UInt]";
+                const message = uintListMessage(u.optional);
                 try self.reportRuntimeError(w, worker, "type-error", message, u.span);
                 span = u.span;
             },

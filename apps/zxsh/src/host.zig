@@ -67,6 +67,7 @@ pub const Call = enum(u32) {
     process_set_signal_action,
     regex_find_bytes,
     time_format,
+    time_monotonic,
     fs_children,
     process_argv_words,
     path_ext,
@@ -489,6 +490,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "format", .arg = .str },
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
+    .time_monotonic = .{ .owner = .module, .module = "time", .name = "monotonic", .output = .int, .effects = &.{.time}, .params = &.{} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "stat", .arg = .bool, .optional = true },

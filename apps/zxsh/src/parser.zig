@@ -621,6 +621,7 @@ const Parser = struct {
         }
         if (value.kind == .field and value.kind.field.target.kind == .name) switch (self.tok.tag) {
             .newline, .semicolon, .eof, .rbrace => {},
+            .comma => if (!self.endsMatchArmBody()) return self.unsupported(value.span, "a module function called in command style"),
             else => return self.unsupported(value.span, "a module function called in command style"),
         };
         return self.parseStatementModifier(try self.newStmt(value.span, .{ .expr = value }));
@@ -1201,8 +1202,8 @@ const Parser = struct {
         const start = self.tok.span;
         self.advance();
         const word = self.text(self.tok.span);
-        if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error", "enum" })) {
-            if (!eqlAny(word, &.{ "on", "nominal" })) {
+        if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error", "enum", "nominal" })) {
+            if (!std.mem.eql(u8, word, "on")) {
                 const message = "`export` applies only to const, let, proc, pure, stream, type, enum, or error definitions";
                 var probe = self.lex;
                 try self.diags.add(.{
@@ -1698,8 +1699,18 @@ const Parser = struct {
                             break :negative try self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
                         } else if (self.startsScalarMatchArm() and !self.isIdent("else")) pattern: {
                             const saved = self.field_before_block;
+                            const saved_item = self.key_item;
+                            const saved_explicit = self.explicit_item;
                             self.field_before_block = true;
-                            defer self.field_before_block = saved;
+                            if (side != null) {
+                                self.key_item = null;
+                                self.explicit_item = null;
+                            }
+                            defer {
+                                self.field_before_block = saved;
+                                self.key_item = saved_item;
+                                self.explicit_item = saved_explicit;
+                            }
                             break :pattern try self.parsePostfix();
                         } else return self.unsupported(self.tok.span, "this match pattern");
                         try patterns.append(self.arena, pattern);
@@ -1718,7 +1729,7 @@ const Parser = struct {
             }
             var constructor: ?ast.ResultConstructor = null;
             if (side) |selected| {
-                if (current_else or alias != null) return self.unsupported(constructor_start, "this match pattern");
+                if (current_else) return self.unsupported(constructor_start, "this match pattern");
                 const close = try self.expect(.rparen, "`)`");
                 constructor = .{ .side = selected, .span = constructor_start.join(close.span) };
             }
@@ -4893,6 +4904,11 @@ const Parser = struct {
         return self.parsePostfixOn(try self.parsePrimary(), .all);
     }
 
+    fn endsMatchArmBody(self: *const Parser) bool {
+        const body = self.match_arm_body orelse return false;
+        return body.block_depth == self.block_depth and body.bracket_depth == self.bracket_depth;
+    }
+
     fn startsMatchArmOnNextLine(self: *Parser, probe_start: lexer.Lexer) bool {
         const body = self.match_arm_body orelse return false;
         if (body.block_depth != self.block_depth or body.bracket_depth != self.bracket_depth) return false;
@@ -5540,7 +5556,7 @@ const Parser = struct {
             self.tok = close;
             var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
             const fields = try self.parseBindingFields(&literals);
-            if (fields.fields.len != 0) return self.unsupported(fields.close, "bindings in an error field test");
+            try self.rejectPatternTestBindings(fields.fields);
             const end = (try self.expect(.rparen, "`)`")).span;
             return self.newExpr(value.span.join(end), .{ .result_match = .{
                 .value = value,
@@ -5585,6 +5601,16 @@ const Parser = struct {
         return self.newExpr(span, .{ .if_let_expr = branch });
     }
 
+    fn rejectPatternTestBindings(self: *Parser, fields: []const ast.BindingField) Error!void {
+        for (fields) |field| switch (field.target) {
+            .name => |binding| if (binding) |name| {
+                const message = "pattern tests cannot bind names; use `_` or a non-binding pattern";
+                try self.diags.add(.{ .code = "check.pattern-test-binding", .message = message, .span = .{ .start = field.span.end - @as(u32, @intCast(name.len)), .end = field.span.end }, .label = message });
+            },
+            .record => |nested| try self.rejectPatternTestBindings(nested),
+        };
+    }
+
     fn parseInferredErrorPatternTest(self: *Parser, value: *ast.Expr, start: Span, dot: Span, after_dot: lexer.Lexer) Error!?*ast.Expr {
         var probe = after_dot;
         const variant = probe.next();
@@ -5596,7 +5622,7 @@ const Parser = struct {
             self.lex = probe;
             self.tok = close;
             const fields = try self.parseBindingFields(&literals);
-            if (fields.fields.len != 0) return self.unsupported(fields.close, "bindings in an error field test");
+            try self.rejectPatternTestBindings(fields.fields);
             pattern_end = fields.close;
         } else if (close.tag == .rparen) {
             self.lex = probe;
