@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 262
+Next: 263
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -136,6 +136,15 @@ Next: 262
 - **Problem:** The native gate on a62f8f12 scored 38 differ. None passed before: batch 2 (BPOZ-245, 251, 252, 253) let these tests run further. Groups on main 675964c5: (1) 21 IDs in core/tests/test-bb-readlink.xsh, test-bb-realpath.xsh and test-gnu-readlink.xsh: the applet check reports check.redundant-parens on `match fs_misc.canonical(...) {...}` and `match Path.parse_bytes(name)?.resolve() {...}`, which Rust accepts. (2) tests/xsh/checker-commands.xsh: no check.try-context for `proc bad() [process] -> Unit { run.status false ? }`. (3) tests/xsh/full-inference-pattern-guards.xsh: two error-variant subject inference tests. (4) tests/xsh/lint-dead-code.xsh: three dead-code reports after a match or loop whose branches all exit. (5) tests/xsh/signature-cli.xsh: five tests (rest after option termination, explicit CLI help, selected CLI imports). (6) tests/xsh/without.xsh: nested without regions. (7) tests/xsh/api-tool.xsh stdin queries and tests/xsh/tooling-config.xsh `xsht test --list`. test-wget TLS and the archive-unpack cancellation test belong to BPOZ-246 and BPOZ-105.
 - **Recommendation:** For each group find the Rust rule, prove a paired case against the Rust binary and implement the rule. A tool surface held for a later milestone must be refused with zxsh.unsupported so the test scores unsupported. End with 0 differ on each file under --native-only.
 - **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-262 · P1 · Third Z4 batch regresses collect, par-map-stop and a Z2 inference test
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src check.zig, lower.zig, eval.zig, main/CLI
+- **Problem:** Native gate on 051292b9, reproduced on main e90e5d71. Regressions of ids that matched at b5a77b70: tests/xsh/collect.xsh (12 ids, now rejected: check.type-mismatch on `yield Err(error.failure("no"))`, check.yield "cannot yield from a retry block", check.collect-item), tests/xsh/par-map-stop.xsh (9 Z3 closing ids, rejected, and the run times out after 120 s), tests/xsh/full-inference-callable-lists.xsh::test_full_inference_reuses_call_site_with_changing_generic_target (Z2 closing id, now unsupported). New differs: tests/xsh/checker-boundaries.xsh (4: the conflicting standard record name is no longer rejected with status 2; three wide type size limit tests), tests/xsh/tooling-commands.xsh (2: `xsht test --help` and top-level help text), core/tests/test-uu-pr.xsh::test_uu_pr_offset_large_value_does_not_abort_under_memory_limit.
+- **Recommendation:** Bisect each between a62f8f12 and main with --native-only on the file, name the commit, and fix the rule it broke with a paired case that fails before the fix. Z2 867 of 867 and Z3 304 of 304 must hold again; every other id ends passed or unsupported.
+- **Fix with:** root-cause
 - **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
