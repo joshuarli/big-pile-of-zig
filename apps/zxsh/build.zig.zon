@@ -14,6 +14,7 @@
         .rootfs = .{ .path = "../../libs/rootfs" },
         .sqlite = .{ .path = "../../libs/sqlite" },
         .text = .{ .path = "../../libs/text" },
+        .trust = .{ .path = "../../libs/trust" },
         .walk = .{ .path = "../../libs/walk" },
         .zio = .{ .path = "../../vendor/zio" },
     },

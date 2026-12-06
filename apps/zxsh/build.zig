@@ -8,6 +8,7 @@ pub fn build(b: *std.Build) void {
     const zio = b.dependency("zio", args).module("zio");
     const sqlite = b.dependency("sqlite", args).module("sqlite");
     const text = b.dependency("text", args).module("text");
+    const trust = b.dependency("trust", args).module("trust");
     const json = b.dependency("json", args).module("json");
     const regex = b.dependency("regex", args).module("regex");
     const rootfs = b.dependency("rootfs", args).module("rootfs");
@@ -28,6 +29,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "zio", .module = zio },
         .{ .name = "sqlite", .module = sqlite },
         .{ .name = "text", .module = text },
+        .{ .name = "trust", .module = trust },
         .{ .name = "walk", .module = walk },
         .{ .name = "xsh_api", .module = b.createModule(.{ .root_source_file = b.path("compat/inventory/api.tsv") }) },
     };
