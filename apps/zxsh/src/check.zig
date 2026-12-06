@@ -1380,7 +1380,7 @@ const InferredReturnCandidate = struct {
 const RetryReturn = struct { record: ?Type, optional: ?Type };
 const implicit_retry_error = "a call with an implicit error in a retry attempt";
 
-const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false };
+const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null };
 const ValueLoop = struct { ty: ?Type = null };
 
 const ExcludedEffect = struct { effect: ast.Effect, head: Span };
@@ -7104,7 +7104,7 @@ const Checker = struct {
             else => {},
         };
         if (self.ctx.retry_attempt != null) switch (stmt.kind) {
-            .yield => return self.err("check.yield", "cannot yield from a retry block", stmt.span, "cannot yield from a retry block"),
+            .yield => if (self.ctx.collect == self.ctx.retry_attempt.?.collect) return self.err("check.yield", "cannot yield from a retry block", stmt.span, "cannot yield from a retry block"),
             .assert => if (self.ctx.in_defer) return self.unsupported(stmt.span, "an assertion during retry cleanup"),
             .@"return" => {
                 const ty = self.solver.resolve(self.ctx.ret);
@@ -14269,7 +14269,11 @@ const Checker = struct {
         const saved_method = self.path_line_method;
         self.path_line_method = if (line_method) |method| method.id else null;
         defer self.path_line_method = saved_method;
-        var item = if (delegated) |known| known else try self.checkExpr(value);
+        const failure_item = if (!splice and scope.expected == null and resultArmValue(value, "Err") != null) if (scope.item) |prior|
+            if (self.facts.table.desc(self.solver.resolve(prior)) == .result) prior else null
+        else
+            null else null;
+        var item = if (delegated) |known| known else if (failure_item) |want| try self.checkExprExpected(value, want) else try self.checkExpr(value);
         if (line_method) |method| {
             if (self.facts.table.desc(item) == .stream) {
                 const next = try self.facts.table.optional(self.arena, .str);
@@ -15299,7 +15303,12 @@ const Checker = struct {
                 return if (transform == .str_count_words) .int else .str;
             }
         }
-        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null and try self.checkOperand(m.receiver) == .int) {
+        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null) bitset: {
+            const receiver = try self.checkOperand(m.receiver);
+            if (receiver != .int) {
+                if (self.facts.table.desc(self.solver.resolve(receiver)) != .variable) break :bitset;
+                try self.unifyTypes(receiver, .int, m.receiver.span);
+            }
             try self.redundantParens(m.receiver, .postfix);
             const params = [_]ast.Param{.{ .name = "mask", .span = e.span, .ty = null }};
             const before = self.diags.items.items.len;
@@ -18245,7 +18254,7 @@ const Checker = struct {
         }
         const proofs = if (delays.kind.list.len == 0) try self.saveProofState() else null;
         const before = self.diags.items.items.len;
-        var attempt: RetryAttempt = .{};
+        var attempt: RetryAttempt = .{ .collect = self.ctx.collect };
         self.ctx.retry_attempt = &attempt;
         defer self.ctx.retry_attempt = null;
         const want = if (expected) |ty| self.facts.table.desc(ty) else null;
