@@ -44,6 +44,8 @@ pub const Call = enum(u32) {
     fs_statvfs,
     fs_fsync,
     fs_sync,
+    fs_chown,
+    fs_chgrp,
     path_parse_bytes,
     path_metadata,
     path_is_file,
@@ -200,6 +202,8 @@ pub const Arg = enum {
     test_context,
     any,
     net_job,
+    user_record,
+    group_record,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
@@ -232,7 +236,7 @@ pub const Arg = enum {
             .ssh_session => .ssh_session,
             .any => .any,
             .net_job => .net_job,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership => null,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .user_record, .group_record => null,
             .uint => .uint,
         };
     }
@@ -250,6 +254,8 @@ pub const Arg = enum {
             .archive_modes => archive_extract.policyType(table, arena, archive_extract.Modes),
             .archive_ownership => archive_extract.policyType(table, arena, archive_extract.Ownership),
             .test_context => shapeType(&test_context_fields, table, arena),
+            .user_record => shapeType(&user_record_fields, table, arena),
+            .group_record => shapeType(&group_record_fields, table, arena),
             else => arg.scalar().?,
         };
     }
@@ -273,6 +279,8 @@ pub const Arg = enum {
             .record => ty == .erased_record or view.isRecord(ty),
             .ssh_error => desc == .error_family and host_ssh.isFamily(desc.error_family),
             .test_context => matchesShape(&test_context_fields, view, ty),
+            .user_record => matchesShape(&user_record_fields, view, ty),
+            .group_record => matchesShape(&group_record_fields, view, ty),
             .any => true,
             else => ty == arg.scalar().?,
         };
@@ -504,6 +512,16 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "path", .arg = .path },
     } },
     .fs_sync = .{ .owner = .module, .module = "fs", .name = "sync", .output = .unit, .effects = fs, .params = &.{} },
+    .fs_chown = .{ .owner = .module, .module = "fs", .name = "chown", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "owner", .arg = .user_record },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+    } },
+    .fs_chgrp = .{ .owner = .module, .module = "fs", .name = "chgrp", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "group", .arg = .group_record },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+    } },
     .fs_set_owner = .{ .owner = .module, .module = "fs", .name = "set_owner", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "uid", .arg = .optional_int, .optional = true },

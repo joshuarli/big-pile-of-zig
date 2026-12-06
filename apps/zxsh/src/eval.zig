@@ -6418,6 +6418,23 @@ const Machine = struct {
                 const flags: u32 = if (args.flag(3, false)) 0 else std.c.AT.SYMLINK_NOFOLLOW;
                 return self.hostUnit(std.posix.errno(std.c.fchownat(std.c.AT.FDCWD, path, ids[0], ids[1], flags)), kind, try lossyUtf8(scratch, path), span);
             },
+            .fs_chown, .fs_chgrp => {
+                const owner = call == .fs_chown;
+                const kind = if (owner) "fs-chown" else "fs-chgrp";
+                const requested = netField(args.get(1).?.record, if (owner) "uid" else "gid").?.int;
+                if (requested < 0 or requested > std.math.maxInt(u32)) return self.failureValue(if (owner) "uid is out of range" else "gid is out of range", kind, span);
+                const id: u32 = @intCast(requested);
+                const follow = args.flag(2, false);
+                const path = try self.hostPath(scratch, args.path(0));
+                const current = switch (hostStat(-1, path, follow)) {
+                    .stat => |stat| stat,
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                if ((if (owner) current.uid else current.gid) == id) return self.successValue(.unit);
+                const unchanged = std.math.maxInt(u32);
+                const flags: u32 = if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW;
+                return self.hostUnit(std.posix.errno(std.c.fchownat(std.c.AT.FDCWD, path, if (owner) id else unchanged, if (owner) unchanged else id, flags)), kind, null, span);
+            },
             .fs_makedev => return .{ .int = DeviceNumber.make(args.int(0), args.int(1)) },
             .fs_dev_major => return .{ .int = DeviceNumber.major(args.int(0)) },
             .fs_dev_minor => return .{ .int = DeviceNumber.minor(args.int(0)) },
