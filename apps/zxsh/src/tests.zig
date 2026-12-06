@@ -2872,10 +2872,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "proc choose(value = if true { fail \"failed\" } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "pure f(a: Int) -> Int { a }\nlet values = 1\nprint ${f(...values)}\n",
         "let row: Record? = {a: 1}\nlet fields = row?.keys()\n",
-        "let s = {1, 2}\n",
-        "let s = {(1 + 2), 3}\n",
-        "let s = {1 +\n 2, 3}\n",
-        "let x = 1\nlet s = {x + 1, 2}\n",
         "let x = 1\nlet s = {x, 2}\n",
         "let x = 1\nlet s = {x, true}\n",
         "let xs = [b\"\"\"abc\"\"\"]\n",
@@ -2893,6 +2889,28 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
                 return error.TestUnexpectedResult;
             },
             .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
+        }
+    }
+}
+
+test "a set literal is reported with the set.from call that replaces it" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const cases = [_]struct { source: []const u8, note: []const u8 }{
+        .{ .source = "let s = {1, 2}\n", .note = "write `set.from([1, 2])`" },
+        .{ .source = "let s = {(1 + 2), 3}\n", .note = "write `set.from([(1 + 2), 3])`" },
+        .{ .source = "let s = {1 +\n 2, 3}\n", .note = "write `set.from([1 +\n 2, 3])`" },
+        .{ .source = "let x = 1\nlet s = {x + 1, 2}\n", .note = "write `set.from([x + 1, 2])`" },
+        .{ .source = "let xs = [true]\nlet s = {x or\nfalse for x in xs}\n", .note = "write `set.from([x or\nfalse for x in xs])`" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("parse.set-literal", r.diagnostics[0].code);
+                try testing.expectEqualStrings(case.note, r.diagnostics[0].note.?);
+            },
         }
     }
 }
