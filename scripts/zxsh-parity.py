@@ -81,7 +81,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -103,6 +103,7 @@ CHECK_TIMEOUT = 60.0
 TEST_TIMEOUT = 60.0
 UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
 REFUSED_CALL = 'crypto.ed25519_verify(b"", b"", b"")'
+REFUSED_NAMED_CALL = 'crypto.ed25519_verify(message: b"", public_key: b"", signature: b"")'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 # Per stream, enforced while the process runs.
@@ -546,6 +547,77 @@ def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, Stag
     return name, {name: script}
 
 
+FIXTURE_TOOLS: dict[str, tuple[str, ...]] = {
+    'python3': ('--version',),
+    'python3.15': ('--version',),
+    'openssl': ('version',),
+}
+
+
+@dataclass(frozen=True)
+class FixtureTool:
+    path: Path | None
+    version: str | None
+
+
+def resolve_fixture_tools(names: dict[str, tuple[str, ...]]) -> dict[str, FixtureTool]:
+    """The programs the reference's tests launched by name when it recorded
+    their outcomes (apps/zxsh/compat/reference/README.md), found on the
+    invoking PATH. python3 is the interpreter running this script."""
+    found: dict[str, FixtureTool] = {}
+    for name, version_args in names.items():
+        located = sys.executable if name == 'python3' else shutil.which(name)
+        if located is None:
+            found[name] = FixtureTool(None, None)
+            continue
+        path = Path(located).resolve()
+        try:
+            result = subprocess.run([str(path), *version_args], stdin=subprocess.DEVNULL, capture_output=True,
+                                    text=True, errors='replace', timeout=DEFAULT_TIMEOUT)
+            lines = (result.stdout.strip() or result.stderr.strip()).splitlines()
+            version = lines[0] if lines else None
+        except (OSError, subprocess.SubprocessError):
+            version = None
+        found[name] = FixtureTool(path, version)
+    return found
+
+
+@cache
+def fixture_tools() -> dict[str, FixtureTool]:
+    return resolve_fixture_tools(FIXTURE_TOOLS)
+
+
+def describe_fixture_tools(tools: dict[str, FixtureTool]) -> dict[str, dict[str, str | None]]:
+    return {name: {'path': None if tool.path is None else str(tool.path), 'version': tool.version}
+            for name, tool in tools.items()}
+
+
+def fixture_tools_needed(files: dict[str, Staged], names: Iterable[str]) -> list[str]:
+    """The fixture tools a staged tree launches by bare name."""
+    sources = [data for rel, data in files.items() if rel.endswith('.xsh') and isinstance(data, bytes)]
+    return sorted(name for name in names
+                  if any(re.search(rb'(?<![\w./-])' + re.escape(name.encode()) + rb'(?![\w.-])', source)
+                         for source in sources))
+
+
+def linked_fixture_tools(needed: list[str], tools: dict[str, FixtureTool]) -> dict[str, Path]:
+    return {name: tools[name].path for name in needed if tools[name].path is not None}
+
+
+def missing_fixture_tools(needed: list[str], tools: dict[str, FixtureTool]) -> list[str]:
+    return [name for name in needed if tools[name].path is None]
+
+
+def print_fixture_tools(tools: dict[str, FixtureTool]) -> None:
+    print('zxsh-parity: fixture tools: ' + '; '.join(
+        f'{name} {"missing" if tool.path is None else f"{tool.path} ({tool.version})"}' for name, tool in tools.items()))
+
+
+def fixture_tool_failure(label: str, missing: list[str]) -> str:
+    return (f'{label} launches the fixture tool(s) {", ".join(missing)}, which the invoking PATH lacks; '
+            f'put them on PATH and rerun')
+
+
 def tripwires(directory: Path, log: Path) -> None:
     directory.mkdir(parents=True)
     for name in ('xsh', 'zxsh'):
@@ -780,9 +852,11 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
                          timed_out and cleanup_verified)
 
 
-def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], workdir: Path, timeout: float) -> Observation:
-    """Runs `binary operand ARGS` in a fresh `workdir` holding `files`. Its
-    effects are the entries that differ from that staged tree afterwards."""
+def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], workdir: Path, timeout: float,
+            tools: dict[str, Path] | None = None) -> Observation:
+    """Runs `binary operand ARGS` in a fresh `workdir` holding `files`, with
+    each of `tools` on PATH under its name. Its effects are the entries that
+    differ from that staged tree afterwards."""
     workdir.mkdir(parents=True)
     (workdir / 'tmp').mkdir()
     stage(workdir, files)
@@ -791,6 +865,8 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     wires = workdir.parent / f'{workdir.name}-path'
     wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
     tripwires(wires, wire_log)
+    for name, tool in (tools or {}).items():
+        (wires / name).symlink_to(tool)
     env = {
         **case.env,
         'PATH': f'{wires}:{SYSTEM_PATH}',
@@ -960,7 +1036,7 @@ def judge(reference: Observation, candidate: Observation, allow_unsupported: boo
 
 
 def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Path, timeout: float,
-             allow_unsupported: bool) -> Outcome:
+             allow_unsupported: bool, fixtures: dict[str, FixtureTool] | None = None) -> Outcome:
     script = case_bytes(case, target)
     if script is None:
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
@@ -969,8 +1045,14 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
         # `xsht test` discovers native tests under tests/; ARGS name them.
         operand = f'tests/{Path(operand).name}'
         files = {operand: script}
-    ref = observe(reference, case, operand, files, base / 'reference', timeout)
-    cand = observe(candidate, case, operand, files, base / 'candidate', timeout)
+    fixtures = fixture_tools() if fixtures is None else fixtures
+    needed = fixture_tools_needed(files, fixtures)
+    missing = missing_fixture_tools(needed, fixtures)
+    if missing:
+        return Outcome('invalid', [fixture_tool_failure(case.case_id, missing)])
+    linked = linked_fixture_tools(needed, fixtures)
+    ref = observe(reference, case, operand, files, base / 'reference', timeout, linked)
+    cand = observe(candidate, case, operand, files, base / 'candidate', timeout, linked)
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
                  tests=case.mode == 'xsht-test')
 
@@ -1024,6 +1106,7 @@ class Receipt:
             'execution': os.environ.get('ZXSH_PARITY_EXECUTION', 'native'),
             'diagnostics': DIAGNOSTICS,
             'reference': {'path': str(reference), 'sha256': digest(reference), 'provenance': reference_provenance},
+            'fixture_tools': describe_fixture_tools(fixture_tools()),
             'candidate': None if candidate is None else {'path': str(candidate), 'sha256': digest(candidate), 'origin': origin},
             'counts': {},
             'cases': [],
@@ -1310,7 +1393,7 @@ def observe_native_file(reference: Path, path: str, files: dict[str, Staged], ba
                         tools: dict[str, Path], timeout: float,
                         reference_timeout: float = NATIVE_REFERENCE_TIMEOUT) -> NativeFileRun:
     case = Case(f'native/{path}', f'xsh:{path}', [])
-    extra_tools = {'python3': Path(sys.executable)} if path == REPOSITORY_CONTRACTS else {}
+    extra_tools = linked_fixture_tools(fixture_tools_needed(files, fixture_tools()), fixture_tools())
     events = base / 'events.jsonl'
 
     def run_candidate(limit: float) -> Observation:
@@ -1345,6 +1428,17 @@ def observe_native_file(reference: Path, path: str, files: dict[str, Staged], ba
                 result.candidate = run_candidate(result.scaled_timeout)
             return result
     return result
+
+
+def native_fixture_check(path: str, missing: list[str], verdicts: dict[str, str]) -> None:
+    """A missing fixture tool fails the run when the file scored anything
+    but its recorded outcome or a refusal, and is reported otherwise."""
+    if not missing:
+        return
+    if any(verdict not in ('passed', 'skipped', 'unsupported') for verdict in verdicts.values()):
+        raise ValueError(fixture_tool_failure(path, missing))
+    print(f'zxsh-parity: {path}: fixture tool(s) {", ".join(missing)} missing from the invoking PATH; '
+          f'no test scored a difference')
 
 
 def native_tools(tool: Path, directory: Path) -> dict[str, Path]:
@@ -1384,6 +1478,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
               'rejected': 0, 'missing': 0, 'extra': 0, 'spurious': 0}
     as_recorded: set[str] = set()
     tools = native_tools(tool, run_dir / 'tools')
+    print_fixture_tools(fixture_tools())
     reference = Path(receipt.data['reference']['path'])
     reference_time = 0.0
     for path in paths:
@@ -1391,9 +1486,11 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         counts['tests'] += len(expected)
         base = run_dir / path.replace('/', '__')
         files = tree.native_files(path)
+        missing = missing_fixture_tools(fixture_tools_needed(files, fixture_tools()), fixture_tools())
         run = observe_native_file(reference, path, files, base, tools, NATIVE_TIMEOUT)
         observation = run.candidate
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
+        native_fixture_check(path, missing, verdicts)
         reference_time += spent
         for verdict in verdicts.values():
             counts[verdict] += 1
@@ -1477,11 +1574,17 @@ def witness_file_verdicts(reference_tool: Path, tools: dict[str, Path], path: st
     """Runs only the witnesses of one file, by `test --exact-id`, under zxsht
     and the reference xsht, and scores each id by both reports: `match` when
     both ran it and it passed. A fixture variable missing from `environ`, a
-    skip in either run, a refusal or an id either run lacks fails it."""
+    skip in either run, a refusal or an id either run lacks fails it, as
+    does a fixture tool missing from the invoking PATH."""
     verdicts: dict[str, str] = {}
     runnable = []
+    needed = fixture_tools_needed(files, fixture_tools())
+    missing = missing_fixture_tools(needed, fixture_tools())
+    if missing:
+        print(f'zxsh-parity: {fixture_tool_failure(path, missing)}')
+    linked = linked_fixture_tools(needed, fixture_tools())
     for witness in witnesses:
-        if all(environ.get(name) for name in witness.fixture):
+        if all(environ.get(name) for name in witness.fixture) and not missing:
             runnable.append(witness)
         else:
             verdicts[witness.case_id] = 'fixture-absent'
@@ -1492,7 +1595,7 @@ def witness_file_verdicts(reference_tool: Path, tools: dict[str, Path], path: st
     selection = [arg for witness in runnable for arg in ('--exact-id', witness.case_id)]
     events = base / 'events.jsonl'
     candidate = observe_tool(tools['xsht'], ['test', '--keep-temp', '--stop-on-unsupported', '--events-jsonl',
-                             str(events), *selection], case, files, base / 'work', NATIVE_TIMEOUT, tools=tools)
+                             str(events), *selection], case, files, base / 'work', NATIVE_TIMEOUT, tools={**tools, **linked})
     expected = {witness.case_id: 'passed' for witness in runnable}
     got, _, _ = native_file_verdicts(reference_tool.with_name('xsh'), path, expected, base, candidate, exact=True)
     outcomes = {}
@@ -1508,7 +1611,7 @@ def witness_file_verdicts(reference_tool: Path, tools: dict[str, Path], path: st
             got[case_id] = 'skipped'
     reference_events = base / 'reference-events.jsonl'
     reference = observe_tool(reference_tool, ['test', '--events-jsonl', str(reference_events), *selection], case, files,
-                             base / 'reference', NATIVE_REFERENCE_TIMEOUT, tools={'xsht': reference_tool, 'xsh': reference_tool.with_name('xsh')})
+                             base / 'reference', NATIVE_REFERENCE_TIMEOUT, tools={'xsht': reference_tool, 'xsh': reference_tool.with_name('xsh'), **linked})
     reference_outcomes = {}
     if reference_events.exists() and not reference_invalid(reference):
         for line in reference_events.read_text(encoding='utf-8').splitlines():
@@ -1640,14 +1743,20 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
     file: three times the reference's wall time."""
     shutil.rmtree(workdir, ignore_errors=True)
     stage(workdir, tree.native_files(path))
-    env = {'PATH': SYSTEM_PATH, 'HOME': str(workdir), 'TMPDIR': str(workdir), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
-    if path == REPOSITORY_CONTRACTS:
-        tools = workdir.with_name('repository-contract-tools')
-        tools.mkdir(exist_ok=True)
-        python = tools / 'python3'
-        python.unlink(missing_ok=True)
-        python.symlink_to(Path(sys.executable).resolve())
-        env['PATH'] = f'{tools}:{SYSTEM_PATH}'
+    needed = fixture_tools_needed(tree.native_files(path), fixture_tools())
+    missing = missing_fixture_tools(needed, fixture_tools())
+    linked = linked_fixture_tools(needed, fixture_tools())
+
+    def environment(xsht: Path, xsh: Path) -> dict[str, str]:
+        tools = workdir.with_name(f'{workdir.name}-path')
+        shutil.rmtree(tools, ignore_errors=True)
+        tools.mkdir()
+        for name, target in {'xsht': xsht.resolve(), 'xsh': xsh.resolve(), **linked}.items():
+            (tools / name).symlink_to(target)
+        return {'PATH': f'{tools}:{SYSTEM_PATH}', 'HOME': str(workdir), 'TMPDIR': str(workdir), 'LANG': 'C.UTF-8',
+                'LC_ALL': 'C.UTF-8'}
+
+    env = environment(tool, tool.with_name('zxsh'))
     try:
         result = subprocess.run([str(tool), 'check', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
                                 capture_output=True, timeout=CHECK_TIMEOUT)
@@ -1666,24 +1775,26 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
         kinds.add(f'CRASH exit {result.returncode} without a diagnostic')
     if kinds:
         return sorted(kinds), [], False
-    def run_tests(binary: Path, limit: float) -> tuple[ProcessOutput, list[str]]:
-        child = subprocess.Popen([str(binary), 'test', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
+    def run_tests(binary: Path, limit: float, options: list[str], environ: dict[str, str]) -> tuple[ProcessOutput, list[str]]:
+        child = subprocess.Popen([str(binary), 'test', path, *options], cwd=workdir, env=environ, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, restore_signals=True)
         found: list[str] = []
         return collect(child, limit, found), found
 
-    output, problems = run_tests(tool, test_timeout)
+    candidate_options = ['--stop-on-unsupported']
+    output, problems = run_tests(tool, test_timeout, candidate_options, env)
     if output.watchdog_only and reference_tool is not None:
         shutil.rmtree(workdir, ignore_errors=True)
         stage(workdir, tree.native_files(path))
-        timed, timing_problems = run_tests(reference_tool, reference_timeout)
+        timed, timing_problems = run_tests(reference_tool, reference_timeout, [],
+                                           environment(reference_tool, reference_tool.with_name('xsh')))
         if not timing_problems and timed.status in (0, 1) and timed.wall_seconds >= test_timeout / 2:
             limit = 3 * timed.wall_seconds
             print(f'zxsh-parity: frontier: {path}: slow in the reference ({timed.wall_seconds:.2f}s); '
                   f'tests rerun with a {limit:.2f}s limit')
             shutil.rmtree(workdir, ignore_errors=True)
             stage(workdir, tree.native_files(path))
-            output, problems = run_tests(tool, limit)
+            output, problems = run_tests(tool, limit, candidate_options, environment(tool, tool.with_name('zxsh')))
     status, stdout = output.status, output.stdout
     if problems:
         return [], [f'CRASH {problems[0]}'], False
@@ -1726,6 +1837,9 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
         test_kinds.add('test: FAIL without a diagnostic')
     if result.returncode != (1 if failures else 0):
         test_kinds.add(f'CRASH unexpected exit {result.returncode}')
+    if missing and any(kind == 'test: FAIL without a diagnostic' or kind.startswith(('test: ERR ', 'CRASH'))
+                       for kind in test_kinds):
+        die(f'frontier: {fixture_tool_failure(path, missing)}')
     return [], sorted(test_kinds), passed
 
 
@@ -1741,6 +1855,7 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     refused when a file that checked clean no longer does; files that gained
     gaps are printed so the commit can explain them."""
     tree = TargetTree.at(target)
+    print_fixture_tools(fixture_tools())
     results = {path: gaps(tool, tree, path, run_dir / 'check', reference_tool) for path in paths}
     checks = {path: result[0] for path, result in results.items()}
     now = {path: sorted(set(result[0] + result[1])) for path, result in results.items()}
@@ -1860,6 +1975,45 @@ def fake(directory: Path, name: str, body: str) -> Path:
     path.write_text('#!/bin/sh\n' + body, encoding='utf-8')
     path.chmod(0o755)
     return path
+
+
+def fixture_tool_controls(reference: Path, target: str, directory: Path) -> tuple[int, int]:
+    """A named fixture tool must reach both runs on PATH when present, and a
+    missing one must fail the case or file that needs it, never score it."""
+    directory.mkdir(parents=True)
+    name = 'zxsh-parity-fixture'
+    present = {name: FixtureTool(fake(directory, name, 'echo fixture ran\n'), 'fixture 1')}
+    absent = {name: FixtureTool(None, None)}
+    case = Case('control/fixture-tool', 'local:controls/fixture-tool.xsh', [])
+    failures = 0
+    needs = [(b'spawn run python3.15 -c x\n', ['python3.15']), (b'run python3 -c x\n', ['python3']),
+             (b'run /usr/bin/python3 -c x\n', []), (b'let tool = "python3.15x"\n', [])]
+    found = [fixture_tools_needed({'a.xsh': source}, FIXTURE_TOOLS) for source, _ in needs]
+    ok = found == [want for _, want in needs]
+    print(f'{"ok  " if ok else "FAIL"} control fixture-tool-needs: {found}')
+    failures += not ok
+    outcome = run_case(reference, reference, case, target, directory / 'present', DEFAULT_TIMEOUT, False, present)
+    ok = (outcome.verdict == 'match' and outcome.reference is not None
+          and outcome.reference.stdout == b'fixture ran\n')
+    print(f'{"ok  " if ok else "FAIL"} control fixture-tool-present: {outcome.verdict}')
+    failures += not ok
+    outcome = run_case(reference, reference, case, target, directory / 'absent', DEFAULT_TIMEOUT, False, absent)
+    ok = outcome.verdict == 'invalid' and any(name in difference for difference in outcome.differences)
+    print(f'{"ok  " if ok else "FAIL"} control fixture-tool-missing: {outcome.verdict}')
+    failures += not ok
+    for label, verdicts, refused in [('missing-differ', {'t': 'differ'}, True),
+                                     ('missing-rejected', {'t': 'rejected'}, True),
+                                     ('missing-unsupported', {'t': 'unsupported'}, False)]:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                native_fixture_check('control.xsh', [name], verdicts)
+        except ValueError as error:
+            ok = refused and name in str(error)
+        else:
+            ok = not refused
+        print(f'{"ok  " if ok else "FAIL"} control native-fixture-{label}: {"refused" if refused == ok else "accepted"}')
+        failures += not ok
+    return 6, failures
 
 
 def selection_controls(directory: Path) -> tuple[int, int]:
@@ -2288,7 +2442,7 @@ def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple
         'refused_net': 'unsupported',
         'refused_io': 'unsupported',
         'refused_inferred': 'unsupported',
-        'splice': 'unsupported',
+        'splice': 'passed',
         'checked_only': 'passed',
         'ordinary_error': 'passed',
         'mixed_diagnostics': 'passed',
@@ -2329,7 +2483,7 @@ def preparation_output_control(reference: Path, tool: Path, base: Path) -> bool:
               b'  let status = run.status xsh invalid.xsh\n'
               b'  assert status.exited_with(2)\n'
               b'}\n',
-        'refused.xsh': f'proc refused() [net, error] {{ let _ = {REFUSED_CALL}? }}\n'.encode(),
+        'refused.xsh': f'proc refused() [net, error] {{\n  let _ = {REFUSED_CALL}?\n  let _ = {REFUSED_NAMED_CALL}?\n}}\n'.encode(),
         'invalid.xsh': b'let n: Int = "bad"\n',
     }
     events = base / 'events.jsonl'
@@ -2339,7 +2493,9 @@ def preparation_output_control(reference: Path, tool: Path, base: Path) -> bool:
     verdicts, _, _ = native_file_verdicts(reference, path, expected, base, observation)
     ok = (verdicts == {f'{path}::refused': 'unsupported', f'{path}::invalid': 'passed'}
           and b'err[zxsh.unsupported]' not in observation.stderr
-          and b'err[zxsh.unsupported]' in observation.stdout
+          and f'err[zxsh.unsupported]: `{refused_call_name()}`{UNSUPPORTED_SUFFIX}\n'.encode() in observation.stdout
+          and f'err[zxsh.unsupported]: `{refused_call_name()}` with named arguments{UNSUPPORTED_SUFFIX}\n'.encode()
+          in observation.stdout
           and b'err[check.type-mismatch]' in observation.stderr)
     print(f'{"ok  " if ok else "FAIL"} control preparation-output: {verdicts}')
     return ok
@@ -2473,8 +2629,10 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += fixture_failures
     trace_tools, trace_tool_failures = missing_trace_tool_controls(reference, target, run_dir / 'trace-tools', receipt, traced)
     failures += trace_tool_failures
+    fixture_tool_count, fixture_tool_failures = fixture_tool_controls(reference, target, run_dir / 'fixture-tools')
+    failures += fixture_tool_failures
     count = (len(table) + ratchets + captures + watchdogs + frontier_watchdogs + selections + witnesses + provenances
-             + fixtures + trace_tools)
+             + fixtures + trace_tools + fixture_tool_count)
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations

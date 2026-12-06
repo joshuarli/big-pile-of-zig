@@ -364,6 +364,13 @@ missing binary, a reference that did not build): fix the environment and
 rerun. Never record a baseline from such a run. Exit 1 is a disagreement:
 a regression to fix, or progress to record.
 
+The runners put the fixture tools that the reference had on PATH when it
+recorded its outcomes (`python3`, `python3.15`, `openssl`) on PATH for each
+file or case that launches one by name. Each is resolved once from the
+invoking PATH and recorded with its version in the receipt. A missing tool
+fails a paired case or witness. A native file or frontier row that needs it
+fails the run when it would otherwise score a difference.
+
 The native runner gives each file 120 seconds and kills the test session,
 including nested process groups, if the watchdog fires. It then times the
 pinned Rust `xsht test` on the same staged file with a 15-minute watchdog.
@@ -410,9 +417,11 @@ did not lose and still fails on any other loss. The commit body names the
 id, zxsh's wrong diagnostic, Rust's diagnostic, and the ticket that will
 make it pass again.
 
-For check-clean files, the frontier also runs tests and prefixes each failed
-test report label with `test: `. A failure without a diagnostic has the label
-`test: FAIL without a diagnostic`. The check-clean guard uses check labels only.
+For check-clean files, the frontier also runs tests, as the native runner
+does, with `xsh` and `xsht` on PATH and `--stop-on-unsupported`, and
+prefixes each failed test report label with `test: `. A nested script's
+refusal reports every construct it refused. A failure without a diagnostic
+has the label `test: FAIL without a diagnostic`. The check-clean guard uses check labels only.
 A test run that outlives the frontier's 60 s limit is timed in the reference
 and, when the reference takes at least half the limit, rerun under three times
 the reference's wall time, the native gate's rule for a slow file.
