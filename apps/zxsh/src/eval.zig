@@ -4796,6 +4796,11 @@ const Machine = struct {
                 if (value == .result_fail) return self.failDirectory(value, span);
                 return value;
             },
+            .time_seconds => {
+                const seconds = args.int(0);
+                return .{ .duration = if (seconds < 0) 0 else std.math.mul(u64, @intCast(seconds), 1000) catch std.math.maxInt(u64) };
+            },
+            .time_measure => return self.measureCommand(args, result_type, span),
             .status_signal_number => {
                 const status = args.get(0).?;
                 if (status == .result_fail) return self.failedStatusMethod("signal_number", span);
@@ -11996,6 +12001,7 @@ const Machine = struct {
         var input: ?std.Io.File = null;
         defer if (input) |file| file.close(self.host.io);
         if (values[4] == .path) input = try self.openCommandPlanFile(s, inst, values[4].path.bytes, .{ .ACCMODE = .RDONLY }) orelse return;
+        const quiet = inst.op == .process_run and inst.d == 1;
         const stdout_append = values[7] == .boolean and values[7].boolean;
         const stderr_append = values[8] == .boolean and values[8].boolean;
         var output: ?std.Io.File = null;
@@ -12024,8 +12030,8 @@ const Machine = struct {
             .environ_map = &environment,
             .inherited_file = observation,
             .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else .inherit,
-            .stdout = if (output) |file| .{ .file = file } else .inherit,
-            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else .inherit,
+            .stdout = if (output) |file| .{ .file = file } else if (quiet) .ignore else .inherit,
+            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (quiet) .ignore else .inherit,
         };
         if (inst.op == .spawn) {
             return self.launchHandle(s, inst, options, .{
@@ -12124,6 +12130,39 @@ const Machine = struct {
         const status: ProcessStatus = switch (result.term) { .exited => |code| .{ .exited = code }, .signal, .stopped => |signal| .{ .signal = signal } };
         if (observation) |file| try self.notePreparationRefusal(file, status, argv.items, inst.span);
         self.store(&s[inst.a], try self.successValue(.{ .process_status = status }));
+    }
+
+    fn measureCommand(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired })!Slot {
+        var local = [_]Slot{ .none, args.get(0).? };
+        const quiet = args.flag(1, false);
+        const before = childCpuNs();
+        const started = std.Io.Clock.Timestamp.now(self.host.io, .awake);
+        try self.commandPlan(&local, .{ .op = .process_run, .a = 0, .b = 1, .d = @intFromBool(quiet), .span = span }, 1);
+        const elapsed = started.durationTo(std.Io.Clock.Timestamp.now(self.host.io, .awake)).raw.nanoseconds;
+        if (local[0] != .result_ok) return local[0];
+        defer self.release(local[0]);
+        const after = childCpuNs();
+        const wall_ns: i64 = @intCast(std.math.clamp(elapsed, 0, std.math.maxInt(i64)));
+        const values = [_]Slot{
+            .{ .int = @divTrunc(wall_ns, std.time.ns_per_ms) },
+            local[0].result_ok.?.value,
+            .{ .int = @max(0, after.system - before.system) },
+            .{ .int = @max(0, after.user - before.user) },
+            .{ .int = wall_ns },
+        };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    const ChildCpu = struct { user: i64, system: i64 };
+
+    fn childCpuNs() ChildCpu {
+        const usage = std.posix.getrusage(std.posix.rusage.CHILDREN);
+        return .{ .user = timevalNs(usage.utime), .system = timevalNs(usage.stime) };
+    }
+
+    fn timevalNs(value: std.posix.timeval) i64 {
+        const seconds = std.math.mul(i64, @intCast(value.sec), std.time.ns_per_s) catch std.math.maxInt(i64);
+        return seconds +| @as(i64, @intCast(value.usec)) *| std.time.ns_per_us;
     }
 
     fn openCommandPlanFile(self: *Machine, s: []Slot, inst: ir.Inst, path: []const u8, flags: std.c.O) Error!?std.Io.File {
@@ -13509,7 +13548,7 @@ const Machine = struct {
         try w.writeByte('\n');
         if (call_path and worker == null) {
             var listed: u32 = 0;
-            const show_producer = failure == .stream_producer or failure == .propagated;
+            const show_producer = failure == .stream_producer or failure == .propagated or failure == .command;
             const last_frame = self.frames.items.len - 1;
             for (self.frames.items[1..], 1..) |frame, index| {
                 const f = self.p.functions[frame.func];

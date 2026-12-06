@@ -138,6 +138,7 @@ const Parser = struct {
     parsing_cli_default: bool = false,
     run_capture_head: ?Span = null,
     run_stream_form: bool = false,
+    spawn_command: bool = false,
     place_assignments: std.ArrayList(Span) = .empty,
     /// Open parentheses inside the current expression; newlines inside them
     /// are insignificant.
@@ -2394,6 +2395,27 @@ const Parser = struct {
                     _ = try self.expect(.rparen, "`)`");
                     break :blk .{ .error_variant = .{ .name = self.text(name_span), .fields = fields.fields } };
                 }
+                if ((kind == .conditional or kind == .value) and open.tag == .lparen and first.tag == .ident and qualifiedVariantFollows(probe)) {
+                    self.advance();
+                    self.advance();
+                    const family_start = self.tok.span;
+                    var family = try self.newExpr(family_start, .{ .name = self.text(family_start) });
+                    self.advance();
+                    self.advance();
+                    name_span = self.tok.span;
+                    self.advance();
+                    while (self.tok.tag == .dot) {
+                        family = try self.newExpr(family.span.join(name_span), .{ .field = .{ .target = family, .name = self.text(name_span), .name_span = name_span } });
+                        self.advance();
+                        name_span = self.tok.span;
+                        self.advance();
+                    }
+                    var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+                    const fields = try self.parseBindingFields(&literals);
+                    if (literals.items.len != 0) return self.unsupported(name_span, "a literal error field in an `if let` pattern");
+                    _ = try self.expect(.rparen, "`)`");
+                    break :blk .{ .error_variant = .{ .name = self.text(name_span), .fields = fields.fields, .family = family, .span = family_start.join(fields.close) } };
+                }
                 if (open.tag != .lparen or first.tag != .ident or probe.next().tag != .rparen) {
                     return self.unsupported(self.tok.span, "this `if let` pattern");
                 }
@@ -3129,6 +3151,9 @@ const Parser = struct {
     const CommandScan = enum { ordinary, spawn };
 
     fn scanCommand(self: *Parser, kind: ast.CommandKind, head: Span, start: u32, mode: CommandScan) Error!ScannedCommand {
+        const outer_spawn = self.spawn_command;
+        self.spawn_command = mode == .spawn;
+        defer self.spawn_command = outer_spawn;
         const text_all = self.source.text[0..self.lex.limit];
         var words: std.ArrayList(ast.Word) = .empty;
         var pos = start;
@@ -3161,7 +3186,7 @@ const Parser = struct {
                 pos += 1;
                 break;
             }
-            if (mode == .spawn and (c == '|' or (c == '?' and (pos + 1 >= text_all.len or isWordEnd(text_all[pos + 1]))))) break;
+            if (mode == .spawn and (c == '|' or c == '?')) break;
             if (kind == .run and c == ')' and self.parenthesized_expr_depth > 0) break;
             if (self.run_capture_head != null and !self.run_stream_form and c == '?') break;
             if (c == '#') {
@@ -3426,6 +3451,7 @@ const Parser = struct {
                 },
                 '@' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "splices"),
                 '?' => {
+                    if (self.spawn_command) break;
                     if (self.run_capture_head != null and (pos.* + 1 >= t.len or isWordEnd(t[pos.* + 1]) or
                         t[pos.* + 1] == ')' or t[pos.* + 1] == ']')) break;
                     return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "`?` after a command");
@@ -6401,6 +6427,18 @@ fn runValueForm(t: []const u8, at: u32) ?RunValueForm {
         return .{ .kind = entry[1], .end = end };
     }
     return null;
+}
+
+/// `Family.Variant {` or `module.Family.Variant {` after `Err(` and its first name.
+fn qualifiedVariantFollows(start: lexer.Lexer) bool {
+    var probe = start;
+    var segments: usize = 0;
+    while (true) {
+        const next = probe.next();
+        if (next.tag == .lbrace) return segments != 0;
+        if (next.tag != .dot or probe.next().tag != .ident) return false;
+        segments += 1;
+    }
 }
 
 fn isWordEnd(c: u8) bool {

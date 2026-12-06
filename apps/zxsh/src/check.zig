@@ -972,7 +972,7 @@ pub const Facts = struct {
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_match_value_forms: std.AutoHashMapUnmanaged(*const ast.Stmt, *const ast.Expr) = .empty,
     list_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, []const Ref) = .empty,
-    if_error_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, struct { variant: u32, fields: []const BindingField }) = .empty,
+    if_error_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, struct { family: Type, variant: u32, fields: []const BindingField }) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
     scalar_match_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
@@ -5236,6 +5236,7 @@ const Checker = struct {
             return self.resolveDecl(index, t.span);
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
+        if (t.args.len == 0) if (try host.standardRecord(t.name, &self.facts.table, self.arena)) |record| return record;
         if (std.mem.eql(u8, t.name, "AssertionError") and t.args.len == 0) return self.facts.table.assertionError(self.arena);
         if (std.mem.eql(u8, t.name, "ProcessError") and t.args.len == 0) return self.facts.table.processError(self.arena);
         if (t.args.len == 0) if (try @import("archive_codec.zig").namedType(&self.facts.table, self.arena, t.name)) |named| return named;
@@ -7054,7 +7055,7 @@ const Checker = struct {
                 defer self.stream_annotation = saved_stream_annotation;
                 self.stream_annotation = self.ctx.kind == .entry and !l.mutable and !l.exported and l.name != null and l.fields == null and
                     if (l.ty) |annotation| streamResultAnnotation(annotation) else false;
-                const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc else false;
+                const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc or self.facts.funcs[index].decl.kind == .@"test" else false;
                 const can_bind_stream = (in_proc or (self.ctx.kind == .entry and !l.mutable)) and !l.exported and l.fields == null and l.ty == null;
                 const initializer = unparen(l.value);
                 const stream_alias: ?Binding = alias: {
@@ -7427,7 +7428,7 @@ const Checker = struct {
                 if (target_type) |ty| {
                     if (a.op != .set and self.facts.table.desc(ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
                     if (a.value.kind == .list or unparen(a.value).kind == .collect) {
-                        self.list_expected = if (a.op == .add and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
+                        self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
                     }
                     const kind = unparen(a.value).kind;
                     if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
@@ -7518,7 +7519,8 @@ const Checker = struct {
                         break :item info.signature == .active and self.sameIndexedLoopItem(info, binding.ty, value_ty);
                     } else false;
                     const set_replacement = a.op == .set and binding.ref == .local and self.facts.table.desc(binding.ty) == .set and self.facts.table.desc(value_ty) == .set;
-                    if (!list_append and !same_item and !set_replacement) {
+                    const list_replacement = a.op == .set and binding.ref == .local and self.isList(binding.ty) and self.isList(value_ty);
+                    if (!list_append and !same_item and !set_replacement and !list_replacement) {
                         self.invalidate(binding.ref);
                         return self.unsupported(stmt.span, "a var store involving an inferred type");
                     }
@@ -18468,8 +18470,9 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
                 else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
             },
-            .error_variant => switch (self.facts.table.desc(subject)) {
+            .error_variant => |pattern| switch (self.facts.table.desc(subject)) {
                 .typed_result => |value| value.failure,
+                .result => if (pattern.family != null) try self.facts.table.errorValue(self.arena) else return self.unsupportedTypeExpr(branch.value, "this error variant subject"),
                 else => return self.unsupportedTypeExpr(branch.value, "this error variant subject"),
             },
             .err => switch (self.facts.table.desc(subject)) {
@@ -18601,13 +18604,26 @@ const Checker = struct {
                 try self.facts.list_pattern_bindings.put(self.arena, stmt, try bindings.toOwnedSlice(self.arena));
             }
             if (branch.pattern == .error_variant) {
-                const descriptor = view.desc(item);
-                if (descriptor != .error_family) return self.unsupportedTypeExpr(branch.value, "this error variant subject");
                 const pattern = branch.pattern.error_variant;
+                var family = item;
+                if (pattern.family) |written| {
+                    const named = try self.errorFamilyReceiver(written);
+                    if (named == null or errorVariantIndex(view.desc(named.?).error_family, pattern.name) == null) {
+                        try self.err("check.pattern-constructor", "unknown error variant pattern", pattern.span.?, "unknown error variant pattern");
+                        return .poison;
+                    }
+                    family = named.?;
+                    if (view.desc(item) == .error_family and item != family) {
+                        try self.err("check.pattern-type", "error variant pattern does not match value type", pattern.span.?, "error variant pattern does not match value type");
+                        return .poison;
+                    }
+                }
+                const descriptor = view.desc(family);
+                if (descriptor != .error_family) return self.unsupportedTypeExpr(branch.value, "this error variant subject");
                 const index = errorVariantIndex(descriptor.error_family, pattern.name) orelse return self.unsupportedTypeExpr(branch.value, "this error match pattern");
                 var fields: std.ArrayList(BindingField) = .empty;
                 if (!try self.bindVariantFields(branch.value, descriptor.error_family.variants[index], pattern.fields, &fields)) return .poison;
-                try self.facts.if_error_variants.put(self.arena, stmt, .{ .variant = @intCast(index), .fields = try fields.toOwnedSlice(self.arena) });
+                try self.facts.if_error_variants.put(self.arena, stmt, .{ .family = family, .variant = @intCast(index), .fields = try fields.toOwnedSlice(self.arena) });
             }
             if (branch.name) |name| {
                 const ref = try self.declare(name, item, false, branch.name_span);
@@ -19816,7 +19832,10 @@ const Checker = struct {
                     self.facts.builtins[value.kind.@"try".id] == .str_parse_int and
                     self.streamSimpleExpr(value.kind.@"try".kind.method.receiver, 0);
                 const clock = self.facts.builtins[value.id] == .time_now;
-                if (!parse and !clock and !self.streamSimpleExpr(binding.value, 0)) {
+                const fallible_read = value.kind == .@"try" and value.kind.@"try".kind == .method and
+                    self.streamSimpleExpr(value.kind.@"try".kind.method.receiver, 0) and
+                    self.streamValueArgs(value.kind.@"try".kind.method.args, value.kind.@"try".kind.method.named, 0);
+                if (!parse and !clock and !fallible_read and !self.streamSimpleExpr(binding.value, 0)) {
                     try self.unsupported(part.span, "this stream binding");
                     return false;
                 }
@@ -19859,10 +19878,7 @@ const Checker = struct {
                 }
                 if (!try self.runnableStreamBlock(loop.body, chain, stream_depth, block_depth + 1)) return false;
             },
-            .command => |command| if (command.kind == .run) {
-                try self.unsupported(part.span, "this stream command");
-                return false;
-            },
+            .command => {},
             .expr => |expression| {
                 if (expression.kind == .error_context) {
                     if (!try self.runnableStreamBlock(expression.kind.error_context.body, chain, stream_depth, block_depth + 1)) return false;
@@ -19878,6 +19894,7 @@ const Checker = struct {
                     if (descriptor == .typed_result and descriptor.typed_result.item == .unit and
                         self.facts.table.desc(descriptor.typed_result.failure) == .error_family) continue;
                 }
+                if (expression.kind == .method and self.facts.builtins[expression.id] == .path_write and self.streamValueArgs(expression.kind.method.args, expression.kind.method.named, 0) and self.streamSimpleExpr(expression.kind.method.receiver, 0)) continue;
                 try self.unsupported(part.span, "this stream producer body");
                 return false;
             },
@@ -20031,7 +20048,9 @@ const Checker = struct {
         }
         const cursor = try self.facts.table.stream(self.arena, item);
         const next = try self.facts.table.optional(self.arena, item);
-        if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span, .expression = iterable.id, .source = iterable } });
+        const site: @FieldType(EffectSite, "call") = .{ .callee = index, .span = iterable.span, .expression = iterable.id, .source = iterable };
+        if (self.ctx.excluded.len != 0) try self.excluded_calls.append(self.arena, .{ .call = site, .caller = self.ctx.func, .span = iterable.span, .bounds = self.ctx.excluded });
+        if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = site });
         return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .named = call.named, .plan = plan, .application = if (info.scheme != null or (provisional and consumer == .delegate)) iterable.id else null, .limit = limit };
     }
 
@@ -25191,6 +25210,10 @@ const Checker = struct {
         };
         if (position == .none and self.ctx.statement_root == e.id and (inner.kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
         if (parensRequired(inner, position)) return;
+        if (inner.kind == .@"try") {
+            const written = std.mem.trimEnd(u8, self.source.slice(.{ .start = e.span.start + 1, .end = e.span.end - 1 }), " \t\r\n");
+            if (std.mem.endsWith(u8, written, " ?") or std.mem.endsWith(u8, written, "\t?")) return;
+        }
         if (e.span.start != 0 and self.source.text[e.span.start - 1] == '{' and self.source.text[inner.span.start] == '{') return;
         try self.diags.add(.{
             .phase = phase_grouping,

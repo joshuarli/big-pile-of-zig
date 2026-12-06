@@ -1315,6 +1315,35 @@ test "a child process sees the scoped PATH" {
     try testing.expect(outcomes[0] == .passed);
 }
 
+test "a test body binds a stream producer whose effects run when it is pulled" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\stream delayed_file_marker(marker: Path) [fs, error] -> Stream[Int] {
+        \\  marker.write("pulled")
+        \\  yield 7
+        \\}
+        \\test producer_runs_when_pulled { |ctx|
+        \\  let marker = test.temp_path(ctx, name: "marker")
+        \\  let rows = delayed_file_marker(marker)
+        \\  assert ! marker.exists()?
+        \\  var values = []
+        \\  without fs {
+        \\    values = rows |> collect()
+        \\  }
+        \\  assert values == [7]
+        \\  assert marker.read_text()? == "pulled"
+        \\}
+        \\
+    , root, .zero);
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
 test "module handles retain their verified contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

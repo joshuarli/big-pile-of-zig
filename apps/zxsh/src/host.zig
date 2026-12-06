@@ -84,6 +84,8 @@ pub const Call = enum(u32) {
     archive_list,
     archive_create,
     net_validate_root_bundle,
+    time_seconds,
+    time_measure,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -200,7 +202,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -534,6 +536,11 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "collision", .arg = .archive_collision, .optional = true },
     } },
     .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
+    .time_seconds = .{ .owner = .module, .module = "time", .name = "seconds", .output = .duration, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
+    .time_measure = .{ .owner = .module, .module = "time", .name = "measure", .output = .measured_command, .effects = &.{.time}, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "quiet", .arg = .bool, .optional = true },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -638,6 +645,15 @@ pub const dns_host_fields = [_]ShapeField{
     .{ .name = "name", .item = .str },
 };
 
+/// `MeasuredCommand`, with its fields in record order.
+pub const measured_command_fields = [_]ShapeField{
+    .{ .name = "duration_ms", .item = .int },
+    .{ .name = "status", .item = .process_status },
+    .{ .name = "system_ns", .item = .int },
+    .{ .name = "user_ns", .item = .int },
+    .{ .name = "wall_ns", .item = .int },
+};
+
 const regex_match_fields = [_]ShapeField{
     .{ .name = "end", .item = .int },
     .{ .name = "start", .item = .int },
@@ -668,10 +684,37 @@ fn matchesShape(fields: []const ShapeField, view: types.RuntimeView, ty: types.T
     return true;
 }
 
+/// A standard record named in a type position, such as `NetResponse`.
+pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "MeasuredCommand")) {
+        const measured = try shapeType(&measured_command_fields, table, arena);
+        return measured;
+    }
+    const header = try shapeType(&net_header_fields, table, arena);
+    if (std.mem.eql(u8, name, "NetHeader")) return header;
+    if (!std.mem.eql(u8, name, "NetResponse")) return null;
+    return (try table.record(arena, &.{
+        .{ .name = "body", .ty = .bytes },
+        .{ .name = "bytes", .ty = .int },
+        .{ .name = "effective_url", .ty = .str },
+        .{ .name = "headers", .ty = try table.list(arena, header) },
+        .{ .name = "reason", .ty = .str },
+        .{ .name = "redirect_count", .ty = .int },
+        .{ .name = "status", .ty = .int },
+        .{ .name = "url", .ty = .str },
+    })).?;
+}
+
+const net_header_fields = [_]ShapeField{
+    .{ .name = "name", .item = .str },
+    .{ .name = "value", .item = .str },
+};
+
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .int, .float, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
+        .measured_command => shapeType(&measured_command_fields, table, arena),
         .uname => shapeType(&uname_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
@@ -698,7 +741,8 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .int, .float, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        .measured_command => matchesShape(&measured_command_fields, view, ty),
         .uname => matchesShape(&uname_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),

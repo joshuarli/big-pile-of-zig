@@ -6288,7 +6288,10 @@ const Lowerer = struct {
         const condition = try self.temp(.bool);
         switch (kind) {
             .list => |items| try self.listPatternCondition(value, items, condition),
-            .error_variant => try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(subject.typed_result.failure), .d = self.facts.if_error_variants.get(stmt_node).?.variant }),
+            .error_variant => {
+                const plan = self.facts.if_error_variants.get(stmt_node).?;
+                try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(plan.family), .d = plan.variant });
+            },
             .ok, .err => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
             .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
             .text => if (self.typeOf(pattern.value) == .str) {
@@ -6318,7 +6321,7 @@ const Lowerer = struct {
         }
         if (kind == .error_variant) {
             const plan = self.facts.if_error_variants.get(stmt_node).?;
-            const failure = try self.temp(subject.typed_result.failure);
+            const failure = try self.temp(plan.family);
             try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(pattern.value.span) });
             try self.bindErrorFields(plan.fields, failure, plan.variant);
         }
