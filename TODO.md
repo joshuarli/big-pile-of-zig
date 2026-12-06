@@ -246,15 +246,6 @@ Next: 304
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-296 · P2 · zxsh lacks compiled regex values, byte captures and some pattern syntax
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/regex, libs/posix-regex
-- **Problem:** At the frontier of 32ef6027, 70 of the 895 Z5 closing files carry these labels. Labels on 46 files: regex.compile (39), regex.captures_bytes, regex.captures_host_bytes, Regex.find, this regex pattern (15), this `rx"""` string literal (8).
-- **Recommendation:** Compare the refused patterns with the syntax Rust's regex crate accepts and extend libs/regex where the pattern is valid; bind the Regex value and its methods. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-297 · P2 · zxsh lacks the hash module and digest methods
 
 - **Area:** XSH campaign Z5
@@ -300,11 +291,11 @@ Next: 304
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-302 · P2 · zxsht check and lint lack directory arguments, --annotate, --compare-with, --summary, the --strict removal message and the timing line
+### BPOZ-302 · P2 · zxsht check and lint refuse --annotate, --compare-with, directory arguments, lint rules and lint --fix of checker fixes
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/main_xsht.zig, apps/zxsh/src/
-- **Problem:** Found by the BPOZ-296 lane (report .work/tmp/codex/bpoz-296.last): once the regex refusals left tests/xsh/tooling-check.xsh and tests/xsh/tooling-lint.xsh, 31 of their tests differ from Rust XSH 2c92eebef because zxsht check and zxsht lint lack parts of the command surface: directory arguments (zxsht reports IsDir, 9 tests), `--annotate` (8), the stderr timing line "xsht check: N files in ... (thread time by stage: ...)" (5), `--compare-with` (2), the `--strict` removal message (2), `--summary` (1), rejection of a duplicate test name or callable collision (1), attribution of a parse error in an imported file (1), and in lint the missing-module-doc finding on an imported module and the help text of the bool-statement fix (2). Four tests of tests/xsh/parser-forms.xsh also differ on parse forms: a spaced call `f (1, 2)`, `xs |> first .name`, `run --accept= spawn - ! value? (` and a multi-line set literal reported as parse.expected-terminator where Rust reports parse.set-literal.
+- **Problem:** The BPOZ-296 lane implemented the rest of the xsht check and lint surface that tests/xsh/tooling-check.xsh and tooling-lint.xsh use (timing line, --strict message, --summary, unknown-option message, duplicate test names, imported parse errors; report .work/tmp/codex/bpoz-296.last). These parts are refused by name with zxsh.unsupported and their tests count as unsupported: `xsht check --annotate` (8 tooling-check tests), `--compare-with` and `--candidate-root` (2), directory arguments and project discovery for check and lint (config-aware discovery through xsht-config.ini include/exclude per directory, import-graph roots for lint; 10 tests plus the earlier discovery refusals), `xsht lint` rules, and `lint --fix` of fixes carried by check diagnostics (Rust applies them with a full reformat). Known differences no consumer test reaches: "duplicate module name" for a test sharing a type or error name and for a type sharing a function name is not reported; check.standard-module-alias (`use env as x`) is missing; statement `f (1, 2)` says "expected `)`" where Rust says "expected `)` after typed command argument"; statement `f.a.b (1)` is a parse error where Rust treats it as a command; `xs |> first .name` with an unresolved receiver omits Rust's extra check.field-access; `{x, 2}` and `{x, true}` are refused rather than reported as parse.set-literal; the timing line attributes all preparation time to the check stage.
 - **Recommendation:** Read the Rust xsht crate for each option and message, pair each against Rust first (the runner's xsht modes), then implement; an option not yet implemented is refused by name as zxsh.unsupported, never run as something else. Closes when the 35 tests match their recorded outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** M
