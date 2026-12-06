@@ -264,7 +264,8 @@ pub fn childModulePath(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, en
         }
     }
     if (entries.items.len == 0) return null;
-    return try std.mem.join(arena, ":", entries.items);
+    const joined = try std.mem.join(arena, ":", entries.items);
+    return joined;
 }
 
 fn absolute(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) error{OutOfMemory}![]const u8 {

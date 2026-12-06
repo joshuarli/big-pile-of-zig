@@ -12537,9 +12537,6 @@ const Machine = struct {
         return if (first_failure != .none) share(first_failure) else try self.successValue(share(.{ .list = values }));
     }
 
-    /// `process.wait_any` (the first child to finish) and `process.wait_ready`
-    /// (every child finished by the first poll that finds one, and any that
-    /// finish within a millisecond of it), each as {index, pid, status}.
     fn waitSelected(self: *Machine, handles: []const Slot, ready: bool, result_type: ir.Type, span: u32) Error!Slot {
         const io = self.host.io;
         const view: ir.types.View = .{ .descs = self.p.types };
@@ -12576,7 +12573,7 @@ const Machine = struct {
             }
             if (draining) break;
             if (rows.items.items.len != 0 or first_failure != .none) draining = true;
-            io.sleep(.fromMilliseconds(if (draining) 1 else 2), .awake) catch {};
+            try io.sleep(.fromMilliseconds(if (draining) 1 else 2), .awake);
         }
         if (first_failure != .none) return share(first_failure);
         return self.successValue(share(.{ .list = rows }));
