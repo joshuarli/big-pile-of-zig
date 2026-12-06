@@ -566,6 +566,7 @@ const ProcessHandle = struct {
     input: ?SpawnInput = null,
     owner: ?*Machine = null,
     hook_owned: bool = false,
+    observation: ?SpawnObservation = null,
     node: std.DoublyLinkedList.Node = .{},
 
     fn unlink(self: *ProcessHandle) void {
@@ -588,6 +589,12 @@ const SpawnPolicy = struct {
     timeout: ?u64 = null,
     accept: ?SpawnAccept = null,
     input: ?Str = null,
+    observation: ?SpawnObservation = null,
+};
+
+const SpawnObservation = struct {
+    file: std.Io.File,
+    source: []const u8,
 };
 
 const handle_release_grace_ms = 250;
@@ -2011,6 +2018,7 @@ const Machine = struct {
         while (self.live_handles.first) |node| {
             const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
             handle.unlink();
+            self.settleObservation(handle);
         }
         if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
         self.heap.free(self.globals);
@@ -12040,6 +12048,7 @@ const Machine = struct {
         };
         const child = process.Child.spawn(self.host.gpa, io, options) catch |err| {
             if (clock) |active| active.finishWorkerLaunch(null);
+            if (policy.observation) |observed| observed.file.close(io);
             self.heap.destroy(handle);
             self.store(&s[inst.a], try self.spawnFailure(err, options.argv[0], inst.span));
             return;
@@ -12048,7 +12057,7 @@ const Machine = struct {
             .id = self.next_process_handle_id, .pid = child.status.pid, .child = child, .clock = clock,
             .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
             .relay = .{ .io = io }, .deadline = timeoutDeadline(io, policy.timeout),
-            .accept = policy.accept,
+            .accept = policy.accept, .observation = policy.observation,
         };
         if (policy.accept) |accept| _ = share(.{ .str = accept.target });
         self.next_process_handle_id += 1;
@@ -12157,6 +12166,7 @@ const Machine = struct {
         handle.child = null;
         self.clearSpawnInput(handle);
         handle.unlink();
+        defer self.settleObservation(handle);
         defer if (handle.clock) |clock| clock.removeWorkerGroup(&handle.group);
         if (handle.relay.signal == 0) {
             _ = if (child.status.pgid != null) child.signalGroup(signal) else child.signal(signal);
@@ -12209,6 +12219,21 @@ const Machine = struct {
         handle.child = null;
         self.clearSpawnInput(handle);
         handle.unlink();
+        self.settleObservation(handle);
+    }
+
+    fn settleObservation(self: *Machine, handle: *ProcessHandle) void {
+        const observed = handle.observation orelse return;
+        handle.observation = null;
+        defer observed.file.close(self.host.io);
+        var marker: [refusal_marker.len]u8 = undefined;
+        const size = observed.file.readPositionalAll(self.host.io, &marker, 0) catch return;
+        if (size != marker.len or !std.mem.eql(u8, &marker, refusal_marker)) return;
+        self.host.scripts.?.records.?.append(self.arena, .{
+            .source = observed.source, .argv = &.{},
+            .termination = "exit", .status = 2, .stderr_hex = "", .expected_status = null,
+            .expected_stderr = &.{}, .preparation_refused = true,
+        }) catch return;
     }
 
     fn waitHandle(self: *Machine, handle: *ProcessHandle, span: u32) (Error || error{ Failed, WithinExpired })!?Slot {
@@ -12240,6 +12265,11 @@ const Machine = struct {
                 return failure;
             }) |term| break term;
         };
+        if (handle.observation) |observed| {
+            handle.observation = null;
+            defer observed.file.close(io);
+            try self.notePreparationRefusal(observed.file, &.{ "", observed.source }, span);
+        }
         self.finishHandle(handle);
         if (handle.relay.signal != 0) {
             const detail = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{handle.relay.signal});
@@ -12496,10 +12526,13 @@ const Machine = struct {
             try self.host.out.flush();
             try self.host.err.flush();
         }
-        const observation = observe: {
-            const resolved = executable orelse break :observe null;
+        var observation = observe: {
             const host = self.host.scripts orelse break :observe null;
             if (host.records == null or argv.items.len < 2) break :observe null;
+            const resolved = executable orelse spawned: {
+                const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
+                break :spawned if (resolution == .path) resolution.path else break :observe null;
+            };
             if (!try sameExecutable(scratch.allocator(), host.xsh_bin, resolved)) break :observe null;
             break :observe try self.runObservation(&environment, inst.span);
         };
@@ -12520,9 +12553,12 @@ const Machine = struct {
             .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (quiet) .ignore else .inherit,
         };
         if (inst.op == .spawn) {
+            const observed: ?SpawnObservation = if (observation) |file| .{ .file = file, .source = try self.arena.dupe(u8, argv.items[1]) } else null;
+            observation = null;
             return self.launchHandle(s, inst, options, .{
                 .timeout = if (values[9] == .duration) values[9].duration else null,
                 .input = if (values[4] == .bytes) values[4].bytes else null,
+                .observation = observed,
             });
         }
         const clock = if (self.host.scripts) |host| host.clock else null;
