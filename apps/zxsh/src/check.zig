@@ -8688,13 +8688,13 @@ const Checker = struct {
         if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
         if (kind == .tempdir) {
             const at = overlay orelse return true;
-            const ty = try self.checkExpr(at);
+            const ty = try self.pathLiteralAs(at, try self.checkExpr(at), .path);
             if (ty == .poison) return false;
             if (self.facts.table.isOpen(ty)) {
                 try self.unsupported(at.span, "this `tempdir` path");
                 return false;
             }
-            if (ty != .path and ty != .rel_path and ty != .str) {
+            if (ty != .path and ty != .rel_path) {
                 try self.mismatch(at.span, .path, ty);
                 return false;
             }
