@@ -2368,7 +2368,8 @@ const Parser = struct {
         self.advance();
         if (kind != .guard and (self.isIdent("is") or self.tok.tag == .lparen or (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
             var probe = self.lex;
-            break :blk probe.next().tag == .lparen;
+            const after = probe.next();
+            break :blk after.tag == .lparen or (after.tag == .dot and probe.next().tag == .ident);
         }))) return self.parseScalarPatternBranch(start, kind);
         var name_span: Span = undefined;
         var binding_fields: ?[]const ast.BindingField = null;

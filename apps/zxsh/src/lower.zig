@@ -6521,6 +6521,13 @@ const Lowerer = struct {
                     const ordinal = variant orelse (if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null) orelse error_variant;
                     var shape = pattern;
                     while (shape != null and shape.?.kind == .paren) shape = shape.?.kind.paren;
+                    if (pattern) |value| if (self.facts.scalar_failure_variants.get(value)) |tag| {
+                        const matches = try self.temp(.bool);
+                        try self.emit(.{ .op = .is_result_error_variant, .a = matches, .b = subject, .c = @intFromEnum(tag.family), .d = tag.variant });
+                        test_at.* = self.here();
+                        try self.emit(.{ .op = .branch, .a = matches, .c = test_at.* + 1 });
+                        continue;
+                    };
                     if (self.facts.scalar_error_fields.get(arm)) |fields| if (fields.literals.len != 0) {
                         const failures = try self.arena.alloc(u32, fields.literals.len + 1);
                         var count: usize = 0;
@@ -6626,7 +6633,11 @@ const Lowerer = struct {
             }
             if (self.facts.scalar_match_aliases.get(arm)) |ref| try self.write(ref, subject);
             if (self.facts.scalar_error_fields.get(arm)) |fields| {
-                if (arm.alternatives.len == 0) {
+                if (self.facts.scalar_failure_variants.get(arm.pattern.?)) |tag| {
+                    const typed = try self.temp(tag.family);
+                    try self.emit(.{ .op = .result_error_value, .a = typed, .b = subject, .span = try self.span(match.subject.span) });
+                    try self.bindErrorFields(fields.bindings, typed, fields.variant);
+                } else if (arm.alternatives.len == 0) {
                     try self.bindErrorFields(fields.bindings, subject, fields.variant);
                 } else {
                     const exits = try self.arena.alloc(u32, arm.alternatives.len);

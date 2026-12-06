@@ -984,6 +984,7 @@ pub const Facts = struct {
     constructor_arms: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ConstructorPayload) = .empty,
     scalar_nonerror_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, void) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
+    scalar_failure_variants: std.AutoHashMapUnmanaged(*const ast.Expr, struct { family: Type, variant: u32 }) = .empty,
     scalar_error_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const u32) = .empty,
     scalar_error_fields: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ScalarErrorFields) = .empty,
     scalar_error_alternative_fields: std.AutoHashMapUnmanaged(*const ast.Expr, ScalarErrorFields) = .empty,
@@ -8963,6 +8964,21 @@ const Checker = struct {
     fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool, pattern_condition: bool) error{OutOfMemory}!void {
         const pattern = unparen(original);
         const descriptor = self.facts.table.desc(subject.*);
+        if (descriptor == .failure) if (try self.errorPatternFamily(pattern)) |family| {
+            const declared = self.facts.table.desc(family).error_family;
+            const ordinal = errorVariantIndex(declared, pattern.kind.field.name) orelse {
+                const message = "unknown error variant pattern";
+                return self.err("check.pattern-constructor", message, pattern.span, message);
+            };
+            try self.facts.scalar_failure_variants.put(self.arena, original, .{ .family = family, .variant = @intCast(ordinal) });
+            if (arm.error_fields) |fields| {
+                if (arm.alternatives.len != 0 or arm.error_literals.len != 0) return self.unsupported(pattern.span, "this error field pattern on an `Error` value");
+                var bindings: std.ArrayList(BindingField) = .empty;
+                if (!try self.bindVariantFields(pattern, declared.variants[ordinal], fields, &bindings)) return;
+                try self.facts.scalar_error_fields.put(self.arena, arm, .{ .variant = @intCast(ordinal), .bindings = try bindings.toOwnedSlice(self.arena), .literals = &.{} });
+            }
+            return;
+        };
         if (descriptor == .error_family) {
             const family = (try self.errorPatternFamily(pattern)) orelse return self.unsupported(pattern.span, "this error match pattern");
             if (family != subject.*) {
@@ -9175,7 +9191,7 @@ const Checker = struct {
             const position = for (variant.fields, 0..) |entry, i| {
                 if (std.mem.eql(u8, entry.name, field.name)) break i;
             } else {
-                try self.unsupported(expression.span, "this error field pattern");
+                try self.err("check.pattern-field", "unknown error payload field", field.span, "unknown error payload field");
                 return false;
             };
             const name = switch (field.target) {
