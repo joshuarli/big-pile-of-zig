@@ -1226,6 +1226,18 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def run_root() -> Path:
+    """Where run directories go: under the main checkout, also from a linked
+    worktree, so that a path a test builds below its root is as long wherever
+    the runner starts. core/tests/test-uu-chmod.xsh builds one within eight
+    bytes of the macOS path limit."""
+    common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+    main = common.parent if common.name == '.git' else ROOT
+    root = main / '.work' / 'tmp' / 'zxsh-parity'
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
 def print_outcome(label: str, outcome: Outcome) -> None:
     tag = {'match': 'ok  ', 'differ': 'FAIL', 'invalid': 'INVALID', 'unsupported': 'unsupported'}[outcome.verdict]
     print(f'{tag} {label}')
@@ -3011,7 +3023,7 @@ def main() -> int:
         die('--candidate-from-build needs --candidate or --native')
     if options.frontier is not None:
         SCRATCH.mkdir(parents=True, exist_ok=True)
-        run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
+        run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=run_root()))
         try:
             reference_tool = (options.reference if options.reference is not None
                               else reference_binary(target, build_xsht=True)).resolve().with_name('xsht')
@@ -3047,7 +3059,7 @@ def main() -> int:
             case_set = digest(TESTS) + f' witnesses of {options.witnesses}'
         receipt = Receipt('native', target, reference, provenance, tool, case_set,
                           'build' if options.candidate_from_build else 'supplied')
-        run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
+        run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=run_root()))
         try:
             if options.witnesses is not None:
                 return native_witnesses(tool, target, run_dir, receipt, options.witnesses)
@@ -3071,7 +3083,7 @@ def main() -> int:
     SCRATCH.mkdir(parents=True, exist_ok=True)
     origin: CandidateOrigin = 'none' if candidate is None else 'build' if options.candidate_from_build else 'supplied'
     receipt = Receipt(mode, target, reference, provenance, candidate, case_set, origin)
-    run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
+    run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=run_root()))
     try:
         if options.self_test:
             return self_test(reference, target, run_dir, receipt, tool)
