@@ -4531,6 +4531,34 @@ const Machine = struct {
         }
     }
 
+    /// Rust's sync_path: a nonblocking open keeps a FIFO without a writer from
+    /// hanging, and a write descriptor is tried only when reading is denied.
+    fn syncPath(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "fs-sync-path";
+        const Mode = enum { all, data, filesystem };
+        const mode = if (args.get(1)) |value| std.meta.stringToEnum(Mode, value.str.bytes) orelse
+            return self.failureValue("mode must be `all`, `data`, or `filesystem`", kind, span) else .all;
+        const path = try self.hostPath(scratch, args.path(0));
+        const shown = try lossyUtf8(scratch, path);
+        const common: std.c.O = .{ .NONBLOCK = true, .CLOEXEC = true };
+        var read_flags = common;
+        read_flags.ACCMODE = .RDONLY;
+        var fd = std.c.open(path, read_flags);
+        if (fd < 0 and std.posix.errno(fd) == .ACCES) {
+            var write_flags = common;
+            write_flags.ACCMODE = .WRONLY;
+            fd = std.c.open(path, write_flags);
+        }
+        if (fd < 0) return self.hostFailure(kind, shown, std.posix.errno(fd), span);
+        defer _ = std.c.close(fd);
+        const code: std.posix.E = switch (mode) {
+            .all => std.posix.errno(std.c.fsync(fd)),
+            .data => if (builtin.os.tag == .linux) std.posix.errno(std.c.fdatasync(fd)) else .OPNOTSUPP,
+            .filesystem => if (builtin.os.tag == .linux) std.posix.errno(syncfs(fd)) else .OPNOTSUPP,
+        };
+        return self.hostUnit(code, kind, shown, span);
+    }
+
     /// Rust's read_attribute: size the buffer, read, and retry a bounded number
     /// of times when the attribute grows in between.
     fn xattrRead(scratch: std.mem.Allocator, path: [*:0]const u8, name: ?[*:0]const u8, follow: bool) Error!union(enum) { value: []u8, errno: std.posix.E } {
@@ -5848,7 +5876,7 @@ const Machine = struct {
             .archive_create => return self.archiveCreate(scratch, args, span),
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
-            .fs_tempdir => return self.temporaryRoot(span),
+            .fs_tempdir => return self.temporaryRoot(span, null),
             .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write => return self.rootedHostCall(call, args, span),
             .fs_stat => {
                 const raw = args.path(0);
@@ -5883,6 +5911,49 @@ const Machine = struct {
             },
             .fs_set_times => return self.setTimes(scratch, args, span),
             .fs_xattr_list, .fs_xattr_get, .fs_xattr_set, .fs_xattr_remove => return self.xattrCall(call, scratch, args, span),
+            .fs_access => {
+                var mode: u32 = 0;
+                if (args.flag(1, false)) mode |= std.posix.R_OK;
+                if (args.flag(2, false)) mode |= std.posix.W_OK;
+                if (args.flag(3, false)) mode |= std.posix.X_OK;
+                const nofollow: u32 = if (args.flag(4, true)) 0 else std.c.AT.SYMLINK_NOFOLLOW;
+                const flags: u32 = std.c.AT.EACCESS | nofollow;
+                const path = try self.hostPath(scratch, args.path(0));
+                return switch (std.posix.errno(std.c.faccessat(std.c.AT.FDCWD, path, mode, flags))) {
+                    .SUCCESS => self.successValue(.{ .boolean = true }),
+                    .ACCES, .PERM => self.successValue(.{ .boolean = false }),
+                    else => |code| self.hostFailure("fs-access", try lossyUtf8(scratch, path), code, span),
+                };
+            },
+            .fs_sync_path => return self.syncPath(scratch, args, span),
+            .fs_rename_exchange, .fs_rename_noreplace => {
+                const source = try self.hostPath(scratch, args.path(0));
+                const dest = try self.hostPath(scratch, args.path(1));
+                const exchange = call == .fs_rename_exchange;
+                const shown = try std.fmt.allocPrint(scratch, "{s} {s} {s}", .{ try lossyUtf8(scratch, source), if (exchange) "<->" else "->", try lossyUtf8(scratch, dest) });
+                return self.hostUnit(std.posix.errno(renameWith(source, dest, if (exchange) .exchange else .noreplace)), if (exchange) "fs-rename-exchange" else "fs-rename", shown, span);
+            },
+            .fs_path_limits => {
+                const path = try self.hostPath(scratch, args.path(0));
+                const shown = try lossyUtf8(scratch, path);
+                switch (hostStat(-1, path, true)) {
+                    .stat => {},
+                    .errno => |code| return self.hostFailure("fs-path-limits", shown, code, span),
+                }
+                var values: [2]Slot = undefined;
+                for (&values, [_]c_int{ PathConf.name_max, PathConf.path_max }) |*value, selector| {
+                    std.c._errno().* = 0;
+                    const limit = pathconf(path, selector);
+                    if (limit == -1) {
+                        const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                        if (code == .SUCCESS) return self.hostRefusal("fs-path-limits", shown, "path limit is indeterminate", span);
+                        return self.hostFailure("fs-path-limits", shown, code, span);
+                    }
+                    value.* = .{ .int = limit };
+                }
+                return self.rootObservationRecord(result_type, &values);
+            },
+            .fs_tempdir_in => return self.temporaryRoot(span, args.path(0)),
             .fs_mkfifo => {
                 const mode = args.int(1);
                 if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", "fs-mkfifo", span);
@@ -8480,9 +8551,12 @@ const Machine = struct {
         self.cleanups.appendAssumeCapacity(.{ .cwd = saved });
     }
 
-    fn makeTemporaryDirectory(self: *Machine, span: u32) Error!Slot {
+    fn makeTemporaryDirectory(self: *Machine, span: u32, directory: ?[]const u8) Error!Slot {
         const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        const parent = self.host.env.get("TMPDIR") orelse "/tmp";
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const parent = if (directory) |within| try self.hostPath(scratch.allocator(), within) else self.host.env.get("TMPDIR") orelse "/tmp";
+        const mode: std.posix.mode_t = if (directory == null) 0o777 else 0o700;
         const io = self.host.io;
         for (0..32) |_| {
             var name: [10]u8 = undefined;
@@ -8492,7 +8566,7 @@ const Machine = struct {
             const path = try joinCwd(self.heap, parent, &name);
             const value = try self.ownPath(path);
             errdefer self.release(value);
-            std.Io.Dir.cwd().createDir(io, path, .fromMode(0o777)) catch |err| {
+            std.Io.Dir.cwd().createDir(io, path, .fromMode(mode)) catch |err| {
                 if (err == error.Canceled) return error.Canceled;
                 if (err == error.PathAlreadyExists) {
                     self.release(value);
@@ -8501,6 +8575,7 @@ const Machine = struct {
                 const detail = try fileErrorDetail(self.arena, err);
                 const message = try std.fmt.allocPrint(self.arena, "{s} at path \"{s}\"", .{ detail.message, path });
                 const failure = try self.failureValue(message, "fs-temp-dir", span);
+                if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
                 self.release(value);
                 return failure;
             };
@@ -8519,8 +8594,8 @@ const Machine = struct {
         };
     }
 
-    fn temporaryRoot(self: *Machine, span: u32) Error!Slot {
-        const result = try self.makeTemporaryDirectory(span);
+    fn temporaryRoot(self: *Machine, span: u32, directory: ?[]const u8) Error!Slot {
+        const result = try self.makeTemporaryDirectory(span, directory);
         if (result == .result_fail) return result;
         defer self.release(result);
         const path = result.path.bytes;
@@ -8548,7 +8623,7 @@ const Machine = struct {
         var fresh_value: Slot = .none;
         defer self.release(fresh_value);
         const named: []const u8, const host: []u8 = if (inst.b == ir.none) fresh: {
-            fresh_value = try self.makeTemporaryDirectory(inst.span);
+            fresh_value = try self.makeTemporaryDirectory(inst.span, null);
             if (fresh_value == .result_fail) {
                 const detail = try fresh_value.result_fail.detail.display(self.arena);
                 return self.propagateOrdinary(.fs_temp_dir, try self.arena.dupe(u8, detail.bytes), inst.span);
@@ -15854,6 +15929,39 @@ const SpeedCode = @typeInfo(std.c.speed_t).@"enum".tag_type;
 extern "c" fn cfgetispeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn cfgetospeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
+
+extern "c" fn pathconf(path: [*:0]const u8, name: c_int) c_long;
+extern "c" fn syncfs(fd: c_int) c_int;
+
+const PathConf = if (builtin.os.tag.isDarwin()) struct {
+    const name_max: c_int = 4;
+    const path_max: c_int = 5;
+} else struct {
+    const name_max: c_int = 3;
+    const path_max: c_int = 4;
+};
+
+const RenameMode = enum { exchange, noreplace };
+
+/// One atomic rename: the two entries swapped, or the source moved only when
+/// nothing is at the destination.
+fn renameWith(source: [*:0]const u8, dest: [*:0]const u8, mode: RenameMode) c_int {
+    if (builtin.os.tag.isDarwin()) {
+        const flags: c_uint = switch (mode) {
+            .exchange => 0x2,
+            .noreplace => 0x4,
+        };
+        return renamex_np(source, dest, flags);
+    }
+    const flags: c_uint = switch (mode) {
+        .exchange => 2,
+        .noreplace => 1,
+    };
+    return renameat2(std.c.AT.FDCWD, source, std.c.AT.FDCWD, dest, flags);
+}
+
+extern "c" fn renamex_np(from: [*:0]const u8, to: [*:0]const u8, flags: c_uint) c_int;
+extern "c" fn renameat2(old_dir: c_int, old: [*:0]const u8, new_dir: c_int, new: [*:0]const u8, flags: c_uint) c_int;
 
 const Xattr = struct {
     const Flags = enum { upsert, create, replace };
