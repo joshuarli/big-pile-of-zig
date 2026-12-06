@@ -676,7 +676,7 @@ test "gnuPath keeps what the tar crate keeps of a path" {
     const long = repeat('t', 50) ++ "/" ++ repeat('u', 70);
     const partial = try gnuPath(arena, long, .link);
     try std.testing.expect(!partial.complete);
-    try std.testing.expectEqualStrings(&repeat('t', 50), partial.bytes);
+    try std.testing.expectEqualStrings(repeat('t', 50) ++ "/", partial.bytes);
     try std.testing.expect((try gnuPath(arena, &repeat('x', 100), .link)).complete);
     try std.testing.expect(!(try gnuPath(arena, repeat('x', 100) ++ "/", .link)).complete);
 }
