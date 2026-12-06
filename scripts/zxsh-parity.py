@@ -2027,10 +2027,39 @@ def reference_binary(target: str, *, build_xsht: bool) -> Path:
     host = next(line.split(': ', 1)[1] for line in rustc.splitlines() if line.startswith('host: '))
     # The verification profile is the one XSH's own native suite runs.
     command = ['cargo', 'build', '--locked', '--profile', 'verification', '--target', host, '-p', 'xsh', '--bin', 'xsh']
+    binary = worktree / 'target' / host / 'verification' / 'xsh'
+    wanted = [binary]
     if build_xsht:
         command.extend(('-p', 'xsht', '--bin', 'xsht'))
-    subprocess.run(command, cwd=worktree, check=True, stdout=subprocess.DEVNULL)
-    return worktree / 'target' / host / 'verification' / 'xsh'
+        wanted.append(binary.with_name('xsht'))
+    # On macOS cargo removes and copies a binary again on every build, even a
+    # fresh one, so a second runner building here would take the binary away
+    # from under a running one. Build once per binary, under a lock shared by
+    # every checkout that links this worktree.
+    state = worktree.resolve() / 'target'
+    state.mkdir(exist_ok=True)
+    stamp = state / f'zxsh-parity-{host}.built'
+    with open(state / 'zxsh-parity.lock', 'w', encoding='utf-8') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not reference_built(stamp, wanted):
+            subprocess.run(command, cwd=worktree, check=True, stdout=subprocess.DEVNULL)
+            built = [path for path in (binary, binary.with_name('xsht')) if path.exists()]
+            stamp.write_text(json.dumps({path.name: binary_identity(path) for path in built}), encoding='utf-8')
+    return binary
+
+
+def binary_identity(path: Path) -> list[int]:
+    found = path.stat()
+    return [found.st_size, found.st_mtime_ns]
+
+
+def reference_built(stamp: Path, wanted: list[Path]) -> bool:
+    """Whether the stamp of the last build still describes every wanted binary."""
+    try:
+        recorded = json.loads(stamp.read_text(encoding='utf-8'))
+        return all(recorded.get(path.name) == binary_identity(path) for path in wanted)
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def fake(directory: Path, name: str, body: str) -> Path:

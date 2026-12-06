@@ -12,24 +12,6 @@ Next: 302
 - **Fix with:** make-it-fast
 - **Effort:** L
 
-### BPOZ-278 · P1 · Unwrapping the result of a Proc value that wraps a Unit-returning function panics zxsh
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/eval.zig:11356 (result_unwrap of a Proc.call result)
-- **Problem:** Z4 gate review finding 1 (front-end review of 29819665..32ef6027 against Rust XSH 2c92eebef, 2026-12-06; report .work/tmp/codex/z4-review-frontend.last). `proc hold(v: Int) [] { }`, `let c: Proc = hold`, `let r = c.call(1)?`, `print "done"`: zxsh exits 134 with "attempt to use null value" at eval.zig:11356 (undefined behaviour in a release build); Rust prints "done" and exits 0. Ok(Unit) is stored with a null success slot and the unwrap of the Result[Any] dereferences it. The same happens for a proc returning Result[Unit] and for one with [io] that prints. `let r = c.call(1)` followed by `r is Ok(_)` works. The reviewer did not check sibling unwrap sites such as a module call on a Unit export.
-- **Recommendation:** Materialize Unit where a Proc.call result is unwrapped as Any, pair the three witnesses and audit every result_ok.? dereference for a Unit success.
-- **Fix with:** reference-parity
-- **Effort:** S
-
-### BPOZ-279 · P1 · The type-size limit is not applied to inferred types, and counts enum payloads Rust does not
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig:5036, 12144; apps/zxsh/src/types.zig:336
-- **Problem:** Z4 gate review findings 2 and 3 (report .work/tmp/codex/z4-review-frontend.last). (a) zxsh measures a type only at written annotations (resolveType) and plain record literals. Rust runs check_type_size on every resolved binding and instantiation (src/sema/constraints.rs:51-54 and the calls at 2131, 4441, 4604, 4612). With R the 65,536-node record of apps/zxsh/parity/cases/bpoz262/type-size-at-limit.xsh and L5 = {a0..a3: L4}: `let xs = [v]` and `let r = Ok(v)` for v: R, a record spread of four L5 fields, and `let f = wide` for a proc with four L5 parameters are accepted by zxsh (exit 0) and rejected by Rust (exit 2, check.local-inference or check.type-size). (b) descriptorSize adds the payload sizes of an enumeration; in Rust an enum (Type::Tag) and an error family are leaves of size 1 (src/sema/types.rs:801-829). `enum E { A(L5), B(L5), C(L5), D(L5) }` used as a parameter and in List[E] is rejected by zxsh with two check.type-size errors and accepted by Rust. BPOZ-271 item 2 (nested constants) is the same rule at another site.
-- **Recommendation:** Port for_each_child exactly for the size walk, then call the size check at each site Rust does, pairing every witness under --diagnostics exact. Close BPOZ-271 item 2 with it if the same call covers it.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-284 · P1 · `test.skip` is refused in the forms 112 native files use
 
 - **Area:** XSH campaign Z5
@@ -142,7 +124,7 @@ Next: 302
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/parser.zig
-- **Problem:** The lanes that fixed BPOZ-222 to BPOZ-233 recorded these remaining differences from Rust XSH 2c92eebef, each outside its own ticket. (1) spawn and wait results are typed `Result[..., Error]` where Rust uses `ProcessError`; typing them as ProcessError broke 11 of 116 spawn/wait paired cases, so BPOZ-231 reverted it. (2) A proc with a `fail` branch next to a value branch written with `if` gets a wrong type error (the `match` form is a named refusal). (3) The span of a braceless `fail` arm at top level is one character short. (4) A test body with an env scope and `fail` does not fail the test. (5) Rust accepts a plain `run` under a mismatched `Result[Unit, Str]` annotation; zxsh refuses it. (6) A repeated run option is refused as unsupported where Rust reports `parse.run-option`. (7) Several diagnostics for one program print in source order where Rust prints its hash order. (8) zxsh stops at the first parse error where Rust reports follow-on `parse.expected-token` and `parse.expected-terminator` errors, e.g. `if true { atomically }`. (9) `check.unreachable-match-arm` is never emitted. (10) The command form `fs.mkdir x` is refused where Rust reports `check.removed-fs-function`.
+- **Problem:** The lanes that fixed BPOZ-222 to BPOZ-233 recorded these remaining differences from Rust XSH 2c92eebef, each outside its own ticket. (1) spawn and wait results are typed `Result[..., Error]` where Rust uses `ProcessError`; typing them as ProcessError broke 11 of 116 spawn/wait paired cases, so BPOZ-231 reverted it. (2) A proc with a `fail` branch next to a value branch written with `if` gets a wrong type error (the `match` form is a named refusal). (3) The span of a braceless `fail` arm at top level is one character short. (4) A test body with an env scope and `fail` does not fail the test. (5) Rust accepts a plain `run` under a mismatched `Result[Unit, Str]` annotation; zxsh refuses it. (6) Fixed by BPOZ-280. (7) Several diagnostics for one program print in source order where Rust prints its hash order. (8) zxsh stops at the first parse error where Rust reports follow-on `parse.expected-token` and `parse.expected-terminator` errors, e.g. `if true { atomically }`. (9) `check.unreachable-match-arm` is never emitted. (10) The command form `fs.mkdir x` is refused where Rust reports `check.removed-fs-function`.
 - **Recommendation:** Take each item as one paired case with `--diagnostics exact` proven against Rust first. Do (1) as its own slice: read how Rust types spawn and wait results and move every dependent case together.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -169,7 +151,7 @@ Next: 302
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/eval.zig
-- **Problem:** Recorded by Z4 lanes and left; each accepts what Rust XSH 2c92eebef refuses, which the roadmap treats as a difference that must be removed. (1) Entries from `fs.walk(..., stat: false)` are accepted as `List[FsEntry]` where Rust fails at run time. (2) A nested constant whose type exceeds the type size limit is accepted where Rust reports `check.const`. (3) An error family or enum whose constructor reuses a built-in name is accepted where Rust rejects the declaration.
+- **Problem:** Recorded by Z4 lanes and left; each accepts what Rust XSH 2c92eebef refuses, which the roadmap treats as a difference that must be removed. (1) Entries from `fs.walk(..., stat: false)` are accepted as `List[FsEntry]` where Rust fails at run time. (2) Rust bounds constant data in preparation (`check.const`, "constant data exceeds the preparation limit", constants.rs constant_size_within_limit) and zxsh does not: a 20-level nest of record constants prints check.const and check.field-access in Rust. BPOZ-279 ported the type-size part, so zxsh now rejects the same program with check.local-inference only. (3) An error family or enum whose constructor reuses a built-in name is accepted where Rust rejects the declaration.
 - **Recommendation:** Reduce each to a script, record Rust's exit status and diagnostic, pair it with `--diagnostics exact`, then add the rule.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -190,24 +172,6 @@ Next: 302
 - **Problem:** Z4 gate review finding 3, a supported risk that was not reproduced (report .work/tmp/codex/z4-review-runtime.last). The h2 request's header names and authority live in an arena that pool.zig frees when submit or stream.response() fails. Stream.abort only marks the stream; it stays in mux.streams, and processWorkLocked still calls conn.open(stream.request, ...) for a pending stream without checking user_done. If response() returns before the owner opens the stream (a head or total deadline already passed, or a progress hook such as NetJob.cancel stopping the first wait), the owner encodes freed bytes.
 - **Recommendation:** Prove it with a unit test: hold the mux owner, make response() fail by an expired deadline, release the owner under a poisoning allocator. Then either skip pending streams whose user is done or let the mux own a copy of the request fields.
 - **Fix with:** root-cause
-- **Effort:** M
-
-### BPOZ-280 · P2 · A run or spawn option written without `=` is run as a command word
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/parser.zig:3260, 6519-6524
-- **Problem:** Z4 gate review finding 4 (report .work/tmp/codex/z4-review-frontend.last). zxsh recognises a run option only by the literal prefixes `--timeout=`, `--accept=` and `--cpumax=`. `run --accept true`, `run --timeout true`, `run --cpumax true`, `let t = run.text --accept echo hi` and `let h = spawn run --accept true ?` exit 3 in zxsh ("not-found: `--accept` failed to execute") and exit 2 in Rust with parse.expected-token "expected `=` after `--accept`" (src/syntax/parser/command.rs:438-470: `--`, a name, then `=`, with the tokens allowed apart). `run --accept =[1] true` is an accept option in Rust and a command in zxsh.
-- **Recommendation:** Parse the option as Rust does, token by token, and pair each witness under --diagnostics exact for run, every run form and spawn.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-281 · P2 · module.load accepts a module whose exports lack doc comments
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig:2219-2220, apps/zxsh/src/eval.zig:7464
-- **Problem:** Z4 gate review finding 6 (report .work/tmp/codex/z4-review-frontend.last); the gap predates the diff, and the module contracts added in Z4 build on it. checkDocs runs only for modules that are not entries, so a module.load target is never checked and the "undocumented exports" failure never fires. m.xsh = `export pure f() -> Int { 1 }`; `let loaded = module.load(p"m.xsh")?` then `print "x"`: zxsh prints x and exits 0; Rust exits 3 with "module-load: loaded module has undocumented exports: exported modules require a preceding ##! module doc comment" (src/runtime/eval/lowered_run.rs:1574). A module with `##! M.` but no `##` on the export fails in Rust with "exported declarations require preceding ## doc comments". A contract mismatch through require(C) is evaluated by zxsh where Rust never reaches it.
-- **Recommendation:** Run the doc check on a loaded module and map it to the module-load failure; pair the three witnesses.
-- **Fix with:** reference-parity
 - **Effort:** M
 
 ### BPOZ-283 · P2 · After `assert e is .Variant {..}` Rust narrows the error to that variant and rejects a later test for another; zxsh accepts it
@@ -466,7 +430,7 @@ Next: 302
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/eval.zig, apps/zxsh/src/main_xsht.zig
-- **Problem:** Found while closing the Z4 gate at 32ef6027 and by its lanes; no closing test measures them. (1) The `test.expect` failure message differs from Rust's. (2) Rust reports the `print` errors that follow a duplicate record field; zxsh stops at the duplicate. (3) `check.ignored-result` prints the structural type of an archive listing (`Stream[{device_major: UInt?, ...}]`) where Rust prints `Stream[Record]`. (4) `archive.Format.Tar` used as a value reports `check.unresolved-name` where Rust reports `check.module-member` (the same form as sqlite.OpenMode in BPOZ-263). (5) A variant pattern such as `Err(.Open {message})` on the result of `archive.create` is refused as unsupported while the same pattern on `archive.list` and `archive.extract` works. (6) `Path.touch()` is refused. (7) The spawn path passes a refusal up only from a zxsh child. (8) Some failure messages carry raw non-UTF-8 bytes where Rust escapes them.
+- **Problem:** Found while closing the Z4 gate at 32ef6027 and by its lanes; no closing test measures them. (1) The `test.expect` failure message differs from Rust's. (2) Rust reports the `print` errors that follow a duplicate record field; zxsh stops at the duplicate. (3) `check.ignored-result` prints the structural type of an archive listing (`Stream[{device_major: UInt?, ...}]`) where Rust prints `Stream[Record]`. (4) `archive.Format.Tar` used as a value reports `check.unresolved-name` where Rust reports `check.module-member` (the same form as sqlite.OpenMode in BPOZ-263). (5) A variant pattern such as `Err(.Open {message})` on the result of `archive.create` is refused as unsupported while the same pattern on `archive.list` and `archive.extract` works. (6) `Path.touch()` is refused. (7) The spawn path passes a refusal up only from a zxsh child. (8) Some failure messages carry raw non-UTF-8 bytes where Rust escapes them. Recorded by the BPOZ-279 lane: (9) `let o = if true { v } else { null }` for a record v reports check.type-mismatch "expected Record, found Null" where Rust infers an optional. (10) `Ok(v).is_ok()` is refused as an unsupported method. (11) check.argv-conversion prints the full record type where Rust prints `List[Record]`. (12) `module.load(...)?.require(C)` with a Result[Unit, Error] export is refused as "this dynamic module signature", `let c: Proc = api.settle` on a contract binding is refused, and `let c: Proc = loaded.idle` on an Any module reports check.field-access where Rust reports check.dynamic-boundary. (13) Two bpoz261 env cases differ under --diagnostics exact in the text of an internal compact.indexed-build message. Recorded by the BPOZ-280 lane: (14) statement-form `run.stream --text --accept echo hi` is refused as "`run` forms" before its options are parsed, where Rust reports the parse error. (15) `run.lines` is refused as `run` where Rust reports parse.unknown-run-form. (16) `run --accept=` at the end of a line, `--accept=$x` and `--timeout=1s-x` are refused as "this `--NAME` value" where Rust reports parse.expected-expression or passes `-x` as argv. (17) `run --accept --accept true` and an option followed by a line continuation report a different follow-on error. (18) Rust reports check.orphan-doc-comment ("doc comments must immediately precede an export or appear as the module ##! doc") for loaded and imported modules; zxsh has no orphan-doc rule and reports the missing-doc error instead.
 - **Recommendation:** One paired case per item, proven against Rust first; (3) and (4) under `--diagnostics exact`.
 - **Fix with:** reference-parity
 - **Effort:** M

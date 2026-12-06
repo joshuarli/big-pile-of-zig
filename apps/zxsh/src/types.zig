@@ -272,6 +272,7 @@ pub const Table = struct {
         try table.descs.appendSlice(arena, &predefined);
         try table.depths.appendNTimes(arena, 0, predefined.len);
         try table.sizes.appendNTimes(arena, 1, predefined.len);
+        table.sizes.items[@intFromEnum(Type.rel_path)] = 2;
         try table.typed_errors.appendNTimes(arena, false, predefined.len);
         try table.unit_data.appendNTimes(arena, false, predefined.len);
         return table;
@@ -325,17 +326,21 @@ pub const Table = struct {
         return self.sizeOf(t) > max_type_size;
     }
 
+    pub fn callableExceedsTypeSize(self: Table, params: []const Type, ret: Type) bool {
+        var size: u32 = 1 +| self.sizeOf(ret);
+        for (params) |param| size +|= self.sizeOf(param);
+        return size > max_type_size;
+    }
+
     fn descriptorSize(self: Table, d: Desc) u32 {
         var size: u32 = 1;
         switch (d) {
             .cli_reset_list => |option| size +|= self.sizeOf(option.list()),
-            .list, .nonempty, .set, .stream, .optional => |t| size +|= self.sizeOf(t),
+            .list, .set, .stream, .optional => |t| size +|= self.sizeOf(t),
+            .nonempty => |t| size +|= self.sizeOf(t) +| 1,
             .result => |t| size +|= self.sizeOf(t) +| 1,
             .nominal_record => |nominal_type| size = self.sizeOf(nominal_type.base),
             .map => |m| size +|= self.sizeOf(m.key) +| self.sizeOf(m.value),
-            .enumeration => |enum_type| if (enum_type.payloads) |variants| for (variants) |fields| for (fields) |payload_type| {
-                size +|= self.sizeOf(payload_type);
-            },
             .callable => |callable| {
                 size +|= self.sizeOf(callable.ret);
                 for (callable.params) |param| size +|= self.sizeOf(param.ty);

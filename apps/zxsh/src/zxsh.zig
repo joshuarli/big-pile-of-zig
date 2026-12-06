@@ -167,7 +167,11 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
-    var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags, if (purpose == .lint_dead_code) .lint_dead_code else .check);
+    var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags, switch (purpose) {
+        .lint_dead_code => .lint_dead_code,
+        .module => .module,
+        .run, .check, .tests => .check,
+    });
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     if (purpose != .check and purpose != .lint_dead_code and facts.reveals.count() != 0) {
         const reveal = facts.reveals.values()[0];

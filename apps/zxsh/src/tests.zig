@@ -3669,7 +3669,7 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=1s --cpumax=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "run --timeout=$limit true\n", .message = "this `--timeout` value is not supported by zxsh yet" },
-        .{ .source = "run --timeout=1s --timeout=2s true\n", .message = "a repeated `run` option is not supported by zxsh yet" },
+        .{ .source = "run --timeout=1s --timeout=2s true\n", .code = "parse.run-option", .message = "duplicate `--timeout` option" },
         .{ .source = "run --timeout=1s\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
     };
     for (cases) |case| {
@@ -5368,7 +5368,7 @@ test "nested constants share record types and values" {
     var source: std.Io.Writer.Allocating = .init(arena);
     try source.writer.writeAll("const leaf = {item: 5}\n");
     var parent: []const u8 = "leaf";
-    const levels = 20;
+    const levels = 14;
     for (0..levels) |index| {
         const name = try std.fmt.allocPrint(arena, "level_{d}", .{index});
         try source.writer.print("const {s} = {{left: {s}, right: {s}}}\n", .{ name, parent, parent });
