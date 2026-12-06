@@ -1598,7 +1598,7 @@ const Parser = struct {
             var probe = self.lex;
             var next = probe.next();
             while (next.tag == .newline or next.tag == .semicolon) next = probe.next();
-            if (next.tag == .rbrace or (next.tag == .ident and self.braceForm() == .record and self.braceStartsShorthand())) {
+            if (next.tag == .rbrace or self.braceForm() == .set or (next.tag == .ident and self.braceForm() == .record and self.braceStartsShorthand())) {
                 const body = try self.parseBlock();
                 const value = try self.newExpr(body.span, .{ .block = body });
                 return self.newStmt(body.span, .{ .expr = value });

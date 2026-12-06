@@ -4824,3 +4824,4 @@ local/bpoz288-fpath-inferred-display	local:cases/bpoz288/fpath-inferred-display.
 local/bpoz288-fpath-inferred-display-unresolved	local:cases/bpoz288/fpath-inferred-display-unresolved.xsh	[]
 local/bpoz288-fpath-generic-display	local:cases/bpoz288/fpath-generic-display.xsh	[]
 local/bpoz288-fpath-generic-display-list	local:cases/bpoz288/fpath-generic-display-list.xsh	[]
+local/bpoz288-match-arm-block-for	local:cases/bpoz288/match-arm-block-for.xsh	[]
