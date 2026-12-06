@@ -11952,7 +11952,7 @@ const Checker = struct {
                 const tested = try self.resolveType(&family_type);
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
-                if (heldNominal(view, tested)) |nominal| {
+                if (heldNominal(view, tested, 0)) |nominal| {
                     const subject = if (value_desc == .optional) value_desc.optional else value;
                     const vouched = switch (view.desc(subject)) {
                         .@"union" => |members| std.mem.indexOfScalar(Type, members, tested) != null,
@@ -25271,18 +25271,19 @@ fn plainValueCallback(body: *const ast.Block) bool {
     return true;
 }
 
-fn heldNominal(view: types.View, ty: Type) ?Type {
+fn heldNominal(view: types.View, ty: Type, depth: usize) ?Type {
+    std.debug.assert(depth <= types.max_type_depth);
     if (view.nominal(ty) != null) return ty;
     return switch (view.rawDesc(ty)) {
-        .list, .nonempty, .stream, .optional, .set => |inner| heldNominal(view, inner),
-        .map => |map| heldNominal(view, map.key) orelse heldNominal(view, map.value),
-        .result => |item| heldNominal(view, item),
-        .typed_result => |result| heldNominal(view, result.item) orelse heldNominal(view, result.failure),
+        .list, .nonempty, .stream, .optional, .set => |inner| heldNominal(view, inner, depth + 1),
+        .map => |map| heldNominal(view, map.key, depth + 1) orelse heldNominal(view, map.value, depth + 1),
+        .result => |item| heldNominal(view, item, depth + 1),
+        .typed_result => |result| heldNominal(view, result.item, depth + 1) orelse heldNominal(view, result.failure, depth + 1),
         .record => |fields| for (fields) |field| {
-            if (heldNominal(view, field.ty)) |found| break found;
+            if (heldNominal(view, field.ty, depth + 1)) |found| break found;
         } else null,
         .@"union" => |members| for (members) |member| {
-            if (heldNominal(view, member)) |found| break found;
+            if (heldNominal(view, member, depth + 1)) |found| break found;
         } else null,
         else => null,
     };
