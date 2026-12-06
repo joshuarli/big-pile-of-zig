@@ -503,6 +503,32 @@ fn matchesShape(fields: []const ShapeField, view: types.RuntimeView, ty: types.T
     return true;
 }
 
+/// A standard record named in a type position, such as `NetResponse`.
+pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "MeasuredCommand")) {
+        const measured = try shapeType(&measured_command_fields, table, arena);
+        return measured;
+    }
+    const header = try shapeType(&net_header_fields, table, arena);
+    if (std.mem.eql(u8, name, "NetHeader")) return header;
+    if (!std.mem.eql(u8, name, "NetResponse")) return null;
+    return (try table.record(arena, &.{
+        .{ .name = "body", .ty = .bytes },
+        .{ .name = "bytes", .ty = .int },
+        .{ .name = "effective_url", .ty = .str },
+        .{ .name = "headers", .ty = try table.list(arena, header) },
+        .{ .name = "reason", .ty = .str },
+        .{ .name = "redirect_count", .ty = .int },
+        .{ .name = "status", .ty = .int },
+        .{ .name = "url", .ty = .str },
+    })).?;
+}
+
+const net_header_fields = [_]ShapeField{
+    .{ .name = "name", .item = .str },
+    .{ .name = "value", .item = .str },
+};
+
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
