@@ -102,6 +102,26 @@ test "a planted symlink cannot open, stat or mutate a path outside the root" {
     try std.testing.expect(mkdir_refused);
 }
 
+test "a strict observation read refuses a symlink in any component" {
+    const alloc = testing.allocator;
+    var inside = try fixture(alloc);
+    defer inside.deinit(alloc);
+    try inside.root.mkdir(testing.io, "dir", false, 0o700);
+    try inside.root.write(testing.io, "dir/file", "x", 0o600);
+    try inside.root.symLink(testing.io, "dir", "via");
+    try inside.root.symLink(testing.io, "dir/file", "leaf");
+    switch (rootfs.confine.openObservation(inside.root.fd, "dir/file", .read_no_symlinks)) {
+        .fd => |fd| _ = std.posix.system.close(fd),
+        else => return error.TestUnexpectedResult,
+    }
+    try std.testing.expectEqual(rootfs.confine.ObservationOpen{ .errno = .LOOP }, rootfs.confine.openObservation(inside.root.fd, "via/file", .read_no_symlinks));
+    try std.testing.expectEqual(rootfs.confine.ObservationOpen{ .errno = .LOOP }, rootfs.confine.openObservation(inside.root.fd, "leaf", .read_no_symlinks));
+    switch (rootfs.confine.openObservation(inside.root.fd, "via/file", .read)) {
+        .fd => |fd| _ = std.posix.system.close(fd),
+        else => return error.TestUnexpectedResult,
+    }
+}
+
 const Race = struct {
     dir: std.Io.Dir,
     outside: []const u8,

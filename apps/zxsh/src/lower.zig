@@ -4432,6 +4432,7 @@ const Lowerer = struct {
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
+                if (self.facts.value_collections.contains(e.id) and std.mem.eql(u8, m.name, "collect")) return self.collectValue(e, m.receiver);
                 if (self.facts.empty_map_calls.contains(e.id)) {
                     if (self.typeOf(e) == .unit) return ir.none;
                     const dst = try self.temp(self.typeOf(e));

@@ -131,7 +131,8 @@ pub const ObservationOpen = union(enum) {
     errno: posix.E,
 };
 
-pub const ObservationAccess = enum { read, directory };
+/// `read_no_symlinks` also refuses a symlink in any component (`ELOOP`).
+pub const ObservationAccess = enum { read, read_no_symlinks, directory };
 
 /// Observations allow internal `..` components; the kernel checks confinement.
 /// The caller owns the returned descriptor. Read opens are nonblocking.
@@ -139,7 +140,8 @@ pub const ObservationAccess = enum { read, directory };
 pub fn openObservation(dirfd: posix.fd_t, path: []const u8, access: ObservationAccess) ObservationOpen {
     if (path.len == 0 or std.fs.path.isAbsolute(path) or std.mem.indexOfScalar(u8, path, 0) != null) return .invalid_path;
     var code: posix.E = .IO;
-    const fd = openBeneath(dirfd, path, if (access == .read) .read else .dir_anchor, 0, false, &code) catch return .{ .errno = code };
+    const intent: Intent = if (access == .directory) .dir_anchor else .read;
+    const fd = openBeneath(dirfd, path, intent, 0, access == .read_no_symlinks, &code) catch return .{ .errno = code };
     return .{ .fd = fd };
 }
 

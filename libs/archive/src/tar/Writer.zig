@@ -28,6 +28,9 @@ pub const Options = struct {
     /// The longest prefix a ustar name splits off: 155 by the format, 154
     /// as git splits.
     ustar_prefix: u8 = header.prefix.len,
+    /// Leave devmajor and devminor all NUL in every header but a device's,
+    /// as the Rust `tar` crate's GNU headers do.
+    blank_devices: bool = false,
 };
 
 /// An entry, and how its header is spelled where the dialect leaves a
@@ -111,7 +114,7 @@ pub fn begin(w: *Writer, h: Header) BeginError!void {
         .file, .hardlink => e.size,
         else => 0,
     };
-    var d: Draft = .{ .format = w.options.format };
+    var d: Draft = .{ .format = w.options.format, .blank_devices = w.options.blank_devices };
     try w.draftNames(&d, h);
     try d.numbers(e, size);
     try d.times(h);
@@ -146,6 +149,7 @@ pub fn begin(w: *Writer, h: Header) BeginError!void {
 /// An entry's header as it is made, and the pax records it needs.
 const Draft = struct {
     format: Format,
+    blank_devices: bool,
     b: header.Block = std.mem.zeroes(header.Block),
     records: [12]pax.Record = undefined,
     n: usize = 0,
@@ -182,6 +186,7 @@ const Draft = struct {
         header.putOctal(header.mode.slot(&d.b), (e.mode orelse defaultMode(e.kind)) & 0o7777);
         const major = e.device.major;
         const minor = e.device.minor;
+        if (d.blank_devices and e.kind != .character_device and e.kind != .block_device) return;
         if (header.fitsOctal(8, major) and header.fitsOctal(8, minor)) {
             header.putOctal(header.devmajor.slot(&d.b), major);
             header.putOctal(header.devminor.slot(&d.b), minor);
@@ -377,7 +382,6 @@ fn record(w: *Writer, key: []const u8, value: []const u8) error{WriteFailed}!voi
 
 /// The fields a pax or GNU long header shares with its entry's.
 fn paxBlock(w: *Writer, b: *header.Block, flag: u8, name: []const u8, mode: u32, h: Header) BeginError!void {
-    _ = w;
     putTruncated(header.name.slot(b), name);
     header.putOctal(header.mode.slot(b), mode & 0o7777);
     const e = h.entry;
@@ -385,8 +389,10 @@ fn paxBlock(w: *Writer, b: *header.Block, flag: u8, name: []const u8, mode: u32,
     header.putOctal(header.gid.slot(b), if (e.gid) |v| (if (header.fitsOctal(8, v)) v else 0) else 0);
     const secs: i96 = if (e.mtime) |t| time.wholeSeconds(t) else 0;
     header.putOctal(header.mtime.slot(b), @intCast(std.math.clamp(secs, 0, 0o77777777777)));
-    header.putOctal(header.devmajor.slot(b), 0);
-    header.putOctal(header.devminor.slot(b), 0);
+    if (!w.options.blank_devices) {
+        header.putOctal(header.devmajor.slot(b), 0);
+        header.putOctal(header.devminor.slot(b), 0);
+    }
     if (e.uname.len <= header.uname.len) @memcpy(b[header.uname.start..][0..e.uname.len], e.uname);
     if (e.gname.len <= header.gname.len) @memcpy(b[header.gname.start..][0..e.gname.len], e.gname);
     b[header.typeflag] = flag;
@@ -480,4 +486,35 @@ fn drain(io_w: *Io.Writer, data: []const []const u8, splat: usize) Io.Writer.Err
     for (0..splat) |_| try w.raw(last);
     w.left -= last.len * splat;
     return n + last.len * splat;
+}
+
+test "blank_devices leaves the device fields NUL except on a device" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    var w: Writer = .init(&out.writer, &.{}, .{ .format = .gnu, .blocking_factor = 1, .checksum = .nul, .blank_devices = true });
+    const long: [101]u8 = @splat('d');
+    try w.add(.{ .entry = .{ .name = &long, .mode = 0o644 } }, "x");
+    try w.add(.{ .entry = .{ .kind = .character_device, .name = "tty", .device = .{ .major = 4, .minor = 2 } } }, "");
+    try w.finish();
+    const bytes = out.written();
+    try std.testing.expectEqual(@as(usize, 7 * header.block_len), bytes.len);
+    const long_link = bytes[0..header.block_len];
+    const file = bytes[2 * header.block_len ..][0..header.block_len];
+    const device = bytes[4 * header.block_len ..][0..header.block_len];
+    try std.testing.expectEqualStrings("././@LongLink", long_link[0..13]);
+    for ([_][]const u8{ long_link, file }) |block| {
+        try std.testing.expect(std.mem.allEqual(u8, block[header.devmajor.start..][0 .. header.devmajor.len + header.devminor.len], 0));
+    }
+    try std.testing.expectEqualStrings("0000004\x00", device[header.devmajor.start..][0..header.devmajor.len]);
+    try std.testing.expectEqualStrings("0000002\x00", device[header.devminor.start..][0..header.devminor.len]);
+    try std.testing.expectEqualStrings("ustar  \x00", file[257..265]);
+}
+
+test "the device fields are octal zeros by default" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    var w: Writer = .init(&out.writer, &.{}, .{ .format = .gnu });
+    try w.add(.{ .entry = .{ .name = "a" } }, "");
+    try w.finish();
+    try std.testing.expectEqualStrings("0000000\x00", out.written()[header.devmajor.start..][0..header.devmajor.len]);
 }

@@ -4,6 +4,9 @@
     .fingerprint = 0x385f65535c67ecd6,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .compress = .{ .path = "../../libs/compress" },
+        .archive = .{ .path = "../../libs/archive" },
+        .cpio = .{ .path = "../../libs/cpio" },
         .datetime = .{ .path = "../../libs/datetime" },
         .json = .{ .path = "../../libs/json" },
         .net = .{ .path = "../../libs/net" },

@@ -98,6 +98,8 @@ pub fn next(r: *Reader) ReadError!?Entry {
     const size = try number(&block, .size);
     const devmajor = try number(&block, .devmajor);
     const devminor = try number(&block, .devminor);
+    const rdevmajor = try number(&block, .rdevmajor);
+    const rdevminor = try number(&block, .rdevminor);
     const namesize = try number(&block, .namesize);
     const check = try number(&block, .check);
 
@@ -131,6 +133,7 @@ pub fn next(r: *Reader) ReadError!?Entry {
         .nlink = nlink,
         .mtime = mtime,
         .device = .{ .major = devmajor, .minor = devminor },
+        .rdev = .{ .major = rdevmajor, .minor = rdevminor },
         .size = size,
         .format = format,
     };

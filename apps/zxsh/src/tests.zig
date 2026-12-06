@@ -573,12 +573,15 @@ test "filesystem adapters preserve host cancellation" {
 }
 
 test {
+    _ = @import("archive_list.zig");
+    _ = @import("archive_create.zig");
     _ = @import("cli_main.zig");
     _ = @import("handler_format.zig");
     _ = @import("sqlite_adapter.zig");
     _ = @import("host_dns.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
+    _ = @import("compression.zig");
 }
 
 test "CLI stdout discards broken pipes but preserves other write failures" {
@@ -7035,6 +7038,22 @@ test "a type view stays valid while later types are interned" {
     try testing.expect(view.containsTypedError(closed));
     try testing.expectEqual(@as(u32, 0), view.desc(open).variable);
     try testing.expect(!view.containsTypedError(open));
+}
+
+test "every archive call fails with the one ArchiveError family" {
+    const host = @import("host.zig");
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var table = try types.Table.init(arena);
+    const family = try @import("archive_codec.zig").errorType(&table, arena);
+    for ([_]host.Call{ .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list }) |call| {
+        const result = try host.resultType(call.signature(), &table, arena);
+        try testing.expectEqual(family, table.view().desc(result).typed_result.failure);
+    }
+    const fields = table.view().desc(family).error_family.variants[0].fields;
+    try testing.expectEqual(@as(usize, 4), fields.len);
+    for (fields, [_][]const u8{ "message", "format", "entry", "offset" }) |field, name| try testing.expectEqualStrings(name, field.name);
 }
 
 test "an exported value built from an unresolved generic call is rejected in its module" {

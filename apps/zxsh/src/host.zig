@@ -4,6 +4,8 @@ const std = @import("std");
 const types = @import("types.zig");
 const ast = @import("ast.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
+const archive_codec = @import("archive_codec.zig");
+const archive_list = @import("archive_list.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
@@ -73,6 +75,14 @@ pub const Call = enum(u32) {
     dns_resolve_host,
     dns_reverse,
     dns_nameservers,
+    compression_transform,
+    compression_gzip_name,
+    archive_compress,
+    archive_decompress,
+    archive_decompress_bytes,
+    bytes_write_at,
+    archive_list,
+    archive_create,
     net_validate_root_bundle,
 
     pub fn signature(call: Call) Signature {
@@ -98,6 +108,23 @@ pub const Arg = enum {
     fs_lock,
     text_or_bytes,
     duration,
+    optional_path,
+    optional_int,
+    optional_uint,
+    archive_compression,
+    archive_collision,
+    archive_source,
+    archive_format,
+    path_list,
+
+    pub fn enumeration(arg: Arg) ?Enumeration {
+        return switch (arg) {
+            .archive_format => archive_format,
+            .archive_compression => archive_compression,
+            .archive_collision => archive_collision,
+            else => null,
+        };
+    }
 
     pub fn scalar(arg: Arg) ?types.Type {
         return switch (arg) {
@@ -113,7 +140,19 @@ pub const Arg = enum {
             .fs_lock => .fs_lock,
             .process_status => .process_status,
             .duration => .duration,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word => null,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list => null,
+        };
+    }
+
+    /// The type the checker wants for an argument.
+    pub fn wanted(arg: Arg, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+        return switch (arg) {
+            .optional_int => table.optional(arena, .int),
+            .optional_uint => table.optional(arena, .uint),
+            .archive_compression => archive_codec.compressionType(table, arena),
+            .archive_collision => archive_codec.collisionType(table, arena),
+            .archive_format => archive_codec.formatType(table, arena),
+            else => arg.scalar().?,
         };
     }
 
@@ -124,11 +163,34 @@ pub const Arg = enum {
             .str_list => view.isList(ty) and view.item(ty) == .str,
             .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
             .optional_str => ty == .null or view.present(ty) == .str,
+            .optional_path => ty == .null or view.present(ty) == .path,
             .text_or_bytes => ty == .str or ty == .bytes,
+            .optional_int => ty == .null or view.present(ty) == .int,
+            .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
+            .archive_format, .archive_compression, .archive_collision => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, arg.enumeration().?.name),
+            .archive_source => ty == .path or ty == .bytes,
+            .path_list => view.isList(ty) and view.item(ty) == .path,
             else => ty == arg.scalar().?,
         };
     }
 };
+
+/// A standard-library enum: its qualified name and variants in declaration
+/// order, which is the order of their runtime ordinals.
+pub const Enumeration = struct { name: []const u8, variants: []const []const u8 };
+
+pub const archive_format: Enumeration = .{ .name = archive_codec.format_name, .variants = &archive_codec.format_variants };
+pub const archive_compression: Enumeration = .{ .name = archive_codec.compression_name, .variants = std.meta.fieldNames(archive_codec.Compression) };
+pub const archive_collision: Enumeration = .{ .name = archive_codec.collision_name, .variants = std.meta.fieldNames(archive_codec.Collision) };
+
+/// The enum a type annotation `module.Name` names.
+pub fn namedEnumeration(module: []const u8, name: []const u8) ?Enumeration {
+    for ([_]Enumeration{ archive_format, archive_compression, archive_collision }) |candidate| {
+        const dot = std.mem.indexOfScalar(u8, candidate.name, '.').?;
+        if (std.mem.eql(u8, candidate.name[0..dot], module) and std.mem.eql(u8, candidate.name[dot + 1 ..], name)) return candidate;
+    }
+    return null;
+}
 
 pub const Param = struct {
     name: []const u8,
@@ -138,7 +200,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -165,6 +227,26 @@ pub const Owner = enum {
     }
 };
 
+/// The error family of a fallible call's `Result`; `untyped` is a plain `Result[T]`.
+pub const Failure = enum {
+    untyped,
+    archive,
+
+    pub fn resultType(failure: Failure, payload: types.Type, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+        return switch (failure) {
+            .untyped => table.result(arena, payload),
+            .archive => table.typedResult(arena, payload, try archive_codec.errorType(table, arena)),
+        };
+    }
+
+    pub fn matches(failure: Failure, view: types.RuntimeView, ty: types.Type) bool {
+        return switch (failure) {
+            .untyped => false,
+            .archive => archive_codec.isErrorFamily(view, ty),
+        };
+    }
+};
+
 pub const Signature = struct {
     owner: Owner,
     module: []const u8,
@@ -172,6 +254,7 @@ pub const Signature = struct {
     params: []const Param,
     output: Output,
     fallible: bool = true,
+    failure: Failure = .untyped,
     effects: []const ast.Effect,
 };
 
@@ -393,6 +476,63 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "addr", .arg = .str },
     } },
     .dns_nameservers = .{ .owner = .module, .module = "dns", .name = "nameservers", .output = .str_list, .effects = net, .params = &.{} },
+    .compression_transform = .{ .owner = .module, .module = "compression", .name = "transform", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .optional_path, .optional = true },
+        .{ .name = "destination", .arg = .optional_path, .optional = true },
+        .{ .name = "format", .arg = .str, .optional = true },
+        .{ .name = "decode", .arg = .bool, .optional = true },
+        .{ .name = "level", .arg = .int, .optional = true },
+        .{ .name = "test", .arg = .bool, .optional = true },
+        .{ .name = "metadata", .arg = .bool, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+        .{ .name = "pass_through", .arg = .bool, .optional = true },
+    } },
+    .compression_gzip_name = .{ .owner = .module, .module = "compression", .name = "gzip_name", .output = .optional_path, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+    } },
+    .archive_compress = .{ .owner = .module, .module = "archive", .name = "compress", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "format", .arg = .archive_compression, .optional = true },
+        .{ .name = "level", .arg = .optional_int, .optional = true },
+        .{ .name = "collision", .arg = .archive_collision, .optional = true },
+    } },
+    .archive_decompress = .{ .owner = .module, .module = "archive", .name = "decompress", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "format", .arg = .archive_compression, .optional = true },
+        .{ .name = "collision", .arg = .archive_collision, .optional = true },
+    } },
+    .archive_decompress_bytes = .{ .owner = .module, .module = "archive", .name = "decompress_bytes", .output = .bytes, .failure = .archive, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "format", .arg = .archive_compression, .optional = true },
+        .{ .name = "max_bytes", .arg = .optional_uint, .optional = true },
+    } },
+    .bytes_write_at = .{ .owner = .module, .module = "bytes", .name = "write_at", .output = .int, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "offset", .arg = .int },
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "create", .arg = .bool, .optional = true },
+        .{ .name = "regular", .arg = .bool, .optional = true },
+    } },
+    .archive_list = .{ .owner = .module, .module = "archive", .name = "list", .output = .archive_entries, .failure = .archive, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .archive_source },
+        .{ .name = "format", .arg = .archive_format },
+        .{ .name = "compression", .arg = .archive_compression, .optional = true },
+        .{ .name = "members", .arg = .path_list, .optional = true },
+        .{ .name = "max_output", .arg = .optional_uint, .optional = true },
+        .{ .name = "max_entry", .arg = .optional_uint, .optional = true },
+        .{ .name = "max_entries", .arg = .optional_uint, .optional = true },
+    } },
+    .archive_create = .{ .owner = .module, .module = "archive", .name = "create", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "root", .arg = .path },
+        .{ .name = "entries", .arg = .path_list },
+        .{ .name = "format", .arg = .archive_format },
+        .{ .name = "compression", .arg = .archive_compression, .optional = true },
+        .{ .name = "level", .arg = .optional_int, .optional = true },
+        .{ .name = "collision", .arg = .archive_collision, .optional = true },
+    } },
     .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });
 
@@ -544,7 +684,16 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .directory_entries => table.stream(arena, try fs_root_contract.record(fs_root_contract.MetadataField, table, arena)),
         .dns_records => table.list(arena, try shapeType(&dns_record_fields, table, arena)),
         .dns_hosts => table.list(arena, try shapeType(&dns_host_fields, table, arena)),
+        .optional_path => table.optional(arena, .path),
+        .archive_entries => table.stream(arena, try archive_list.entryType(table, arena)),
     };
+}
+
+/// The type a call returns: its payload, in a Result when it is fallible.
+pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+    const payload = try outputType(signature.output, table, arena);
+    if (!signature.fallible) return payload;
+    return signature.failure.resultType(payload, table, arena);
 }
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
@@ -562,5 +711,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .directory_entries => view.desc(ty) == .stream and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, view.desc(ty).stream),
         .dns_records => view.desc(ty) == .list and matchesShape(&dns_record_fields, view, view.desc(ty).list),
         .dns_hosts => view.desc(ty) == .list and matchesShape(&dns_host_fields, view, view.desc(ty).list),
+        .optional_path => view.isOptional(ty) and view.present(ty) == .path,
+        .archive_entries => view.desc(ty) == .stream and archive_list.matchesEntry(view, view.desc(ty).stream),
     };
 }
