@@ -21,6 +21,7 @@ const sqlite = @import("sqlite");
 const rootfs = @import("rootfs");
 const file_walk = @import("walk").xsh;
 const Root = rootfs.Root;
+const temp_root = @import("temp_root.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
 const host_process = @import("host_process.zig");
@@ -2278,10 +2279,12 @@ const Machine = struct {
                 root.refs -= 1;
                 if (root.refs == 0) {
                     defer self.heap.destroy(root);
-                    if (root.root) |dir| dir.close();
-                    if (root.temporary_path) |path| {
-                        defer self.heap.free(path);
-                        std.Io.Dir.cwd().deleteTree(self.host.io, path) catch return;
+                    if (root.root) |dir| {
+                        defer dir.close();
+                        if (root.temporary_path) |path| {
+                            defer self.heap.free(path);
+                            if (temp_root.remove(self.heap, dir.fd, path)) |_| {} else |_| {}
+                        }
                     }
                 }
             },
@@ -3770,19 +3773,19 @@ const Machine = struct {
 
     fn closeFsRoot(self: *Machine, root: *FsRoot, if_open: bool, span: u32) Error!Slot {
         const dir = root.root orelse return if (if_open) .{ .result_ok = null } else self.inactiveRoot(span);
-        dir.close();
+        defer dir.close();
         root.root = null;
-        if (root.temporary_path) |path| {
-            root.temporary_path = null;
-            defer self.heap.free(path);
-            std.Io.Dir.cwd().deleteTree(self.host.io, path) catch |err| {
-                if (err == error.Canceled) return error.Canceled;
-                const detail = try fileErrorDetail(self.arena, err);
-                const message = try std.fmt.allocPrint(self.arena, "could not remove temporary root: {s} at path \"{s}\"", .{ detail.message, path });
-                return self.failureValue(message, "fs-root", span);
-            };
-        }
-        return .{ .result_ok = null };
+        const path = root.temporary_path orelse return .{ .result_ok = null };
+        root.temporary_path = null;
+        defer self.heap.free(path);
+        const reason = switch (try temp_root.remove(self.heap, dir.fd, path)) {
+            .removed => return .{ .result_ok = null },
+            .replaced => "temporary root was moved or replaced; its directory was left in place",
+            .changed => "directory tree changed while it was being removed",
+            .failed => |errno| try osErrorMessage(self.arena, errno),
+        };
+        const message = try std.fmt.allocPrint(self.arena, "could not remove temporary root: {s}", .{reason});
+        return self.failureValue(message, "fs-root", span);
     }
 
     fn inactiveRoot(self: *Machine, span: u32) Error!Slot {
@@ -6937,7 +6940,7 @@ const Machine = struct {
             const path = try joinCwd(self.heap, parent, &name);
             const value = try self.ownPath(path);
             errdefer self.release(value);
-            std.Io.Dir.cwd().createDir(io, path, .fromMode(0o700)) catch |err| {
+            std.Io.Dir.cwd().createDir(io, path, .fromMode(0o777)) catch |err| {
                 if (err == error.Canceled) return error.Canceled;
                 if (err == error.PathAlreadyExists) {
                     self.release(value);
