@@ -1052,6 +1052,7 @@ fn ViewFor(comptime Descriptor: type) type {
             return true;
         }
         if (self.desc(from) == .error_family and self.desc(to) == .failure) return true;
+        if (to == .any and self.desc(from) == .loaded_module) return true;
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
         if (self.desc(from) == .module_callable or self.desc(to) == .module_callable) return false;
         if ((from == .uint and to == .int) or self.fitsValidatedBase(from, to)) return true;
@@ -1212,7 +1213,7 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.formatWithFamilyNames(w, t, null);
     }
 
-    pub fn formatWithFamilyNames(self: Self, w: *std.Io.Writer, t: Type, names: ?struct { current: u32, modules: []const []const u8 }) std.Io.Writer.Error!void {
+    pub fn formatWithFamilyNames(self: Self, w: *std.Io.Writer, t: Type, names: ?struct { current: u32, modules: []const []const u8, paths: []const []const u8 = &.{} }) std.Io.Writer.Error!void {
         const Part = union(enum) { ty: Type, text: []const u8, byte: u8, effects: u8 };
         var nodes: usize = 1;
         for ([_][]const Descriptor{ self.descs, self.open_descs }) |descs| {
@@ -1255,6 +1256,10 @@ fn ViewFor(comptime Descriptor: type) type {
                         continue;
                     }
                     if (self.nominal(ty)) |nominal_type| {
+                        if (names) |context| if (nominal_type.module != context.current and nominal_type.module < context.paths.len) {
+                            try w.writeAll(context.paths[nominal_type.module]);
+                            try w.writeByte('.');
+                        };
                         try w.writeAll(nominal_type.name);
                         continue;
                     }

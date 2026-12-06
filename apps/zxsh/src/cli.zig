@@ -75,9 +75,35 @@ fn groupUsage(arena: std.mem.Allocator, entries: []const ir.CliEntry, path: []co
     return output.written();
 }
 
+/// The arguments that name a command: a leading `--` is dropped only when
+/// some entry has a command path.
+fn commandWords(entries: []const ir.CliEntry, args: []const []const u8) []const []const u8 {
+    const tree = for (entries) |entry| {
+        if (entry.path.len != 0) break true;
+    } else false;
+    return if (tree and args.len != 0 and std.mem.eql(u8, args[0], "--")) args[1..] else args;
+}
+
+pub fn isHelpWord(word: []const u8) bool {
+    return std.mem.eql(u8, word, "help") or std.mem.eql(u8, word, "--help") or std.mem.eql(u8, word, "-h");
+}
+
+/// Whether `args` end with a help word after exactly the command words of an
+/// entry that declares its own help.
+pub fn requestsDeclaredHelp(entries: []const ir.CliEntry, args: []const []const u8) bool {
+    const words = commandWords(entries, args);
+    if (words.len == 0) return false;
+    if (!isHelpWord(words[words.len - 1])) return false;
+    const path = words[0 .. words.len - 1];
+    for (entries) |entry| {
+        if (entry.help != null and entry.path.len == path.len and pathPrefix(entry.path, path)) return true;
+    }
+    return false;
+}
+
 pub fn route(arena: std.mem.Allocator, params: []const ir.CliParam, entries: []const ir.CliEntry, description: []const u8, path: []const u8, args: []const []const u8, out: *std.Io.Writer, err: *std.Io.Writer) !Routing {
     var words: std.ArrayList([]const u8) = .empty;
-    var at: usize = if (args.len != 0 and std.mem.eql(u8, args[0], "--")) 1 else 0;
+    var at: usize = args.len - commandWords(entries, args).len;
     while (true) {
         var exact: ?u32 = null;
         var children = false;

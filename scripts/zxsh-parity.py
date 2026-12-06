@@ -151,13 +151,17 @@ SWEEP_UNMEASURED = {
 }
 
 
+# Modes whose cases run the reference's xsht and the candidate's zxsht.
+TOOL_MODES = ('xsht-trace', 'xsht-test', 'xsht-lint')
+
+
 @dataclass(frozen=True)
 class Case:
     case_id: str
     source: str
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
-    mode: Literal['script', 'missing-module', 'xsht-trace', 'xsht-test'] = 'script'
+    mode: Literal['script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint'] = 'script'
 
 
 @dataclass(frozen=True)
@@ -235,8 +239,8 @@ def load_selection(path: Path) -> list[Case]:
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
         if len(fields) == 5:
             mode = fields[4]
-            if kind != 'local' or mode not in ('missing-module', 'xsht-trace', 'xsht-test'):
-                die(f'{path}:{number}: expected missing-module, xsht-trace or xsht-test on an authored case')
+            if kind != 'local' or mode not in ('missing-module', *TOOL_MODES):
+                die(f'{path}:{number}: expected missing-module, xsht-trace, xsht-test or xsht-lint on an authored case')
         else:
             mode = 'script'
         cases.append(Case(case_id, source, parsed, env, mode))
@@ -877,6 +881,7 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     }
     child = subprocess.Popen(
         [str(binary), 'test', *case.args] if case.mode == 'xsht-test'
+        else [str(binary), 'lint', *case.args, operand] if case.mode == 'xsht-lint'
         else [str(binary), *(['trace'] if case.mode == 'xsht-trace' else []), operand, *case.args],
         cwd=workdir,
         env=env,
@@ -949,6 +954,9 @@ def diagnostic_skeleton(stderr: bytes) -> tuple[bytes, list[tuple]]:
     return b'\n'.join(lines[:start]), skeleton
 
 
+# `xsht lint` ends stderr with the files it read and its wall and thread
+# times; zxsht prints no such line. The findings before it are compared.
+LINT_SUMMARY = re.compile(rb'^xsht lint: \d+ files? in [^\n]*\n', re.M)
 TEST_HEADER = re.compile(rb'^running (\d+) tests?$')
 TEST_RESULT = re.compile(rb'^(\S+ \.\.\. (?:ok|FAILED|skipped: .*?))(?: \d+(?:\.\d+)?(?:ns|\xc2\xb5s|us|ms|s))?$')
 
@@ -981,7 +989,7 @@ def test_report(stdout: bytes) -> bytes:
 
 
 def differences(reference: Observation, candidate: Observation, *, trace: bool = False,
-                tests: bool = False) -> list[str]:
+                tests: bool = False, lint: bool = False) -> list[str]:
     found = [f'candidate {problem}' for problem in candidate.problems]
     if reference.termination != candidate.termination:
         found.append(f'termination {reference.termination} != {candidate.termination}')
@@ -992,6 +1000,10 @@ def differences(reference: Observation, candidate: Observation, *, trace: bool =
             continue
         if name == 'stdout' and tests and test_report(want) == test_report(got):
             continue
+        if name == 'stderr' and lint:
+            want, got = LINT_SUMMARY.sub(b'', want), LINT_SUMMARY.sub(b'', got)
+            if want == got:
+                continue
         if name == 'stderr' and DIAGNOSTICS == 'structure' and diagnostic_skeleton(want) == diagnostic_skeleton(got):
             if not trace or want.partition(b'\ntrace summary\n')[1:] == got.partition(b'\ntrace summary\n')[1:]:
                 continue
@@ -1018,14 +1030,14 @@ def module_searches(stderr: bytes) -> list[bytes]:
 
 
 def judge(reference: Observation, candidate: Observation, allow_unsupported: bool, missing_module: bool = False,
-          *, trace: bool = False, tests: bool = False) -> Outcome:
+          *, trace: bool = False, tests: bool = False, lint: bool = False) -> Outcome:
     invalid = reference_invalid(reference, missing_module)
     if missing_module and (not reference.exited(2) or b'err[check.unknown-module]' not in reference.stderr
                            or not module_searches(reference.stderr)):
         invalid.append('reference did not report the expected missing module and search paths')
     if invalid:
         return Outcome('invalid', invalid, reference, candidate)
-    found = differences(reference, candidate, trace=trace, tests=tests)
+    found = differences(reference, candidate, trace=trace, tests=tests, lint=lint)
     if missing_module and module_searches(reference.stderr) != module_searches(candidate.stderr):
         found.append(f'module search differs: {module_searches(reference.stderr)!r} != {module_searches(candidate.stderr)!r}')
     if not found:
@@ -1054,7 +1066,7 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
     ref = observe(reference, case, operand, files, base / 'reference', timeout, linked)
     cand = observe(candidate, case, operand, files, base / 'candidate', timeout, linked)
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
-                 tests=case.mode == 'xsht-test')
+                 tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint')
 
 
 @dataclass(frozen=True)
@@ -1160,17 +1172,17 @@ def print_outcome(label: str, outcome: Outcome) -> None:
 def run_selection(reference: Path, candidate: Path, cases: list[Case], target: str, run_dir: Path, timeout: float,
                   receipt: Receipt, trace_tool: Path | None) -> int:
     trace_binaries = (reference.with_name('xsht'), trace_tool or candidate.with_name('zxsht'))
-    if any(case.mode in ('xsht-trace', 'xsht-test') for case in cases):
+    if any(case.mode in TOOL_MODES for case in cases):
         for tool in trace_binaries:
             if not tool.is_file():
-                die(f'xsht-trace and xsht-test cases need the trace tool at {tool}')
+                die(f'xsht-trace, xsht-test and xsht-lint cases need the trace tool at {tool}')
         receipt.data['trace_tools'] = {
             label: {'path': str(tool), 'sha256': digest(tool)}
             for label, tool in zip(('reference', 'candidate'), trace_binaries, strict=True)
         }
     counts = {'match': 0, 'differ': 0, 'invalid': 0}
     for case in cases:
-        ref, cand = trace_binaries if case.mode in ('xsht-trace', 'xsht-test') else (reference, candidate)
+        ref, cand = trace_binaries if case.mode in TOOL_MODES else (reference, candidate)
         outcome = run_case(ref, cand, case, target, run_dir / case.case_id.replace('/', '__'), timeout, False)
         counts[outcome.verdict] += 1
         receipt.record(case.case_id, outcome)
@@ -2523,6 +2535,11 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     tested = Case('control/test-report', 'local:cases/bpoz247/mock-scope.xsh', ['tests/mock-scope.xsh'], mode='xsht-test')
     retested = lambda name, filter: fake(controls, name,
                                          f'out=$("{trace_tool}" "$@")\nstatus=$?\nprintf "%s\\n" "$out" | {filter}\nexit $status\n')
+    linted = Case('control/lint', 'local:cases/bpoz255/dead-region-after-loop-exits.xsh', ['--only', 'lint.dead-code'],
+                  mode='xsht-lint')
+    relinted = lambda name, expression: fake(controls, name,
+                                             f'out=$("{trace_tool}" "$@" 2>&1 >/dev/null)\nstatus=$?\n'
+                                             f'printf "%s\\n" "$out" | sed -E \'{expression}\' >&2\nexit $status\n')
     retraced = fake(controls, 'retraced', f'"{trace_tool}" "$@" 2>&1 >/dev/null | sed -E \'s/(timed events[^0-9]*)0/\\11/\' >&2\nexit 2\n')
     exited_143 = fake(controls, 'exit143', 'exit 143\n')
     crash = fake(controls, 'crash', 'kill -SEGV $$\n')
@@ -2587,6 +2604,10 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
                                 tested, False, 'differ', 'stdout differs'),
         'test-report-dropped-result': (trace_tool, retested('test-dropped', "sed -E '2d'"), tested, False, 'differ',
                                        'stdout differs'),
+        'lint-identical': (trace_tool, trace_tool, linted, False, 'match', None),
+        'lint-without-summary': (trace_tool, relinted('lint-unsummarized', '/^xsht lint: /d'), linted, False, 'match', None),
+        'lint-dropped-finding': (trace_tool, relinted('lint-dropped', '/^warn\\[lint.dead-code\\]/,$d'), linted, False, 'differ',
+                                 'stderr differs'),
         'test-report-header-count': (trace_tool, retested('test-header', "sed -E 's/^running [0-9]+ /running 9 /'"), tested,
                                      False, 'differ', 'stdout differs'),
     }
@@ -2861,7 +2882,7 @@ def main() -> int:
             die(f'unknown case id(s): {", ".join(sorted(unknown))}')
         cases = [case for case in cases if case.case_id in wanted]
     if options.reference is None:
-        build_trace = not options.self_test and not options.sweep and any(case.mode in ('xsht-trace', 'xsht-test') for case in cases)
+        build_trace = not options.self_test and not options.sweep and any(case.mode in TOOL_MODES for case in cases)
         reference = reference_binary(target, build_xsht=native_only or build_trace).resolve()
         provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
     else:

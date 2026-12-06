@@ -1693,14 +1693,14 @@ const Checker = struct {
                         for (funcs.items) |earlier| {
                             if (earlier.module != mi or !earlier.decl.cli) continue;
                             if (cliPathEqual(earlier.decl.cli_path, func.cli_path)) {
-                                const message = "this subcommand path is already declared";
+                                const message = "this subcommand path is already declared; subcommand words must be unique after snake_case maps to kebab-case";
                                 try self.err("check.cli-entry", message, func.span, message);
                             }
                         }
-                    } else {
+                    } else if (!func.cli and !funcs.items[previous].decl.cli) {
                         try self.err("check.duplicate-name", "duplicate top-level name", func.span, "duplicate top-level name");
                         continue;
-                    }
+                    } else if (!func.cli) continue;
                 } else {
                     try self.moduleFuncs().put(self.arena, func.name, index);
                 }
@@ -1708,6 +1708,10 @@ const Checker = struct {
                     const message = "`help` is reserved by the CLI parser";
                     try self.err("check.cli-entry", message, func.span, message);
                 };
+                if (func.cli and declaresPlainMain(module.program.stmts)) {
+                    const message = "a signature CLI entry cannot coexist with another `main` declaration";
+                    try self.err("check.cli-entry", message, func.span, message);
+                }
                 try self.facts.func_index.put(self.arena, func, index);
                 // Signatures resolve once the module's imports are bound.
                 const params = try self.arena.alloc(Type, func.params.len);
@@ -3135,7 +3139,7 @@ const Checker = struct {
 
     fn requireResultPropagation(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt != null) return self.unsupported(span, "implicit errors in a retry attempt");
-        if (self.ctx.parallel_worker and self.ctx.kind != .entry and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) != .result) return self.unsupported(span, "Result propagation from a worker without a Result-returning enclosing function");
+        if (self.ctx.parallel_worker and self.ctx.kind == .proc and self.ctx.ret != .unit and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) != .result) return self.unsupported(span, "Result propagation from a worker without a Result-returning enclosing function");
         try self.noteInferredFailure(.ordinary, span);
         const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
         const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;
@@ -3542,9 +3546,11 @@ const Checker = struct {
             return self.err("check.dynamic-boundary", message, span, message);
         }
         if (view.nominal(present)) |nominal_type| if (view.isRecord(found)) {
-            const actual = if (view.nominal(found)) |other| other.name else "Record";
-            const label = try self.diags.fmt("expected {s}, found {s}", .{ nominal_type.name, actual });
-            const note = try self.diags.fmt("`{s}` is a nominal type, so a record with the same fields is not one: build the value with the constructor `{s}(...)`, or convert a record with `.require({s})?`", .{ nominal_type.name, nominal_type.name, nominal_type.name });
+            const expected_name = try self.nominalName(nominal_type);
+            const other = view.nominal(found);
+            const actual = if (other) |found_type| try self.nominalName(found_type) else "Record";
+            const label = try self.diags.fmt("expected {s}, found {s}", .{ expected_name, actual });
+            const note = if (other != null) null else try self.diags.fmt("`{s}` is a nominal type, so a record with the same fields is not one: build the value with the constructor `{s}(...)`, or convert a record with `.require({s})?`", .{ expected_name, nominal_type.name, nominal_type.name });
             try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label, .note = note });
             return;
         };
@@ -4809,14 +4815,19 @@ const Checker = struct {
 
     fn typeName(self: *Checker, t: Type) error{OutOfMemory}![]const u8 {
         const view = self.facts.table.view();
-        if (view.nominal(t)) |nominal_type| return nominal_type.name;
+        if (view.nominal(t)) |nominal_type| return self.nominalName(nominal_type);
         if (view.isRecord(t)) return "Record";
         if (view.desc(t) == .map and view.desc(t).map.key == .str) {
             return self.diags.fmt("Map[{s}]", .{try self.typeName(view.desc(t).map.value)});
         }
         var output: std.Io.Writer.Allocating = .init(self.diags.arena);
-        view.formatWithFamilyNames(&output.writer, t, .{ .current = self.module, .modules = self.module_names }) catch return error.OutOfMemory;
+        view.formatWithFamilyNames(&output.writer, t, .{ .current = self.module, .modules = self.module_names, .paths = self.module_paths }) catch return error.OutOfMemory;
         return output.written();
+    }
+
+    fn nominalName(self: *Checker, nominal_type: types.NominalRecord) error{OutOfMemory}![]const u8 {
+        if (nominal_type.module == self.module or nominal_type.module >= self.module_paths.len) return nominal_type.name;
+        return self.diags.fmt("{s}.{s}", .{ self.module_paths[nominal_type.module], nominal_type.name });
     }
 
     fn genericOrigin(self: *Checker, initial: *const ast.TypeExpr) error{OutOfMemory}!?GenericOrigin {
@@ -5260,7 +5271,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, host_ssh.family_name) and t.args.len == 0) return host_ssh.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -6746,10 +6757,10 @@ const Checker = struct {
     fn recordDeadCode(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
         const spans = if (self.dead_code) |*entries| entries else return;
         const targets: ControlTargets = .{ .callable = self.ctx.kind != .entry, .loop = self.ctx.loops != 0 };
-        var reachable = true;
-        for (block.stmts) |statement| {
-            if (!reachable) try spans.put(self.arena, statement.span, {});
-            reachable = reachable and !alwaysReturnsWithTargets(statement, targets);
+        for (block.stmts, 1..) |statement, next| {
+            if (!lintFlowExits(statement, targets)) continue;
+            if (next < block.stmts.len) try spans.put(self.arena, block.stmts[next].span, {});
+            return;
         }
     }
 
@@ -8742,7 +8753,8 @@ const Checker = struct {
             };
             if (arm.alias) |alias| {
                 if (arm.binding != null or arm.facet != null) return self.unsupportedTypeExpr(expression, "this match binding");
-                const ref = try self.declare(alias.name, subject, false, alias.span);
+                const aliased = if (arm.constructor != null) self.facts.constructor_arms.get(arm).?.ty else subject;
+                const ref = try self.declare(alias.name, aliased, false, alias.span);
                 try self.facts.scalar_match_aliases.put(self.arena, arm, ref);
             }
             if (self.rejected_pattern_catch_all) has_else = true;
@@ -12104,7 +12116,7 @@ const Checker = struct {
                 }
                 if (value == .any and tested != .null and tested != .unit and !tested.isScalar()) {
                     const present = view.present(tested);
-                    const schema = present == .erased_record or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration;
+                    const schema = present == .erased_record or present == .env_path_list or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration;
                     if (!schema or view.isOpaqueReference(tested)) {
                         try self.unsupported(x.ty.span, "a non-scalar type pattern");
                         return .bool;
@@ -12442,6 +12454,11 @@ const Checker = struct {
                     .key_pipeline => |stage| stage.operator == .unique,
                     else => false,
                 };
+                if (!lazy and self.namedStreamProducer(e) != null) {
+                    const item = try self.forItemType(null, e.id, e);
+                    if (item == .poison) return .poison;
+                    return (try self.listOf(item)) orelse .poison;
+                }
                 if (lazy or self.namedStreamProducer(take.source) != null) {
                     try self.unsupported(take.stage, "the `|>` operator");
                     return .poison;
@@ -12701,6 +12718,12 @@ const Checker = struct {
         }
         const ty = try self.checkExpr(source);
         if (ty == .poison) return .poison;
+        if (self.facts.host_calls.get(input.id) == .fs_files) {
+            const cursor = self.facts.table.desc(ty).result;
+            const item = self.facts.table.desc(cursor).stream;
+            try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
+            return self.facts.table.result(self.arena, item);
+        }
         if (!self.isList(ty)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         return self.facts.table.result(self.arena, self.itemOf(ty));
     }
@@ -13162,7 +13185,7 @@ const Checker = struct {
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = saved_pipeline;
         if (tail != null and tail.?.kind == .@"return" and pipeline.stage == .map) return self.returningPipelineType(expression, pipeline);
-        if ((!observes and tail.?.kind != .expr and !isValueIf(tail.?)) or pipeline.suffix == .count or
+        if ((!observes and tail.?.kind != .expr and !isValueIf(tail.?) and !(tail.?.kind == .result_match and tail.?.kind.result_match.value_form != null)) or pipeline.suffix == .count or
             (pipeline.suffix == .sort and pipeline.suffix.sort.take != null)) {
             return self.unsupportedTypeExpr(expression, "the `|>` operator");
         }
@@ -14148,7 +14171,9 @@ const Checker = struct {
             if (nonempty) _ = try self.facts.table.list(self.arena, want);
             var proof: ?usize = null;
             if (want == .uint and self.facts.table.desc(t) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty UInt literal");
+            const optional_uint = self.facts.table.desc(want) == .optional and self.facts.table.desc(want).optional == .uint;
             if (want == .uint) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(.int)).?);
+            if (optional_uint) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(try self.facts.table.optional(self.arena, .int))).?);
             for (items, 0..) |item, index| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
                 if (item.kind == .variant or item.kind == .variant_payload) self.variant_expected = want;
@@ -14170,7 +14195,7 @@ const Checker = struct {
                 const found = try self.pathLiteralAs(item, actual, want);
                 if (self.facts.table.isOpen(want) or self.facts.table.isOpen(found)) {
                     try self.unifyTypes(want, found, item.span);
-                } else if (want != .uint or found != .int) try self.mismatch(item.span, want, found);
+                } else if ((want != .uint and !optional_uint) or found != .int) try self.mismatch(item.span, want, found);
             }
             if (nonempty and proof == null) {
                 const message = try self.diags.fmt("this list literal may be empty, so it is not a {s}", .{try self.typeName(t)});
@@ -15540,12 +15565,12 @@ const Checker = struct {
             }
             return .poison;
         }
-        if (receiver != .unit and receiver != .poison and self.facts.table.assignable(receiver, .any) and std.mem.eql(u8, m.name, "require") and m.named.len == 0) {
+        if (receiver != .unit and receiver != .poison and (self.facts.table.assignable(receiver, .any) or self.facts.table.desc(receiver) == .failure or self.facts.table.desc(receiver) == .error_family) and std.mem.eql(u8, m.name, "require") and m.named.len == 0) {
             const wanted = if (m.args.len == 1) (try self.schemaArgument(m.args[0])) orelse return self.unsupportedTypeExpr(m.args[0], "this schema argument") else if (m.args.len == 0 and propagated and expected != null) expected.? else return self.unsupportedTypeExpr(e, "this method");
             if (wanted == .poison) return .poison;
             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
             const present = self.facts.table.view().present(wanted);
-            if (present != .null and present != .erased_record and present != .pure_handle and present != .fs_lock and present != .fs_root and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar()) {
+            if (present != .null and present != .erased_record and present != .env_path_list and present != .pure_handle and present != .fs_lock and present != .fs_root and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar()) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }
@@ -25487,6 +25512,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
     const tail = stmts[stmts.len - 1];
     switch (tail.kind) {
         .expr => {},
+        .result_match => |match| if (match.value_form == null) return false,
         .env_scope => |scope| if (scope.kind != .env or !scope.propagated or !endsInValue(scope.body)) return false,
         else => return false,
     }
@@ -26129,6 +26155,45 @@ fn alwaysReturnsWithTargets(stmt: *const ast.Stmt, targets: ControlTargets) bool
         .if_let => |i| if (i.otherwise) |otherwise| divergesWithTargets(i.then, targets) and divergesWithTargets(otherwise, targets) else false,
         else => false,
     };
+}
+
+fn declaresPlainMain(stmts: []const *ast.Stmt) bool {
+    for (stmts) |stmt| switch (stmt.kind) {
+        .func => |func| if (!func.cli and func.kind != .@"test" and std.mem.eql(u8, func.name, "main")) return true,
+        else => {},
+    };
+    return false;
+}
+
+fn lintFlowExits(stmt: *const ast.Stmt, targets: ControlTargets) bool {
+    if (alwaysReturnsWithTargets(stmt, targets)) return true;
+    if (stmt.kind != .expr) return false;
+    return lintFlowExprExits(stmt.kind.expr, targets);
+}
+
+fn lintFlowExprExits(expression: *const ast.Expr, targets: ControlTargets) bool {
+    return switch (expression.kind) {
+        .block => |b| lintFlowBlockExits(b, targets),
+        .scalar_match => |m| {
+            if (m.pattern_condition or m.pattern_test) return false;
+            for (m.arms) |arm| if (!lintFlowExprExits(arm.value, targets)) return false;
+            return true;
+        },
+        .result_match_values => |m| {
+            for (m.arms) |arm| if (!lintFlowExprExits(arm.value, targets)) return false;
+            return true;
+        },
+        .result_match => |m| lintFlowExprExits(m.failure, targets) and lintFlowExprExits(m.otherwise, targets),
+        else => false,
+    };
+}
+
+fn lintFlowBlockExits(block: *const ast.Block, targets: ControlTargets) bool {
+    for (block.stmts) |stmt| {
+        if (lintFlowExits(stmt, targets)) return true;
+        if (targets.loop and (stmt.kind == .@"break" or stmt.kind == .break_value or stmt.kind == .@"continue")) return true;
+    }
+    return false;
 }
 
 fn diverges(block: *const ast.Block) bool {

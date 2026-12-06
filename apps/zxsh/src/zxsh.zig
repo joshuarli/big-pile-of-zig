@@ -12,6 +12,8 @@ pub const loader = @import("loader.zig");
 pub const parser = @import("parser.zig");
 pub const verify = @import("verify.zig");
 const source_mod = @import("source.zig");
+const cli = @import("cli.zig");
+const cli_projection = @import("cli_projection.zig");
 pub const Source = source_mod.Source;
 
 pub const max_source_bytes = 64 * 1024 * 1024;
@@ -250,6 +252,38 @@ fn testTopLevelAllowed(stmt: *const ast.Stmt) bool {
     };
 }
 
+/// Prepares the script to run. Like Rust XSH, an explicit help request or a
+/// `# xsh: selected-cli` entry is first prepared as a projection of its
+/// signature CLI; the whole script is prepared when the projection does not
+/// apply, does not check, or does not answer the arguments.
+fn prepareEntry(options: Options, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+    const arena = options.arena;
+    const selected_cli = cli_projection.selectedCli(text);
+    const help_requested = options.args.len != 0 and cli.isHelpWord(options.args[options.args.len - 1]);
+    if (!selected_cli and !help_requested) return prepareScript(arena, options.io, options.env, options.path, text, .run);
+    const interface_text = try cli_projection.project(arena, options.path, text, if (selected_cli) .interface else .declared_help) orelse
+        return prepareScript(arena, options.io, options.env, options.path, text, .run);
+    const interface = try prepareScript(arena, options.io, options.env, options.path, interface_text, .run);
+    const program = if (interface == .prepared and interface.prepared == .program) interface.prepared.program.ir else
+        return prepareScript(arena, options.io, options.env, options.path, text, .run);
+    if (program.cli == null) return prepareScript(arena, options.io, options.env, options.path, text, .run);
+    if (cli.requestsDeclaredHelp(program.cli_entries, options.args)) return interface;
+    if (selected_cli) {
+        var discard: std.Io.Writer.Discarding = .init(&.{});
+        const routing = cli.route(arena, program.cli.?, program.cli_entries, program.cli_description, options.path, options.args, &discard.writer, &discard.writer) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.WriteFailed => return prepareScript(arena, options.io, options.env, options.path, text, .run),
+        };
+        if (routing == .selected) {
+            const path = program.cli_entries[routing.selected.index].path;
+            if (try cli_projection.project(arena, options.path, text, .{ .command = path })) |command_text| {
+                return prepareScript(arena, options.io, options.env, options.path, command_text, .run);
+            }
+        }
+    }
+    return prepareScript(arena, options.io, options.env, options.path, text, .run);
+}
+
 pub fn runScript(options: Options) !u8 {
     defer if (options.preparation_observation) |file| file.close(options.io);
     if (options.preparation_observation) |file| {
@@ -263,7 +297,7 @@ pub fn runScript(options: Options) !u8 {
         try w.flush();
         return 2;
     };
-    const prepared = prepareScript(options.arena, options.io, options.env, options.path, text, .run) catch |err| switch (err) {
+    const prepared = prepareEntry(options, text) catch |err| switch (err) {
         error.VerificationFailed => {
             try w.writeAll("err: zxsh internal error: the indexed program failed verification\n");
             try w.flush();

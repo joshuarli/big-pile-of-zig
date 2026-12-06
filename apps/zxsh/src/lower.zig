@@ -4441,7 +4441,7 @@ const Lowerer = struct {
                     }
                     if (source_type == self.typeOf(e)) return dst;
                     const checked = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .span = try self.span(e.span) });
+                    try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .c = @intFromBool(self.facts.table.desc(self.facts.table.item(self.typeOf(e))) == .optional), .span = try self.span(e.span) });
                     return checked;
                 }
                 var operands: std.ArrayList(u32) = .empty;
@@ -4451,7 +4451,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands.items) });
                 if (source_type == self.typeOf(e)) return dst;
                 const checked = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .span = try self.span(e.span) });
+                try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .c = @intFromBool(self.facts.table.desc(self.facts.table.item(self.typeOf(e))) == .optional), .span = try self.span(e.span) });
                 return checked;
             },
             .spread, .named_spread => unreachable,
@@ -5498,7 +5498,10 @@ const Lowerer = struct {
             .aggregate_pipeline => |aggregate| {
                 const direct = self.pipelineStream(e.id);
                 const bound = self.facts.bound_stream_collections.get(e.id);
-                const source_type = if (direct) |stream| stream.cursor else if (bound) |stream| stream.cursor else self.typeOf(aggregate.source);
+                var files_call = aggregate.source;
+                while (files_call.kind == .paren) files_call = files_call.kind.paren;
+                const files = direct == null and bound == null and aggregate.operator == .first and self.facts.host_calls.get(files_call.id) == .fs_files;
+                const source_type = if (direct) |stream| stream.cursor else if (bound) |stream| stream.cursor else if (files) self.facts.table.desc(self.typeOf(files_call)).result else self.typeOf(aggregate.source);
                 const next_type = if (direct) |stream| stream.next else if (bound) |stream| stream.next else self.facts.aggregate_stream_next.get(source_type);
                 if (next_type) |next| {
                     const where = try self.span(aggregate.source.span);
@@ -5508,6 +5511,10 @@ const Lowerer = struct {
                     const cursor = if (direct) |stream| try self.openStream(stream, where) else if (bound) |stream| bound: {
                         try self.emit(.{ .op = .stream_own, .a = stream.slot, .span = where });
                         break :bound stream.slot;
+                    } else if (files) files: {
+                        const slot = try self.hostMethod(files_call, .fs_files, source_type);
+                        try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
+                        break :files slot;
                     } else try self.expr(aggregate.source);
                     const result = try switch (aggregate.operator) {
                         .sum => self.sumCursor(cursor, next, where, e.span),
@@ -5551,6 +5558,15 @@ const Lowerer = struct {
                 return ir.none;
             },
             .take_stream => |take| {
+                if (self.facts.collected_streams.get(e.id)) |direct| {
+                    const where = try self.span(take.source.span);
+                    try self.emit(.{ .op = .scope_enter, .span = where });
+                    self.cleanup_depth += 1;
+                    defer self.cleanup_depth -= 1;
+                    const rows = try self.collectStream(try self.openStream(direct, where), direct.next, self.typeOf(e), where);
+                    try self.leaveWithValue(rows, where);
+                    return rows;
+                }
                 const result = try self.temp(self.typeOf(e));
                 const source = try self.temp(self.typeOf(take.source));
                 try self.copyInto(source, try self.expr(take.source));
@@ -5620,9 +5636,11 @@ const Lowerer = struct {
     }
 
     fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, method_span: Span, use_span: Span) Error!u32 {
+        const view = self.facts.table.view();
+        const failure = view.desc(self.slots.items[receiver]) == .failure or view.desc(self.slots.items[receiver]) == .error_family;
         const input = switch (self.slots.items[receiver]) {
             .any, .erased_record => receiver,
-            else => blk: {
+            else => if (failure) receiver else blk: {
                 const erased = try self.temp(.any);
                 try self.copyInto(erased, receiver);
                 break :blk erased;
@@ -6507,7 +6525,7 @@ const Lowerer = struct {
     fn collectStreamValue(self: *Lowerer, e: *const ast.Expr, iterable: *const ast.Expr) Error!u32 {
         if (self.facts.value_collections.contains(e.id)) return self.collectValue(e, iterable);
         if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
-        const where = try self.span(iterable.span);
+        const where = try self.span(if (iterable.kind == .take_stream) iterable.kind.take_stream.source.span else iterable.span);
         try self.emit(.{ .op = .scope_enter, .span = where });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
