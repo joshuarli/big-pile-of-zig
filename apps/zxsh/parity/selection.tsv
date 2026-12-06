@@ -4913,3 +4913,6 @@ local/bpoz289-nullable-local-argument-mismatch	local:cases/bpoz289/nullable-loca
 local/bpoz289-inferred-item-into-typed-local	local:cases/bpoz289/inferred-item-into-typed-local.xsh	[]
 local/bpoz289-inferred-item-into-typed-local-mismatch	local:cases/bpoz289/inferred-item-into-typed-local-mismatch.xsh	[]
 local/bpoz289-inferred-item-into-typed-local-target	local:cases/bpoz289/inferred-item-into-typed-local-target.xsh	[]
+local/bpoz289-membership-inferred-list	local:cases/bpoz289/membership-inferred-list.xsh	[]
+local/bpoz289-membership-inferred-list-store	local:cases/bpoz289/membership-inferred-list-store.xsh	[]
+local/bpoz289-membership-inferred-list-target	local:cases/bpoz289/membership-inferred-list-target.xsh	[]

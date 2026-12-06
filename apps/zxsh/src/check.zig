@@ -20086,6 +20086,14 @@ const Checker = struct {
             }
         }
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
+            if (b.op.isMembership() and !self.facts.table.isOpen(lhs) and lhs != .poison and lhs != .null and !self.facts.table.view().isOptional(lhs) and self.declaredSignature()) {
+                const container = self.facts.table.desc(rhs);
+                const element: ?Type = if (self.isList(rhs)) self.itemOf(rhs) else if (container == .map) container.map.key else null;
+                if (element) |item| if (self.facts.table.desc(self.solver.resolve(item)) == .variable) {
+                    try self.unifyTypes(item, lhs, b.lhs.span);
+                    return .bool;
+                };
+            }
             if (b.op.isMembership()) if (self.ctx.func) |function| {
                 const info = &self.facts.funcs[function];
                 if (info.signature == .active) {
