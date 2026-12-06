@@ -4451,7 +4451,7 @@ const Checker = struct {
                 if (implicit_message) fields[0] = .{ .name = "message", .ty = .str };
                 for (variant.fields, fields[0..variant.fields.len], 0..) |field, *field_target, fi| {
                     const field_type = try self.resolveType(field.ty);
-                    if (!field_type.isScalar() and field_type != .process_handle) {
+                    if (!field_type.isScalar() and !field_type.isOwnedHandle()) {
                         try self.unsupported(field.ty.span, "a non-scalar error field");
                         valid = false;
                     }
@@ -7878,7 +7878,17 @@ const Checker = struct {
                 if (self.ctx.in_defer) return self.unsupported(stmt.span, "failure in a defer block");
                 if (self.ctx.in_default) return self.unsupported(stmt.span, "a fail statement in a parameter default");
                 if (self.ctx.kind == .entry) return self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
-                if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "`fail` in a typed Result callable");
+                if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
+                    const typed = self.facts.table.desc(self.ctx.ret).typed_result;
+                    if (value.kind == .variant_payload or value.kind == .variant) {
+                        self.variant_expected = typed.failure;
+                        return self.mismatch(value.span, typed.failure, try self.checkExpr(value));
+                    }
+                    try self.mismatch(value.span, .str, try self.checkExpr(value));
+                    const keyword: Span = .{ .start = stmt.span.start, .end = stmt.span.start + 4 };
+                    const label = try self.diags.fmt("expected {s}, found Result[{s}, Error]", .{ try self.typeName(self.ctx.ret), try self.typeName(typed.item) });
+                    return self.err("check.type-mismatch", "type mismatch", keyword, label);
+                }
                 try self.noteInferredFailure(.ordinary, stmt.span);
                 try self.mismatch(value.span, .str, try self.checkExpr(value));
                 if (self.ctx.in_test and self.facts.outward_unit_result == null) self.facts.outward_unit_result = try self.facts.table.result(self.arena, .unit);

@@ -4420,3 +4420,7 @@ local/bpoz255/selected-cli-help	local:cases/bpoz255/selected-cli/tool.xsh	["--he
 local/bpoz255/eager-cli-imports	local:cases/bpoz255/selected-cli/eager.xsh	["selected"]
 local/bpoz255/cli-entry-beside-main	local:cases/bpoz255/cli-entry-beside-main.xsh	[]
 local/bpoz255/run-script-separator	local:cases/bpoz255/run-script-separator.xsh	["tests/run-script-separator.xsh"]	{}	xsht-test
+local/bpoz258/error-root-field	local:cases/bpoz258/error-root-field.xsh	[]
+local/bpoz258/fail-target-variant	local:cases/bpoz258/fail-target-variant.xsh	[]
+local/bpoz258/fail-message-typed-reject	local:cases/bpoz258/fail-message-typed-reject.xsh	[]
+local/bpoz258/if-let-diverging-tail	local:cases/bpoz258/if-let-diverging-tail.xsh	[]

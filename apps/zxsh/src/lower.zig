@@ -3126,7 +3126,8 @@ const Lowerer = struct {
                     return;
                 }
                 const result = try self.temp(self.current_return);
-                try self.emit(.{ .op = .result_fail, .a = result, .b = message });
+                const typed = self.facts.table.desc(self.current_return) == .typed_result;
+                try self.emit(.{ .op = if (typed) .result_error else .result_fail, .a = result, .b = message });
                 try self.emit(.{ .op = .ret, .a = result });
             },
             .assert => |a| try self.assertStmt(a.cond, a.message),
@@ -6401,7 +6402,7 @@ const Lowerer = struct {
             if (pattern.fields) |fields| try self.bindRecord(fields, item);
         }
         if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = pattern.then }, tail_ifs) else try self.block(pattern.then);
-        const skip: ?u32 = if (tail_ifs == null) blk: {
+        const skip: ?u32 = if (tail_ifs == null and !blockTransfers(pattern.then)) blk: {
             const at = self.here();
             try self.emit(.{ .op = .jump });
             break :blk at;

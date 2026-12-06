@@ -7259,7 +7259,6 @@ test "unsupported match forms remain refusals" {
 test "typed Result callables refuse unrelated failure sources" {
     for ([_][]const u8{
         "error Trouble = Bad(code: Int)\nproc parsed() -> Result[Int] { 1 }\nproc value() [error] -> Result[Int, Trouble] { let v = parsed()?; return v }\n",
-        "error Trouble = Bad(code: Int)\nproc value() [error] -> Result[Int, Trouble] { fail \"bad\" }\n",
         "error Trouble = Bad(code: Int)\nproc value() [process, error] -> Result[Int, Trouble] { run \"false\"; return 1 }\n",
     }) |source| {
         var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -7272,6 +7271,16 @@ test "typed Result callables refuse unrelated failure sources" {
             },
         }
     }
+}
+
+test "a typed Result callable fails with a target-typed variant, not a message" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectFirstCode(arena, "error Trouble = Bad(code: Int)\nproc value() [error] -> Result[Int, Trouble] { fail \"bad\" }\n", "check.type-mismatch");
+    const ran = try runCounted(arena, "error Trouble = Bad(code: Int) | Gone\nproc value(k: Int) [error] -> Result[Int, Trouble] {\n  if let Ok(x) = Ok(k) { fail .Bad(code: x) } else { fail .Gone() }\n}\nmatch value(3) {\n  Ok(_) => print \"ok\"\n  Err(e) => match e {\n    Trouble.Bad {code} => print $code\n    Trouble.Gone => print \"gone\"\n  }\n}\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("3\n", ran.stdout);
 }
 
 test "typed Result assertions propagate only into AssertionError" {
