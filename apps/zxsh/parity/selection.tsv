@@ -4566,3 +4566,5 @@ local/bpoz258/stream-env-delegated-escape	local:cases/bpoz258/stream-env-delegat
 local/bpoz258/stream-env-break	local:cases/bpoz258/stream-env-break.xsh	[]
 local/bpoz258/process-list-fields	local:cases/bpoz258/process-list-fields.xsh	[]
 local/bpoz258/process-list-unknown-field	local:cases/bpoz258/process-list-unknown-field.xsh	[]
+local/bpoz258/inferred-equality	local:cases/bpoz258/inferred-equality.xsh	[]
+local/bpoz258/inferred-equality-unresolved	local:cases/bpoz258/inferred-equality-unresolved.xsh	[]
