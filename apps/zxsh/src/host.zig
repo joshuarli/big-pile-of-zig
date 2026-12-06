@@ -70,6 +70,7 @@ pub const Call = enum(u32) {
     status_signal_number,
     compression_transform,
     compression_gzip_name,
+    net_validate_root_bundle,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -384,6 +385,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .compression_gzip_name = .{ .owner = .module, .module = "compression", .name = "gzip_name", .output = .optional_path, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
     } },
+    .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
