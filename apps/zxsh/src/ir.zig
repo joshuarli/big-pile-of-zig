@@ -516,6 +516,9 @@ pub const RunFlags = packed struct(u32) {
 
 pub const StatusTest = enum(u32) { condition, ok, exited, signaled, exited_with };
 
+/// `env_get` operand `d`: `none` reads `Str`; these read `env.Path.NAME` and `env.PathList.NAME`.
+pub const EnvRead = enum(u32) { path, path_list };
+
 pub const SpawnOperandCheck = enum(u32) { accept, cpumax, word, argv_item, argv_splice, command_splice };
 
 /// What `run_capture` produces: a Status, stdout as Str or Bytes, or a
@@ -523,7 +526,7 @@ pub const SpawnOperandCheck = enum(u32) { accept, cpumax, word, argv_item, argv_
 pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes };
 
 
-pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, list, wait };
+pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, list, wait, wait_any, wait_ready };
 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;

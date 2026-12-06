@@ -43,6 +43,10 @@ pub const Type = enum(u32) {
         return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .rel_path or t == .float or t == .regex;
     }
 
+    pub fn isOwnedHandle(t: Type) bool {
+        return t == .process_handle or t == .fs_root or t == .fs_lock or t == .net_job;
+    }
+
     pub fn isSetItem(t: Type) bool {
         return t == .int or t == .uint or t == .str or t == .bool or t == .bytes or t == .path or t == .duration;
     }
@@ -245,6 +249,8 @@ pub const first_compound: usize = predefined.len;
 /// table owns none of it and is never deinitialized. Types stay valid as
 /// long as that arena.
 pub const max_type_depth: usize = 256;
+/// XSH's bound on a type's size expanded as a tree, counted in nodes.
+pub const max_type_size: u32 = 65_536;
 
 const open_bit: u32 = 1 << 31;
 
@@ -253,6 +259,8 @@ pub const Table = struct {
     open_descs: std.ArrayList(Desc) = .empty,
     depths: std.ArrayList(u16) = .empty,
     open_depths: std.ArrayList(u16) = .empty,
+    sizes: std.ArrayList(u32) = .empty,
+    open_sizes: std.ArrayList(u32) = .empty,
     typed_errors: std.ArrayList(bool) = .empty,
     unit_data: std.ArrayList(bool) = .empty,
     open_typed_errors: std.ArrayList(bool) = .empty,
@@ -262,6 +270,7 @@ pub const Table = struct {
         var table: Table = .{};
         try table.descs.appendSlice(arena, &predefined);
         try table.depths.appendNTimes(arena, 0, predefined.len);
+        try table.sizes.appendNTimes(arena, 1, predefined.len);
         try table.typed_errors.appendNTimes(arena, false, predefined.len);
         try table.unit_data.appendNTimes(arena, false, predefined.len);
         return table;
@@ -303,6 +312,43 @@ pub const Table = struct {
     fn depthOf(self: Table, t: Type) usize {
         const index = @intFromEnum(t);
         return if (index & open_bit != 0) self.open_depths.items[index & ~open_bit] else self.depths.items[index];
+    }
+
+    fn sizeOf(self: Table, t: Type) u32 {
+        const index = @intFromEnum(t);
+        return if (index & open_bit != 0) self.open_sizes.items[index & ~open_bit] else self.sizes.items[index];
+    }
+
+    pub fn exceedsTypeSize(self: Table, t: Type) bool {
+        if (t == .poison) return false;
+        return self.sizeOf(t) > max_type_size;
+    }
+
+    fn descriptorSize(self: Table, d: Desc) u32 {
+        var size: u32 = 1;
+        switch (d) {
+            .cli_reset_list => |option| size +|= self.sizeOf(option.list()),
+            .list, .nonempty, .set, .stream, .optional => |t| size +|= self.sizeOf(t),
+            .result => |t| size +|= self.sizeOf(t) +| 1,
+            .nominal_record => |nominal_type| size = self.sizeOf(nominal_type.base),
+            .map => |m| size +|= self.sizeOf(m.key) +| self.sizeOf(m.value),
+            .enumeration => |enum_type| if (enum_type.payloads) |variants| for (variants) |fields| for (fields) |payload_type| {
+                size +|= self.sizeOf(payload_type);
+            },
+            .callable => |callable| {
+                size +|= self.sizeOf(callable.ret);
+                for (callable.params) |param| size +|= self.sizeOf(param.ty);
+            },
+            .typed_result => |r| size +|= self.sizeOf(r.item) +| self.sizeOf(r.failure),
+            .record => |fields| for (fields) |f| {
+                size +|= self.sizeOf(f.ty);
+            },
+            .@"union" => |members| for (members) |t| {
+                size +|= self.sizeOf(t);
+            },
+            else => {},
+        }
+        return size;
     }
 
     fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
@@ -388,6 +434,7 @@ pub const Table = struct {
             std.debug.assert(index < open_bit);
             try appendViewed(Desc, &self.open_descs, arena, d);
             try self.open_depths.append(arena, @intCast(depth));
+            try self.open_sizes.append(arena, self.descriptorSize(d));
             try appendViewed(bool, &self.open_typed_errors, arena, typed_error);
             return @enumFromInt(open_bit | index);
         }
@@ -398,6 +445,7 @@ pub const Table = struct {
         std.debug.assert(index < open_bit);
         try appendViewed(Desc, &self.descs, arena, d);
         try self.depths.append(arena, @intCast(depth));
+        try self.sizes.append(arena, self.descriptorSize(d));
         try appendViewed(bool, &self.typed_errors, arena, typed_error);
         try self.unit_data.append(arena, self.descriptorUsesUnitData(d));
         return @enumFromInt(index);
@@ -694,7 +742,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         for (variant.fields, 0..) |entry, fi| {
                             const builtin_optional = family.module == null and self.isOptionalErrorField(entry.ty);
                             const builtin_enum = family.module == null and self.descs[@intFromEnum(entry.ty)] == .enumeration;
-                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty == .process_handle or builtin_optional or builtin_enum)) return "an error field of an invalid type";
+                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty.isOwnedHandle() or builtin_optional or builtin_enum)) return "an error field of an invalid type";
                             for (variant.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
                         }
                     }
@@ -855,7 +903,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isStreamItem(self: Self, ty: Type) bool {
-        if (ty.isScalar() or ty == .erased_record) return true;
+        if (ty.isScalar() or ty.isOwnedHandle() or ty == .erased_record) return true;
         return switch (self.desc(ty)) {
             .list, .record, .result, .typed_result => true,
             else => false,
@@ -884,6 +932,10 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn supportsPureHandleArgument(self: Self, ty: Type) bool {
         return self.pureHandleArgumentFits(ty, 0);
+    }
+
+    pub fn supportsProcHandleArgument(self: Self, ty: Type) bool {
+        return self.desc(ty) == .stream or self.supportsPureHandleArgument(ty);
     }
 
     pub fn supportsPureErasure(self: Self, signature: Callable) bool {

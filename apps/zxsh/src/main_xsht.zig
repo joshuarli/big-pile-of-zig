@@ -59,7 +59,7 @@ fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
     std.process.exit(@intCast(128 + @intFromEnum(signal)));
 }
 
-pub const TestOption = enum { stop_on_refusal, keep_temp, events_jsonl, timeout, exact_id, exact_ids_file, list, unknown, file };
+pub const TestOption = enum { stop_on_refusal, keep_temp, events_jsonl, timeout, exact_id, exact_ids_file, list, help, unknown, file };
 
 pub fn testOption(arg: []const u8) TestOption {
     if (std.mem.eql(u8, arg, "--stop-on-unsupported")) return .stop_on_refusal;
@@ -69,6 +69,7 @@ pub fn testOption(arg: []const u8) TestOption {
     if (std.mem.eql(u8, arg, "--exact-id")) return .exact_id;
     if (std.mem.eql(u8, arg, "--exact-ids-file")) return .exact_ids_file;
     if (std.mem.eql(u8, arg, "--list")) return .list;
+    if (isHelp(arg)) return .help;
     return if (std.mem.startsWith(u8, arg, "-")) .unknown else .file;
 }
 
@@ -85,6 +86,10 @@ fn refuse(io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, 
     notePreparationRefusal(io, env, reason);
     try err.print("err[zxsh.unsupported]: {s}\n", .{reason});
     return 2;
+}
+
+fn isHelp(arg: []const u8) bool {
+    return std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "--help");
 }
 
 fn unsupportedCommand(command: []const u8) bool {
@@ -125,6 +130,10 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     defer err.interface.flush() catch {};
 
     const argv = try argv_source.toSlice(arena);
+    if (argv.len == 2 and isHelp(argv[1])) return refuse(io, env, &err.interface, "`xsht --help` is not supported by zxsh yet");
+    if (argv.len >= 3 and isHelp(argv[2]) and (std.mem.eql(u8, argv[1], "check") or std.mem.eql(u8, argv[1], "fmt"))) {
+        return refuse(io, env, &err.interface, try std.fmt.allocPrint(arena, "`xsht {s} --help` is not supported by zxsh yet", .{argv[1]}));
+    }
     if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) return check(arena, io, env, &err.interface, argv[2..], .check);
     if (argv.len == 2 and std.mem.eql(u8, argv[1], "check")) {
         return refuse(io, env, &err.interface, "project discovery by `xsht check` is not supported by zxsh yet");
@@ -200,6 +209,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         }
         if (option == .exact_ids_file) return refuse(io, env, &err.interface, "`xsht test --exact-ids-file` is not supported by zxsh yet");
         if (option == .list) return refuse(io, env, &err.interface, "`xsht test --list` is not supported by zxsh yet");
+        if (option == .help) return refuse(io, env, &err.interface, "`xsht test --help` is not supported by zxsh yet");
         if (option == .exact_id) {
             i += 1;
             if (i == argv.len) {
@@ -662,6 +672,8 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
         return;
     }
     const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(run.arena, "./{s}", .{path}) else path;
+    const cwd = std.process.currentPathAlloc(run.io, run.arena) catch ".";
+    const child_module_path = try zxsh.loader.childModulePath(run.arena, run.io, cwd, path, run.env.get("XSH_MODULE_PATH"));
     const prepared = prepareTests(run, path, display, text) catch |e| switch (e) {
         error.VerificationFailed => {
             try run.err.print("zxsht: internal error: {s} failed verification\n", .{path});
@@ -728,6 +740,7 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
                 .scripts = .{
                     .xsh_bin = run.xsh_bin,
                     .temp_root = temp_root,
+                    .module_path = child_module_path,
                     .stop_on_refusal = run.stop_on_refusal,
                     .records = if (run.keep_temp or run.stop_on_refusal) &records else null,
                     .deadline = clock.deadline(),

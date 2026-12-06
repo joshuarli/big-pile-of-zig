@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 263
+Next: 269
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -146,6 +146,15 @@ Next: 263
 - **Recommendation:** Bisect each between a62f8f12 and main with --native-only on the file, name the commit, and fix the rule it broke with a paired case that fails before the fix. Z2 867 of 867 and Z3 304 of 304 must hold again; every other id ends passed or unsupported.
 - **Fix with:** root-cause
 - **Effort:** L
+
+### BPOZ-268 · P1 · Non-UTF-8 path creation reports Unexpected, and test-head is rejected for an argv splice
+
+- **Area:** XSH campaign Z4
+- **Where:** vendor/zio/src/os/fs.zig errnoToFileOpenError, apps/zxsh/src fs adapter and check.zig argv conversion
+- **Problem:** Native run on main 4b49ad47. (1) 24 core applet test files have ids that now run and differ: creating a file whose name is not valid UTF-8 fails in vendor/zio createat with an errno that errnoToFileOpenError sends to unexpectedError, so XSH sees "Unexpected" without an errno where the tests assert errno 84 or 92 (EILSEQ), and a debug build prints a stack trace on stderr. Files: core/tests/test-base32.xsh (1), core/tests/test-base64.xsh (1), core/tests/test-cat.xsh (1), core/tests/test-cut.xsh (1), core/tests/test-expand.xsh (1), core/tests/test-fmt.xsh (1), core/tests/test-join.xsh (1), core/tests/test-md5sum.xsh (1), core/tests/test-more.xsh (1), core/tests/test-nl.xsh (1), core/tests/test-paste.xsh (1), core/tests/test-readlink.xsh (1), core/tests/test-realpath.xsh (1), core/tests/test-shuf.xsh (1), core/tests/test-sum.xsh (1), core/tests/test-tac.xsh (2), core/tests/test-touch.xsh (1), core/tests/test-truncate.xsh (2), core/tests/test-tsort.xsh (1), core/tests/test-unexpand.xsh (1), core/tests/test-unlink.xsh (2), core/tests/test-uu-base64.xsh (1), core/tests/test-uu-dircolors.xsh (1), core/tests/test-uu-unlink.xsh (1). (2) core/tests/test-head.xsh (16 ids) is rejected: check.argv-conversion "splice item cannot convert to argv" at `run.text @args` (lines 189 and 200), which Rust accepts.
+- **Recommendation:** Map EILSEQ in the zio open and create paths to a named error and carry the errno to the XSH failure as Rust does, with a unit test in the library and a paired case; find every other fs call that can meet EILSEQ. For test-head, reduce the splice to a paired case under --diagnostics exact and implement the conversion rule. End with 0 differ and 0 rejected on every listed file.
+- **Fix with:** root-cause
+- **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -786,6 +795,24 @@ Next: 263
 - **Fix with:** reference-parity
 - **Effort:** L
 
+### BPOZ-264 · P2 · A stream read failure inside try ends zxsh where Rust returns an Err
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src eval.zig, lower.zig
+- **Problem:** Found by BPOZ-105. Inside a `try` block a failure while reading a stream stops zxsh; Rust returns an Err to the block. Collecting a stored stream inside `try` is refused for that reason, but a `for` loop over a failing stream inside `try` runs and differs.
+- **Recommendation:** Route stream read failures through the try recovery frame; paired cases for collect, for and take inside try. Until then the for form must be refused rather than differ.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-267 · P2 · Rust XSH defects found during Z4 are not filed upstream
+
+- **Area:** XSH campaign Z4
+- **Where:** laputa-systems/xsh issues; docs/roadmap.md
+- **Problem:** The roadmap requires every Rust XSH defect to be filed in laputa-systems/xsh. Found and matched by zxsh, not filed: a record literal with exactly the fields blanks, blobs, code, comments built in a function body becomes LoweredValue::Stats and fails `is Record` and Map tests (src/runtime/eval.rs:2622-2660, src/runtime/eval/type_view.rs:298-304; reproduction in the BPOZ-257 lane report); par-map failure arbitration between two failing items is racy (BPOZ-254 lane report); ssh-exec lost_connection fails in Rust on this host (BPOZ-250 lane report).
+- **Recommendation:** One bug-report pass: confirm each at the tip of the default branch, file it, and record the issue numbers in the roadmap.
+- **Fix with:** bug-report
+- **Effort:** S
+
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
@@ -873,6 +900,33 @@ Next: 263
 - **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/parser.zig, apps/zxsh/src/lower.zig
 - **Problem:** Refusals (zxsh.unsupported) the gate-review lanes met and left: commands and spawns inside a `defer` block (blocks two reviewer witnesses of BPOZ-224); fs effects inside a multi-worker par-map callback; the standard record type names such as `UnixTtyAttrs`; `let v = match ...` and `_ =>` arms; `atomically replace DEST as NAME { }` including its `parse.expected-keyword` error; list and record match patterns and `for [A, b]` destructuring; `spawn run ... $?`; an inferred `Result[Int]` proc whose `match` has a `fail` arm next to a value arm. The selected-wait, NetJob and SshSession release branches of BPOZ-226 wait on the Z4 adapters.
 - **Recommendation:** Take them in the order the frontier ranks them (`frontier.tsv` counts the native tests each refusal blocks); each needs paired cases proven against Rust before it is accepted.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-263 · P3 · Checker and parser forms the Z4 lanes found accepted or worded differently from Rust
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src check.zig, parser.zig
+- **Problem:** Recorded by Z4 lanes and left: Rust reports some missing module parameters as check.named-arg where zxsh says check.arity; zxsh adds parse.expected-ident on a record type annotation in a parameter; zxsh accepts `print $ssh.info(session)?.usable` (Rust: parse.expected-terminator) and `print [stats is Record]` (Rust: check.bare-print-ident); `typed.call(2)?` on a typed pure callable and `List[Pure] = [twice]` differ; sqlite.OpenMode.Create reports check.unresolved-name where Rust reports check.module-member; the named-argument binder orders diagnostics differently; Rust reports effect-violation before type-mismatch for time.monotonic and time.format; an empty list nested in a list element of a let initializer (`[{a: []}]`) is refused.
+- **Recommendation:** One paired case per item under --diagnostics exact, then the rule.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-265 · P3 · Parity runner leaves unreadable directories in its run roots
+
+- **Area:** Campaign tooling
+- **Where:** scripts/zxsh-parity.py
+- **Problem:** Paired cases that create mode-000 directories (bpoz227 temproot-close and temproot-sealed) leave them under .work/tmp/zxsh-parity/run.*. `git worktree remove` then fails halfway through a lane checkout with "Permission denied", which happened to the bpoz-227 and bpoz-105 worktrees.
+- **Recommendation:** Restore owner permissions on a run directory before removing it, and remove run directories when a case ends.
+- **Fix with:** root-cause
+- **Effort:** S
+
+### BPOZ-266 · P3 · Adapter behaviours the Z4 lanes left short of Rust
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src host_http.zig, net_transport.zig, sqlite adapter, host_ssh.zig, run redirection
+- **Problem:** No closing test measures these: a Bytes value as `run` stdin is refused; a queued net transfer whose deadline expires reports net-timeout only when a worker picks it up, and retired pool agents are freed only at client teardown; TLS 1.2 servers are not supported; /etc/laputa/trust-policy is not read and tls_timeout is covered by the dial deadline; a pending SIGINT or SIGTERM does not interrupt a running SQLite statement; ssh.connect_all connects serially; a stats-shaped record nested in a returned list keeps its internal flag.
+- **Recommendation:** Take each when a corpus file or witness measures it; write the paired case first.
 - **Fix with:** reference-parity
 - **Effort:** L
 

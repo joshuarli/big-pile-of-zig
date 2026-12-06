@@ -3365,6 +3365,22 @@ test "a module function in an inferred callable list retains its import" {
     }
 }
 
+test "test children search the inherited module path, then the test file's project roots" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "project/tests");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "project/xsht-config.ini", .data = "module_path = lib\n  .\n" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const entry = try std.fs.path.join(arena, &.{ root, "project/tests/t.xsh" });
+    const expected = try std.fmt.allocPrint(arena, "/inherited:{s}/project/lib:{s}/project", .{ root, root });
+    try testing.expectEqualStrings(expected, (try zxsh.loader.childModulePath(arena, testing.io, root, entry, "/inherited")).?);
+    const alone = try std.fs.path.join(arena, &.{ root, "t.xsh" });
+    try testing.expectEqual(@as(?[]const u8, null), try zxsh.loader.childModulePath(arena, testing.io, root, alone, null));
+}
+
 test "indexing a module with a runtime key is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -5754,18 +5770,35 @@ test "allocation failure releases an owned par-map fault" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 3 });
 }
 
-test "a worker refuses typed Result propagation to its enclosing function" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const source =
+test "a worker propagates a typed Result to its enclosing function" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
         \\proc parse(x: Int) [error] -> Result[Int, Str] {
         \\  if x == 0 { return Err("bad") }
         \\  Ok(x)
         \\}
-        \\proc apply() [error] -> Result[List[Int], Str] {
-        \\  Ok([1, 0] |> par-map(jobs: 2) { |x| parse(x)? })
+        \\proc apply(xs: List[Int]) [error] -> Result[List[Int], Str] {
+        \\  Ok(xs |> par-map(jobs: 2) { |x| parse(x)? })
         \\}
-        \\assert apply() == Err("bad")
+        \\assert apply([1, 0]) == Err("bad")
+        \\assert apply([1, 2])? == [1, 2]
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a worker refuses text Result propagation into a try block" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\pure parse(x: Int) -> Result[Int, Str] {
+        \\  if x == 0 { return Err("bad") }
+        \\  Ok(x)
+        \\}
+        \\let outcome = try { [1, 0] |> par-map(jobs: 2) { |x| parse(x)? } }
         \\
     ;
     switch (try zxsh.prepare(arena_state.allocator(), "workers.xsh", source, .run)) {
@@ -5787,15 +5820,21 @@ test "the verifier rejects escaping Result unwrapping in a worker" {
         \\  if x == 0 { return Err("bad") }
         \\  Ok(x)
         \\}
-        \\let results = [1, 0] |> par-map(jobs: 2) { |x|
-        \\  { if let Ok(value) = parse(x) { value } else { 0 } }
+        \\proc total() -> Int {
+        \\  let results = [1, 0] |> par-map(jobs: 2) { |x|
+        \\    { if let Ok(value) = parse(x) { value } else { 0 } }
+        \\  }
+        \\  results.len()
         \\}
-        \\assert results == [1, 0]
+        \\assert total() == 2
         \\
     ;
     const p = try prepared(arena, source);
     var mutable = try Mutable.init(arena, p);
-    const worker = mutable.code[mutable.find(0, .par_map)].d;
+    const parent: u32 = for (mutable.functions, 0..) |function, i| {
+        if (std.mem.eql(u8, function.name, "total")) break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    const worker = mutable.code[mutable.find(parent, .par_map)].d;
     mutable.code[mutable.find(worker, .result_value)].op = .result_unwrap;
     try expectRejected(arena, mutable.program(), "typed error cannot propagate to the return type");
 }
@@ -5864,12 +5903,36 @@ test "the verifier rejects worker returns with a mismatched enclosing type" {
     try expectRejected(arena, mutable.program(), "return value does not match the return type");
 }
 
+test "workers print, open databases and hand back closed handles" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc emit(n: Int) [io] -> Int { print $n; n }
+        \\proc foreign() [fs, error] -> Result[SqliteDb] {
+        \\  let handles = [1, 2] |> par-map(jobs: 2) { |_| sqlite.memory()? }
+        \\  handles[0]
+        \\}
+        \\let values = [1, 1] |> par-map(jobs: 2) { |item| emit(item) }
+        \\assert values == [1, 1]
+        \\let db = foreign()?
+        \\assert db.query("SELECT 1") is Err(.Closed {..})
+        \\let single = [1] |> par-map(jobs: 2) { |_| sqlite.memory()? }
+        \\let kept = single[0]
+        \\assert kept.query("SELECT 1")?.rows[0][0] == 1
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\n1\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "a worker refuses external effects reached through a proc" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
-        \\proc emit(n: Int) [io] -> Int { print $n; n }
-        \\let values = [1, 2] |> par-map(jobs: 2) { |item| emit(item) }
+        \\proc slurp(n: Int) [io, error] -> Int { let _ = io.stdin_bytes()?; n }
+        \\let values = [1, 2] |> par-map(jobs: 2) { |item| slurp(item) }
         \\
     ;
     switch (try zxsh.prepare(arena_state.allocator(), "workers.xsh", source, .run)) {
@@ -6796,7 +6859,7 @@ test "the verifier binds worker propagation to the parent recovery" {
         var m = try Mutable.init(arena, p);
         const worker = m.code[m.find(0, .par_map)].d;
         m.functions[worker].worker_recovery = null;
-        try expectRejected(arena, m.program(), "typed error cannot propagate to the return type");
+        try expectRejected(arena, m.program(), "bad recovery control flow");
     }
     {
         var m = try Mutable.init(arena, p);
@@ -7262,7 +7325,6 @@ test "unsupported match forms remain refusals" {
 test "typed Result callables refuse unrelated failure sources" {
     for ([_][]const u8{
         "error Trouble = Bad(code: Int)\nproc parsed() -> Result[Int] { 1 }\nproc value() [error] -> Result[Int, Trouble] { let v = parsed()?; return v }\n",
-        "error Trouble = Bad(code: Int)\nproc value() [error] -> Result[Int, Trouble] { fail \"bad\" }\n",
         "error Trouble = Bad(code: Int)\nproc value() [process, error] -> Result[Int, Trouble] { run \"false\"; return 1 }\n",
     }) |source| {
         var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -7275,6 +7337,16 @@ test "typed Result callables refuse unrelated failure sources" {
             },
         }
     }
+}
+
+test "a typed Result callable fails with a target-typed variant, not a message" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectFirstCode(arena, "error Trouble = Bad(code: Int)\nproc value() [error] -> Result[Int, Trouble] { fail \"bad\" }\n", "check.type-mismatch");
+    const ran = try runCounted(arena, "error Trouble = Bad(code: Int) | Gone\nproc value(k: Int) [error] -> Result[Int, Trouble] {\n  if let Ok(x) = Ok(k) { fail .Bad(code: x) } else { fail .Gone() }\n}\nmatch value(3) {\n  Ok(_) => print \"ok\"\n  Err(e) => match e {\n    Trouble.Bad {code} => print $code\n    Trouble.Gone => print \"gone\"\n  }\n}\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("3\n", ran.stdout);
 }
 
 test "typed Result assertions propagate only into AssertionError" {
@@ -8433,6 +8505,34 @@ test "failed child status assertion records only an unsupported preparation" {
             try testing.expectEqual(@as(usize, 1), records.items.len);
             try testing.expect(records.items[0].preparation_refused);
         } else try testing.expectEqual(@as(usize, 0), records.items.len);
+    }
+}
+
+test "a zxsh refusal reaches the test through a shell that process.run starts" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const source =
+        \\test through_shell { |ctx|
+        \\  let words = [p"sh", p"-c", p"exec \"$@\"", p"sh", ctx.xsh_bin, fp"{ctx.temp_root}/child.xsh"]
+        \\  let status = process.run(process.command_argv(p"/bin/sh", words, ctx.temp_root, {}, b"", p"/dev/null", p"/dev/null"))?
+        \\  assert status.exited_with(0)
+        \\}
+    ;
+    for ([_]struct { child: []const u8, refused: bool }{
+        .{ .child = "exit 2\n", .refused = false },
+        .{ .child = "let report = system.memory()\n", .refused = true },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
+        var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
+        const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
+        try testing.expectEqualSlices(zxsh.eval.TestOutcome, &.{.failed}, outcomes);
+        try testing.expectEqual(@as(usize, if (case.refused) 1 else 0), records.items.len);
+        for (records.items) |record| try testing.expect(record.preparation_refused);
     }
 }
 
@@ -9659,6 +9759,8 @@ test "test runner recognizes options and rejects unknown options" {
     try testing.expectEqual(xsht.TestOption.events_jsonl, xsht.testOption("--events-jsonl"));
     try testing.expectEqual(xsht.TestOption.exact_id, xsht.testOption("--exact-id"));
     try testing.expectEqual(xsht.TestOption.list, xsht.testOption("--list"));
+    try testing.expectEqual(xsht.TestOption.help, xsht.testOption("--help"));
+    try testing.expectEqual(xsht.TestOption.help, xsht.testOption("-h"));
     try testing.expectEqual(xsht.TestOption.file, xsht.testOption("file.xsh"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("--bogus"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("-x"));

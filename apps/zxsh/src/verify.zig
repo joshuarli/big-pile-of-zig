@@ -169,21 +169,25 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             },
             .host_call => switch (std.enums.fromInt(host.Call, inst.c) orelse return false) {
                 .fs_lock, .fs_unlock, .bytes_squeeze, .regex_replace, .system_long_double_precision,
-                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .net_validate_root_bundle => {},
+                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .net_validate_root_bundle,
+                .fs_stat, .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write, .fs_link, .fs_mkfifo,
+                .path_parse_bytes, .path_metadata, .path_is_file, .path_is_symlink, .path_readlink, .path_symlink, .path_chmod, .path_remove, .path_rename, .path_truncate, .path_copy,
+                .bytes_read_at, .bytes_write_at, .env_entries, .env_bool, .process_which, .system_uname, .io_flush_stderr, .time_format, .time_monotonic, .time_to_calendar, .time_seconds, .time_from_calendar, .float_format,
+                .fs_children, .fs_files, .fs_set_times, .path_ext, .process_argv_words, .status_signal_number,
+                .compression_transform, .compression_gzip_name, .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list, .archive_create,
+                .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec => {},
                 else => return false,
             },
             .process_call => switch (std.enums.fromInt(ir.ProcessCall, inst.c) orelse return false) {
                 .kill, .current_pid => {},
                 else => return false,
             },
-            .resource_enter, .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
-            .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction,
-            .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_mkdir, .path_is_dir,
-            .path_write_atomic, .glob_literal,
+            .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
+            .io_stdin_bytes, .fs_cwd, .process_script_path, .path_stream, .path_lines_open,
             .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
-            .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .exit, .halt,
-            .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .main_arity,
-            .table_print, .par_map, .pure_call, .closed_call, .path_resolve, .run_capture, .run_stream, .tempdir_enter, .spawn => return false,
+            .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .exit, .halt,
+            .cli_value, .cli_present, .cli_selected, .cli_validate, .main_arity,
+            .pure_call, .closed_call, .run_stream, .tempdir_enter, .spawn => return false,
             else => {},
         };
     }
@@ -395,7 +399,11 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
         },
         .par_map => {
             if (inst.d >= p.functions.len) return @intCast(i);
-            if (p.functions[inst.d].worker_recovery) |recovery| {
+            const worker = p.functions[inst.d];
+            if (worker.worker_recovery == null and boundary != null) {
+                for (p.code[worker.code.start..worker.code.end()]) |unwrap| if (unwrap.op == .result_unwrap and unwrap.d == ir.none) return @intCast(i);
+            }
+            if (worker.worker_recovery) |recovery| {
                 const scope = boundary orelse return @intCast(i);
                 if (scope.c == ir.retry_recovery or scope.a >= f.slots.len or p.slot_types[f.slots.start + scope.a] != recovery) return @intCast(i);
                 for (code) |registration| {
@@ -917,7 +925,13 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .env_get => {
             const result = s.typeOf(inst.a) orelse return "bad env.get result";
-            if (pure or s.table().desc(result) != .result or s.table().desc(result).result != .str or !s.is(inst.b, .str) or (inst.c != ir.none and !s.is(inst.c, .str)) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad env.get result";
+            if (pure or s.table().desc(result) != .result or !s.is(inst.b, .str) or (inst.c != ir.none and !s.is(inst.c, .str)) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad env.get result";
+            const item = s.table().desc(result).result;
+            const read_ok = if (inst.d == ir.none) item == .str else inst.c == ir.none and switch (std.enums.fromInt(ir.EnvRead, inst.d) orelse return "bad env.get result") {
+                .path => item == .path,
+                .path_list => s.table().desc(item) == .list and s.table().desc(item).list == .path,
+            };
+            if (!read_ok) return "bad env.get result";
         },
         .sqlite_open => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
@@ -1116,10 +1130,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     const recovery_desc = s.table().desc(recovery);
                     break :blk if (recovery_desc == .result) s.table().desc(failure) == .error_family else recovery_desc.typed_result.failure == failure;
                 } else false;
-                if (!entry_failure and !plain_proc_failure and !recovered_failure and !worker_recovery and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
+                const worker_failure = f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and outward_failure and (enclosing_return == .unit or ret == .result);
+                if (!entry_failure and !plain_proc_failure and !recovered_failure and !worker_recovery and !worker_failure and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
             }
             if (inst.op == .result_unwrap and inst.d == ir.none and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
-            if (inst.op == .result_unwrap and f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result or entry";
+            if (inst.op == .result_unwrap and f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result and s.table().desc(enclosing_return) != .typed_result) return "worker propagation requires an enclosing Result or entry";
             if (inst.op == .result_unwrap and inst.d == ir.none and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
         },
         .is_result_error_variant => {
@@ -1343,7 +1358,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 else => target.ret,
             };
             if (!s.table().assignable(payload, .any)) return "bad Proc result type";
-            for (p.slot_types[target.slots.start..][0..target.params]) |ty| if (!s.table().supportsPureHandleArgument(ty)) return "bad Proc parameter type";
+            for (p.slot_types[target.slots.start..][0..target.params]) |ty| if (!s.table().supportsProcHandleArgument(ty)) return "bad Proc parameter type";
         },
         .pure_call, .proc_call => {
             const erased_proc = inst.op == .proc_call;
@@ -2058,6 +2073,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 .wait_timeout => args.len == 2 and s.list(args[0]) and s.item(args[0]) == .process_handle and s.is(args[1], .duration) and
                     s.table().desc(result.result) == .optional and
                     recordShape(s.table(), s.table().desc(result.result).optional, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
+                .wait_any => args.len == 1 and s.list(args[0]) and s.item(args[0]) == .process_handle and
+                    recordShape(s.table(), result.result, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
+                .wait_ready => args.len == 1 and s.list(args[0]) and s.item(args[0]) == .process_handle and s.table().isList(result.result) and
+                    recordShape(s.table(), s.table().item(result.result), &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
                 .list => args.len == 0 and s.table().isList(result.result),
                 .wait => args.len == 1 and (if (s.is(args[0], .process_handle))
                     result.result == .process_status
@@ -2251,7 +2270,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.list(inst.a) or !s.list(inst.b) or (inst.c != ir.none and !s.is(inst.c, .int)) or inst.span == ir.none or inst.d >= p.functions.len) return "bad par-map";
             const worker = p.functions[inst.d];
             const inputs = worker.worker_slots orelse return "bad par-map worker";
-            if (worker.worker_return != (if (f.kind == .stream) ir.Type.unit else f.ret)) return "bad par-map enclosing return";
+            if (worker.worker_return != (if (f.kind == .stream) ir.Type.unit else f.worker_return orelse f.ret)) return "bad par-map enclosing return";
             const slots = p.extra[inputs.start..inputs.end()];
             if (p.slot_types[worker.slots.start + slots[0]] != s.item(inst.b) or worker.ret != s.item(inst.a)) return "bad par-map item";
             for (slots[1..]) |slot| {
