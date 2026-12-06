@@ -583,6 +583,7 @@ test {
     _ = @import("ssh_exec.zig");
     _ = @import("test_mock.zig");
     _ = @import("net_job.zig");
+    _ = @import("host_scalar.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
     _ = @import("compression.zig");
