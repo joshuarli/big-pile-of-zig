@@ -817,7 +817,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .recovery_end => {},
         .resource_enter => {
             const ty = s.typeOf(inst.a) orelse return "bad resource entry";
-            if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .fs_root and ty != .fs_lock)) return "bad resource entry";
+            if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .ssh_session and ty != .fs_root and ty != .fs_lock)) return "bad resource entry";
         },
         .env_enter, .env_set => {
             const value = s.typeOf(inst.a) orelse return "bad environment scope";
@@ -871,11 +871,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const view = s.table();
             const result = s.typeOf(inst.a) orelse return "bad host call result";
             const payload = if (signature.fallible) switch (view.desc(result)) {
-                .result => |item| item,
+                .result => |item| if (signature.failure == .broad) item else return "bad host call result",
+                .typed_result => |typed| if (signature.failure == .ssh and host.isSshError(view, typed.failure)) typed.item else return "bad host call result",
                 .stream => if (call == .fs_files) result else return "bad host call result",
                 else => return "bad host call result",
             } else result;
-            if ((pure and signature.effects.len != 0) or !host.matchesOutput(signature.output, view, payload) or
+            if ((pure and signature.forbidsPure()) or !host.matchesOutput(signature.output, view, payload) or
                 p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad host call";
             const args = operands(p, inst.b) orelse return "bad host call operands";
             if (args.len != host.operandCount(call)) return "bad host call arity";

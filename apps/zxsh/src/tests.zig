@@ -576,6 +576,7 @@ test {
     _ = @import("cli_main.zig");
     _ = @import("handler_format.zig");
     _ = @import("host_dns.zig");
+    _ = @import("host_ssh.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
 }

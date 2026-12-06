@@ -11,6 +11,7 @@ const infer = @import("infer.zig");
 const ir = @import("ir.zig");
 const host = @import("host.zig");
 const host_net = @import("host_net.zig");
+const host_ssh = @import("host_ssh.zig");
 
 const loader = @import("loader.zig");
 const diag = @import("diag.zig");
@@ -5187,6 +5188,7 @@ const Checker = struct {
                 for (self.module_top[self.module]) |member| if (std.mem.eql(u8, member.name, alias)) break :blk member;
                 break :blk null;
             };
+            if (binding == null and t.args.len == 0 and std.mem.eql(u8, alias, "ssh") and std.mem.eql(u8, t.name, "Certainty")) return host_ssh.certaintyType(&self.facts.table, self.arena);
             const module = if (binding != null and binding.?.ref == .module) binding.?.ref.module else {
                 try self.err("check.unknown-type", "unknown type namespace", t.span, "unknown type namespace");
                 return .poison;
@@ -5235,9 +5237,10 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "AssertionError") and t.args.len == 0) return self.facts.table.assertionError(self.arena);
         if (std.mem.eql(u8, t.name, "ProcessError") and t.args.len == 0) return self.facts.table.processError(self.arena);
+        if (std.mem.eql(u8, t.name, host_ssh.family_name) and t.args.len == 0) return host_ssh.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -8228,6 +8231,7 @@ const Checker = struct {
             switch (ty) {
                 .fs_root, .fs_lock => try self.requireEffect(.fs, stmt.span, "a `with` resource scope requires the `fs` effect"),
                 .sqlite_db => {},
+                .ssh_session => try self.requireEffect(.fs, stmt.span, "`with` requires the `fs` effect"),
                 .poison => return .poison,
                 else => {
                     const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `SshSession` and `SqliteDb`", .{try self.typeName(ty)});
@@ -8242,7 +8246,7 @@ const Checker = struct {
                         .span = binding.value.span,
                         .label = message,
                         .note = switch (item) {
-                            .fs_root, .fs_lock, .sqlite_db => "propagate the `Result` with `?` to bind its value",
+                            .fs_root, .fs_lock, .sqlite_db, .ssh_session => "propagate the `Result` with `?` to bind its value",
                             else => "to group fallible bindings under one handler, write `with ... { ... } else { ... }`",
                         },
                     });
@@ -9015,7 +9019,12 @@ const Checker = struct {
                 else => null,
             };
             var foreign_fields: ?[]const Type = null;
-            if (qualified) |selection| {
+            const certainty = if (qualified) |selection| host_ssh.isCertainty(descriptor.enumeration.module, descriptor.enumeration.name) and
+                selection.target.kind == .field and selection.target.kind.field.target.kind == .name and
+                std.mem.eql(u8, selection.target.kind.field.target.kind.name, "ssh") and std.mem.eql(u8, selection.target.kind.field.name, "Certainty") and
+                self.lookup("ssh") == null else false;
+            if (qualified != null and !certainty) {
+                const selection = qualified.?;
                 if (selection.target.kind != .name) return self.unsupported(pattern.span, "this qualified enum match pattern");
                 const binding = self.lookup(selection.target.kind.name) orelse return self.unsupported(pattern.span, "this qualified enum match pattern");
                 if (binding.ref != .module) return self.unsupported(pattern.span, "this qualified enum match pattern");
@@ -13519,6 +13528,7 @@ const Checker = struct {
             .process_status => "`Status` is a runtime-only type and cannot be constructed with a record literal; obtain it from `process.run`, `run.status`, or similar",
             .fs_root => "`FsRoot` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from a filesystem root factory",
             .sqlite_db => "`SqliteDb` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `sqlite.open` or `sqlite.memory`",
+            .ssh_session => "`SshSession` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `ssh.connect`",
             else => null,
         };
     }
@@ -16504,7 +16514,10 @@ const Checker = struct {
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
         const payload = try host.outputType(signature.output, &self.facts.table, self.arena);
-        const result = if (signature.fallible) try self.facts.table.result(self.arena, payload) else payload;
+        const result = if (!signature.fallible) payload else switch (signature.failure) {
+            .broad => try self.facts.table.result(self.arena, payload),
+            .ssh => try self.facts.table.typedResult(self.arena, payload, try host_ssh.family(&self.facts.table, self.arena)),
+        };
         const written = @min(args.len, signature.params.len);
         for (signature.params[0..written], args[0..written]) |param, argument| {
             if (!param.labeled) continue;
@@ -16531,6 +16544,8 @@ const Checker = struct {
                 .optional_str => try self.facts.table.optional(self.arena, .str),
                 .str_list => try self.facts.table.list(self.arena, .str),
                 .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
+                .record => .erased_record,
+                .ssh_error => try host_ssh.family(&self.facts.table, self.arena),
                 else => param.arg.scalar().?,
             };
         }
@@ -16548,7 +16563,7 @@ const Checker = struct {
             }
         }
         if (self.diags.items.items.len != before) return result;
-        if (signature.effects.len != 0 and self.ctx.kind == .pure) {
+        if (signature.forbidsPure() and self.ctx.kind == .pure) {
             const message = if (method) "effectful method is not allowed in pure functions" else "effectful module API is not allowed in pure functions";
             try self.diags.add(.{ .phase = phase_purity, .code = "check.pure-effect", .message = message, .span = e.span, .label = message });
         }
@@ -18088,6 +18103,9 @@ const Checker = struct {
             try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
             return ty;
         }
+        if (self.facts.table.desc(ty) == .typed_result and host.isSshError(self.facts.table.view(), self.facts.table.desc(ty).typed_result.failure)) {
+            return self.checkPropagationType(ty, e.span);
+        }
         try self.requirePropagation(e.span);
         if (self.facts.table.desc(ty) == .result) return self.facts.table.desc(ty).result;
         return ty;
@@ -19075,7 +19093,8 @@ const Checker = struct {
                     const ref = try self.declare(binding.name, ty, false, binding.span);
                     try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
                 }
-                const value = try self.blockValue(b.rhs.kind.block, .expression);
+                const handler = b.rhs.kind.block;
+                const value = if (diverges(handler)) try self.divergingBlockValue(handler, .expression, null) else try self.blockValue(handler, .expression);
                 self.facts.types[b.rhs.id] = value;
                 if (inferred) {
                     if (value == .poison) return .poison;

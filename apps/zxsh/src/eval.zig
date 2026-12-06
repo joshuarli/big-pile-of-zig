@@ -26,6 +26,8 @@ const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
 const host_process = @import("host_process.zig");
 const host_dns = @import("host_dns.zig");
+const host_ssh = @import("host_ssh.zig");
+const ssh_client = @import("ssh_client.zig");
 const host_net = @import("host_net.zig");
 const unicode_text = @import("text");
 const diag = @import("diag.zig");
@@ -595,6 +597,11 @@ const Database = struct {
     connection: ?sqlite.Connection,
 };
 
+const SshSession = struct {
+    refs: u32,
+    connection: ?*ssh_client.Connection,
+};
+
 const ResultFailureKind = enum {
     empty_stream,
     missing_field,
@@ -1112,6 +1119,7 @@ const Slot = union(enum) {
     path: Str,
     regex: Str,
     database: *Database,
+    ssh_session: *SshSession,
     fs_root: *FsRoot,
     process_handle: *ProcessHandle,
     fs_lock: FsLock,
@@ -1262,7 +1270,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .database => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .database => "SqliteDb", .ssh_session => "SshSession", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -2025,6 +2033,7 @@ const Machine = struct {
             .tag => |tag| if (tag.payload) |payload| { payload.refs += 1; },
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
+            .ssh_session => |session| session.refs += 1,
             .fs_root => |root| root.refs += 1,
             .process_handle => |handle| handle.refs += 1,
             .fs_lock => |lock| if (lock.path.obj) |path| { path.refs += 1; },
@@ -2283,6 +2292,13 @@ const Machine = struct {
                 if (db.refs == 0) {
                     if (db.connection) |*connection| connection.close() catch unreachable;
                     self.heap.destroy(db);
+                }
+            },
+            .ssh_session => |session| {
+                session.refs -= 1;
+                if (session.refs == 0) {
+                    if (session.connection) |connection| connection.destroy();
+                    self.heap.destroy(session);
                 }
             },
             .fs_root => |root| {
@@ -2739,7 +2755,7 @@ const Machine = struct {
                 copy.path = (try self.transferSlot(.{ .path = lock.path }, span)).path;
                 break :blk .{ .fs_lock = copy };
             },
-            .stream, .database, .fs_root, .module_handle, .module_callable, .process_handle => self.fail(.{ .dynamic_unsupported = .{
+            .stream, .database, .ssh_session, .fs_root, .module_handle, .module_callable, .process_handle => self.fail(.{ .dynamic_unsupported = .{
                 .message = "sharing a resource with a multi-worker par-map callback is not supported by zxsh yet", .span = span,
             } }),
         };
@@ -3559,6 +3575,11 @@ const Machine = struct {
                     connection.close() catch |err| break :blk self.databaseFailure("close", .sqlite_closed, @errorName(err));
                     db.connection = null;
                 }
+                break :blk .{ .result_ok = null };
+            },
+            .ssh_session => |session| blk: {
+                if (session.connection) |connection| connection.destroy();
+                session.connection = null;
                 break :blk .{ .result_ok = null };
             },
             .fs_root => |root| self.closeFsRoot(root, true, span),
@@ -4568,6 +4589,124 @@ const Machine = struct {
         return self.successValue(.{ .list = list });
     }
 
+    fn sshCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        switch (call) {
+            .ssh_certainty => {
+                const typed = switch (args.get(0).?) {
+                    .typed_error => |value| value,
+                    .result_fail => |failure| failure.typed.?,
+                    else => unreachable,
+                };
+                return share(typed.fields[1]);
+            },
+            .ssh_connect => return self.sshConnect(scratch, args.get(0).?.record, span),
+            .ssh_connect_all => {
+                const batch = args.get(0).?.record;
+                const targets = for (batch.names, batch.values) |field, value| {
+                    if (std.mem.eql(u8, field.name, "targets") and value == .list) break value.list;
+                } else return self.sshFailure(.{ .variant = .Options, .message = "targets must be List[Record]" }, span);
+                for (batch.names, batch.values) |field, value| if (std.mem.eql(u8, field.name, "jobs")) switch (value) {
+                    .none => {},
+                    .int => |jobs| if (jobs < 1 or jobs > 16) return self.sshFailure(.{ .variant = .Options, .message = "jobs must be 1..=16" }, span),
+                    else => return self.sshFailure(.{ .variant = .Options, .message = "jobs must be Int" }, span),
+                };
+                const list = try self.newList(&.{}, targets.items.items.len);
+                errdefer self.release(.{ .list = list });
+                for (targets.items.items) |target| {
+                    const opened = if (target == .record)
+                        try self.sshConnect(scratch, target.record, span)
+                    else
+                        try self.sshFailure(.{ .variant = .Options, .message = "targets must be List[Record]" }, span);
+                    list.items.appendAssumeCapacity(opened);
+                }
+                return self.successValue(.{ .list = list });
+            },
+            .ssh_info => {
+                const connection = args.get(0).?.ssh_session.connection orelse
+                    return self.sshFailure(.{ .variant = .Session, .message = "session is closed or unknown" }, span);
+                const item = view.desc(result_type).typed_result.item;
+                var values: [host_api.ssh_info_fields.len]Slot = undefined;
+                var made: usize = 0;
+                defer for (values[0..made]) |value| self.release(value);
+                for (host_api.ssh_info_fields) |field| {
+                    const text: ?[]const u8 = if (std.mem.eql(u8, field.name, "cipher_client_to_server")) connection.cipherClientToServer()
+                        else if (std.mem.eql(u8, field.name, "cipher_server_to_client")) connection.cipherServerToClient()
+                        else if (std.mem.eql(u8, field.name, "host")) connection.host
+                        else if (std.mem.eql(u8, field.name, "host_key")) connection.fingerprint
+                        else if (std.mem.eql(u8, field.name, "host_key_algorithm")) connection.hostKeyAlgorithm()
+                        else if (std.mem.eql(u8, field.name, "kex")) connection.kex()
+                        else if (std.mem.eql(u8, field.name, "user")) connection.user
+                        else null;
+                    values[made] = if (text) |bytes| try self.ownStr(try self.heap.dupe(u8, bytes))
+                        else if (std.mem.eql(u8, field.name, "port")) .{ .int = connection.port }
+                        else .{ .boolean = connection.usable };
+                    made += 1;
+                }
+                return self.successValue(.{ .record = try self.newRecord(view.desc(item).record, &values) });
+            },
+            .ssh_close => {
+                const session = args.get(0).?.ssh_session;
+                const connection = session.connection orelse
+                    return self.sshFailure(.{ .variant = .Session, .message = "session is already closed" }, span);
+                connection.destroy();
+                session.connection = null;
+                return .{ .result_ok = null };
+            },
+            else => unreachable,
+        }
+    }
+
+    fn sshConnect(self: *Machine, scratch: std.mem.Allocator, record: *const RecordObj, span: u32) Error!Slot {
+        const options = try scratch.alloc(host_ssh.Option, record.values.len);
+        for (record.names, record.values, options) |field, value, *option| option.* = .{ .name = field.name, .value = switch (value) {
+            .none => .null,
+            .str => |text| .{ .str = text.bytes },
+            .path => |path| .{ .path = path.bytes },
+            .int => |number| .{ .int = number },
+            else => .other,
+        } };
+        const config = switch (try host_ssh.admit(scratch, options)) {
+            .config => |config| config,
+            .failure => |failure| return self.sshFailure(failure, span),
+        };
+        const connection = switch (try ssh_client.connect(self.heap, scratch, self.host.io, config)) {
+            .connection => |connection| connection,
+            .failure => |failure| return self.sshFailure(failure, span),
+        };
+        const session = self.heap.create(SshSession) catch |err| {
+            connection.destroy();
+            return err;
+        };
+        session.* = .{ .refs = 1, .connection = connection };
+        return self.successValue(.{ .ssh_session = session });
+    }
+
+    fn sshFailure(self: *Machine, failure: host_ssh.Failure, span: u32) Error!Slot {
+        const certainty_type = for (self.p.types, 0..) |desc, index| {
+            if (desc == .enumeration and host_ssh.isCertainty(desc.enumeration.module, desc.enumeration.name)) break index;
+        } else unreachable;
+        const family = for (self.p.types, 0..) |desc, index| {
+            if (desc == .error_family and host_ssh.isFamily(desc.error_family)) break index;
+        } else unreachable;
+        const typed = typed: {
+            const text = try self.ownStr(try self.heap.dupe(u8, failure.message));
+            errdefer self.release(text);
+            const certainty: Slot = .{ .tag = .{ .declaration = @enumFromInt(certainty_type), .ordinal = @intFromEnum(failure.certainty) } };
+            const fields = try self.heap.dupe(Slot, &.{ text, certainty });
+            errdefer self.heap.free(fields);
+            const payload = try self.heap.create(TypedError);
+            payload.* = .{ .refs = 1, .family = @enumFromInt(family), .variant = @intFromEnum(failure.variant), .fields = fields };
+            break :typed payload;
+        };
+        defer self.release(.{ .typed_error = typed });
+        const result = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(result);
+        result.* = try self.typedErrorFailure(typed);
+        result.payload_span = span;
+        return .{ .result_fail = result };
+    }
+
     fn envBool(self: *Machine, args: HostOperands, span: u32) Error!Slot {
         const name = args.get(0).?.str.bytes;
         if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
@@ -4908,6 +5047,7 @@ const Machine = struct {
                 return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
             },
             .dns_lookup, .dns_resolve_host, .dns_reverse, .dns_nameservers => return self.dnsCall(scratch, call, args, result_type, span),
+            .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty => return self.sshCall(scratch, call, args, result_type, span),
             .env_bool => return self.envBool(args, span),
             .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
             .io_flush_stderr => return self.flushStderr(span),
@@ -9345,7 +9485,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .ssh_session, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -10817,6 +10957,7 @@ const Machine = struct {
             .erased_record => v == .record,
             .poison => false,
             .sqlite_db => v == .database,
+            .ssh_session => v == .ssh_session,
             .fs_root => v == .fs_root,
             .process_handle => v == .process_handle,
             .fs_lock => v == .fs_lock,
@@ -13338,7 +13479,7 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
 fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!void {
     if (depth == debug_depth_limit) return w.writeAll(slotTypeName(v));
     switch (v) {
-        .typed_error, .database, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
+        .typed_error, .database, .ssh_session, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .set => try w.writeAll("Set"),
@@ -13626,6 +13767,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .str => |v| std.mem.eql(u8, v.bytes, b.str.bytes),
         .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),
         .database => |db| db == b.database,
+        .ssh_session => |session| session == b.ssh_session,
         .fs_root => |root| root == b.fs_root,
         .process_handle => |handle| handle == b.process_handle,
         .fs_lock => |lock| lock.owner == b.fs_lock.owner and lock.id == b.fs_lock.id,

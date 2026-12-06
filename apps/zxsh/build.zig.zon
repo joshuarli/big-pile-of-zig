@@ -12,6 +12,7 @@
         .regex = .{ .path = "../../libs/regex" },
         .rootfs = .{ .path = "../../libs/rootfs" },
         .sqlite = .{ .path = "../../libs/sqlite" },
+        .ssh = .{ .path = "../../libs/ssh" },
         .text = .{ .path = "../../libs/text" },
         .trust = .{ .path = "../../libs/trust" },
         .walk = .{ .path = "../../libs/walk" },
