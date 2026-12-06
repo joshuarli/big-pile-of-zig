@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 307
+Next: 308
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -18,6 +18,15 @@ Next: 307
 - **Where:** apps/zxsh/src/check.zig, parser.zig, infer.zig
 - **Problem:** At the frontier of 32ef6027, 112 of the 895 Z5 closing files carry these labels. Labels: ERR check.type-mismatch (58 files), ERR check.local-inference (36), ERR check.unresolved-name (12), ERR parse.expected-token (7), and other ERR codes. Each is a program Rust prepares cleanly and zxsh rejects, or an error that follows a refusal in the same file. More false check errors found by the BPOZ-284 and BPOZ-285 lanes: core/lib/perm.xsh:162-163 (a bare record returned into Result[Owner, Error] is not wrapped in Ok as Rust does; blocks test-chroot and test-uu-chroot), core/wc.xsh (Error? against Error; test-uu-wc.xsh), and a check.type-mismatch in core/tests/test-ln.xsh.
 - **Recommendation:** For each file run `zxsht check` and reduce the first error that is not a consequence of a refusal to a minimal script; fix the rule against Rust's checker. Report errors that only follow a refusal with the label that causes them. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-307 · P1 · With the Z5 lanes merged, eight native test files differ, time out or crash the runner
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, eval.zig, main_xsht.zig
+- **Problem:** A full native run on main at 31d347b4 (logs .work/tmp/native-main2.log and native-main2.part1.log) fails in eight files that were refused before the lanes of 2026-12-06 bound the last call each was refused for. (1) Checker: zxsh reports check errors Rust does not in three core commands (the sweep now lists them: core/stat.xsh, core/unshare.xsh, core/nsenter.xsh). stat.xsh:136 `found = if index + 1 < argv.len() { {index: index + 1, offset: 0} } else { null }` reports check.type-mismatch "expected Record, found Null", with further errors at stat.xsh:154, 646 and 647 (check.type-mismatch, check.local-inference); unshare.xsh:171 `if status.kind == "exec"` reports check.field-access "field access requires a record-like value", and nsenter.xsh reports the same code. Effects: core/tests/test-uu-stat.xsh 45 tests differ, test-gnu-stat.xsh 4 differ, test-stat.xsh is rejected at the 120 s limit (the child writes its diagnostics to a pty nobody reads until it exits), test-ethtool.xsh 9 differ and test-unshare.xsh 1 differs (both run core/unshare.xsh). (2) Runtime: core/tests/test-grep.xsh::test_grep_differential_basic_selection_and_modes kills its zxsht worker: a `process.run` inside `par-map(jobs: 12)` is refused by TestClock.beginWorkerLaunch (eval.zig commandPlan), the resulting test_stop failure reaches WorkerFault.copyFailure, whose switch marks test_stop unreachable, and the worker panics ("test worker exited without a result"); the runner then stops with "native: [Errno 2] ... zxsh-invocations.json" because the test root has no invocation record. Why the launch is refused three seconds into the test is not established. (3) core/tests/test-uu-cp-5.xsh and core/tests/test-uu-tsort.xsh are killed at the 120 s native limit; the reference is not slow on them.
+- **Recommendation:** Fix the checker rules against Rust with paired cases, then the worker fault and the two timeouts. Done when the sweep reports 0 divergent and a full native run reports 0 differ, 0 rejected, and does not stop.
 - **Fix with:** reference-parity
 - **Effort:** L
 
