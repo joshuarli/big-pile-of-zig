@@ -1602,6 +1602,7 @@ const Lowerer = struct {
                 const right = try self.shapeInput(other, other_direct, right_span);
                 try self.zipShape(input, right, output, source_span, right_span, where);
             },
+            .enumerate => try self.enumerateShape(input, output, source_span, where),
         }
         if (owned) try self.leaveWithValue(output, source_span);
         return output;
@@ -1658,6 +1659,37 @@ const Lowerer = struct {
         try self.emit(.{ .op = .jump, .a = top });
         self.body.items[end].c = self.here();
         if (stream_end) |branch| self.body.items[branch].b = self.here();
+    }
+
+    fn enumerateShape(self: *Lowerer, input: ShapeInput, output: u32, source_span: u32, where: u32) Error!void {
+        const rows = self.slots.items[output];
+        const row = self.facts.table.item(rows);
+        const fields = self.facts.table.desc(row).record;
+        const items = if (input.next) |next|
+            try self.collectStream(input.slot, next, self.shapeListType(fields[1].ty), source_span)
+        else
+            try self.shapeList(input.slot, where);
+        const bound = try self.temp(.int);
+        try self.emit(.{ .op = .list_len, .a = bound, .b = items });
+        try self.emit(.{ .op = .list_new, .a = output, .b = try self.list(&.{}) });
+        const index = try self.constInt(0);
+        const top = self.here();
+        const more = try self.temp(.bool);
+        try self.emit(.{ .op = .lt, .a = more, .b = index, .c = bound });
+        const end = self.here();
+        try self.emit(.{ .op = .branch, .a = more, .b = end + 1 });
+        const position = try self.temp(.int);
+        try self.copyInto(position, index);
+        const value = try self.temp(fields[1].ty);
+        try self.emit(.{ .op = .list_get, .a = value, .b = items, .c = index, .span = where });
+        const numbered = try self.temp(row);
+        try self.emit(.{ .op = .record_new, .a = numbered, .b = try self.list(&.{ position, value }) });
+        const piece = try self.temp(rows);
+        try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{numbered}) });
+        try self.emit(.{ .op = .list_extend, .a = output, .b = piece });
+        try self.emit(.{ .op = .inc, .a = index, .b = index, .span = where });
+        try self.emit(.{ .op = .jump, .a = top });
+        self.body.items[end].c = self.here();
     }
 
     fn batchShape(self: *Lowerer, input: ShapeInput, batch: ast.BatchStage, output: u32, source_span: u32, where: u32) Error!void {
@@ -5146,8 +5178,8 @@ const Lowerer = struct {
                 }
                 if (self.facts.builtins[e.id] == .path_write or self.facts.builtins[e.id] == .path_write_atomic) {
                     const data_expr = if (m.args.len != 0) m.args[0] else if (std.mem.eql(u8, m.named[0].name, "data")) m.named[0].value else m.named[1].value;
-                    const has_mode = self.facts.builtins[e.id] == .path_write and m.named.len != 0 and (m.args.len != 0 or m.named.len == 2);
-                    const mode_expr = if (!has_mode) null else if (m.args.len != 0) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
+                    const has_mode = self.facts.builtins[e.id] == .path_write and (m.args.len == 2 or (m.named.len != 0 and (m.args.len != 0 or m.named.len == 2)));
+                    const mode_expr = if (!has_mode) null else if (m.args.len == 2) m.args[1] else if (m.args.len != 0) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
                     var data: u32 = undefined;
                     var mode: u32 = ir.none;
                     if (mode_expr) |mode_arg| {
@@ -5349,8 +5381,8 @@ const Lowerer = struct {
                 if (self.facts.builtins[inner.id] == .path_write or self.facts.builtins[inner.id] == .path_write_atomic) {
                     const receiver = try self.expr(m.receiver);
                     const data_expr = if (m.args.len != 0) m.args[0] else if (std.mem.eql(u8, m.named[0].name, "data")) m.named[0].value else m.named[1].value;
-                    const has_mode = self.facts.builtins[inner.id] == .path_write and m.named.len != 0 and (m.args.len != 0 or m.named.len == 2);
-                    const mode_expr = if (!has_mode) null else if (m.args.len != 0) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
+                    const has_mode = self.facts.builtins[inner.id] == .path_write and (m.args.len == 2 or (m.named.len != 0 and (m.args.len != 0 or m.named.len == 2)));
+                    const mode_expr = if (!has_mode) null else if (m.args.len == 2) m.args[1] else if (m.args.len != 0) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
                     var data: u32 = undefined;
                     var mode: u32 = ir.none;
                     if (mode_expr) |mode_arg| {
@@ -5810,8 +5842,10 @@ const Lowerer = struct {
         const args = try self.argumentsWithMode(method.args, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
         const operands = try std.mem.concat(self.arena, u32, &.{ if (receiver) |*value| value[0..1] else &.{}, args });
         for (operands, 0..) |*operand, index| {
-            if (operand.* == ir.none or self.slots.items[operand.*] != .uint or @import("host.zig").operandArg(call, index) != .int) continue;
-            const widened = try self.temp(.int);
+            if (operand.* == ir.none) continue;
+            const arg = @import("host.zig").operandArg(call, index);
+            const widen: ?ir.Type = if (self.slots.items[operand.*] == .uint and arg == .int) .int else if (self.slots.items[operand.*] == .rel_path and arg == .path) .path else null;
+            const widened = try self.temp(widen orelse continue);
             try self.copyInto(widened, operand.*);
             operand.* = widened;
         }

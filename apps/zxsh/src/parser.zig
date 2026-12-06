@@ -127,6 +127,7 @@ fn endsWithBlock(stmt: *const ast.Stmt) bool {
 
 const Parser = struct {
     loop_break: ?*bool = null,
+    export_start: ?Span = null,
     arena: std.mem.Allocator,
     source: Source,
     diags: *diag.List,
@@ -1230,6 +1231,9 @@ const Parser = struct {
             const what = try self.diags.fmt("`export {s}`", .{word});
             return self.unsupported(start.join(self.tok.span), what);
         }
+        const saved_export = self.export_start;
+        self.export_start = if (std.mem.eql(u8, word, "type")) start else null;
+        defer self.export_start = saved_export;
         const stmt = try self.parseStmt();
         switch (stmt.kind) {
             .func => |f| f.exported = true,
@@ -1312,6 +1316,54 @@ const Parser = struct {
         return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
     }
 
+    const enum_migration = "tagged unions use `enum Name { A, B }`; replace this `type` declaration";
+
+    fn legacyEnum(self: *Parser, declaration: Span, eq: Span) Error!void {
+        const saved = self.snapshot();
+        const multiline = self.tok.tag == .newline;
+        self.skipNewlines();
+        var payload = false;
+        var alternatives: usize = 0;
+        var end = eq;
+        while (self.tok.tag == .ident) {
+            end = self.tok.span;
+            self.advance();
+            if (self.tok.tag == .lparen and self.tok.span.start == end.end) {
+                payload = true;
+                var depth: usize = 0;
+                while (self.tok.tag != .eof and self.tok.tag != .newline) {
+                    if (self.tok.tag == .lparen) depth += 1;
+                    if (self.tok.tag == .rparen) depth -= 1;
+                    end = self.tok.span;
+                    self.advance();
+                    if (depth == 0) break;
+                }
+            }
+            const line_tok = self.tok;
+            const line_lex = self.lex;
+            if (multiline) self.skipNewlines();
+            if (self.tok.tag != .pipe) {
+                self.tok = line_tok;
+                self.lex = line_lex;
+                break;
+            }
+            alternatives += 1;
+            self.advance();
+            if (multiline) self.skipNewlines();
+        }
+        if (alternatives == 0 or !(multiline or payload)) return self.restore(saved);
+        try self.diags.add(.{ .code = "parse.enum-migration", .message = enum_migration, .span = declaration.join(if (multiline) eq else end), .label = "use an explicit enum declaration", .help = try self.enumMigrationHelp(alternatives) });
+        return error.RecoverFromToken;
+    }
+
+    fn enumMigrationHelp(self: *Parser, alternatives: usize) error{OutOfMemory}![]const u8 {
+        var help: std.ArrayList(u8) = .empty;
+        try help.appendSlice(self.arena, "use enum -> enum\nhelp: use enum delimiters -> {");
+        for (0..alternatives) |_| try help.appendSlice(self.arena, "\nhelp: use enum delimiters -> ,");
+        try help.appendSlice(self.arena, "\nhelp: close enum body ->  }");
+        return help.toOwnedSlice(self.arena);
+    }
+
     fn parseTypeDecl(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
@@ -1329,17 +1381,23 @@ const Parser = struct {
             _ = try self.expect(.rbracket, "`]`");
             if (parameters.items.len == 0) return self.unsupported(name_span, "empty generic type parameters");
         }
-        _ = try self.expect(.eq, "`=`");
+        const eq = (try self.expect(.eq, "`=`")).span;
+        const declaration = self.export_start orelse start;
+        self.export_start = null;
+        try self.legacyEnum(declaration, eq);
         const value = if (self.isIdent("module") or self.isIdent("exact")) try self.parseModuleContract() else if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
         if (self.tok.tag == .pipe and value.module == null and value.args.len == 0 and !value.optional) {
             var end = value.span;
+            var alternatives: usize = 0;
             while (self.tok.tag == .pipe) {
+                alternatives += 1;
                 self.advance();
                 if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this legacy enum declaration");
                 end = self.tok.span;
                 self.advance();
             }
-            return self.fail("parse.enum-migration", "tagged unions use `enum Name { A, B }`; replace this `type` declaration", start.join(end), "use an explicit enum declaration");
+            try self.diags.add(.{ .code = "parse.enum-migration", .message = enum_migration, .span = declaration.join(end), .label = "use an explicit enum declaration", .help = try self.enumMigrationHelp(alternatives) });
+            return error.Reported;
         }
         if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
         return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value, .parameters = try parameters.toOwnedSlice(self.arena) } });
@@ -1609,6 +1667,7 @@ const Parser = struct {
         return switch (self.tok.tag) {
             .int, .number_other, .string, .minus, .dot, .lparen, .lbrace => true,
             .ident => !eqlAny(self.text(self.tok.span), &.{ "Ok", "Err" }),
+            .string_other => std.mem.startsWith(u8, self.text(self.tok.span), "b\""),
             else => false,
         };
     }
@@ -1720,7 +1779,12 @@ const Parser = struct {
                                 self.key_item = saved_item;
                                 self.explicit_item = saved_explicit;
                             }
-                            break :pattern try self.parsePostfix();
+                            const parsed = try self.parsePostfix();
+                            if (side == null and parsed.kind == .variant_payload) {
+                                const payload = parsed.kind.variant_payload;
+                                parsed.kind = .{ .call = .{ .callee = payload.name, .callee_span = parsed.span, .args = payload.args, .named = payload.named } };
+                            }
+                            break :pattern parsed;
                         } else return self.unsupported(self.tok.span, "this match pattern");
                         try patterns.append(self.arena, pattern);
                     }
@@ -2693,31 +2757,60 @@ const Parser = struct {
     fn parseFor(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
-        const binding = try self.parseForBinding();
+        const first_binding = try self.parseSpannedForBinding();
+        const first = first_binding.binding;
+        const index: ?struct { name: []const u8, span: Span } = if (self.tok.tag == .comma) switch (first) {
+            .name => |name| .{ .name = name, .span = first_binding.span },
+            .record => {
+                const message = "the index of a `for` loop is a name";
+                return self.fail("parse.for-index", message, first_binding.span, "write `for index, item in source`; only the item may be destructured");
+            },
+        } else null;
+        if (index != null) self.advance();
+        const item = if (index == null) first_binding else try self.parseSpannedForBinding();
+        const binding = item.binding;
         if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this `for` form");
         self.advance();
-        const iterable = blk: {
+        var iterable = blk: {
             const previous = self.field_before_block;
             self.field_before_block = true;
             defer self.field_before_block = previous;
             break :blk try self.parseExpr();
         };
+        const indexed: ast.ForBinding = if (index) |position| blk: {
+            iterable = try self.newExpr(iterable.span, .{ .shape_pipeline = .{ .source = iterable, .stage = iterable.span, .operator = .enumerate } });
+            const value_target: @FieldType(ast.BindingField, "target") = switch (binding) {
+                .name => |name| .{ .name = if (std.mem.eql(u8, name, "_")) null else name },
+                .record => |fields| .{ .record = fields },
+            };
+            break :blk .{ .record = try self.arena.dupe(ast.BindingField, &.{
+                .{ .name = "index", .span = position.span, .target = .{ .name = if (std.mem.eql(u8, position.name, "_")) null else position.name } },
+                .{ .name = "value", .span = item.span, .target = value_target },
+            }) };
+        } else binding;
         const body = (try self.parseLoopBody()).body;
         return self.newStmt(start.join(body.span), .{ .@"for" = .{
-            .binding = binding,
+            .binding = indexed,
             .iterable = iterable,
             .body = body,
         } });
     }
 
     fn parseForBinding(self: *Parser) Error!ast.ForBinding {
+        return (try self.parseSpannedForBinding()).binding;
+    }
+
+    fn parseSpannedForBinding(self: *Parser) Error!struct { binding: ast.ForBinding, span: Span } {
+        const start = self.tok.span;
         return switch (self.tok.tag) {
             .ident => name: {
-                const span = self.tok.span;
                 self.advance();
-                break :name .{ .name = self.text(span) };
+                break :name .{ .binding = .{ .name = self.text(start) }, .span = start };
             },
-            .lbrace => .{ .record = (try self.parseBindingFields(null)).fields },
+            .lbrace => record: {
+                const fields = try self.parseBindingFields(null);
+                break :record .{ .binding = .{ .record = fields.fields }, .span = start.join(fields.close) };
+            },
             else => self.unsupported(self.tok.span, "this `for` binding"),
         };
     }
@@ -4166,7 +4259,7 @@ const Parser = struct {
     }
 
     fn parseShapeStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
-        const kind: enum { batch, drop, repeat, range, shuffle, zip } = if (self.isIdent("batch"))
+        const kind: enum { batch, drop, repeat, range, shuffle, zip, enumerate } = if (self.isIdent("batch"))
             .batch
         else if (self.isIdent("drop"))
             .drop
@@ -4178,21 +4271,29 @@ const Parser = struct {
             .shuffle
         else if (self.isIdent("zip"))
             .zip
+        else if (self.isIdent("enumerate"))
+            .enumerate
         else
             return null;
         const name = self.tok.span;
         self.advance();
         if (self.tok.tag != .lparen) {
-            if (kind != .shuffle) return self.unsupported(pipe, "the `|>` operator");
+            if (kind != .shuffle and kind != .enumerate) return self.unsupported(pipe, "the `|>` operator");
             return self.newExpr(source.span.join(name), .{ .shape_pipeline = .{
-                .source = source, .stage = name, .operator = .{ .shuffle = null },
+                .source = source, .stage = name, .operator = if (kind == .enumerate) .enumerate else .{ .shuffle = null },
             } });
         }
         const args = try self.parseArgs(name);
+        if (kind == .enumerate) {
+            if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(pipe, "the `|>` operator");
+            const enumerated = try self.newExpr(source.span.join(args.close), .{ .shape_pipeline = .{ .source = source, .stage = name.join(args.close), .operator = .enumerate } });
+            return if (self.tok.tag == .dot) self.parsePostfixOn(enumerated, .all) else enumerated;
+        }
         if (args.positional.len != 0 and args.named.len != 0) return self.unsupported(pipe, "the `|>` operator");
         const stage = name.join(args.close);
         const operator: ast.ShapeStage = switch (kind) {
             .batch => .{ .batch = try self.parseBatchOptions(args, pipe) },
+            .enumerate => unreachable,
             .drop, .repeat, .shuffle, .zip => blk: {
                 const parameter = switch (kind) { .drop, .repeat => "count", .shuffle => "seed", .zip => "other", else => unreachable };
                 const value: ?*ast.Expr = if (args.positional.len == 1)

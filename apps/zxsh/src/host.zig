@@ -56,6 +56,19 @@ pub const Call = enum(u32) {
     path_rename,
     path_truncate,
     path_copy,
+    path_remove_dir,
+    path_unlink,
+    path_touch,
+    path_relative_to,
+    path_components,
+    root_read_bytes,
+    root_mkdir,
+    root_symlink,
+    root_readlink,
+    path_hardlink,
+    bytes_compare,
+    bytes_strings,
+    float_sqrt,
     unix_open_fd,
     unix_close_fd,
     unix_read_fd,
@@ -338,7 +351,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, process_status, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, user_record, group_record, unix_id, int_list, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, path_limits, data_ranges, copy_tree, statvfs, regex, regex_found, regex_captures };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, path_list, bytes_comparison, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, process_status, user_record, group_record, unix_id, int_list, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, path_limits, data_ranges, copy_tree, statvfs, regex, regex_found, regex_captures };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -442,6 +455,23 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .root_write = .{ .owner = .root_method, .module = "FsRoot", .name = "write", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "data", .arg = .text_or_bytes },
+    } },
+    .root_read_bytes = .{ .owner = .root_method, .module = "FsRoot", .name = "read_bytes", .output = .bytes, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+    } },
+    .root_mkdir = .{ .owner = .root_method, .module = "FsRoot", .name = "mkdir", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+        .{ .name = "mode", .arg = .int, .optional = true },
+        .{ .name = "parents", .arg = .bool, .optional = true },
+    } },
+    .root_symlink = .{ .owner = .root_method, .module = "FsRoot", .name = "symlink", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "target", .arg = .path, .labeled = true },
+        .{ .name = "path", .arg = .rel_path, .labeled = true },
+        .{ .name = "parents", .arg = .bool, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .root_readlink = .{ .owner = .root_method, .module = "FsRoot", .name = "readlink", .output = .path, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
     } },
     .fs_stat = .{ .owner = .module, .module = "fs", .name = "stat", .output = .stat, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -571,6 +601,25 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "to", .arg = .path, .labeled = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
+    .path_hardlink = .{ .owner = .path_method, .module = "Path", .name = "hardlink", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "at", .arg = .path, .labeled = true },
+    } },
+    .path_remove_dir = .{ .owner = .path_method, .module = "Path", .name = "remove_dir", .output = .unit, .effects = fs, .params = &.{} },
+    .path_unlink = .{ .owner = .path_method, .module = "Path", .name = "unlink", .output = .unit, .effects = fs, .params = &.{} },
+    .path_touch = .{ .owner = .path_method, .module = "Path", .name = "touch", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "create", .arg = .bool, .optional = true },
+    } },
+    .path_relative_to = .{ .owner = .path_method, .module = "Path", .name = "relative_to", .output = .path, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "base", .arg = .path },
+    } },
+    .path_components = .{ .owner = .path_method, .module = "Path", .name = "components", .output = .path_list, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_compare = .{ .owner = .bytes_method, .module = "Bytes", .name = "compare", .output = .bytes_comparison, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "other", .arg = .bytes },
+    } },
+    .bytes_strings = .{ .owner = .bytes_method, .module = "Bytes", .name = "strings", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "min_len", .arg = .int, .optional = true },
+    } },
+    .float_sqrt = .{ .owner = .float_method, .module = "Float", .name = "sqrt", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
     .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "write", .arg = .bool, .optional = true },
@@ -1000,6 +1049,14 @@ const Wrap = enum { plain, optional, list };
 const ShapeField = struct { name: []const u8, item: types.Type = .poison, wrap: Wrap = .plain, shape: ?[]const ShapeField = null };
 
 /// `time.to_calendar`'s record, with its fields in record order.
+pub const bytes_comparison_fields = [_]ShapeField{
+    .{ .name = "byte", .item = .int },
+    .{ .name = "equal", .item = .bool },
+    .{ .name = "left", .item = .int },
+    .{ .name = "line", .item = .int },
+    .{ .name = "right", .item = .int },
+};
+
 pub const calendar_fields = [_]ShapeField{
     .{ .name = "day", .item = .int },
     .{ .name = "hour", .item = .int },
@@ -1476,6 +1533,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .statvfs => shapeType(&statvfs_fields, table, arena),
         .data_ranges => table.list(arena, try shapeType(&data_range_fields, table, arena)),
         .calendar => shapeType(&calendar_fields, table, arena),
+        .bytes_comparison => shapeType(&bytes_comparison_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
@@ -1483,6 +1541,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .env_entries => table.list(arena, try shapeType(&env_entry_fields, table, arena)),
         .str_list => table.list(arena, .str),
         .bytes_list => table.list(arena, .bytes),
+        .path_list => table.list(arena, .path),
         .regex_matches => table.list(arena, try shapeType(&regex_match_fields, table, arena)),
         .regex_found => table.list(arena, try shapeType(&regex_found_fields, table, arena)),
         .regex_captures => table.list(arena, try table.optional(arena, try shapeType(&regex_match_fields, table, arena))),
@@ -1533,6 +1592,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .statvfs => matchesShape(&statvfs_fields, view, ty),
         .data_ranges => view.desc(ty) == .list and matchesShape(&data_range_fields, view, view.desc(ty).list),
         .calendar => matchesShape(&calendar_fields, view, ty),
+        .bytes_comparison => matchesShape(&bytes_comparison_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),
@@ -1540,6 +1600,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .env_entries => view.desc(ty) == .list and matchesShape(&env_entry_fields, view, view.desc(ty).list),
         .str_list => view.desc(ty) == .list and view.desc(ty).list == .str,
         .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
+        .path_list => view.desc(ty) == .list and view.desc(ty).list == .path,
         .regex_matches => view.desc(ty) == .list and matchesShape(&regex_match_fields, view, view.desc(ty).list),
         .regex_found => view.desc(ty) == .list and matchesShape(&regex_found_fields, view, view.desc(ty).list),
         .regex_captures => view.desc(ty) == .list and view.isOptional(view.desc(ty).list) and matchesShape(&regex_match_fields, view, view.present(view.desc(ty).list)),

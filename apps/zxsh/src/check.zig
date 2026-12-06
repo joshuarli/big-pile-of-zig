@@ -13332,6 +13332,7 @@ const Checker = struct {
     }
 
     fn shapeItemType(self: *Checker, source: *const ast.Expr, at: *const ast.Expr) error{OutOfMemory}!Type {
+        const structured = at.kind == .shape_pipeline and at.kind.shape_pipeline.operator == .enumerate;
         if (self.namedStreamProducer(source)) |index| {
             var stream = (try self.checkNamedStream(index, source, .value_pipeline)) orelse return .poison;
             const item = self.facts.table.desc(stream.cursor).stream;
@@ -13352,6 +13353,11 @@ const Checker = struct {
                 return self.unsupportedTypeExpr(at, "the `|>` operator");
             try self.facts.aggregate_sources.put(self.arena, unparen(source).id, {});
             return item;
+        }
+        if (structured and !self.facts.table.isOpen(input)) {
+            const message = "structured pipelines require Stream or List input";
+            try self.err("check.stream-input", message, source.span, message);
+            return .poison;
         }
         return self.unsupportedTypeExpr(at, "this shape stage input");
     }
@@ -13393,6 +13399,12 @@ const Checker = struct {
                 if (right == .poison) return .poison;
                 const row = (try self.facts.table.record(self.arena, &.{
                     .{ .name = "left", .ty = item }, .{ .name = "right", .ty = right },
+                })).?;
+                return self.facts.table.list(self.arena, row);
+            },
+            .enumerate => {
+                const row = (try self.facts.table.record(self.arena, &.{
+                    .{ .name = "index", .ty = .int }, .{ .name = "value", .ty = item },
                 })).?;
                 return self.facts.table.list(self.arena, row);
             },
@@ -16089,9 +16101,16 @@ const Checker = struct {
             return self.facts.table.result(self.arena, .path);
         }
         if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
-        if (receiver == .path and m.args.len == 1 and m.named.len == 0 and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
+        if (receiver == .path and m.named.len == 0 and (m.args.len == 1 or (m.args.len == 2 and std.mem.eql(u8, m.name, "write"))) and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
             const data = try self.checkExpr(m.args[0]);
             if (data != .str and data != .bytes and data != .poison) try self.mismatch(m.args[0].span, .str, data);
+            if (m.args.len == 2) {
+                const mode = try self.checkExpr(m.args[1]);
+                if ((data != .str and data != .bytes) or mode != .int) {
+                    try self.unsupported(e.span, "this method");
+                    return .poison;
+                }
+            }
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
             try self.requirePathFailureEffect(e);
@@ -16099,14 +16118,15 @@ const Checker = struct {
             return .unit;
         }
         if (receiver == .path and m.args.len <= 1 and std.mem.eql(u8, m.name, "mkdir")) return self.pathMkdirType(e, m);
-        if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len") and !propagated) {
+        if (self.facts.table.desc(receiver) == .map and (std.mem.eql(u8, m.name, "len") or std.mem.eql(u8, m.name, "is_empty")) and !propagated) {
             if (m.args.len != 0) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
                 try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
                 return .poison;
             }
-            self.facts.builtins[e.id] = .map_len;
-            return .int;
+            const is_empty = std.mem.eql(u8, m.name, "is_empty");
+            self.facts.builtins[e.id] = if (is_empty) .list_is_empty else .map_len;
+            return if (is_empty) .bool else .int;
         }
         if (self.facts.table.desc(receiver) == .set and isSetMethod(m.name)) return self.setMethodType(e, m, receiver);
         if (self.facts.table.desc(receiver) == .nonempty and m.args.len == 0 and m.named.len == 0 and !propagated and
@@ -17172,10 +17192,14 @@ const Checker = struct {
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
         const written = @min(args.len, signature.params.len);
+        var mislabeled = false;
         for (signature.params[0..written], args[0..written]) |param, argument| {
             if (!param.labeled) continue;
-            for (args) |arg| _ = try self.checkExpr(arg);
-            for (named) |arg| _ = try self.checkExpr(arg.value);
+            if (!mislabeled) {
+                for (args) |arg| _ = try self.checkExpr(arg);
+                for (named) |arg| _ = try self.checkExpr(arg.value);
+            }
+            mislabeled = true;
             try self.diags.add(.{
                 .code = "check.named-arg",
                 .message = try self.diags.fmt("this argument is passed by position; it takes the label `{s}`", .{param.name}),
@@ -17184,8 +17208,8 @@ const Checker = struct {
                 .note = try self.diags.fmt("`{s}:` says which operand this is, so two operands of one type cannot be swapped unnoticed", .{param.name}),
                 .help = try self.diags.fmt("pass `{s}` by name -> {s}: ", .{ param.name, param.name }),
             });
-            return result;
         }
+        if (mislabeled) return result;
         var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
         const params = try self.arena.alloc(ast.Param, signature.params.len);
         const wanted = try self.arena.alloc(Type, signature.params.len);
@@ -18172,7 +18196,10 @@ const Checker = struct {
                     _ = try self.checkExprExpected(arg, try self.facts.table.result(self.arena, .unit));
                 } else if (index == 0 and builtin == .test_ok) {
                     try self.checkArgAs(arg, .bool);
-                } else if (builtin != .test_ok and builtin != .test_fail and (index == 0 or (index == 1 and builtin != .test_error_kind))) _ = try self.checkExpr(arg) else try self.checkArgAs(arg, .str);
+                } else if (builtin != .test_ok and builtin != .test_fail and (index == 0 or (index == 1 and builtin != .test_error_kind))) {
+                    const ty = try self.checkExpr(arg);
+                    if (index == 0 and builtin == .test_error_kind and ty == .unit) _ = try self.liftFsUnitResult(arg);
+                } else try self.checkArgAs(arg, .str);
             }
             if (positional) pi += 1 else ni += 1;
         }
@@ -19224,6 +19251,7 @@ const Checker = struct {
                 break :blk .str;
             },
         };
+        if (self.facts.table.desc(item) == .stream) return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
         if (branch.continuation) {
             const failure = branch.otherwise.?;
             const before = try self.saveProofState();
@@ -21760,8 +21788,9 @@ const Checker = struct {
         return true;
     }
 
-    fn constructorType(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+    fn constructorType(self: *Checker, e: *const ast.Expr, index: u32, call_args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         if (self.constant_constructors.contains(e.id)) return self.facts.types[e.id];
+        const args = leadingPositionals(call_args, named);
         if (self.preparing_constructors) |prepared| try prepared.append(self.arena, e.id);
         const declaration = self.type_decls.items[index].stmt.kind.type_decl;
         const diagnostic_start = self.diags.items.items.len;
@@ -21857,6 +21886,10 @@ const Checker = struct {
             const diagnostics_start = self.diags.items.items.len;
             if (variables.len == 0) try self.checkUintArgAs(arg.value, schema[field].ty) else try self.checkInferredConstructorArg(arg.value, schema[field].ty, arg.span, self.sharedNullableConstructorField(schema, field));
             self.spanNamedArgumentMismatch(diagnostics_start, arg);
+        }
+        for (call_args[args.len..]) |arg| {
+            const message = "positional constructor arguments must come before named ones";
+            try self.err("check.record-constructor", message, arg.span, message);
         }
         for (schema, filled) |f, *slot| {
             if (slot.* != null) continue;
@@ -26208,9 +26241,28 @@ fn docAbove(text: []const u8, offset: u32, file_start: u32) bool {
 /// them by position ambiguous: equal types, `T` and `T?`, two lists, two
 /// records.
 fn shareable(view: types.View, a: Type, b: Type) bool {
-    if (view.present(a) == view.present(b)) return true;
+    if (literalFamily(view.present(a)) == literalFamily(view.present(b))) return true;
     if (view.isList(a) and view.isList(b)) return true;
+    if (view.desc(a) == .map and view.desc(b) == .map) return true;
+    if (view.desc(a) == .set and view.desc(b) == .set) return true;
     return view.isRecord(a) and view.isRecord(b);
+}
+
+fn leadingPositionals(args: []const *ast.Expr, named: []const ast.NamedArg) []const *ast.Expr {
+    if (named.len == 0) return args;
+    for (args) |arg| if (arg.kind == .named_spread or arg.kind == .spread) return args;
+    var first = named[0].span.start;
+    for (named[1..]) |arg| first = @min(first, arg.span.start);
+    for (args, 0..) |arg, i| if (arg.span.start > first) return args[0..i];
+    return args;
+}
+
+fn literalFamily(ty: Type) Type {
+    return switch (ty) {
+        .path, .rel_path => .str,
+        .uint => .int,
+        else => ty,
+    };
 }
 
 fn equalitySelection(table: types.Table, left: Type, right: Type) bool {

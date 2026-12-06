@@ -134,6 +134,9 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     if (argv.len >= 3 and isHelp(argv[2]) and (std.mem.eql(u8, argv[1], "check") or std.mem.eql(u8, argv[1], "fmt"))) {
         return refuse(io, env, &err.interface, try std.fmt.allocPrint(arena, "`xsht {s} --help` is not supported by zxsh yet", .{argv[1]}));
     }
+    if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) for (argv[2..]) |arg| {
+        if (std.mem.eql(u8, arg, "--annotate") or std.mem.startsWith(u8, arg, "--annotate=")) return refuse(io, env, &err.interface, "`xsht check --annotate` is not supported by zxsh yet");
+    };
     if (argv.len >= 3 and std.mem.eql(u8, argv[1], "check")) return check(arena, io, env, &err.interface, argv[2..], .check);
     if (argv.len == 2 and std.mem.eql(u8, argv[1], "check")) {
         return refuse(io, env, &err.interface, "project discovery by `xsht check` is not supported by zxsh yet");
