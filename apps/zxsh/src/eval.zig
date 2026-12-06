@@ -6677,6 +6677,17 @@ const Machine = struct {
         return self.failureValue(failure.message, failure.kind, span);
     }
 
+    /// A native test that runs the reference's `xsh-test-helper` beside `xsh`
+    /// reaches a tool zxsh does not ship.
+    fn refuseTestHelper(self: *Machine, target: []const u8, span: u32) (Error || error{Failed})!void {
+        if (self.host.scripts == null) return;
+        const directory = std.fs.path.dirname(self.host.executable) orelse return;
+        if (!std.mem.eql(u8, std.fs.path.basename(target), "xsh-test-helper")) return;
+        const parent = std.fs.path.dirname(target) orelse return;
+        if (!std.mem.eql(u8, parent, directory)) return;
+        return self.fail(.{ .dynamic_unsupported = .{ .message = "the reference `xsh-test-helper` is not supported by zxsh yet", .span = span } });
+    }
+
     fn resolveExec(self: *Machine, scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
         if (std.mem.indexOfScalar(u8, target, 0) != null) return .not_found;
         if (std.mem.indexOfScalar(u8, target, '/') != null) {
@@ -8758,7 +8769,7 @@ const Machine = struct {
         return failure;
     }
 
-    fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, atomic: bool, span: u32) Error!Slot {
+    fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, atomic: bool, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const io = self.host.io;
         const host = try self.scopedPath(path);
         defer host.deinit(self.heap);
@@ -8781,6 +8792,12 @@ const Machine = struct {
             return self.successValue(.unit);
         }
         if (!atomic) {
+            if (try self.awaitFifoReader(host.bytes, span)) |fd| {
+                const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
+                defer file.close(io);
+                file.writeStreamingAll(io, data) catch |err| return self.pathFailure("fs-write", err, path, span);
+                return self.successValue(.unit);
+            }
             std.Io.Dir.cwd().writeFile(io, .{ .sub_path = host.bytes, .data = data }) catch |err| return self.pathFailure("fs-write", err, path, span);
             return self.successValue(.unit);
         }
@@ -8789,6 +8806,51 @@ const Machine = struct {
         file.file.writeStreamingAll(io, data) catch |err| return self.pathFailure("fs-write", err, path, span);
         file.replace(io) catch |err| return self.pathFailure("fs-write", err, path, span);
         return self.successValue(.unit);
+    }
+
+    /// A write to a FIFO waits for its reader, as a blocking open does, while
+    /// still honoring the test deadline and a spawned child's refusal; null
+    /// leaves any other path, or a failed open, to the ordinary write.
+    fn awaitFifoReader(self: *Machine, host_path: []const u8, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!?std.posix.fd_t {
+        const path_z = try self.heap.dupeSentinel(u8, host_path, 0);
+        defer self.heap.free(path_z);
+        const fifo = switch (hostStat(-1, path_z, true)) {
+            .stat => |stat| stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO,
+            .errno => false,
+        };
+        if (!fifo) return null;
+        while (true) {
+            const fd = std.c.open(path_z, .{ .ACCMODE = .WRONLY, .NONBLOCK = true, .CLOEXEC = true });
+            if (fd >= 0) {
+                const flags = std.c.fcntl(fd, std.c.F.GETFL);
+                const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
+                if (flags >= 0 and std.c.fcntl(fd, std.c.F.SETFL, flags & ~nonblocking) >= 0) return fd;
+                _ = std.c.close(fd);
+                return null;
+            }
+            if (std.posix.errno(fd) != .NXIO) return null;
+            try self.checkInputWait();
+            try self.checkSpawnRefusals(span);
+            try self.host.io.sleep(.fromMilliseconds(10), .awake);
+        }
+    }
+
+    /// Under `--stop-on-unsupported`, a spawned child that refused its script
+    /// ends the test before it is waited on.
+    fn checkSpawnRefusals(self: *Machine, span: u32) (Error || error{Failed})!void {
+        const host = self.host.scripts orelse return;
+        if (!host.stop_on_refusal) return;
+        var cursor = self.live_handles.first;
+        while (cursor) |node| : (cursor = node.next) {
+            const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+            const observed = handle.observation orelse continue;
+            var marker: [refusal_marker.len]u8 = undefined;
+            const size = observed.file.readPositionalAll(self.host.io, &marker, 0) catch continue;
+            if (size != marker.len or !std.mem.eql(u8, &marker, refusal_marker)) continue;
+            handle.observation = null;
+            defer observed.file.close(self.host.io);
+            try self.notePreparationRefusal(observed.file, &.{ "", observed.source }, span);
+        }
     }
 
     fn pathTouchFailure(self: *Machine, err: anyerror, span: u32) Error!Slot {
@@ -13606,6 +13668,7 @@ const Machine = struct {
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
         const executable = if (inst.op == .process_run) resolved: {
             const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
+            if (resolution == .not_found) try self.refuseTestHelper(target, inst.span);
             if (resolution != .path) {
                 self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
                 return;
