@@ -1404,6 +1404,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .str_parse_int, .str_parse_uint => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad integer parse output");
             if (!s.is(inst.b, .str)) return "bad integer parse input";
+            if (inst.c != ir.none and (inst.op != .str_parse_int or inst.c != ir.parse_decimal)) return "bad integer parse mode";
             if (inst.span == ir.none) {
                 if (result != .result or result.result != .int) return "bad integer parse result";
             } else if (!s.is(inst.a, .int) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad integer parse propagation";

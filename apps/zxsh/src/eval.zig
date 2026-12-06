@@ -4191,7 +4191,49 @@ const Machine = struct {
         fn flag(arguments: HostOperands, index: usize, default: bool) bool {
             return if (arguments.get(index)) |value| value.boolean else default;
         }
+
+        fn optionalInt(arguments: HostOperands, index: usize) ?i64 {
+            const value = arguments.get(index) orelse return null;
+            return if (value == .int) value.int else null;
+        }
     };
+
+    const TimeRequest = struct { ns: ?i64, sec: ?i64, nsec: ?i64, now: bool };
+
+    /// One timestamp for `utimensat`: nanoseconds since the epoch, whole
+    /// seconds with a nanosecond part, the kernel's current time, or omitted.
+    fn timeSpec(self: *Machine, request: TimeRequest, comptime field: []const u8, span: u32) Error!union(enum) { spec: std.c.timespec, failure: Slot } {
+        const nanos = std.time.ns_per_s;
+        const sources = @as(u8, @intFromBool(request.ns != null)) + @intFromBool(request.sec != null) + @intFromBool(request.now);
+        if (sources > 1) return .{ .failure = try self.failureValue(field ++ "_ns, " ++ field ++ "_sec and " ++ field ++ "_now are mutually exclusive", "fs-set-times", span) };
+        if (request.nsec != null and request.sec == null) return .{ .failure = try self.failureValue(field ++ "_nsec requires " ++ field ++ "_sec", "fs-set-times", span) };
+        if (request.now) return .{ .spec = std.c.UTIME.NOW };
+        if (request.ns) |ns| return .{ .spec = .{ .sec = @divFloor(ns, nanos), .nsec = @mod(ns, nanos) } };
+        if (request.sec) |sec| {
+            const nsec = request.nsec orelse 0;
+            if (nsec < 0 or nsec >= nanos) return .{ .failure = try self.failureValue(field ++ "_nsec must be between 0 and 999999999", "fs-set-times", span) };
+            return .{ .spec = .{ .sec = sec, .nsec = nsec } };
+        }
+        return .{ .spec = std.c.UTIME.OMIT };
+    }
+
+    fn setTimes(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const access = switch (try self.timeSpec(.{ .ns = args.optionalInt(1), .sec = args.optionalInt(6), .nsec = args.optionalInt(7), .now = args.flag(3, false) }, "atime", span)) {
+            .spec => |spec| spec,
+            .failure => |failure| return failure,
+        };
+        const modification = switch (try self.timeSpec(.{ .ns = args.optionalInt(2), .sec = args.optionalInt(8), .nsec = args.optionalInt(9), .now = args.flag(4, false) }, "mtime", span)) {
+            .spec => |spec| spec,
+            .failure => |failure| return failure,
+        };
+        const raw = args.path(0);
+        const path = try self.hostPath(scratch, raw);
+        const times = [2]std.c.timespec{ access, modification };
+        const flags: u32 = if (args.flag(5, false)) 0 else std.c.AT.SYMLINK_NOFOLLOW;
+        const code = std.posix.errno(std.c.utimensat(std.c.AT.FDCWD, path, &times, flags));
+        if (code != .SUCCESS) return self.hostFailure("fs-set-times", try lossyUtf8(scratch, raw), code, span);
+        return self.successValue(.unit);
+    }
 
     const HostStat = struct {
         mode: u32,
@@ -5183,6 +5225,7 @@ const Machine = struct {
                 const flags: c_uint = if (args.flag(2, false)) std.c.AT.SYMLINK_FOLLOW else 0;
                 return self.hostUnit(std.posix.errno(std.c.linkat(std.c.AT.FDCWD, source, std.c.AT.FDCWD, dest, flags)), "fs-hardlink", null, span);
             },
+            .fs_set_times => return self.setTimes(scratch, args, span),
             .fs_mkfifo => {
                 const mode = args.int(1);
                 if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", "fs-mkfifo", span);
@@ -5493,6 +5536,15 @@ const Machine = struct {
                     return self.failureValue(message, "time-format", span);
                 };
                 return self.successValue(try self.ownStr(bytes));
+            },
+            .time_to_calendar => {
+                const calendar = datetime.time.toCalendar(args.int(0), args.flag(1, false)) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return self.failureValue("timestamp out of range", "time-calendar", span),
+                };
+                var values: [host_api.calendar_fields.len]Slot = undefined;
+                inline for (host_api.calendar_fields, 0..) |field, i| values[i] = .{ .int = @field(calendar, field.name) };
+                return self.rootObservationRecord(result_type, &values);
             },
             .system_long_double_precision => return .{ .int = std.math.floatFractionalBits(c_longdouble) + 1 },
             .net_validate_root_bundle => return self.validateRootBundle(args.get(0).?.bytes.bytes, span),
@@ -9370,10 +9422,11 @@ const Machine = struct {
                     const text = s[inst.b].str.bytes;
                     const trimmed = trimWhitespace(text);
                     const kind: ResultFailureKind = if (inst.op == .str_parse_int) .parse_int else .parse_uint;
-                    const number = (if (kind == .parse_int) parseSignedInteger(self.heap, trimmed) else parseUnsignedDecimal(trimmed)) catch |err| {
+                    const decimal = inst.c == ir.parse_decimal;
+                    const number = (if (decimal) parseDecimalDigits(text) else if (kind == .parse_int) parseSignedInteger(self.heap, trimmed) else parseUnsignedDecimal(trimmed)) catch |err| {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
                         const signed = trimmed.len != 0 and (trimmed[0] == '+' or trimmed[0] == '-');
-                        const specific: ?[]const u8 = if (err == error.ExpectedDigits) "expected integer" else if (kind == .parse_uint and signed) "expected unsigned integer" else null;
+                        const specific: ?[]const u8 = if (decimal) null else if (err == error.ExpectedDigits) "expected integer" else if (kind == .parse_uint and signed) "expected unsigned integer" else null;
                         if (inst.span != ir.none) {
                             const message = specific orelse try allocNumberError(self.arena, kind, text);
                             return self.propagateOrdinary(kind, message, inst.span);
@@ -14580,6 +14633,11 @@ fn parseSignedInteger(allocator: std.mem.Allocator, text: []const u8) (std.fmt.P
 fn parseUnsignedDecimal(text: []const u8) std.fmt.ParseIntError!i64 {
     for (text) |byte| if (!std.ascii.isDigit(byte)) return error.InvalidCharacter;
     return std.fmt.parseInt(i64, text, 10);
+}
+
+fn parseDecimalDigits(text: []const u8) std.fmt.ParseIntError!i64 {
+    if (text.len == 0 or (text.len > 1 and text[0] == '0')) return error.InvalidCharacter;
+    return parseUnsignedDecimal(text);
 }
 
 fn allocNumberError(allocator: std.mem.Allocator, kind: ResultFailureKind, text: []const u8) error{OutOfMemory}![]u8 {

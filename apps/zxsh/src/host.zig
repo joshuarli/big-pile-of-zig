@@ -86,6 +86,8 @@ pub const Call = enum(u32) {
     archive_list,
     archive_create,
     net_validate_root_bundle,
+    fs_set_times,
+    time_to_calendar,
     time_seconds,
     time_measure,
     ssh_connect,
@@ -226,7 +228,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, net_response, net_transfer, test_calls };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, net_response, net_transfer, test_calls, calendar };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -494,6 +496,22 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
     .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
+    .fs_set_times = .{ .owner = .module, .module = "fs", .name = "set_times", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "atime_ns", .arg = .optional_int, .optional = true },
+        .{ .name = "mtime_ns", .arg = .optional_int, .optional = true },
+        .{ .name = "atime_now", .arg = .bool, .optional = true },
+        .{ .name = "mtime_now", .arg = .bool, .optional = true },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+        .{ .name = "atime_sec", .arg = .optional_int, .optional = true },
+        .{ .name = "atime_nsec", .arg = .optional_int, .optional = true },
+        .{ .name = "mtime_sec", .arg = .optional_int, .optional = true },
+        .{ .name = "mtime_nsec", .arg = .optional_int, .optional = true },
+    } },
+    .time_to_calendar = .{ .owner = .module, .module = "time", .name = "to_calendar", .output = .calendar, .effects = &.{.time}, .params = &.{
+        .{ .name = "epoch_ns", .arg = .int },
+        .{ .name = "utc", .arg = .bool, .optional = true },
+    } },
     .env_bool = .{ .owner = .module, .module = "env", .name = "bool", .output = .bool, .effects = &.{.env}, .params = &.{
         .{ .name = "name", .arg = .str },
         .{ .name = "fallback", .arg = .bool, .optional = true },
@@ -626,6 +644,19 @@ pub fn operandOptional(call: Call, index: usize) bool {
 const Wrap = enum { plain, optional, list };
 
 const ShapeField = struct { name: []const u8, item: types.Type, wrap: Wrap = .plain };
+
+/// `time.to_calendar`'s record, with its fields in record order.
+pub const calendar_fields = [_]ShapeField{
+    .{ .name = "day", .item = .int },
+    .{ .name = "hour", .item = .int },
+    .{ .name = "minute", .item = .int },
+    .{ .name = "month", .item = .int },
+    .{ .name = "nanosecond", .item = .int },
+    .{ .name = "offset_seconds", .item = .int },
+    .{ .name = "second", .item = .int },
+    .{ .name = "weekday", .item = .int },
+    .{ .name = "year", .item = .int },
+};
 
 /// `FsStat`, with its fields in record order.
 pub const uname_fields = [_]ShapeField{
@@ -791,6 +822,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .ssh_info => shapeType(&ssh_info_fields, table, arena),
         .ssh_certainty => host_ssh.certaintyType(table, arena),
         .uname => shapeType(&uname_fields, table, arena),
+        .calendar => shapeType(&calendar_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
@@ -825,6 +857,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .ssh_info => matchesShape(&ssh_info_fields, view, ty),
         .ssh_certainty => view.desc(ty) == .enumeration and host_ssh.isCertainty(view.desc(ty).enumeration.module, view.desc(ty).enumeration.name),
         .uname => matchesShape(&uname_fields, view, ty),
+        .calendar => matchesShape(&calendar_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),
