@@ -2272,9 +2272,13 @@ def preparation_descriptor_controls(reference: Path, tool: Path, base: Path) -> 
     return native_case_controls(reference, tool, base, 'cases/bpoz232/preparation-descriptor.xsh', {
         'via_shell': 'unsupported',
         'check_via_shell': 'unsupported',
-        'via_grandchild': 'differ',
-        'check_via_grandchild': 'differ',
+        'via_grandchild': 'unsupported',
+        'check_via_grandchild': 'unsupported',
+        'via_great_grandchild': 'unsupported',
+        'swallowed_via_grandchild': 'unsupported',
         'ordinary_via_grandchild': 'passed',
+        'ordinary_via_great_grandchild': 'passed',
+        'check_error_via_grandchild': 'passed',
     })
 
 

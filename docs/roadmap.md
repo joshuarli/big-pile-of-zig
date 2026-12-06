@@ -451,9 +451,12 @@ an unmatched code, its pass is spurious and cannot satisfy the passing ratchet.
 A native test whose nested `xsh` or `xsht check` refused any part of its
 subject counts as unsupported, even when another file or diagnostic in the
 same invocation was checked. The refusal reaches the test through any
-non-zxsh process that inherits the observation descriptor, such as `sh -c`;
-a zxsh child does not pass the descriptor on, so a refusal in a zxsh
-grandchild leaves the test failing as a difference, never as a pass.
+non-zxsh process that inherits the observation descriptor, such as `sh -c`,
+and through each zxsh, which passes the descriptor on to the `zxsh` and
+`zxsht` processes it starts. A refusal at any depth therefore marks the
+test, even when a process between them ignores the refused exit status. A
+descendant that fails without a refusal, or a process the test did not
+start, never marks it.
 
 The ratchets accept three recorded limits:
 

@@ -12017,12 +12017,17 @@ const Machine = struct {
             break :observe try self.runObservation(&environment, inst.span);
         };
         defer if (observation) |file| file.close(self.host.io);
+        const relayed = relay: {
+            if (observation != null or self.host.scripts != null) break :relay null;
+            const resolved = executable orelse break :relay null;
+            break :relay try self.relayObservation(scratch.allocator(), &environment, resolved);
+        };
         const options: process.SpawnOptions = .{
             .argv = argv.items,
             .process_group = if (values[15] == .boolean and values[15].boolean) .inherited else .new,
             .cwd = cwd,
             .environ_map = &environment,
-            .inherited_file = observation,
+            .inherited_file = observation orelse relayed,
             .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else .inherit,
             .stdout = if (output) |file| .{ .file = file } else .inherit,
             .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else .inherit,
@@ -12122,7 +12127,7 @@ const Machine = struct {
             return;
         }
         const status: ProcessStatus = switch (result.term) { .exited => |code| .{ .exited = code }, .signal, .stopped => |signal| .{ .signal = signal } };
-        if (observation) |file| try self.notePreparationRefusal(file, status, argv.items, inst.span);
+        if (observation) |file| try self.notePreparationRefusal(file, argv.items, inst.span);
         self.store(&s[inst.a], try self.successValue(.{ .process_status = status }));
     }
 
@@ -12422,7 +12427,8 @@ const Machine = struct {
         var environment: ?std.process.Environ.Map = null;
         defer if (environment) |*map| map.deinit();
         const observing = if (self.host.scripts) |host| host.records != null else false;
-        if (flags.overlays != 0 or observing) {
+        const relaying = !observing and self.host.preparation_observation != null;
+        if (flags.overlays != 0 or observing or relaying) {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
@@ -12461,6 +12467,7 @@ const Machine = struct {
         const capturing = stdout == .pipe or stderr == .pipe;
         const observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
         defer if (observation) |file| file.close(io);
+        const relayed = if (relaying) try self.relayObservation(scratch.allocator(), &environment.?, executable.path) else null;
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
         const worker_clock = if (self.parallel_worker != null) clock else null;
         const launch_clock = if (self.parallel_worker == null) clock else null;
@@ -12478,7 +12485,7 @@ const Machine = struct {
             .stdin = if (stdin_file) |file| .{ .file = file } else .inherit,
             .stdout = stdout,
             .stderr = stderr,
-            .inherited_file = observation,
+            .inherited_file = observation orelse relayed,
             .process_group = .new,
             .foreground_tty = foreground,
         });
@@ -12581,7 +12588,7 @@ const Machine = struct {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |signal| .{ .signal = signal },
         };
-        if (observation) |file| try self.notePreparationRefusal(file, status, argv, inst.span);
+        if (observation) |file| try self.notePreparationRefusal(file, argv, inst.span);
         const accepted = switch (status) {
             .exited => |code| if (accept) |codes| code < 256 and codes.isSet(code) else code == 0,
             .signal, .exec => false,
@@ -12767,8 +12774,29 @@ const Machine = struct {
         return file;
     }
 
-    fn notePreparationRefusal(self: *Machine, file: std.Io.File, status: ProcessStatus, argv: []const []const u8, span: u32) (Error || error{Failed})!void {
-        if (status != .exited or status.exited != 2) return;
+    fn relayObservation(self: *Machine, scratch: std.mem.Allocator, environment: *std.process.Environ.Map, executable: [:0]const u8) Error!?std.Io.File {
+        const file = self.host.preparation_observation orelse return null;
+        if (!try self.startsZxsh(scratch, executable)) return null;
+        const header = readPreparationHeader(self.host.io, file) orelse return null;
+        const saved = try scratch.alloc(u8, header.size - preparation_observation_prefix.len);
+        const count = file.readPositionalAll(self.host.io, saved, preparation_observation_prefix.len) catch return null;
+        if (count != saved.len) return null;
+        const inherited = if (environment.get(preparation_observation_env)) |value|
+            saved[0] == '1' and std.mem.eql(u8, saved[1..], value)
+        else
+            std.mem.eql(u8, saved, "0");
+        if (!inherited) return null;
+        try environment.put(preparation_observation_env, try std.fmt.allocPrint(self.arena, "fd:{d}", .{file.handle}));
+        return file;
+    }
+
+    fn startsZxsh(self: *const Machine, scratch: std.mem.Allocator, executable: [:0]const u8) Error!bool {
+        if (try self.isSelfExecutable(scratch, executable)) return true;
+        const directory = std.fs.path.dirname(self.host.executable) orelse return false;
+        return sameExecutable(scratch, try std.fs.path.join(scratch, &.{ directory, "zxsht" }), executable);
+    }
+
+    fn notePreparationRefusal(self: *Machine, file: std.Io.File, argv: []const []const u8, span: u32) (Error || error{Failed})!void {
         var marker: [refusal_marker.len]u8 = undefined;
         const size = file.readPositionalAll(self.host.io, &marker, 0) catch return self.propagate("test-observation", "failed to read preparation observation", span);
         if (size != marker.len or !std.mem.eql(u8, &marker, refusal_marker)) return;
