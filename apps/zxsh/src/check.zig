@@ -25152,6 +25152,10 @@ const Checker = struct {
         };
         if (position == .none and self.ctx.statement_root == e.id and (inner.kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
         if (parensRequired(inner, position)) return;
+        if (inner.kind == .@"try") {
+            const written = std.mem.trimEnd(u8, self.source.slice(.{ .start = e.span.start + 1, .end = e.span.end - 1 }), " \t\r\n");
+            if (std.mem.endsWith(u8, written, " ?") or std.mem.endsWith(u8, written, "\t?")) return;
+        }
         if (e.span.start != 0 and self.source.text[e.span.start - 1] == '{' and self.source.text[inner.span.start] == '{') return;
         try self.diags.add(.{
             .phase = phase_grouping,
