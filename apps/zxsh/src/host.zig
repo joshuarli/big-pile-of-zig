@@ -45,6 +45,7 @@ pub const Call = enum(u32) {
     root_readlink,
     path_hardlink,
     bytes_compare,
+    bytes_strings,
     float_sqrt,
     unix_open_fd,
     unix_close_fd,
@@ -459,6 +460,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .path_components = .{ .owner = .path_method, .module = "Path", .name = "components", .output = .path_list, .fallible = false, .effects = &.{}, .params = &.{} },
     .bytes_compare = .{ .owner = .bytes_method, .module = "Bytes", .name = "compare", .output = .bytes_comparison, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "other", .arg = .bytes },
+    } },
+    .bytes_strings = .{ .owner = .bytes_method, .module = "Bytes", .name = "strings", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "min_len", .arg = .int, .optional = true },
     } },
     .float_sqrt = .{ .owner = .float_method, .module = "Float", .name = "sqrt", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
     .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .params = &.{

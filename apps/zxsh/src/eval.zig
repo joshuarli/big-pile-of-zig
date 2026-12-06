@@ -6080,6 +6080,22 @@ const Machine = struct {
                 const view: ir.types.View = .{ .descs = self.p.types };
                 return .{ .record = try self.newRecord(view.desc(result_type).record, &values) };
             },
+            .bytes_strings => {
+                const min_len = args.optionalInt(1) orelse 4;
+                if (min_len <= 0) return self.fail(.{ .adapter_error = .{ .kind = "bytes-strings", .message = "min_len must be positive", .span = span } });
+                const data = args.get(0).?.bytes.bytes;
+                const list: Slot = .{ .list = try self.newList(&.{}, 0) };
+                errdefer self.release(list);
+                var start: usize = 0;
+                while (start < data.len) {
+                    while (start < data.len and !std.ascii.isPrint(data[start])) start += 1;
+                    var end = start;
+                    while (end < data.len and std.ascii.isPrint(data[end])) end += 1;
+                    if (end > start and end - start >= min_len) try self.appendString(list.list, data[start..end]);
+                    start = end;
+                }
+                return list;
+            },
             .float_sqrt => return .{ .float = @sqrt(args.get(0).?.float) },
             .path_truncate => {
                 const path = try self.hostPath(scratch, args.path(0));

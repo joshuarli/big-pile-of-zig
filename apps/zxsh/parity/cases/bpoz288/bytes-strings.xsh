@@ -1,0 +1,8 @@
+print (b"hello\x00ab\x01world!\tx\x7f1234".strings().join("|"))
+print (b"hello\x00ab\x01world".strings(2).join("|"))
+print (b"abc".strings(4).join("|")) (b"abcd".strings(4).join("|")) (b"".strings().join("|"))
+print (b"\xc3\xa9tude\x00".strings().join("|"))
+print (b"a b c d\n".strings(1).join("|"))
+print (b"tab\there\rcr".strings().join("|"))
+print (b"x".strings(99999999999).len())
+print (b"ab".strings(-1).join("|"))
