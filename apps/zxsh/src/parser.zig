@@ -1594,6 +1594,9 @@ const Parser = struct {
     }
 
     fn parseResultArmStatement(self: *Parser) Error!*ast.Stmt {
+        const saved = self.match_arm_body;
+        defer self.match_arm_body = saved;
+        self.match_arm_body = .{ .block_depth = self.block_depth, .bracket_depth = self.bracket_depth };
         if (self.tok.tag == .lbrace) {
             var probe = self.lex;
             var next = probe.next();
@@ -3067,6 +3070,7 @@ const Parser = struct {
         self.advance();
         switch (self.tok.tag) {
             .newline, .semicolon, .rbrace, .eof => return self.newStmt(start, .{ .@"return" = null }),
+            .comma => if (self.endsMatchArmBody()) return self.newStmt(start, .{ .@"return" = null }),
             else => {},
         }
         const value = if (self.isIdent("when") or self.isIdent("unless")) null else try self.parseExpr();
@@ -3307,7 +3311,7 @@ const Parser = struct {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
             if (pos >= text_all.len) break;
             const c = text_all[pos];
-            if (c == ';' or c == '}') break;
+            if (c == ';' or c == '}' or (c == ',' and pos == end.end and self.endsMatchArmBody())) break;
             if (c == '\n' or (c == '\r' and pos + 1 < text_all.len and text_all[pos + 1] == '\n')) {
                 if (!grouped) break;
                 pos += if (c == '\r') @as(u32, 2) else 1;
@@ -3561,7 +3565,7 @@ const Parser = struct {
                 .paren => |inner| inner,
                 else => typed,
             };
-            if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and t[pos.*] != ')' and t[pos.*] != ']') return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
+            if (pos.* < t.len and !self.commandWordEnds(t[pos.*], mode) and t[pos.*] != ')' and t[pos.*] != ']') return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
             try parts.append(self.arena, .{ .value = e });
             return .{ .span = typed.span, .parts = try parts.toOwnedSlice(self.arena), .bare = .other };
         }
@@ -5078,6 +5082,10 @@ const Parser = struct {
 
     fn parsePostfix(self: *Parser) Error!*ast.Expr {
         return self.parsePostfixOn(try self.parsePrimary(), .all);
+    }
+
+    fn commandWordEnds(self: *const Parser, c: u8, mode: CommandScan) bool {
+        return commandWordEnd(c, mode) or (c == ',' and self.endsMatchArmBody());
     }
 
     fn endsMatchArmBody(self: *const Parser) bool {
