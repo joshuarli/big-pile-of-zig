@@ -7,6 +7,7 @@ const fs_root_contract = @import("fs_root_contract.zig");
 const archive_codec = @import("archive_codec.zig");
 const archive_list = @import("archive_list.zig");
 const host_ssh = @import("host_ssh.zig");
+const host_http = @import("host_http.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
@@ -92,6 +93,9 @@ pub const Call = enum(u32) {
     ssh_info,
     ssh_close,
     ssh_certainty,
+    net_request,
+    net_download,
+    net_upload,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -214,7 +218,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, net_response, net_transfer };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -568,6 +572,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .ssh_info = .{ .owner = .module, .module = "ssh", .name = "info", .output = .ssh_info, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
     .ssh_close = .{ .owner = .module, .module = "ssh", .name = "close", .output = .unit, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
     .ssh_certainty = .{ .owner = .module, .module = "ssh", .name = "certainty", .output = .ssh_certainty, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "error", .arg = .ssh_error }} },
+    .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
+    .net_download = .{ .owner = .module, .module = "net", .name = "download", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
+    .net_upload = .{ .owner = .module, .module = "net", .name = "upload", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -730,25 +737,10 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
         const measured = try shapeType(&measured_command_fields, table, arena);
         return measured;
     }
-    const header = try shapeType(&net_header_fields, table, arena);
-    if (std.mem.eql(u8, name, "NetHeader")) return header;
-    if (!std.mem.eql(u8, name, "NetResponse")) return null;
-    return (try table.record(arena, &.{
-        .{ .name = "body", .ty = .bytes },
-        .{ .name = "bytes", .ty = .int },
-        .{ .name = "effective_url", .ty = .str },
-        .{ .name = "headers", .ty = try table.list(arena, header) },
-        .{ .name = "reason", .ty = .str },
-        .{ .name = "redirect_count", .ty = .int },
-        .{ .name = "status", .ty = .int },
-        .{ .name = "url", .ty = .str },
-    })).?;
+    if (std.mem.eql(u8, name, "NetHeader")) return try host_http.headerType(table, arena);
+    if (std.mem.eql(u8, name, "NetResponse")) return try host_http.responseType(table, arena, true);
+    return null;
 }
-
-const net_header_fields = [_]ShapeField{
-    .{ .name = "name", .item = .str },
-    .{ .name = "value", .item = .str },
-};
 
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
@@ -772,6 +764,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .dns_hosts => table.list(arena, try shapeType(&dns_host_fields, table, arena)),
         .optional_path => table.optional(arena, .path),
         .archive_entries => table.stream(arena, try archive_list.entryType(table, arena)),
+        .net_response => host_http.responseType(table, arena, true),
+        .net_transfer => host_http.responseType(table, arena, false),
     };
 }
 
@@ -803,6 +797,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .dns_hosts => view.desc(ty) == .list and matchesShape(&dns_host_fields, view, view.desc(ty).list),
         .optional_path => view.isOptional(ty) and view.present(ty) == .path,
         .archive_entries => view.desc(ty) == .stream and archive_list.matchesEntry(view, view.desc(ty).stream),
+        .net_response => host_http.matchesResponse(view, ty, true),
+        .net_transfer => host_http.matchesResponse(view, ty, false),
     };
 }
 

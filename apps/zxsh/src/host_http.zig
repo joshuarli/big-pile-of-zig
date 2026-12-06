@@ -1,0 +1,1076 @@
+//! The HTTP transfers of XSH's `net` module over `http.client.pool`: request
+//! validation, redirect replay and credential rules, response records and
+//! the error kinds and messages of Rust XSH's `xsh-net` crate at the
+//! compatibility target.
+
+const std = @import("std");
+const http = @import("http");
+const stdx = @import("stdx");
+const tls = @import("tls");
+const types = @import("types.zig");
+
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const Pool = http.client.pool.Pool;
+const Deadline = @FieldType(http.client.RequestOptions, "deadline");
+
+pub const Error = error{OutOfMemory};
+
+pub const user_agent = "xsh/0.0.1";
+pub const default_max_body_bytes: u64 = 10 * 1024 * 1024;
+pub const default_redirects: u64 = 3;
+
+pub const Header = struct { name: []const u8, value: []const u8 };
+
+pub const Failure = struct {
+    kind: []const u8,
+    message: []const u8,
+    /// The HTTP status of a `net-status` failure.
+    status: ?u16 = null,
+};
+
+/// What a request does with a redirect it will not follow.
+pub const RedirectLimit = enum { fail, give_back };
+
+/// Optional phase budgets in milliseconds; null leaves the phase unbounded.
+pub const Timeouts = struct {
+    total: ?u64 = null,
+    dns: ?u64 = null,
+    connect: ?u64 = null,
+    tls: ?u64 = null,
+    headers: ?u64 = null,
+    body_idle: ?u64 = null,
+};
+
+pub const Request = struct {
+    method: []const u8,
+    url: []const u8,
+    headers: []const Header,
+    body: []const u8 = "",
+    /// A file whose bytes replace `body` when the transfer is prepared.
+    body_file: ?[]const u8 = null,
+    timeouts: Timeouts = .{},
+    redirects: u64 = default_redirects,
+    redirect_limit: RedirectLimit = .fail,
+    fail_status: bool = false,
+    max_body_bytes: u64 = default_max_body_bytes,
+    transfer: Transfer = .request,
+};
+
+pub const Transfer = union(enum) {
+    /// The response body goes into the record.
+    request,
+    /// The response body goes to a file and the record has none.
+    download: Download,
+    /// The body is the bytes of this source file and the record has none.
+    upload: []const u8,
+};
+
+pub const Download = struct {
+    dest: []const u8,
+    atomic: bool,
+    overwrite: bool,
+};
+
+/// The agent a call selects: its pool name and trust settings.
+pub const CallOptions = struct {
+    pool: []const u8 = "default",
+    tls_verify: bool = true,
+    /// Absolute path of an explicit CA bundle.
+    ca_certificate: ?[]const u8 = null,
+    /// The evaluator's `SSL_CERT_FILE` and `SSL_CERT_DIR`.
+    cert_file: ?[]const u8 = null,
+    cert_dir: ?[]const u8 = null,
+};
+
+pub const Response = struct {
+    status: u16,
+    reason: []const u8,
+    headers: []const Header,
+    /// Null for a download or an upload, whose record has no body.
+    body: ?[]const u8,
+    bytes: u64,
+    url: []const u8,
+    effective_url: []const u8,
+    redirect_count: u64,
+};
+
+pub const Outcome = union(enum) {
+    response: Response,
+    failure: Failure,
+};
+
+/// The `NetError` variant a failure kind belongs to.
+pub fn variantName(kind: []const u8) []const u8 {
+    const Entry = struct { []const u8, []const []const u8 };
+    const table = [_]Entry{
+        .{ "Dns", &.{ "dns-not-found", "dns-lookup" } },
+        .{ "ConnectTimeout", &.{ "dns-timeout", "net-dns-timeout", "net-connect-timeout" } },
+        .{ "Timeout", &.{ "net-timeout", "net-headers-timeout", "net-tls-timeout", "net-body-idle-timeout" } },
+        .{ "Connect", &.{"net-connect"} },
+        .{ "Tls", &.{"net-tls"} },
+        .{ "Hardware", &.{"net-hardware"} },
+        .{ "Certificate", &.{"net-certificate"} },
+        .{ "TrustStore", &.{"net-ca-certificate"} },
+        .{ "EmptyReply", &.{"net-empty-reply"} },
+        .{ "Status", &.{"net-status"} },
+        .{ "Redirect", &.{"net-redirect"} },
+        .{ "Unsupported", &.{ "net-scheme", "net-method" } },
+        .{ "Write", &.{ "net-write", "net-dest", "net-rename" } },
+        .{ "Io", &.{"net-io"} },
+    };
+    for (table) |entry| for (entry[1]) |name| if (std.mem.eql(u8, name, kind)) return entry[0];
+    return "Other";
+}
+
+const header_fields = [_][]const u8{ "name", "value" };
+
+/// `NetHeader`.
+pub fn headerType(table: *types.Table, arena: Allocator) Error!types.Type {
+    return (try table.record(arena, &.{ .{ .name = "name", .ty = .str }, .{ .name = "value", .ty = .str } })).?;
+}
+
+/// `NetResponse`, with `body` only when `include_body` is set.
+pub fn responseType(table: *types.Table, arena: Allocator, include_body: bool) Error!types.Type {
+    const headers = try table.list(arena, try headerType(table, arena));
+    const all = [_]types.Field{
+        .{ .name = "body", .ty = .bytes },
+        .{ .name = "bytes", .ty = .int },
+        .{ .name = "effective_url", .ty = .str },
+        .{ .name = "headers", .ty = headers },
+        .{ .name = "reason", .ty = .str },
+        .{ .name = "redirect_count", .ty = .int },
+        .{ .name = "status", .ty = .int },
+        .{ .name = "url", .ty = .str },
+    };
+    const fields = if (include_body) all[0..] else all[1..];
+    return (try table.record(arena, fields)).?;
+}
+
+pub fn matchesResponse(view: types.RuntimeView, ty: types.Type, include_body: bool) bool {
+    const record = view.desc(ty);
+    if (record != .record) return false;
+    const names = [_][]const u8{ "body", "bytes", "effective_url", "headers", "reason", "redirect_count", "status", "url" };
+    const expected = if (include_body) names[0..] else names[1..];
+    if (record.record.len != expected.len) return false;
+    for (expected, record.record) |name, field| {
+        if (!std.mem.eql(u8, name, field.name)) return false;
+        if (std.mem.eql(u8, name, "headers")) {
+            const list = view.desc(field.ty);
+            if (list != .list) return false;
+            const item = view.desc(list.list);
+            if (item != .record or item.record.len != header_fields.len) return false;
+            for (header_fields, item.record) |header_name, header_field| {
+                if (!std.mem.eql(u8, header_name, header_field.name) or header_field.ty != .str) return false;
+            }
+        }
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------- URLs
+
+/// XSH's URL split: scheme, host, port and everything after the authority.
+pub const Url = struct {
+    https: bool,
+    host: []const u8,
+    port: u16,
+    path: []const u8,
+
+    fn defaultPort(self: Url) u16 {
+        return if (self.https) 443 else 80;
+    }
+
+    /// The authority as XSH writes it: the port only when it is not the default.
+    pub fn authority(self: Url, arena: Allocator) Error![]const u8 {
+        const bracket = std.mem.indexOfScalar(u8, self.host, ':') != null and !std.mem.startsWith(u8, self.host, "[");
+        const host = if (bracket) try std.fmt.allocPrint(arena, "[{s}]", .{self.host}) else self.host;
+        if (self.port == self.defaultPort()) return host;
+        return std.fmt.allocPrint(arena, "{s}:{d}", .{ host, self.port });
+    }
+
+    pub fn absolute(self: Url, arena: Allocator) Error![]const u8 {
+        return std.fmt.allocPrint(arena, "{s}://{s}{s}", .{ if (self.https) "https" else "http", try self.authority(arena), self.path });
+    }
+
+    fn sameOrigin(self: Url, other: Url) bool {
+        return self.https == other.https and self.port == other.port and std.mem.eql(u8, self.host, other.host);
+    }
+};
+
+pub const ParsedUrl = union(enum) { url: Url, failure: Failure };
+
+fn urlFailure(message: []const u8) ParsedUrl {
+    return .{ .failure = .{ .kind = "net-url", .message = message } };
+}
+
+/// Rust's `u16` parse, with its error messages.
+fn parsePort(text: []const u8) union(enum) { port: u16, message: []const u8 } {
+    if (text.len == 0) return .{ .message = "cannot parse integer from empty string" };
+    const digits = if (text[0] == '+') text[1..] else text;
+    if (digits.len == 0) return .{ .message = "invalid digit found in string" };
+    var value: u32 = 0;
+    var overflow = false;
+    for (digits) |byte| {
+        if (byte < '0' or byte > '9') return .{ .message = "invalid digit found in string" };
+        if (!overflow) {
+            value = value * 10 + (byte - '0');
+            if (value > std.math.maxInt(u16)) overflow = true;
+        }
+    }
+    if (overflow) return .{ .message = "number too large to fit in target type" };
+    return .{ .port = @intCast(value) };
+}
+
+pub fn parseUrl(text: []const u8) ParsedUrl {
+    const separator = std.mem.indexOf(u8, text, "://") orelse return urlFailure("URL must include a scheme");
+    const scheme = text[0..separator];
+    const https = std.mem.eql(u8, scheme, "https");
+    if (!https and !std.mem.eql(u8, scheme, "http"))
+        return .{ .failure = .{ .kind = "net-scheme", .message = "URL scheme must be http or https" } };
+    const rest = text[separator + 3 ..];
+    const end = std.mem.indexOfAny(u8, rest, "/?#") orelse rest.len;
+    const authority_text = rest[0..end];
+    const path = if (end == rest.len) "/" else rest[end..];
+    if (authority_text.len == 0) return urlFailure("URL must include a host");
+    const default_port: u16 = if (https) 443 else 80;
+    if (authority_text[0] == '[') {
+        const close = std.mem.indexOfScalar(u8, authority_text, ']') orelse return urlFailure("invalid IPv6 host");
+        const host = authority_text[1..close];
+        const after = authority_text[close + 1 ..];
+        const port: u16 = if (after.len == 0) default_port else if (after[0] == ':') switch (parsePort(after[1..])) {
+            .port => |value| value,
+            .message => |message| return urlFailure(message),
+        } else return urlFailure("invalid URL authority");
+        return .{ .url = .{ .https = https, .host = host, .port = port, .path = path } };
+    }
+    var host = authority_text;
+    var port = default_port;
+    if (std.mem.lastIndexOfScalar(u8, authority_text, ':')) |colon| {
+        if (std.mem.indexOfScalar(u8, authority_text[0..colon], ':') == null) {
+            host = authority_text[0..colon];
+            port = switch (parsePort(authority_text[colon + 1 ..])) {
+                .port => |value| value,
+                .message => |message| return urlFailure(message),
+            };
+        }
+    }
+    if (host.len == 0) return urlFailure("URL must include a host");
+    return .{ .url = .{ .https = https, .host = host, .port = port, .path = path } };
+}
+
+fn isUploadMethod(method: []const u8) bool {
+    for ([_][]const u8{ "POST", "PUT", "PATCH", "DELETE" }) |name| if (std.mem.eql(u8, method, name)) return true;
+    return false;
+}
+
+fn isRequestMethod(method: []const u8) bool {
+    return isUploadMethod(method) or std.mem.eql(u8, method, "GET") or std.mem.eql(u8, method, "HEAD");
+}
+
+fn validateHeaders(headers: []const Header) ?Failure {
+    for (headers) |header| {
+        if (std.mem.trim(u8, header.name, " \t\r\n\x0b\x0c").len == 0) return .{ .kind = "net-header", .message = "header name cannot be empty" };
+    }
+    return null;
+}
+
+/// The checks Rust XSH makes before any transport work, in its order.
+pub fn validateRequest(method: []const u8, url: []const u8, headers: []const Header, upload: bool) ?Failure {
+    switch (parseUrl(url)) {
+        .failure => |failure| return failure,
+        .url => {},
+    }
+    if (!(if (upload) isUploadMethod(method) else isRequestMethod(method))) return .{ .kind = "net-method", .message = "unsupported HTTP method" };
+    return validateHeaders(headers);
+}
+
+pub fn validateDownload(url: []const u8, headers: []const Header) ?Failure {
+    switch (parseUrl(url)) {
+        .failure => |failure| return failure,
+        .url => {},
+    }
+    return validateHeaders(headers);
+}
+
+fn isTokenByte(byte: u8) bool {
+    return switch (byte) {
+        'a'...'z', 'A'...'Z', '0'...'9', '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~' => true,
+        else => false,
+    };
+}
+
+/// The checks the HTTP request builder makes on each header.
+fn headerFailure(headers: []const Header) ?Failure {
+    for (headers) |header| {
+        for (header.name) |byte| if (!isTokenByte(byte)) return .{ .kind = "net-request", .message = "invalid HTTP header name" };
+        if (header.name.len == 0) return .{ .kind = "net-request", .message = "invalid HTTP header name" };
+        for (header.value) |byte| if ((byte < 0x20 and byte != '\t') or byte == 0x7f) return .{ .kind = "net-request", .message = "failed to parse header value" };
+    }
+    return null;
+}
+
+/// A header name as HTTP/1 title case writes it: lowercase, with the first
+/// letter and each letter after a dash in upper case.
+fn titleCase(arena: Allocator, name: []const u8) Error![]const u8 {
+    const out = try arena.alloc(u8, name.len);
+    var upper = true;
+    for (name, out) |byte, *slot| {
+        slot.* = if (upper) std.ascii.toUpper(byte) else std.ascii.toLower(byte);
+        upper = byte == '-';
+    }
+    return out;
+}
+
+/// Append `header` to `list` grouped after earlier fields of the same
+/// name, as a header map orders a repeated name.
+fn appendGrouped(arena: Allocator, list: *std.ArrayList(Header), header: Header) Error!void {
+    var index = list.items.len;
+    var found = false;
+    for (list.items, 0..) |existing, i| {
+        if (std.ascii.eqlIgnoreCase(existing.name, header.name)) {
+            index = i + 1;
+            found = true;
+        }
+    }
+    if (!found) index = list.items.len;
+    try list.insert(arena, index, header);
+}
+
+fn containsName(headers: []const Header, name: []const u8) bool {
+    for (headers) |header| if (std.ascii.eqlIgnoreCase(header.name, name)) return true;
+    return false;
+}
+
+/// The fields XSH sends: the caller's, grouped by name in title case, then
+/// Content-Length for a body, a User-Agent and the Host, each unless present.
+fn wireHeaders(arena: Allocator, headers: []const Header, body_len: usize, authority: []const u8) Error![]const Header {
+    var list: std.ArrayList(Header) = .empty;
+    for (headers) |header| try appendGrouped(arena, &list, .{ .name = try titleCase(arena, header.name), .value = header.value });
+    if (body_len != 0 and !containsName(list.items, "content-length"))
+        try list.append(arena, .{ .name = "Content-Length", .value = try std.fmt.allocPrint(arena, "{d}", .{body_len}) });
+    if (!containsName(list.items, "user-agent")) try list.append(arena, .{ .name = "User-Agent", .value = user_agent });
+    if (!containsName(list.items, "host")) try list.append(arena, .{ .name = "Host", .value = authority });
+    return list.items;
+}
+
+fn visibleAscii(value: []const u8) bool {
+    for (value) |byte| if ((byte < 0x20 and byte != '\t') or byte >= 0x7f) return false;
+    return true;
+}
+
+/// Response fields as XSH reports them: grouped by name in first-seen order,
+/// names in title case, and a value that is not visible ASCII as empty.
+fn responseHeaders(arena: Allocator, head: http.Headers) Error![]const Header {
+    var list: std.ArrayList(Header) = .empty;
+    for (head.items) |field| {
+        const value = std.mem.trim(u8, field.value, " \t");
+        try appendGrouped(arena, &list, .{
+            .name = try titleCase(arena, field.name),
+            .value = if (visibleAscii(value)) try arena.dupe(u8, value) else "",
+        });
+    }
+    return list.items;
+}
+
+fn findHeader(headers: []const Header, name: []const u8) ?[]const u8 {
+    for (headers) |header| if (std.ascii.eqlIgnoreCase(header.name, name)) return header.value;
+    return null;
+}
+
+/// The canonical reason phrase of a status, or empty for an unnamed one.
+pub fn reasonPhrase(status: u16) []const u8 {
+    return switch (status) {
+        100 => "Continue", 101 => "Switching Protocols", 102 => "Processing", 103 => "Early Hints",
+        200 => "OK", 201 => "Created", 202 => "Accepted", 203 => "Non Authoritative Information", 204 => "No Content",
+        205 => "Reset Content", 206 => "Partial Content", 207 => "Multi-Status", 208 => "Already Reported", 226 => "IM Used",
+        300 => "Multiple Choices", 301 => "Moved Permanently", 302 => "Found", 303 => "See Other", 304 => "Not Modified",
+        305 => "Use Proxy", 307 => "Temporary Redirect", 308 => "Permanent Redirect",
+        400 => "Bad Request", 401 => "Unauthorized", 402 => "Payment Required", 403 => "Forbidden", 404 => "Not Found",
+        405 => "Method Not Allowed", 406 => "Not Acceptable", 407 => "Proxy Authentication Required", 408 => "Request Timeout",
+        409 => "Conflict", 410 => "Gone", 411 => "Length Required", 412 => "Precondition Failed", 413 => "Payload Too Large",
+        414 => "URI Too Long", 415 => "Unsupported Media Type", 416 => "Range Not Satisfiable", 417 => "Expectation Failed",
+        418 => "I'm a teapot", 421 => "Misdirected Request", 422 => "Unprocessable Entity", 423 => "Locked", 424 => "Failed Dependency",
+        425 => "Too Early", 426 => "Upgrade Required", 428 => "Precondition Required", 429 => "Too Many Requests",
+        431 => "Request Header Fields Too Large", 451 => "Unavailable For Legal Reasons",
+        500 => "Internal Server Error", 501 => "Not Implemented", 502 => "Bad Gateway", 503 => "Service Unavailable",
+        504 => "Gateway Timeout", 505 => "HTTP Version Not Supported", 506 => "Variant Also Negotiates", 507 => "Insufficient Storage",
+        508 => "Loop Detected", 510 => "Not Extended", 511 => "Network Authentication Required",
+        else => "",
+    };
+}
+
+extern "c" fn strerror(errnum: c_int) [*:0]const u8;
+extern "c" fn gai_strerror(code: c_int) [*:0]const u8;
+
+fn osMessage(arena: Allocator, code: std.posix.E) Error![]const u8 {
+    const number = @intFromEnum(code);
+    return std.fmt.allocPrint(arena, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
+}
+
+const FileRead = union(enum) { bytes: []u8, failure: std.posix.E, irregular };
+
+/// Read a whole file with the OS's own failure codes, which XSH reports.
+fn readFile(arena: Allocator, path: []const u8, regular_only: bool) Error!FileRead {
+    const c_path = try arena.dupeSentinel(u8, path, 0);
+    const flags: std.posix.O = .{ .ACCMODE = .RDONLY, .NONBLOCK = regular_only, .CLOEXEC = true };
+    const opened = std.posix.system.open(c_path, flags, @as(std.posix.mode_t, 0));
+    if (std.posix.errno(opened) != .SUCCESS) return .{ .failure = std.posix.errno(opened) };
+    const fd: std.posix.fd_t = @intCast(opened);
+    defer _ = std.posix.system.close(fd);
+    if (regular_only) {
+        var info: std.posix.Stat = undefined;
+        if (std.posix.errno(std.posix.system.fstat(fd, &info)) == .SUCCESS and !std.posix.S.ISREG(info.mode)) return .irregular;
+    }
+    var bytes: std.ArrayList(u8) = .empty;
+    var buffer: [64 * 1024]u8 = undefined;
+    while (true) {
+        const count = std.posix.system.read(fd, &buffer, buffer.len);
+        switch (std.posix.errno(count)) {
+            .SUCCESS => {},
+            .INTR => continue,
+            else => |code| return .{ .failure = code },
+        }
+        if (count == 0) return .{ .bytes = bytes.items };
+        try bytes.appendSlice(arena, buffer[0..@intCast(count)]);
+    }
+}
+
+/// The source file of a request body or an upload, as `kind` failures.
+pub fn readSource(arena: Allocator, path: []const u8, kind: []const u8) Error!union(enum) { bytes: []u8, failure: Failure } {
+    return switch (try readFile(arena, path, true)) {
+        .bytes => |bytes| .{ .bytes = bytes },
+        .failure => |code| .{ .failure = .{ .kind = kind, .message = try osMessage(arena, code) } },
+        .irregular => .{ .failure = .{ .kind = kind, .message = "network file must be a regular file" } },
+    };
+}
+
+fn trustStore(message: []const u8) Failure {
+    return .{ .kind = "net-ca-certificate", .message = message };
+}
+
+/// The explicit CA bundle a verifying call names must be readable and hold
+/// only certificates, whatever the URL's scheme.
+pub fn trustFailure(arena: Allocator, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!?Failure {
+    if (!options.tls_verify) return null;
+    const path = options.ca_certificate orelse return null;
+    const bytes = switch (try readFile(arena, path, false)) {
+        .bytes => |bytes| bytes,
+        .failure => |code| return trustStore(try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, try osMessage(arena, code) })),
+        .irregular => unreachable,
+    };
+    const rejection = try bundleRejection(arena, bytes) orelse return null;
+    return trustStore(try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, rejection }));
+}
+
+fn nowNs() u64 {
+    return @intCast(stdx.time.now(.awake).nanoseconds);
+}
+
+fn deadlineAt(ns: ?u64) Deadline {
+    const value = ns orelse return .none;
+    return .{ .nanoseconds = @min(value, std.math.maxInt(u64) - 1) };
+}
+
+/// The pools of one evaluator, one per agent: a pool name with its trust
+/// settings. Each keeps idle HTTP/1 connections per origin.
+pub const Client = struct {
+    gpa: Allocator,
+    /// The evaluator runs outside a zio task, where zio performs an operation
+    /// without its timeout; the pool needs a poll-based Io to honor deadlines.
+    threaded: *Io.Threaded,
+    agents: std.ArrayList(*Agent) = .empty,
+    /// Numbers the staging files of this evaluator's downloads.
+    next_download: u64 = 0,
+
+    pub fn init(gpa: Allocator) Error!Client {
+        const threaded = try gpa.create(Io.Threaded);
+        threaded.* = .init(std.heap.smp_allocator, .{});
+        return .{ .gpa = gpa, .threaded = threaded };
+    }
+
+    pub fn deinit(self: *Client) void {
+        for (self.agents.items) |agent| {
+            agent.pool.deinit();
+            agent.roots.deinit(self.gpa);
+            if (agent.pem) |pem| self.gpa.free(pem);
+            if (agent.trust_failure) |message| self.gpa.free(message);
+            self.gpa.free(agent.key);
+            self.gpa.destroy(agent);
+        }
+        self.agents.deinit(self.gpa);
+        self.threaded.deinit();
+        self.gpa.destroy(self.threaded);
+        self.* = undefined;
+    }
+
+    fn agentFor(self: *Client, arena: Allocator, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!*Agent {
+        const key = try std.fmt.allocPrint(self.gpa, "{s}\x00{}\x00{s}\x00{s}\x00{s}", .{ options.pool, options.tls_verify, options.ca_certificate orelse "", options.cert_file orelse "", options.cert_dir orelse "" });
+        errdefer self.gpa.free(key);
+        for (self.agents.items) |agent| if (std.mem.eql(u8, agent.key, key)) {
+            self.gpa.free(key);
+            return agent;
+        };
+        const agent = try self.gpa.create(Agent);
+        errdefer self.gpa.destroy(agent);
+        agent.* = .{ .key = key, .pool = undefined, .connector = undefined };
+        errdefer {
+            agent.roots.deinit(self.gpa);
+            if (agent.pem) |pem| self.gpa.free(pem);
+            if (agent.trust_failure) |message| self.gpa.free(message);
+        }
+        var config: http.tls.client.Config = .{ .alpn = &.{"http/1.1"} };
+        if (!options.tls_verify) {
+            config.insecure_no_chain_anchor = true;
+        } else if (options.ca_certificate) |path| {
+            if (try readTrust(arena, path, bundleRejection)) |bytes| agent.pem = try self.gpa.dupe(u8, bytes);
+            config.trust = .{ .pem = agent.pem orelse "" };
+        } else if (try systemRoots(arena, options, bundleRejection)) |roots| switch (roots) {
+            .pem => |bytes| {
+                agent.pem = try self.gpa.dupe(u8, bytes);
+                config.trust = .{ .pem = agent.pem.? };
+            },
+            .failure => |message| agent.trust_failure = try self.gpa.dupe(u8, message),
+        } else {
+            agent.roots.rescan(self.gpa, self.threaded.io(), Io.Clock.real.now(self.threaded.io())) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => agent.trust_failure = try std.fmt.allocPrint(self.gpa, "platform trust store: {t}", .{err}),
+            };
+            config.trust = .{ .bundle = &agent.roots };
+        }
+        agent.connector = .init(config);
+        agent.pool.init(.{
+            .allocator = self.gpa,
+            .io = self.threaded.io(),
+            .tls = agent.connector.handle(),
+            .limits = .{ .max_idle_per_origin = 8, .idle_timeout_ns = 90 * std.time.ns_per_s },
+        }) catch return error.OutOfMemory;
+        try self.agents.append(self.gpa, agent);
+        return agent;
+    }
+};
+
+/// One pool with the trust its key selects. The connector and the roots it
+/// borrows live as long as the pool.
+const Agent = struct {
+    key: []u8,
+    pool: Pool,
+    connector: http.tls.client.Connector,
+    roots: http.tls.Bundle = .empty,
+    pem: ?[]u8 = null,
+    /// Why system trust is unusable; an https request fails with it.
+    trust_failure: ?[]u8 = null,
+};
+
+/// The explicit bundle's bytes, or null when the call's trust check already
+/// reported it.
+fn readTrust(arena: Allocator, path: []const u8, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!?[]const u8 {
+    return switch (try readFile(arena, path, false)) {
+        .bytes => |bytes| if (try bundleRejection(arena, bytes) == null) bytes else null,
+        .failure, .irregular => null,
+    };
+}
+
+const SystemRoots = union(enum) { pem: []const u8, failure: []const u8 };
+
+/// XSH's system roots: `SSL_CERT_FILE` replaces the platform verifier, and
+/// every root file, including each regular file in `SSL_CERT_DIR`, must be
+/// readable and hold only certificates. Null selects the platform store.
+fn systemRoots(arena: Allocator, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!?SystemRoots {
+    var pem: std.ArrayList(u8) = .empty;
+    if (options.cert_file) |path| {
+        switch (try rootFile(arena, path, bundleRejection)) {
+            .pem => |bytes| try pem.appendSlice(arena, bytes),
+            .failure => |message| return .{ .failure = message },
+        }
+    }
+    if (options.cert_dir) |directory| {
+        var paths: std.ArrayList([]const u8) = .empty;
+        const c_directory = try arena.dupeSentinel(u8, directory, 0);
+        const handle = std.c.opendir(c_directory) orelse return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ directory, try osMessage(arena, std.posix.errno(@as(c_int, -1))) }) };
+        defer _ = std.c.closedir(handle);
+        while (std.c.readdir(handle)) |entry| {
+            const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&entry.name)), 0);
+            if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
+            const path = try std.fs.path.join(arena, &.{ directory, name });
+            var info: std.c.Stat = undefined;
+            if (std.c.stat(try arena.dupeSentinel(u8, path, 0), &info) != 0) return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, try osMessage(arena, std.posix.errno(@as(c_int, -1))) }) };
+            if (std.posix.S.ISREG(info.mode)) try paths.append(arena, path);
+        }
+        std.mem.sort([]const u8, paths.items, {}, struct {
+            fn lessThan(_: void, left: []const u8, right: []const u8) bool {
+                return std.mem.lessThan(u8, left, right);
+            }
+        }.lessThan);
+        for (paths.items) |path| switch (try rootFile(arena, path, bundleRejection)) {
+            .pem => |bytes| if (options.cert_file != null) try pem.appendSlice(arena, bytes),
+            .failure => |message| return .{ .failure = message },
+        };
+    }
+    if (options.cert_file == null) return null;
+    return .{ .pem = pem.items };
+}
+
+fn rootFile(arena: Allocator, path: []const u8, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!SystemRoots {
+    const bytes = switch (try readFile(arena, path, false)) {
+        .bytes => |bytes| bytes,
+        .failure => |code| return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, try osMessage(arena, code) }) },
+        .irregular => unreachable,
+    };
+    if (try bundleRejection(arena, bytes)) |rejection| return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, rejection }) };
+    return .{ .pem = bytes };
+}
+
+const Exchange = struct {
+    arena: Allocator,
+    timeouts: Timeouts,
+    total_deadline: ?u64,
+};
+
+fn timedOut(exchange: *const Exchange) bool {
+    const deadline = exchange.total_deadline orelse return false;
+    return nowNs() >= deadline;
+}
+
+fn refuse(kind: []const u8, message: []const u8) Failure {
+    return .{ .kind = kind, .message = message };
+}
+
+const request_timeout = Failure{ .kind = "net-timeout", .message = "request timed out" };
+
+fn sendFailure(exchange: *const Exchange, err: anyerror, dial_deadline: ?u64) Error!Failure {
+    if (err == error.OutOfMemory) return error.OutOfMemory;
+    if (timedOut(exchange)) return request_timeout;
+    const code: ?std.posix.E = switch (err) {
+        error.ConnectionRefused => .CONNREFUSED,
+        error.NetworkUnreachable => .NETUNREACH,
+        error.HostUnreachable => .HOSTUNREACH,
+        error.AddressFamilyUnsupported => .AFNOSUPPORT,
+        else => null,
+    };
+    if (code) |value| return refuse("net-connect", try osMessage(exchange.arena, value));
+    switch (err) {
+        error.UnknownHostName, error.InvalidHost => return refuse("dns-lookup", try std.fmt.allocPrint(exchange.arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(std.c.EAI.NONAME)))})),
+        error.TimedOut => if (dial_deadline) |deadline| if (nowNs() >= deadline) {
+            if (exchange.timeouts.connect == null) return refuse("net-dns-timeout", "DNS resolution timed out");
+            return refuse("net-connect-timeout", "TCP connection establishment timed out");
+        },
+        else => {},
+    }
+    return refuse("net-empty-reply", "request dispatch failed");
+}
+
+fn bodyFailure(exchange: *const Exchange, response: *http.client.Response, err: anyerror) Error!Failure {
+    if (err == error.OutOfMemory) return error.OutOfMemory;
+    if (timedOut(exchange)) return request_timeout;
+    if (response.body.outcome()) |outcome| if (outcome == .local and outcome.local == .timed_out) return request_timeout;
+    return refuse("net-io", "error reading a body from connection");
+}
+
+/// A handshake failure: `NetError.Certificate` when the peer's certificate
+/// did not authenticate, `NetError.Tls` otherwise, with XSH's one message.
+fn tlsFailure(err: anyerror) ?Failure {
+    const message = "TLS negotiation or certificate validation failed";
+    if (err == error.WrongAlpn) return refuse("net-tls", message);
+    inline for (@typeInfo(tls.errors.HandshakeError).error_set.error_names.?) |name| {
+        const known = @field(tls.errors.HandshakeError, name);
+        if (err == known) return refuse(if (tls.errors.classify(known) == .certificate) "net-certificate" else "net-tls", message);
+    }
+    return null;
+}
+
+const Sent = union(enum) { response: http.client.Response, failure: Failure };
+
+fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, headers: []const Header, body: []const u8) Error!Sent {
+    const arena = exchange.arena;
+    if (headerFailure(headers)) |refused| return .{ .failure = refused };
+    const authority = try url.authority(arena);
+    const all = try wireHeaders(arena, headers, body.len, authority);
+    const fields = try arena.alloc(http.Header, all.len);
+    for (all, fields) |header, *field| field.* = .{ .name = header.name, .value = header.value };
+    const dial_budget: ?u64 = if (exchange.timeouts.connect) |connect| connect else exchange.timeouts.dns;
+    var dial_deadline: ?u64 = null;
+    if (dial_budget) |budget| {
+        const at = nowNs() +| budget *| std.time.ns_per_ms;
+        if (exchange.total_deadline == null or at < exchange.total_deadline.?) dial_deadline = at;
+    }
+    const response = pool.fetch(try url.absolute(arena), .{
+        .method = http.Method.parse(method),
+        .headers = fields,
+        .caller_host = true,
+        .body = body,
+        .deadline = deadlineAt(exchange.total_deadline),
+        .connect_deadline = deadlineAt(dial_deadline),
+    }) catch |err| {
+        if (url.https) if (tlsFailure(err)) |refused| return .{ .failure = refused };
+        return .{ .failure = try sendFailure(exchange, err, dial_deadline) };
+    };
+    return .{ .response = response };
+}
+
+fn discardBody(exchange: *const Exchange, response: *http.client.Response) Error!?Failure {
+    var buffer: [4096]u8 = undefined;
+    var sink: Io.Writer.Discarding = .init(&buffer);
+    _ = response.body.reader.streamRemaining(&sink.writer) catch |err| {
+        const refused = try bodyFailure(exchange, response, err);
+        response.body.abort();
+        return refused;
+    };
+    response.body.close();
+    return null;
+}
+
+fn collectBody(exchange: *const Exchange, response: *http.client.Response, limit: u64) Error!union(enum) { bytes: []u8, failure: Failure } {
+    const bytes = response.body.reader.allocRemaining(exchange.arena, .limited(@intCast(@min(limit, std.math.maxInt(usize))))) catch |err| {
+        const refused = if (err == error.StreamTooLong)
+            refuse("net-body-limit", try std.fmt.allocPrint(exchange.arena, "response body exceeds {d} bytes", .{limit}))
+        else
+            try bodyFailure(exchange, response, err);
+        response.body.abort();
+        return .{ .failure = refused };
+    };
+    response.body.close();
+    return .{ .bytes = bytes };
+}
+
+fn isRedirect(status: u16) bool {
+    return switch (status) {
+        301, 302, 303, 307, 308 => true,
+        else => false,
+    };
+}
+
+/// Resolve a Location against the URL it answered, as XSH does: an absolute
+/// URL replaces it, a path replaces its path, and anything else replaces the
+/// last segment.
+fn redirectUrl(arena: Allocator, base: Url, location: []const u8) Error!ParsedUrl {
+    if (std.mem.indexOf(u8, location, "://") != null) return parseUrl(location);
+    const path = if (std.mem.startsWith(u8, location, "/"))
+        location
+    else
+        try std.fmt.allocPrint(arena, "{s}/{s}", .{ if (std.mem.lastIndexOfScalar(u8, base.path, '/')) |slash| base.path[0..slash] else "", location });
+    return parseUrl(try std.fmt.allocPrint(arena, "{s}://{s}{s}", .{ if (base.https) "https" else "http", try base.authority(arena), path }));
+}
+
+fn withoutNames(arena: Allocator, headers: []const Header, names: []const []const u8) Error![]const Header {
+    var kept: std.ArrayList(Header) = .empty;
+    outer: for (headers) |header| {
+        for (names) |name| if (std.ascii.eqlIgnoreCase(header.name, name)) continue :outer;
+        try kept.append(arena, header);
+    }
+    return kept.items;
+}
+
+const Step = union(enum) { final, returned, follow: Url, failure: Failure };
+
+fn redirectStep(arena: Allocator, status: u16, location: ?[]const u8, base: Url, followed: u64, request: *const Request) Error!Step {
+    if (!isRedirect(status)) return .final;
+    const target = location orelse {
+        if (request.redirect_limit == .give_back) return .returned;
+        return .{ .failure = refuse("net-redirect", "redirect missing Location header") };
+    };
+    if (followed >= request.redirects) {
+        if (request.redirect_limit == .give_back) return .returned;
+        return .{ .failure = refuse("net-redirect", "too many redirects") };
+    }
+    return switch (try redirectUrl(arena, base, target)) {
+        .url => |url| .{ .follow = url },
+        .failure => |refused| .{ .failure = refused },
+    };
+}
+
+/// Run a request to completion, following redirects. Everything returned is
+/// allocated in `arena`.
+pub fn perform(client: *Client, arena: Allocator, request: Request, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!Outcome {
+    if (try trustFailure(arena, options, bundleRejection)) |refused| return .{ .failure = refused };
+    const agent = try client.agentFor(arena, options, bundleRejection);
+    const pool = &agent.pool;
+    const accepted = nowNs();
+    var exchange: Exchange = .{
+        .arena = arena,
+        .timeouts = request.timeouts,
+        .total_deadline = if (request.timeouts.total) |ms| accepted +| ms *| std.time.ns_per_ms else null,
+    };
+    var body = request.body;
+    var headers = request.headers;
+    var output: ?Output = null;
+    defer if (output) |*staged| staged.discard();
+    if (request.body_file) |path| switch (try readSource(arena, path, "net-body-file")) {
+        .bytes => |bytes| body = bytes,
+        .failure => |refused| return .{ .failure = refused },
+    };
+    switch (request.transfer) {
+        .request => {},
+        .download => |download| switch (try prepareDestination(client, arena, download)) {
+            .output => |prepared| output = prepared,
+            .failure => |refused| return .{ .failure = refused },
+        },
+        .upload => |source| {
+            switch (try readSource(arena, source, "net-source")) {
+                .bytes => |bytes| body = bytes,
+                .failure => |refused| return .{ .failure = refused },
+            }
+            if (!hasName(headers, "content-length")) {
+                const extended = try arena.alloc(Header, headers.len + 1);
+                @memcpy(extended[0..headers.len], headers);
+                extended[headers.len] = .{ .name = "Content-Length", .value = try std.fmt.allocPrint(arena, "{d}", .{body.len}) };
+                headers = extended;
+            }
+        },
+    }
+    if (timedOut(&exchange)) return .{ .failure = request_timeout };
+    var url = switch (parseUrl(request.url)) {
+        .url => |value| value,
+        .failure => |refused| return .{ .failure = refused },
+    };
+    var method = request.method;
+    var followed: u64 = 0;
+    while (true) {
+        if (url.https) if (agent.trust_failure) |message| return .{ .failure = trustStore(try arena.dupe(u8, message)) };
+        var response = switch (try send(pool, &exchange, method, url, headers, body)) {
+            .response => |value| value,
+            .failure => |refused| return .{ .failure = refused },
+        };
+        const status: u16 = @intFromEnum(response.head.status);
+        var location: ?[]const u8 = null;
+        if (response.head.headers.get("location")) |value| {
+            const trimmed = std.mem.trim(u8, value, " \t");
+            if (visibleAscii(trimmed)) location = try arena.dupe(u8, trimmed);
+        }
+        const step = try redirectStep(arena, status, location, url, followed, &request);
+        switch (step) {
+            .follow => |target| {
+                if (try discardBody(&exchange, &response)) |refused| return .{ .failure = refused };
+                const rewrite = switch (status) {
+                    301, 302 => std.mem.eql(u8, method, "POST"),
+                    303 => !std.mem.eql(u8, method, "HEAD") and !std.mem.eql(u8, method, "GET"),
+                    else => false,
+                };
+                if (rewrite) {
+                    method = "GET";
+                    body = "";
+                    headers = try withoutNames(arena, headers, &.{ "content-length", "content-type", "content-encoding", "transfer-encoding" });
+                }
+                if (!url.sameOrigin(target)) headers = try withoutNames(arena, headers, &.{ "host", "authorization", "proxy-authorization", "cookie" });
+                url = target;
+                followed += 1;
+                continue;
+            },
+            .failure => |refused| {
+                response.body.abort();
+                return .{ .failure = refused };
+            },
+            .final, .returned => {},
+        }
+        const failed_status = request.fail_status and step == .final and (status < 200 or status >= 300);
+        const reported = try responseHeaders(arena, response.head.headers);
+        var collected: []const u8 = "";
+        var bytes: u64 = 0;
+        if (output) |*staged| {
+            if (failed_status) {
+                if (try discardBody(&exchange, &response)) |refused| return .{ .failure = refused };
+                return .{ .failure = try statusFailure(arena, status) };
+            }
+            if (try staged.acquire(arena, request.transfer.download.overwrite)) |refused| {
+                response.body.abort();
+                return .{ .failure = refused };
+            }
+            switch (try writeBody(&exchange, &response, staged, request.max_body_bytes)) {
+                .bytes => |count| bytes = count,
+                .failure => |refused| return .{ .failure = refused },
+            }
+            const download = request.transfer.download;
+            if (download.atomic) {
+                if (try staged.publish(arena, download.dest, download.overwrite)) |refused| return .{ .failure = refused };
+            } else staged.keep();
+        } else {
+            collected = switch (try collectBody(&exchange, &response, request.max_body_bytes)) {
+                .bytes => |value| value,
+                .failure => |refused| return .{ .failure = refused },
+            };
+            bytes = collected.len;
+            if (failed_status) return .{ .failure = try statusFailure(arena, status) };
+        }
+        return .{ .response = .{
+            .status = status,
+            .reason = reasonPhrase(status),
+            .headers = reported,
+            .body = if (request.transfer == .request) collected else null,
+            .bytes = bytes,
+            .url = request.url,
+            .effective_url = try url.absolute(arena),
+            .redirect_count = followed,
+        } };
+    }
+}
+
+fn statusFailure(arena: Allocator, status: u16) Error!Failure {
+    return .{ .kind = "net-status", .message = try std.fmt.allocPrint(arena, "HTTP status {d}", .{status}), .status = status };
+}
+
+fn hasName(headers: []const Header, name: []const u8) bool {
+    for (headers) |header| if (std.ascii.eqlIgnoreCase(header.name, name)) return true;
+    return false;
+}
+
+fn writeBody(exchange: *const Exchange, response: *http.client.Response, output: *Output, limit: u64) Error!union(enum) { bytes: u64, failure: Failure } {
+    var buffer: [64 * 1024]u8 = undefined;
+    var written: u64 = 0;
+    while (true) {
+        const count = response.body.reader.readSliceShort(&buffer) catch |err| {
+            const refused = try bodyFailure(exchange, response, err);
+            response.body.abort();
+            return .{ .failure = refused };
+        };
+        if (count == 0) break;
+        written +|= count;
+        if (written > limit) {
+            response.body.abort();
+            return .{ .failure = refuse("net-body-limit", try std.fmt.allocPrint(exchange.arena, "response body exceeds {d} bytes", .{limit})) };
+        }
+        if (try output.append(exchange.arena, buffer[0..count])) |refused| {
+            response.body.abort();
+            return .{ .failure = refused };
+        }
+    }
+    response.body.close();
+    return .{ .bytes = written };
+}
+
+/// The file a download writes: a staging file beside the destination, or the
+/// destination itself. One that is not published is removed, as XSH does.
+const Output = struct {
+    path: [:0]const u8,
+    fd: ?std.posix.fd_t,
+    removable: bool,
+    published: bool = false,
+
+    fn acquire(self: *Output, arena: Allocator, overwrite: bool) Error!?Failure {
+        if (self.fd != null) return null;
+        const flags: std.posix.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = !overwrite, .NONBLOCK = true, .CLOEXEC = true };
+        const opened = std.posix.system.open(self.path, flags, @as(std.posix.mode_t, 0o666));
+        if (std.posix.errno(opened) != .SUCCESS) return osRefusal(arena, "net-write", std.posix.errno(opened));
+        const fd: std.posix.fd_t = @intCast(opened);
+        self.fd = fd;
+        var info: std.posix.Stat = undefined;
+        switch (std.posix.errno(std.posix.system.fstat(fd, &info))) {
+            .SUCCESS => {},
+            else => |code| return osRefusal(arena, "net-write", code),
+        }
+        if (std.posix.S.ISCHR(info.mode)) {
+            const current = std.c.fcntl(fd, std.posix.F.GETFL);
+            const nonblock: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
+            if (current < 0 or std.c.fcntl(fd, std.posix.F.SETFL, current & ~nonblock) < 0) return osRefusal(arena, "net-write", std.posix.errno(@as(c_int, -1)));
+        } else if (!std.posix.S.ISREG(info.mode)) {
+            return refuse("net-write", "download destination must be a regular file or character device");
+        } else {
+            if (overwrite and std.posix.errno(std.c.ftruncate(fd, 0)) != .SUCCESS) return osRefusal(arena, "net-write", std.posix.errno(@as(c_int, -1)));
+            self.removable = true;
+        }
+        return null;
+    }
+
+    fn append(self: *Output, arena: Allocator, data: []const u8) Error!?Failure {
+        var rest = data;
+        while (rest.len != 0) {
+            const count = std.posix.system.write(self.fd.?, rest.ptr, rest.len);
+            switch (std.posix.errno(count)) {
+                .SUCCESS => rest = rest[@intCast(count)..],
+                .INTR => {},
+                else => |code| return osRefusal(arena, "net-write", code),
+            }
+        }
+        return null;
+    }
+
+    fn publish(self: *Output, arena: Allocator, dest: []const u8, overwrite: bool) Error!?Failure {
+        self.close();
+        const target = try arena.dupeSentinel(u8, dest, 0);
+        if (overwrite) {
+            if (std.posix.errno(std.c.rename(self.path, target)) != .SUCCESS) return osRefusal(arena, "net-rename", std.posix.errno(@as(c_int, -1)));
+        } else {
+            switch (std.posix.errno(std.c.link(self.path, target))) {
+                .SUCCESS => {},
+                .EXIST => return refuse("net-dest", "destination exists"),
+                else => |code| return osRefusal(arena, "net-rename", code),
+            }
+            if (std.posix.errno(std.c.unlink(self.path)) != .SUCCESS) return osRefusal(arena, "net-rename", std.posix.errno(@as(c_int, -1)));
+        }
+        self.keep();
+        return null;
+    }
+
+    fn keep(self: *Output) void {
+        self.published = true;
+    }
+
+    fn close(self: *Output) void {
+        const fd = self.fd orelse return;
+        _ = std.posix.system.close(fd);
+        self.fd = null;
+    }
+
+    fn discard(self: *Output) void {
+        self.close();
+        if (self.removable and !self.published) _ = std.c.unlink(self.path);
+    }
+};
+
+fn osFailure(arena: Allocator, kind: []const u8, code: std.posix.E) Error!Failure {
+    return refuse(kind, try osMessage(arena, code));
+}
+
+fn osRefusal(arena: Allocator, kind: []const u8, code: std.posix.E) Error!?Failure {
+    const refused = try osFailure(arena, kind, code);
+    return refused;
+}
+
+fn exists(path: [:0]const u8) bool {
+    var info: std.c.Stat = undefined;
+    return std.c.stat(path, &info) == 0;
+}
+
+fn isDirectory(path: [:0]const u8) bool {
+    var info: std.c.Stat = undefined;
+    return std.c.stat(path, &info) == 0 and std.posix.S.ISDIR(info.mode);
+}
+
+/// Rust's `fs::create_dir_all`: make the parent first when it is missing, and
+/// accept a directory that is already there.
+fn createDirAll(arena: Allocator, path: []const u8) Error!?std.posix.E {
+    if (path.len == 0) return null;
+    const c_path = try arena.dupeSentinel(u8, path, 0);
+    switch (std.posix.errno(std.c.mkdir(c_path, 0o777))) {
+        .SUCCESS => return null,
+        .NOENT => {
+            if (std.fs.path.dirname(path)) |parent| if (try createDirAll(arena, parent)) |code| return code;
+            switch (std.posix.errno(std.c.mkdir(c_path, 0o777))) {
+                .SUCCESS => return null,
+                else => |code| return if (isDirectory(c_path)) null else code,
+            }
+        },
+        else => |code| return if (isDirectory(c_path)) null else code,
+    }
+}
+
+fn prepareDestination(client: *Client, arena: Allocator, download: Download) Error!union(enum) { output: Output, failure: Failure } {
+    const dest = try arena.dupeSentinel(u8, download.dest, 0);
+    if (!download.overwrite and exists(dest)) return .{ .failure = refuse("net-dest", "destination exists") };
+    if (std.fs.path.dirname(download.dest)) |parent| {
+        if (try createDirAll(arena, parent)) |code| return .{ .failure = try osFailure(arena, "net-dest", code) };
+    }
+    if (!download.atomic) return .{ .output = .{ .path = dest, .fd = null, .removable = false } };
+    const name = std.fs.path.basename(download.dest);
+    const directory = download.dest[0 .. download.dest.len - name.len];
+    while (true) {
+        const path = try std.fmt.allocPrintSentinel(arena, "{s}{s}.tmp.{d}.{d}", .{ directory, if (name.len == 0) "download" else name, std.c.getpid(), client.next_download }, 0);
+        client.next_download += 1;
+        const flags: std.posix.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true };
+        const opened = std.posix.system.open(path, flags, @as(std.posix.mode_t, 0o666));
+        switch (std.posix.errno(opened)) {
+            .SUCCESS => return .{ .output = .{ .path = path, .fd = @intCast(opened), .removable = true } },
+            .EXIST => continue,
+            else => |code| return .{ .failure = try osFailure(arena, "net-write", code) },
+        }
+    }
+}
