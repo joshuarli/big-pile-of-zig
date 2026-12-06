@@ -3,7 +3,8 @@
 # local:PATH is under apps/zxsh/parity/. Every case must match Rust XSH.
 # Optional columns set JSON environment overrides and, for an authored case,
 # a mode. missing-module also compares module search paths. xsht-trace runs
-# xsht trace and zxsht trace and compares any trace summary exactly.
+# xsht trace and zxsht trace and compares any trace summary exactly. xsht-test
+# stages the file as tests/NAME and runs xsht test and zxsht test with ARGS.
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
@@ -4157,3 +4158,11 @@ local/bpoz231-tail-statement-type	local:cases/bpoz231/tail-statement-type.xsh	[]
 local/bpoz231-with-resource	local:cases/bpoz231/with-resource.xsh	[]
 local/bpoz231-removed-fs-function	local:cases/bpoz231/removed-fs-function.xsh	[]
 local/bpoz231-removed-fs-grouped-receiver	local:cases/bpoz231/removed-fs-grouped-receiver.xsh	[]
+local/bpoz238-exact-id-missing	local:cases/bpoz238/exact-ids.xsh	["--exact-id", "tests/exact-ids.xsh::absent"]	{}	xsht-test
+local/bpoz238-exact-id-file-only	local:cases/bpoz238/exact-ids.xsh	["--exact-id", "tests/exact-ids.xsh"]	{}	xsht-test
+local/bpoz238-exact-id-other-file	local:cases/bpoz238/exact-ids.xsh	["--exact-id", "tests/elsewhere.xsh::selected"]	{}	xsht-test
+local/bpoz238-exact-id-duplicate	local:cases/bpoz238/exact-ids.xsh	["--exact-id", "tests/exact-ids.xsh::selected", "--exact-id", "tests/exact-ids.xsh::selected"]	{}	xsht-test
+local/bpoz238-exact-id-empty	local:cases/bpoz238/exact-ids.xsh	["--exact-id", ""]	{}	xsht-test
+local/bpoz238-exact-id-with-filter	local:cases/bpoz238/exact-ids.xsh	["--exact-id", "tests/exact-ids.xsh::selected", "tests/exact-ids.xsh"]	{}	xsht-test
+local/bpoz238-exact-id-invalid-module	local:cases/bpoz238/invalid-module.xsh	["--exact-id", "tests/invalid-module.xsh::selected"]	{}	xsht-test
+local/bpoz238-exact-id-invalid-before-missing	local:cases/bpoz238/invalid-module.xsh	["--exact-id", "tests/invalid-module.xsh::absent"]	{}	xsht-test

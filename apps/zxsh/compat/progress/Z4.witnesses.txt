@@ -1,0 +1,44 @@
+# Z4 witness ids at XSH 2c92eebef. See docs/roadmap.md, "Progress ratchet".
+# Each id runs alone under `zxsht test --exact-id` and the reference
+# `xsht test --exact-id`, and matches only when both pass it. A line may name,
+# after a tab, the fixture variables the test reads; the runner passes them
+# through from its own environment and fails the id when one is unset.
+# 37 ids: the non-trace ids of the SQLite, DNS, net and SSH files that
+# passed in the macOS reference.
+tests/xsh/ssh-connect.xsh::ssh_certainty_displays_as_its_wire_string
+tests/xsh/ssh-connect.xsh::ssh_certainty_field_and_accessor_agree
+tests/xsh/ssh-connect.xsh::ssh_certainty_is_callable_from_a_pure_function
+tests/xsh/ssh-connect.xsh::ssh_certainty_reads_the_certainty_of_any_ssh_error
+tests/xsh/ssh-session.xsh::ssh_session_cannot_be_built_from_a_record
+tests/xsh/ssh-session.xsh::ssh_session_cannot_be_shown_or_read_as_a_record
+tests/xsh/stdlib/dns.xsh::test_dns_module_rejects_invalid_arguments
+tests/xsh/stdlib/dns.xsh::test_dns_module_with_mocks
+tests/xsh/stdlib/dns.xsh::test_dns_resolves_localhost_through_the_host_resolver
+tests/xsh/stdlib/net.xsh::test_net_mock_empty_headers_require_a_material_response_schema
+tests/xsh/stdlib/net.xsh::test_net_module_with_mocks
+tests/xsh/stdlib/net.xsh::test_net_start_aliases_share_one_consumption
+tests/xsh/stdlib/net.xsh::test_net_start_enforces_live_job_capacity
+tests/xsh/stdlib/net.xsh::test_net_start_loop_control_cleans_lexical_job_scopes
+tests/xsh/stdlib/net.xsh::test_net_start_mock_job_is_single_consumption
+tests/xsh/stdlib/net.xsh::test_net_start_scope_cleanup_releases_admission
+tests/xsh/stdlib/net.xsh::test_net_start_transfers_returned_job_ownership
+tests/xsh/stdlib/net.xsh::test_net_transport_rejects_invalid_shapes
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_binds_values_without_interpreting_text
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_caught_error_does_not_abort_transaction
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_cleanup_failure_preserves_primary_error
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_closed_scope_and_external_process
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_database_cannot_be_built_from_a_record
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_early_return_rolls_back
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_effects_and_argument_checking
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_failed_commit_keeps_transaction_open
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_file_paths_follow_scoped_working_directory
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_memory_is_private_and_preserves_table_shape
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_persists_and_rolls_back_scope
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_propagated_error_rolls_back
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_rejects_foreign_evaluator_handle
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_repeated_close_releases_connections
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_result_limit_and_deadline
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_scalar_boundaries_and_embedded_nul
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_statement_checks_happen_before_execution
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_transactions_and_aliases
+tests/xsh/stdlib/sqlite.xsh::test_sqlite_write_lock_timeout_and_recovery
