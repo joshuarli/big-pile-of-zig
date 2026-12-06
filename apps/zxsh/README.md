@@ -45,7 +45,12 @@ meaning.
 
 `--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht test` without explicit files walks `tests/` when the starting directory has no project config. Configured discovery and ignore rules remain unsupported, and so does `--list`.
 
-`zxsht check FILE...` checks files without running them.
+`zxsht check [--summary] FILE...` checks files without running them, in path
+order, prints a diagnostic that several files reach through one imported
+module once, and ends with Rust XSH's timing line (`xsht check: N files in
+...`). `--summary` adds Rust XSH's per-code summary. `--strict` and unknown
+options fail with Rust XSH's messages; `--annotate`, `--compare-with`,
+`--candidate-root` and directory arguments are refused as unsupported.
 `zxsht lint FILE...` reports source and checker errors and flags legacy
 error-handler headers with `lint.block-header`. The full lint ruleset is
 unsupported.
@@ -55,7 +60,8 @@ opening brace and rechecks the rewritten file before replacing it.
 simple procedures whose surrounding layout already follows the default
 formatter. It refuses files outside that subset and files governed by a project
 configuration. Directory discovery and edits to imported files remain
-unsupported. The lint commands omit Rust XSH's timing summary.
+unsupported. `zxsht lint FILE...` and `--only lint.dead-code` end with the same
+timing line as `zxsht check`.
 `zxsht lint --only lint.dead-code FILE...` also reports unreachable statements:
 one finding for each statement sequence, at its first statement after one that
 cannot complete, including a `match` whose arms all exit. It exits 1 when it reports a warning and 2 when preparation rejects a file.

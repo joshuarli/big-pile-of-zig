@@ -3331,6 +3331,78 @@ const Machine = struct {
         return self.ownStr(try output.toOwnedSlice());
     }
 
+    fn regexCompile(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!Slot {
+        if (try @import("regex_literal.zig").validate(self.heap, pattern) != .valid) {
+            const message = (try regex.refusal(self.heap, pattern)) orelse return self.fail(.{ .dynamic_unsupported = .{
+                .message = "this regex pattern is not supported by zxsh yet", .span = span,
+            } });
+            return self.failureValue(message, "regex-compile", span);
+        }
+        const owned = try self.ownStr(try self.heap.dupe(u8, pattern));
+        return self.successValue(.{ .regex = owned.str });
+    }
+
+    fn regexFind(self: *Machine, pattern: []const u8, text: []const u8, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
+        };
+        defer compiled.deinit();
+        var cache = try compiled.cache(self.heap);
+        defer cache.deinit();
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).list).record;
+        const list = try self.newList(&.{}, 0);
+        errdefer self.release(.{ .list = list });
+        var all = compiled.findAll(&cache, text);
+        while (all.next() catch return self.propagate("RegexError", "regular expression input is too large", span)) |found| {
+            const matched = try self.ownStr(try self.heap.dupe(u8, text[found.start..found.end]));
+            defer self.release(matched);
+            const values = [_]Slot{ .{ .int = @intCast(found.end) }, .{ .int = @intCast(found.start) }, matched };
+            const record = try self.newRecord(fields, &values);
+            errdefer self.release(.{ .record = record });
+            try list.items.append(self.heap, .{ .record = record });
+        }
+        return .{ .list = list };
+    }
+
+    fn regexCapturesBytes(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, host_dialect: bool, result_type: ir.Type, span: u32) Error!Slot {
+        const pattern = args.get(0).?.str.bytes;
+        const input = args.get(1).?.bytes.bytes;
+        const flags: posix_regex.Flags = .{ .extended = args.flag(3, false), .ignore_case = args.flag(4, false), .host_dialect = host_dialect };
+        var compiled = posix_regex.Regex.compile(scratch, pattern, flags) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const message = (try posix_regex.refusal(scratch, pattern, flags)) orelse "Invalid regexp";
+            return self.failureValue(message, "regex-match", span);
+        };
+        defer compiled.deinit();
+        const offset = args.optionalInt(2) orelse 0;
+        if (offset < 0) return self.failureValue("match offset must be nonnegative", "regex-match", span);
+        const found = compiled.captures(scratch, input, @intCast(offset)) catch |err| {
+            const message = switch (err) {
+                error.OffsetOutOfRange => "match offset outside input",
+                error.NulInInput => "POSIX regular expressions do not support NUL input on this platform",
+                error.BadPattern => "Invalid regexp",
+                error.OutOfMemory => return error.OutOfMemory,
+            };
+            return self.failureValue(message, "regex-match", span);
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(view.desc(result_type).result).list).optional).record;
+        const slots = if (found) |captures| captures.slots.len else 0;
+        const list = try self.newList(&.{}, slots);
+        errdefer self.release(.{ .list = list });
+        if (found) |captures| for (captures.slots) |slot| {
+            const range = slot orelse {
+                list.items.appendAssumeCapacity(.none);
+                continue;
+            };
+            const values = [_]Slot{ .{ .int = @intCast(range.end) }, .{ .int = @intCast(range.start) } };
+            list.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &values) });
+        };
+        return self.successValue(.{ .list = list });
+    }
+
     fn regexFindBytes(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
         const matches = posix_regex.find(scratch, args.get(0).?.str.bytes, args.get(1).?.bytes.bytes, .{
             .extended = args.flag(2, false),
@@ -3340,7 +3412,7 @@ const Machine = struct {
                 error.NulInPattern => "NUL in regular expression",
                 error.NulInInput => "POSIX regular expressions do not support NUL input on this platform",
                 error.UnsupportedWordBoundary => "GNU word-boundary regex escapes are unsupported by the POSIX byte matcher",
-                error.BadPattern => "Invalid regexp",
+                error.BadPattern => (try posix_regex.refusal(scratch, args.get(0).?.str.bytes, .{ .extended = args.flag(2, false), .ignore_case = args.flag(3, false) })) orelse "Invalid regexp",
                 error.OffsetOutOfRange => "match offset outside input",
                 error.OutOfMemory => return error.OutOfMemory,
             };
@@ -6199,6 +6271,9 @@ const Machine = struct {
             .io_flush_stderr => return self.flushStderr(span),
             .regex_replace => return self.regexReplace(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, args.get(2).?.str.bytes, span),
             .regex_find_bytes => return self.regexFindBytes(scratch, args, result_type, span),
+            .regex_compile => return self.regexCompile(args.get(0).?.str.bytes, span),
+            .regex_find => return self.regexFind(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, result_type, span),
+            .regex_captures_bytes, .regex_captures_host_bytes => return self.regexCapturesBytes(scratch, args, call == .regex_captures_host_bytes, result_type, span),
             .time_format => {
                 const format = args.get(1).?.str.bytes;
                 const bytes = datetime.time.format(self.heap, args.int(0), format, args.flag(2, false)) catch |err| {

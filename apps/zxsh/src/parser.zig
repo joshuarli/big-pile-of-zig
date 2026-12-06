@@ -145,6 +145,11 @@ const Parser = struct {
     bracket_depth: u32 = 0,
     parenthesized_expr_depth: u32 = 0,
     field_before_block: bool = false,
+    /// Where the expression statement being parsed starts: a spaced `(`
+    /// after a dotted name there is a command argument, not a call.
+    statement_head: ?u32 = null,
+    /// Inside a run option's value, where a spaced `(` does not call.
+    run_option_value: bool = false,
     depth: u32 = 0,
     block_depth: u32 = 0,
     match_arm_body: ?struct { block_depth: u32, bracket_depth: u32 } = null,
@@ -578,7 +583,11 @@ const Parser = struct {
                 return self.parseStatementModifier(statement);
             }
         }
-        const value = try self.parseExpr();
+        const outer_head = self.statement_head;
+        self.statement_head = self.tok.span.start;
+        const parsed_value = self.parseExpr();
+        self.statement_head = outer_head;
+        const value = try parsed_value;
         if (value.kind == .scope and value.kind.scope.kind == .@"with") return value.kind.scope;
         if (value.kind == .pipeline and value.kind.pipeline.stage == .each and !value.eachUsesCallback()) {
             const pipeline = value.kind.pipeline;
@@ -3115,8 +3124,7 @@ const Parser = struct {
     fn parseSpawn(self: *Parser, head: Span) Error!*ast.Expr {
         self.advance();
         if (self.isIdent("run")) return self.parseSpawnRun(head);
-        const operand = try self.parsePrimary();
-        const plan = try self.parsePostfixOn(operand, .before_try);
+        const plan = if (self.tok.tag == .minus or self.tok.tag == .bang) try self.parseUnary(.all) else try self.parsePostfixOn(try self.parsePrimary(), .before_try);
         return self.newExpr(head.join(plan.span), .{ .spawn = .{ .plan = plan } });
     }
 
@@ -3319,7 +3327,11 @@ const Parser = struct {
                         }
                     }
                 }
-                const value = try self.parseEmbedded(value_at, limit, if (mode == .spawn) .unary_prefix else .prefix);
+                const outer_option = self.run_option_value;
+                self.run_option_value = true;
+                const parsed = self.parseEmbedded(value_at, limit, if (mode == .spawn) .unary_prefix else .prefix);
+                self.run_option_value = outer_option;
+                const value = try parsed;
                 if (value.span.end < text_all.len and !isWordEnd(text_all[value.span.end])) return self.unsupported(option.join(value.span), what);
                 if (!duplicate) slot.* = value;
                 pos = value.span.end;
@@ -4663,7 +4675,7 @@ const Parser = struct {
                     else
                         .{ .collect_stream = lhs };
                     lhs = try self.newExpr(lhs.span.join(end), kind);
-                    if (aggregate != null and self.tok.tag == .question and self.tok.span.start == end.end) {
+                    if (aggregate != null and ((self.tok.tag == .question and self.tok.span.start == end.end) or self.tok.tag == .lbracket or self.memberFollows())) {
                         lhs = try self.parsePostfixOn(lhs, .all);
                     }
                     continue;
@@ -4944,6 +4956,25 @@ const Parser = struct {
         return self.parsePostfixOn(try self.parsePrimary(), postfix);
     }
 
+    /// A `(` after a space still calls, except in a run option's value.
+    fn spacedCallOpens(self: *const Parser) bool {
+        return !self.run_option_value;
+    }
+
+    fn dottedStatementHead(self: *const Parser, receiver: *const ast.Expr) bool {
+        if (self.statement_head != receiver.span.start) return false;
+        var e = receiver;
+        while (e.kind == .field) e = e.kind.field.target;
+        return e.kind == .name;
+    }
+
+    fn memberFollows(self: *const Parser) bool {
+        if (self.tok.tag != .dot) return false;
+        var probe = self.lex;
+        const name = probe.next();
+        return name.tag == .ident and name.span.start == self.tok.span.end;
+    }
+
     fn parsePostfix(self: *Parser) Error!*ast.Expr {
         return self.parsePostfixOn(try self.parsePrimary(), .all);
     }
@@ -5019,7 +5050,7 @@ const Parser = struct {
                     if (self.tok.span.start != dot.end) return self.unsupported(dot, "this suffix");
                     const name_span = self.tok.span;
                     self.advance();
-                    if (self.tok.tag != .lparen or self.tok.span.start != name_span.end) {
+                    if (self.tok.tag != .lparen or (self.tok.span.start != name_span.end and (!self.spacedCallOpens() or self.dottedStatementHead(e)))) {
                         e = try self.newExpr(e.span.join(name_span), .{ .field = .{ .target = e, .name = self.text(name_span), .name_span = name_span } });
                         if (self.tok.tag == .lbrace and !self.field_before_block) return self.unsupported(self.tok.span, "a block after a field");
                         continue;
@@ -5215,7 +5246,7 @@ const Parser = struct {
             else => return false,
         }
         var depth: usize = 0;
-        var previous: Tag = .eof;
+        var previous: Token = .{ .tag = .eof, .span = first.span };
         while (true) {
             switch (token.tag) {
                 .lparen, .lbracket, .lbrace => depth += 1,
@@ -5230,8 +5261,9 @@ const Parser = struct {
                 .newline => if (depth == 0) {
                     const next = nextBraceToken(&probe);
                     if (next.tag == .comma or (next.tag == .ident and std.mem.eql(u8, self.text(next.span), "for"))) return true;
-                    const continues = switch (previous) {
+                    const continues = switch (previous.tag) {
                         .plus, .minus, .star, .slash, .percent, .eqeq, .neq, .lt, .le, .gt, .ge, .qq, .pipe, .amp, .backslash => true,
+                        .ident => eqlAny(self.text(previous.span), &.{ "and", "or", "not", "in", "is", "as" }),
                         else => false,
                     };
                     const next_continues = switch (next.tag) {
@@ -5245,9 +5277,46 @@ const Parser = struct {
                 },
                 else => {},
             }
-            if (token.tag != .newline) previous = token.tag;
+            if (token.tag != .newline) previous = token;
             token = probe.next();
         }
+    }
+
+    /// XSH reports a set literal or comprehension with the `set.from` call
+    /// that replaces it.
+    fn setLiteral(self: *Parser) Error {
+        const open = self.tok.span;
+        self.advance();
+        const saved_depth = self.bracket_depth;
+        defer self.bracket_depth = saved_depth;
+        self.bracket_depth += 1;
+        self.skipNewlines();
+        const first = try self.parseExpr();
+        var depth: usize = 0;
+        while (self.tok.tag != .eof) : (self.advance()) {
+            switch (self.tok.tag) {
+                .lparen, .lbracket, .lbrace => depth += 1,
+                .rparen, .rbracket => depth -|= 1,
+                .rbrace => {
+                    if (depth == 0) break;
+                    depth -= 1;
+                },
+                else => {},
+            }
+        }
+        const braces = open.join(self.tok.span);
+        const written = self.text(braces);
+        const inner = std.mem.trim(u8, written[1 .. written.len - @intFromBool(self.tok.tag == .rbrace)], " \t\r\n");
+        const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = first.span, .label = "this entry is a value, not a field" }});
+        try self.diags.add(.{
+            .code = "parse.set-literal",
+            .message = "a set is built with `set.from` over a list",
+            .span = braces,
+            .label = "braces hold fields, never set elements",
+            .secondary = secondary,
+            .note = try self.diags.fmt("write `set.from([{s}])`", .{inner}),
+        });
+        return error.Reported;
     }
 
     fn parseRecord(self: *Parser) Error!*ast.Expr {
@@ -5839,12 +5908,17 @@ const Parser = struct {
                     }
                     return self.newExpr(t.span, .{ .env_string = name });
                 }
-                if (std.mem.startsWith(u8, literal, "rx\"") and !std.mem.startsWith(u8, literal, "rx\"\"\"")) {
-                    const pattern = literal[3 .. literal.len - 1];
+                if (std.mem.startsWith(u8, literal, "rx\"")) {
+                    const triple = std.mem.startsWith(u8, literal, "rx\"\"\"");
+                    const pattern = if (triple) literal[5 .. literal.len - 3] else literal[3 .. literal.len - 1];
                     switch (try @import("regex_literal.zig").validate(self.arena, pattern)) {
                         .valid => {},
-                        .unsupported => return self.unsupported(t.span, "this regex pattern"),
-                        .unclosed_class => return self.fail("check.regex-literal", "invalid regex literal: found unclosed character class", t.span, "invalid regular expression"),
+                        .unsupported, .unclosed_class => {
+                            const reason = (try @import("regex").refusal(self.arena, pattern)) orelse
+                                return self.unsupported(t.span, "this regex pattern");
+                            const message = try std.fmt.allocPrint(self.arena, "invalid regex literal: {s}", .{reason});
+                            return self.fail("check.regex-literal", message, t.span, "invalid regular expression");
+                        },
                         .invalid_hex_scalar => return self.fail("check.regex-literal", "invalid regex literal: got invalid hexadecimal number in braces", t.span, "invalid regular expression"),
                     }
                     self.advance();
@@ -6075,7 +6149,7 @@ const Parser = struct {
                     }
                 }
                 self.advance();
-                if (self.tok.tag == .lparen and self.tok.span.start == t.span.end) return self.parseCall(t.span);
+                if (self.tok.tag == .lparen and (self.tok.span.start == t.span.end or self.spacedCallOpens())) return self.parseCall(t.span);
                 return self.newExpr(t.span, .{ .name = word });
             },
             .lbracket => return self.parseList(),
@@ -6090,7 +6164,7 @@ const Parser = struct {
                 }
                 switch (self.braceForm()) {
                     .record => return self.parseRecord(),
-                    .set => return self.unsupported(t.span, "set literals"),
+                    .set => return self.setLiteral(),
                     .block => {
                         const block = try self.parseBlock();
                         return self.newExpr(block.span, .{ .block = block });

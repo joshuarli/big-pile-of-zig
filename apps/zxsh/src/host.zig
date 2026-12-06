@@ -67,6 +67,10 @@ pub const Call = enum(u32) {
     process_signal_action,
     process_set_signal_action,
     regex_find_bytes,
+    regex_compile,
+    regex_find,
+    regex_captures_bytes,
+    regex_captures_host_bytes,
     time_format,
     time_monotonic,
     fs_children,
@@ -283,7 +287,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, user_record, group_record, unix_id, int_list };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex, regex_matches, regex_found, regex_captures, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, user_record, group_record, unix_id, int_list };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -545,6 +549,26 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .regex_find_bytes = .{ .owner = .module, .module = "regex", .name = "find_bytes", .output = .regex_matches, .effects = &.{}, .params = &.{
         .{ .name = "pattern", .arg = .str },
         .{ .name = "input", .arg = .bytes },
+        .{ .name = "extended", .arg = .bool, .optional = true },
+        .{ .name = "ignore_case", .arg = .bool, .optional = true },
+    } },
+    .regex_compile = .{ .owner = .module, .module = "regex", .name = "compile", .output = .regex, .effects = &.{}, .params = &.{
+        .{ .name = "pattern", .arg = .str },
+    } },
+    .regex_find = .{ .owner = .regex_method, .module = "Regex", .name = "find", .output = .regex_found, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "text", .arg = .str },
+    } },
+    .regex_captures_bytes = .{ .owner = .module, .module = "regex", .name = "captures_bytes", .output = .regex_captures, .effects = &.{}, .params = &.{
+        .{ .name = "pattern", .arg = .str },
+        .{ .name = "input", .arg = .bytes },
+        .{ .name = "offset", .arg = .int, .optional = true },
+        .{ .name = "extended", .arg = .bool, .optional = true },
+        .{ .name = "ignore_case", .arg = .bool, .optional = true },
+    } },
+    .regex_captures_host_bytes = .{ .owner = .module, .module = "regex", .name = "captures_host_bytes", .output = .regex_captures, .effects = &.{}, .params = &.{
+        .{ .name = "pattern", .arg = .str },
+        .{ .name = "input", .arg = .bytes },
+        .{ .name = "offset", .arg = .int, .optional = true },
         .{ .name = "extended", .arg = .bool, .optional = true },
         .{ .name = "ignore_case", .arg = .bool, .optional = true },
     } },
@@ -970,6 +994,12 @@ const regex_match_fields = [_]ShapeField{
     .{ .name = "start", .item = .int },
 };
 
+const regex_found_fields = [_]ShapeField{
+    .{ .name = "end", .item = .int },
+    .{ .name = "start", .item = .int },
+    .{ .name = "text", .item = .str },
+};
+
 fn shapeType(fields: []const ShapeField, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     const entries = try arena.alloc(types.Field, fields.len);
     for (fields, entries) |field, *entry| {
@@ -1030,7 +1060,7 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex => |scalar| @field(types.Type, @tagName(scalar)),
         .measured_command => shapeType(&measured_command_fields, table, arena),
         .ssh_sessions => table.list(arena, try table.typedResult(arena, .ssh_session, try host_ssh.family(table, arena))),
         .ssh_info => shapeType(&ssh_info_fields, table, arena),
@@ -1046,6 +1076,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .str_list => table.list(arena, .str),
         .bytes_list => table.list(arena, .bytes),
         .regex_matches => table.list(arena, try shapeType(&regex_match_fields, table, arena)),
+        .regex_found => table.list(arena, try shapeType(&regex_found_fields, table, arena)),
+        .regex_captures => table.list(arena, try table.optional(arena, try shapeType(&regex_match_fields, table, arena))),
         .directory_entries => table.stream(arena, try fs_root_contract.record(fs_root_contract.MetadataField, table, arena)),
         .dns_records => table.list(arena, try shapeType(&dns_record_fields, table, arena)),
         .dns_hosts => table.list(arena, try shapeType(&dns_host_fields, table, arena)),
@@ -1073,7 +1105,7 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .measured_command => matchesShape(&measured_command_fields, view, ty),
         .ssh_sessions => view.desc(ty) == .list and isSshResult(view, view.desc(ty).list),
         .ssh_info => matchesShape(&ssh_info_fields, view, ty),
@@ -1089,6 +1121,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .str_list => view.desc(ty) == .list and view.desc(ty).list == .str,
         .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
         .regex_matches => view.desc(ty) == .list and matchesShape(&regex_match_fields, view, view.desc(ty).list),
+        .regex_found => view.desc(ty) == .list and matchesShape(&regex_found_fields, view, view.desc(ty).list),
+        .regex_captures => view.desc(ty) == .list and view.isOptional(view.desc(ty).list) and matchesShape(&regex_match_fields, view, view.present(view.desc(ty).list)),
         .directory_entries => view.desc(ty) == .stream and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, view.desc(ty).stream),
         .dns_records => view.desc(ty) == .list and matchesShape(&dns_record_fields, view, view.desc(ty).list),
         .dns_hosts => view.desc(ty) == .list and matchesShape(&dns_host_fields, view, view.desc(ty).list),

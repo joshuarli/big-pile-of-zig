@@ -112,8 +112,12 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
     const source = try Source.initFiles(arena, inputs);
     var diags: diag.List = .{ .arena = arena };
     const modules = try arena.alloc(check.Module, loaded.files.len);
+    const unparsed = try arena.alloc(bool, loaded.files.len);
+    @memset(unparsed, false);
     var next_id: u32 = 0;
     for (loaded.files, source.files, modules, 0..) |file, range, *module, i| {
+        const before = diags.items.items.len;
+        defer unparsed[i] = diags.items.items.len != before;
         if (file.invalid_utf8_offset) |offset| {
             const start = range.start + offset;
             try diags.add(.{ .phase = 0, .code = "source.invalid-utf8", .message = "source file is not valid UTF-8", .span = .{ .start = start, .end = start }, .label = "invalid UTF-8 starts here" });
@@ -130,6 +134,19 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
             if (target == .read_error) try diags.add(.{ .phase = 0, .code = "parse.module-read", .message = "failed to read module", .span = stmt.span, .label = target.read_error });
         }
         module.* = .{ .program = program, .file = file, .entry = i == 0 };
+    }
+    for (loaded.files, modules) |file, module| {
+        if (file.invalid_utf8_offset != null) continue;
+        var next_import: usize = 0;
+        for (module.program.stmts) |stmt| {
+            if (stmt.kind != .use) continue;
+            if (next_import == file.imports.len) break;
+            const target = file.imports[next_import];
+            next_import += 1;
+            if (target != .module or !unparsed[target.module] or loaded.files[target.module].invalid_utf8_offset != null) continue;
+            const label = try diags.fmt("`{s}` has parse errors", .{loaded.files[target.module].import_path});
+            try diags.add(.{ .phase = 0, .code = "parse.module-load", .message = "failed to load module", .span = stmt.span, .label = label });
+        }
     }
     if (diags.has()) {
         for (loaded.files, modules) |file, *module| {

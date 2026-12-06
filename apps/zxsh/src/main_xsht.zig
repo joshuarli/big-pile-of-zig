@@ -19,7 +19,7 @@ const zxsh = @import("zxsh.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
-const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [FILE... | --exact-id ID...]\n       zxsht check FILE...\n       zxsht lint [--only lint.dead-code] FILE...\n       zxsht lint --fix FILE\n       zxsht fmt FILE\n       zxsht trace FILE\n";
+const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [FILE... | --exact-id ID...]\n       zxsht check [--summary] FILE...\n       zxsht lint [--only lint.dead-code] FILE...\n       zxsht lint --fix FILE\n       zxsht fmt FILE\n       zxsht trace FILE\n";
 
 fn interruptNative(signal: std.posix.SIG) callconv(.c) void {
     const errno = std.c._errno();
@@ -415,16 +415,71 @@ fn discoverTests(arena: std.mem.Allocator, io: std.Io, files: *std.ArrayList([]c
 
 /// Prepares each file and reports its diagnostics. Exit 1 for lint warnings,
 /// 2 for preparation errors or refusals, and 0 otherwise.
-fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const [:0]const u8, tool: enum { check, lint, lint_dead_code }) !u8 {
+const CheckTool = enum { check, lint, lint_dead_code };
+
+const CheckStage = enum { discover, load, check, lower, lint };
+
+const SummaryEntry = struct { count: usize, first: []const u8 };
+
+fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, args: []const [:0]const u8, tool: CheckTool) !u8 {
+    const started = std.Io.Clock.Timestamp.now(io, .awake);
+    const command = if (tool == .check) "check" else "lint";
+    var summary = false;
+    var paths: std.ArrayList([]const u8) = .empty;
+    for (args) |arg| {
+        if (tool != .check or !std.mem.startsWith(u8, arg, "-")) {
+            try paths.append(arena, arg);
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--summary")) {
+            summary = true;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--strict")) {
+            try err.writeAll("xsht: `xsht check --strict` was removed; dynamic boundaries are checked by default; remove `--strict`\n");
+            return 2;
+        }
+        for ([_][]const u8{ "--annotate", "--compare-with", "--candidate-root" }) |option| {
+            if (std.mem.eql(u8, arg, option) or (std.mem.startsWith(u8, arg, option) and arg[option.len] == '=')) {
+                return refuse(io, env, err, try std.fmt.allocPrint(arena, "`xsht check {s}` is not supported by zxsh yet", .{option}));
+            }
+        }
+        try err.print("xsht: unknown `xsht check` option '{s}'\n", .{arg});
+        return 2;
+    }
+    if (paths.items.len == 0) return refuse(io, env, err, try std.fmt.allocPrint(arena, "project discovery by `xsht {s}` is not supported by zxsh yet", .{command}));
+    for (paths.items) |path| {
+        const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch continue;
+        if (stat.kind == .directory) return refuse(io, env, err, try std.fmt.allocPrint(arena, "directory arguments to `xsht {s}` are not supported by zxsh yet", .{command}));
+    }
+    std.sort.pdq([]const u8, paths.items, {}, pathLessThan);
+    var canonical_paths: std.StringHashMapUnmanaged(void) = .empty;
+    var files: std.ArrayList([]const u8) = .empty;
+    for (paths.items) |path| {
+        const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path;
+        if ((try canonical_paths.getOrPut(arena, canonical)).found_existing) continue;
+        try files.append(arena, path);
+    }
+    var stage_nanos: std.enums.EnumArray(CheckStage, u64) = .initFill(0);
+    stage_nanos.set(.discover, elapsedNanos(io, started));
+    var reached: CheckStage = .discover;
     var status: u8 = 0;
     var refused = false;
+    var linted = false;
+    var printed: std.StringHashMapUnmanaged(void) = .empty;
+    var summaries: std.StringArrayHashMapUnmanaged(SummaryEntry) = .empty;
     const purpose: zxsh.Purpose = if (tool == .lint_dead_code) .lint_dead_code else .check;
-    for (paths) |path| {
-        const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |e| {
-            try err.print("zxsht: cannot read {s}: {s}\n", .{ path, @errorName(e) });
+    for (files.items) |path| {
+        const load_started = std.Io.Clock.Timestamp.now(io, .awake);
+        const read = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes));
+        stage_nanos.getPtr(.load).* += elapsedNanos(io, load_started);
+        reached = @enumFromInt(@max(@intFromEnum(reached), @intFromEnum(CheckStage.load)));
+        const text = read catch |failure| {
+            try writeReadFailure(err, "xsh", path, failure);
             status = 2;
             continue;
         };
+        const check_started = std.Io.Clock.Timestamp.now(io, .awake);
         const preparation = zxsh.prepareScript(arena, io, env, path, text, purpose) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
@@ -433,6 +488,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             },
             else => |other| return other,
         };
+        stage_nanos.getPtr(.check).* += elapsedNanos(io, check_started);
         const prepared = switch (preparation) {
             .project_error => |message| {
                 try err.print("xsht: {s}\n", .{message});
@@ -441,31 +497,112 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             },
             .prepared => |prepared| prepared,
         };
-        switch (prepared) {
-            .rejected => |r| {
-                if (tool == .lint and handler_tools.migrationOnly(r.diagnostics)) {
-                    try handler_tools.renderMigrationWarnings(err, r.source, r.diagnostics);
-                    status = @max(status, 1);
-                    continue;
-                }
-                try zxsh.diag.renderAll(err, r.source, r.diagnostics);
+        const stage: CheckStage, const source: zxsh.Source, const shown: []const zxsh.diag.Diagnostic = switch (prepared) {
+            .rejected => |r| blk: {
                 status = 2;
                 if (r.hasUnsupported()) refused = true;
+                if (tool == .lint and handler_tools.migrationOnly(r.diagnostics)) {
+                    try handler_tools.renderMigrationWarnings(err, r.source, r.diagnostics);
+                    status = 1;
+                    break :blk .{ .lint, r.source, &.{} };
+                }
+                break :blk .{ if (parseOnly(r.diagnostics)) .load else .check, r.source, r.diagnostics };
             },
-            .program => |p| if (tool != .lint) {
-                if (tool == .lint_dead_code) {
-                    for (p.notes) |note| try zxsh.diag.render(err, p.source, note);
-                } else try zxsh.diag.renderAll(err, p.source, p.notes);
+            .program => |p| blk: {
                 for (p.notes) |note| if (note.severity == .warn) {
                     status = @max(status, 1);
                     break;
                 };
+                if (tool == .lint) linted = true;
+                break :blk .{ if (tool == .check) .lower else .lint, p.source, if (tool == .lint) &.{} else p.notes };
             },
+        };
+        reached = @enumFromInt(@max(@intFromEnum(reached), @intFromEnum(stage)));
+        var first_in_file = true;
+        for (shown) |d| {
+            var rendered: std.Io.Writer.Allocating = .init(arena);
+            try zxsh.diag.render(&rendered.writer, source, d);
+            if ((try printed.getOrPut(arena, rendered.written())).found_existing) continue;
+            if (!first_in_file and tool == .check) try err.writeByte('\n');
+            first_in_file = false;
+            try err.writeAll(rendered.written());
+            const entry = try summaries.getOrPut(arena, d.code);
+            if (entry.found_existing) {
+                entry.value_ptr.count += 1;
+            } else {
+                const pos = source.position(d.span.start);
+                entry.value_ptr.* = .{ .count = 1, .first = try std.fmt.allocPrint(arena, "{s}:{d}:{d} {s}", .{ source.pathAt(d.span.start), pos.line, pos.column, d.message }) };
+            }
         }
     }
-    if (status == 0 and tool == .lint) return refuse(io, env, err, "`xsht lint` rules are not supported by zxsh yet");
+    if (linted) return refuse(io, env, err, "`xsht lint` rules are not supported by zxsh yet");
     if (refused) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
+    if (summary) {
+        try err.writeAll("xsht check summary:\n");
+        if (summaries.count() == 0) try err.writeAll("  no diagnostics\n");
+        const codes = try arena.dupe([]const u8, summaries.keys());
+        std.sort.pdq([]const u8, codes, {}, struct {
+            fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+                return std.mem.lessThan(u8, a, b);
+            }
+        }.lessThan);
+        for (codes) |code| {
+            const entry = summaries.get(code).?;
+            try err.print("  {s}: {d} (first: {s})\n", .{ code, entry.count, entry.first });
+        }
+    }
+    try err.print("xsht {s}: {d} {s} in {d:.2}s (thread time by stage: ", .{ command, files.items.len, if (files.items.len == 1) "file" else "files", inSeconds(elapsedNanos(io, started)) });
+    for (0..@intFromEnum(reached) + 1) |index| {
+        const stage: CheckStage = @enumFromInt(index);
+        if (stage == .lower and tool != .check) continue;
+        if (index != 0) try err.writeAll(", ");
+        try err.print("{s} {d:.2}s", .{ @tagName(stage), inSeconds(stage_nanos.get(stage)) });
+    }
+    try err.writeAll(")\n");
     return status;
+}
+
+fn parseOnly(diagnostics: []const zxsh.diag.Diagnostic) bool {
+    for (diagnostics) |d| {
+        if (!std.mem.startsWith(u8, d.code, "parse.") and !std.mem.startsWith(u8, d.code, "source.")) return false;
+    }
+    return true;
+}
+
+fn pathLessThan(_: void, a: []const u8, b: []const u8) bool {
+    var left = std.mem.tokenizeScalar(u8, a, '/');
+    var right = std.mem.tokenizeScalar(u8, b, '/');
+    while (true) {
+        const l = left.next() orelse return right.peek() != null;
+        const r = right.next() orelse return false;
+        switch (std.mem.order(u8, l, r)) {
+            .lt => return true,
+            .gt => return false,
+            .eq => {},
+        }
+    }
+}
+
+fn elapsedNanos(io: std.Io, since: std.Io.Clock.Timestamp) u64 {
+    return @intCast(@max(0, std.Io.Clock.Timestamp.untilNow(since, io).raw.nanoseconds));
+}
+
+fn inSeconds(nanos: u64) f64 {
+    return @as(f64, @floatFromInt(nanos)) / std.time.ns_per_s;
+}
+
+fn writeReadFailure(err: *std.Io.Writer, command: []const u8, path: []const u8, failure: anyerror) !void {
+    const os_error: ?struct { number: std.posix.E, message: []const u8 } = switch (failure) {
+        error.FileNotFound => .{ .number = .NOENT, .message = "No such file or directory" },
+        error.AccessDenied => .{ .number = .ACCES, .message = "Permission denied" },
+        error.IsDir => .{ .number = .ISDIR, .message = "Is a directory" },
+        error.NotDir => .{ .number = .NOTDIR, .message = "Not a directory" },
+        error.OutOfMemory => return error.OutOfMemory,
+        else => null,
+    };
+    if (os_error) |detail| {
+        try err.print("{s}: failed to read '{s}': {s} (os error {d})\n", .{ command, path, detail.message, @intFromEnum(detail.number) });
+    } else try err.print("{s}: failed to read '{s}': {s}\n", .{ command, path, @errorName(failure) });
 }
 
 fn editHandlerHeaders(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: handler_tools.Command, path: []const u8) !u8 {
@@ -505,17 +642,7 @@ const empty_trace_summary =
 
 fn trace(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8) !u8 {
     const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |failure| {
-        const os_error: ?struct { number: std.posix.E, message: []const u8 } = switch (failure) {
-            error.FileNotFound => .{ .number = .NOENT, .message = "No such file or directory" },
-            error.AccessDenied => .{ .number = .ACCES, .message = "Permission denied" },
-            error.IsDir => .{ .number = .ISDIR, .message = "Is a directory" },
-            error.NotDir => .{ .number = .NOTDIR, .message = "Not a directory" },
-            error.OutOfMemory => return error.OutOfMemory,
-            else => null,
-        };
-        if (os_error) |detail| {
-            try err.print("xsht trace: failed to read '{s}': {s} (os error {d})\n", .{ path, detail.message, @intFromEnum(detail.number) });
-        } else try err.print("xsht trace: failed to read '{s}': {s}\n", .{ path, @errorName(failure) });
+        try writeReadFailure(err, "xsht trace", path, failure);
         return 2;
     };
     const preparation = zxsh.prepareScript(arena, io, env, path, text, .run) catch |failure| switch (failure) {

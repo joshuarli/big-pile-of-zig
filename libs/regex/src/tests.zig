@@ -298,7 +298,10 @@ test "resource limits reject pathological patterns within a bound" {
     const a = arena.allocator();
     const started = std.Io.Timestamp.now(testing.io, .awake);
 
-    try testing.expectError(error.TooLarge, regex.Regex.compile(a, "a{1001}", .{}));
+    var counted = try regex.Regex.compile(a, "a{1001}", .{});
+    counted.deinit();
+    try testing.expectError(error.TooLarge, regex.Regex.compile(a, "a{100001}", .{}));
+    try testing.expectError(error.TooLarge, regex.Regex.compile(a, "(a{1000}){1000}", .{}));
     var nested: [600]u8 = undefined;
     @memset(nested[0..300], '(');
     @memset(nested[300..], ')');
@@ -388,4 +391,50 @@ test "dot matches one scalar value outside bracket classes" {
 test "compile reports allocation failure" {
     var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = 0 });
     try testing.expectError(error.OutOfMemory, regex.Regex.compile(failing.allocator(), "a+", .{}));
+}
+
+test "refusal names regex-lite's reason and accepts what compiles" {
+    const a = testing.allocator;
+    const cases = [_]struct { pattern: []const u8, message: ?[]const u8 }{
+        .{ .pattern = "(", .message = "found open group without closing ')'" },
+        .{ .pattern = ")", .message = "found closing ')' without matching '('" },
+        .{ .pattern = "[", .message = "found unclosed character class" },
+        .{ .pattern = "[a-", .message = "non-empty character class has no closing bracket after dash" },
+        .{ .pattern = "a{2,1}", .message = "found counted repetition with a min bigger than its max" },
+        .{ .pattern = "a{1,", .message = "found counted repetition operator with a comma that is unclosed" },
+        .{ .pattern = "(?i", .message = "expected ':' or ')' to end inline flags, but got end of pattern" },
+        .{ .pattern = "(?ii)", .message = "duplicate inline flag is not allowed" },
+        .{ .pattern = "(?=a)", .message = "look-around is not supported" },
+        .{ .pattern = "\\pL", .message = "Unicode character classes are not supported" },
+        .{ .pattern = "\\1", .message = "backreferences are not supported" },
+        .{ .pattern = "(?ms)^x.y$", .message = null },
+        .{ .pattern = "(?x) a b # comment", .message = null },
+    };
+    for (cases) |case| {
+        const message = try regex.refusal(a, case.pattern);
+        if (case.message) |expected| {
+            try testing.expectEqualStrings(expected, message.?);
+        } else {
+            try testing.expectEqual(@as(?[]const u8, null), message);
+        }
+    }
+}
+
+test "inline flags select multi-line, dot-all and swapped greed" {
+    const a = testing.allocator;
+    var multi = try regex.Regex.compile(a, "(?m)^b+", .{});
+    defer multi.deinit();
+    var multi_cache = try multi.cache(a);
+    defer multi_cache.deinit();
+    try testing.expectEqual(@as(?Span, .{ .start = 2, .end = 4 }), try multi.find(&multi_cache, "a\nbb"));
+    var dot = try regex.Regex.compile(a, "(?s)a.b", .{});
+    defer dot.deinit();
+    var dot_cache = try dot.cache(a);
+    defer dot_cache.deinit();
+    try testing.expect(try dot.isMatch(&dot_cache, "a\nb"));
+    var lazy = try regex.Regex.compile(a, "(?U)a+", .{});
+    defer lazy.deinit();
+    var lazy_cache = try lazy.cache(a);
+    defer lazy_cache.deinit();
+    try testing.expectEqual(@as(?Span, .{ .start = 0, .end = 1 }), try lazy.find(&lazy_cache, "aaa"));
 }
