@@ -5744,7 +5744,13 @@ const Lowerer = struct {
         const method = expression.kind.method;
         const receiver: ?u32 = if (call.signature().owner.receiver() != null) try self.lowerGivenArgument(method.receiver, .snapshot) else null;
         const args = try self.argumentsWithMode(method.args, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
-        const operands = if (receiver) |value| try std.mem.concat(self.arena, u32, &.{ &.{value}, args }) else args;
+        const operands = try std.mem.concat(self.arena, u32, &.{ if (receiver) |*value| value[0..1] else &.{}, args });
+        for (operands, 0..) |*operand, index| {
+            if (operand.* == ir.none or self.slots.items[operand.*] != .uint or @import("host.zig").operandArg(call, index) != .int) continue;
+            const widened = try self.temp(.int);
+            try self.copyInto(widened, operand.*);
+            operand.* = widened;
+        }
         const result = try self.temp(result_type);
         try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .span = try self.spanPair(expression.span, expression.span) });
         return result;

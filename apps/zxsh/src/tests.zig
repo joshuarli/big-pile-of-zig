@@ -580,6 +580,7 @@ test {
     _ = @import("sqlite_adapter.zig");
     _ = @import("host_dns.zig");
     _ = @import("host_ssh.zig");
+    _ = @import("ssh_exec.zig");
     _ = @import("test_mock.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");

@@ -34,6 +34,7 @@ const test_mock = @import("test_mock.zig");
 const compression = @import("compression.zig");
 const host_ssh = @import("host_ssh.zig");
 const ssh_client = @import("ssh_client.zig");
+const ssh_exec = @import("ssh_exec.zig");
 const host_net = @import("host_net.zig");
 const host_http = @import("host_http.zig");
 const unicode_text = @import("text");
@@ -4930,6 +4931,7 @@ const Machine = struct {
                 }
                 return self.successValue(.{ .record = try self.newRecord(view.desc(item).record, &values) });
             },
+            .ssh_exec => return self.sshExec(scratch, args, result_type, span),
             .ssh_close => {
                 const session = args.get(0).?.ssh_session;
                 const connection = session.connection orelse
@@ -4940,6 +4942,72 @@ const Machine = struct {
             },
             else => unreachable,
         }
+    }
+
+    const SshInterrupt = struct {
+        pending_at_start: bool,
+
+        /// A signal that arrived before the command began, such as the one
+        /// whose cleanup runs it, does not cancel it; a later or second one does.
+        fn fired(context: *const anyopaque) bool {
+            const self: *const SshInterrupt = @ptrCast(@alignCast(context));
+            return shutdown.escalation.load(.acquire) != 0 or (!self.pending_at_start and shutdown.primary.load(.acquire) != 0);
+        }
+    };
+
+    fn sshExec(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const command = args.get(1).?.str.bytes;
+        if (std.mem.indexOfScalar(u8, command, 0) != null) return self.sshFailure(.{ .variant = .Options, .message = "command must not contain NUL" }, span);
+        const connection = args.get(0).?.ssh_session.connection orelse
+            return self.sshFailure(.{ .variant = .Session, .message = "session is closed or unknown" }, span);
+        const record = args.get(2).?.record;
+        const options = try scratch.alloc(ssh_exec.Option, record.values.len);
+        for (record.names, record.values, options) |field, value, *option| option.* = .{ .name = field.name, .value = switch (value) {
+            .none => .null,
+            .str => |text| .{ .str = text.bytes },
+            .path => |path| .{ .path = path.bytes },
+            .bytes => |bytes| .{ .bytes = bytes.bytes },
+            .int => |number| .{ .int = number },
+            .record => |env| entries: {
+                const entries = try scratch.alloc(ssh_exec.EnvEntry, env.values.len);
+                for (env.names, env.values, entries) |name, entry_value, *entry| entry.* = .{ .name = name.name, .value = if (entry_value == .str) entry_value.str.bytes else null };
+                break :entries .{ .record = entries };
+            },
+            else => .other,
+        } };
+        const interrupt: SshInterrupt = .{ .pending_at_start = shutdown.primary.load(.acquire) != 0 };
+        const output = switch (try ssh_exec.exec(self.heap, scratch, connection, command, options, .{ .context = &interrupt, .check = SshInterrupt.fired })) {
+            .output => |output| output,
+            .failure => |failure| return self.sshFailure(failure, span),
+        };
+        var stdout: ?[]u8 = output.stdout;
+        var stderr: ?[]u8 = output.stderr;
+        defer if (stdout) |bytes| self.heap.free(bytes);
+        defer if (stderr) |bytes| self.heap.free(bytes);
+        var values: [host_api.ssh_exec_fields.len]Slot = undefined;
+        var made: usize = 0;
+        defer for (values[0..made]) |value| self.release(value);
+        for (host_api.ssh_exec_fields) |field| {
+            values[made] = if (std.mem.eql(u8, field.name, "exit_code"))
+                .{ .int = if (output.status == .exited) output.status.exited else -1 }
+            else if (std.mem.eql(u8, field.name, "missing"))
+                .{ .boolean = output.status == .missing }
+            else if (std.mem.eql(u8, field.name, "signal"))
+                try self.ownStr(try self.heap.dupe(u8, if (output.status == .signaled) output.status.signaled else ""))
+            else if (std.mem.eql(u8, field.name, "stderr")) taken: {
+                const bytes = stderr.?;
+                stderr = null;
+                break :taken .{ .bytes = (try self.ownStr(bytes)).str };
+            } else taken: {
+                const bytes = stdout.?;
+                stdout = null;
+                break :taken .{ .bytes = (try self.ownStr(bytes)).str };
+            };
+            made += 1;
+        }
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const item = view.desc(result_type).typed_result.item;
+        return self.successValue(.{ .record = try self.newRecord(view.desc(item).record, &values) });
     }
 
     fn sshConnect(self: *Machine, scratch: std.mem.Allocator, record: *const RecordObj, span: u32) Error!Slot {
@@ -5471,7 +5539,7 @@ const Machine = struct {
                 return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
             },
             .dns_lookup, .dns_resolve_host, .dns_reverse, .dns_nameservers => return self.dnsCall(scratch, call, args, result_type, span),
-            .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty => return self.sshCall(scratch, call, args, result_type, span),
+            .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec => return self.sshCall(scratch, call, args, result_type, span),
             .env_bool => return self.envBool(args, span),
             .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
             .compression_transform => return self.compressionTransform(scratch, args, span),
