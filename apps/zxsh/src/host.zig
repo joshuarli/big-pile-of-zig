@@ -239,6 +239,13 @@ pub const Call = enum(u32) {
     process_rlimit,
     process_rlimits,
     process_set_rlimit,
+    process_affinity,
+    process_set_affinity,
+    process_scheduler,
+    process_set_scheduler,
+    process_scheduler_priorities,
+    process_io_priority,
+    process_set_io_priority,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -287,6 +294,7 @@ pub const Arg = enum {
     optional_socket_address,
     user_record,
     group_record,
+    int_list,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
@@ -319,7 +327,7 @@ pub const Arg = enum {
             .ssh_session => .ssh_session,
             .any => .any,
             .net_job => .net_job,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record => null,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list => null,
             .uint => .uint,
         };
     }
@@ -340,6 +348,7 @@ pub const Arg = enum {
             .socket_address, .optional_socket_address => .any,
             .user_record => shapeType(&user_record_fields, table, arena),
             .group_record => shapeType(&group_record_fields, table, arena),
+            .int_list => table.list(arena, .int),
             else => arg.scalar().?,
         };
     }
@@ -367,6 +376,7 @@ pub const Arg = enum {
             .optional_socket_address => ty == .any or ty == .null or ty == .bytes or ty == .erased_record or view.isRecord(ty) or (view.isOptional(ty) and (view.present(ty) == .bytes or view.present(ty) == .erased_record or view.isRecord(view.present(ty)))),
             .user_record => matchesShape(&user_record_fields, view, ty),
             .group_record => matchesShape(&group_record_fields, view, ty),
+            .int_list => view.isList(ty) and view.item(ty) == .int,
             .any => true,
             else => ty == arg.scalar().?,
         };
@@ -402,7 +412,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -939,6 +949,26 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "hard", .arg = .optional_int, .optional = true },
         .{ .name = "pid", .arg = .int, .optional = true },
     } },
+    .process_affinity = .{ .owner = .module, .module = "process", .name = "affinity", .output = .int_list, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_set_affinity = .{ .owner = .module, .module = "process", .name = "set_affinity", .output = .unit, .effects = process, .params = &.{ .{ .name = "pid", .arg = .int }, .{ .name = "cpus", .arg = .int_list } } },
+    .process_scheduler = .{ .owner = .module, .module = "process", .name = "scheduler", .output = .process_scheduler, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_set_scheduler = .{ .owner = .module, .module = "process", .name = "set_scheduler", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "pid", .arg = .int },
+        .{ .name = "policy", .arg = .str },
+        .{ .name = "priority", .arg = .int, .optional = true },
+        .{ .name = "reset_on_fork", .arg = .bool, .optional = true },
+        .{ .name = "runtime_ns", .arg = .int, .optional = true },
+        .{ .name = "deadline_ns", .arg = .int, .optional = true },
+        .{ .name = "period_ns", .arg = .int, .optional = true },
+    } },
+    .process_scheduler_priorities = .{ .owner = .module, .module = "process", .name = "scheduler_priorities", .output = .process_scheduler_range, .effects = process, .params = &.{.{ .name = "policy", .arg = .str }} },
+    .process_io_priority = .{ .owner = .module, .module = "process", .name = "io_priority", .output = .process_io_priority, .effects = process, .params = &.{ .{ .name = "who", .arg = .int, .optional = true }, .{ .name = "which", .arg = .str, .optional = true } } },
+    .process_set_io_priority = .{ .owner = .module, .module = "process", .name = "set_io_priority", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "who", .arg = .int },
+        .{ .name = "class", .arg = .str },
+        .{ .name = "level", .arg = .int, .optional = true },
+        .{ .name = "which", .arg = .str, .optional = true },
+    } },
     .time_duration_compact = .{ .owner = .module, .module = "time", .name = "duration_compact", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -1426,6 +1456,25 @@ pub const long_double_formatted_fields = [_]ShapeField{
     .{ .name = "text", .item = .str },
 };
 
+pub const process_scheduler_fields = [_]ShapeField{
+    .{ .name = "deadline_ns", .item = .int },
+    .{ .name = "period_ns", .item = .int },
+    .{ .name = "policy", .item = .str },
+    .{ .name = "priority", .item = .int },
+    .{ .name = "reset_on_fork", .item = .bool },
+    .{ .name = "runtime_ns", .item = .int },
+};
+
+pub const process_scheduler_range_fields = [_]ShapeField{
+    .{ .name = "max", .item = .int },
+    .{ .name = "min", .item = .int },
+};
+
+pub const process_io_priority_fields = [_]ShapeField{
+    .{ .name = "class", .item = .str },
+    .{ .name = "level", .item = .int },
+};
+
 pub const rlimit_fields = [_]ShapeField{
     .{ .name = "hard", .item = .int, .wrap = .optional },
     .{ .name = "resource", .item = .str },
@@ -1818,6 +1867,9 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .long_double_formatted => shapeType(&long_double_formatted_fields, table, arena),
         .rlimit => shapeType(&rlimit_fields, table, arena),
         .rlimits => table.list(arena, try shapeType(&rlimit_fields, table, arena)),
+        .process_scheduler => shapeType(&process_scheduler_fields, table, arena),
+        .process_scheduler_range => shapeType(&process_scheduler_range_fields, table, arena),
+        .process_io_priority => shapeType(&process_io_priority_fields, table, arena),
     };
 }
 
@@ -1891,6 +1943,9 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .long_double_formatted => matchesShape(&long_double_formatted_fields, view, ty),
         .rlimit => matchesShape(&rlimit_fields, view, ty),
         .rlimits => view.desc(ty) == .list and matchesShape(&rlimit_fields, view, view.desc(ty).list),
+        .process_scheduler => matchesShape(&process_scheduler_fields, view, ty),
+        .process_scheduler_range => matchesShape(&process_scheduler_range_fields, view, ty),
+        .process_io_priority => matchesShape(&process_io_priority_fields, view, ty),
     };
 }
 

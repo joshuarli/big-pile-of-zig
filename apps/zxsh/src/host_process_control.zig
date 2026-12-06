@@ -118,3 +118,139 @@ pub fn prlimit(pid: std.posix.pid_t, resource: Resource, new: ?Limit) LimitOutco
     }
     return .{ .limit = .{ .soft = kept(old.cur), .hard = kept(old.max) } };
 }
+
+pub const SchedAttr = extern struct {
+    size: u32 = @sizeOf(SchedAttr),
+    policy: u32 = 0,
+    flags: u64 = 0,
+    nice: i32 = 0,
+    priority: u32 = 0,
+    runtime: u64 = 0,
+    deadline: u64 = 0,
+    period: u64 = 0,
+    util_min: u32 = 0,
+    util_max: u32 = 0,
+};
+
+pub const flag_reset_on_fork: u64 = 0x01;
+pub const policy_reset_on_fork: i32 = 0x4000_0000;
+pub const policy_deadline: i32 = 6;
+
+pub const policies = [_]struct { []const u8, i32 }{
+    .{ "other", 0 }, .{ "fifo", 1 }, .{ "rr", 2 }, .{ "batch", 3 }, .{ "idle", 5 }, .{ "deadline", 6 }, .{ "ext", 7 },
+};
+
+pub fn policyNumber(name: []const u8) ?i32 {
+    for (policies) |entry| if (std.mem.eql(u8, entry[0], name)) return entry[1];
+    return null;
+}
+
+pub fn policyName(number: i32) []const u8 {
+    for (policies) |entry| if (entry[1] == number) return entry[0];
+    return "unknown";
+}
+
+pub const ioprio_classes = [_][]const u8{ "none", "realtime", "best-effort", "idle" };
+pub const ioprio_class_shift = 13;
+pub const ioprio_level_limit: i64 = 1 << ioprio_class_shift;
+pub const affinity_cpu_limit: i64 = 1 << 20;
+
+pub const Status = union(enum) { value: usize, errno: std.posix.E };
+
+/// Hosts without these Linux interfaces report ENOSYS from each call.
+fn syscall(comptime number: if (builtin.os.tag == .linux) std.os.linux.SYS else void, arguments: anytype) Status {
+    if (builtin.os.tag != .linux) return .{ .errno = .NOSYS };
+    const linux = std.os.linux;
+    var words: [arguments.len]usize = undefined;
+    inline for (arguments, 0..) |argument, index| words[index] = switch (@typeInfo(@TypeOf(argument))) {
+        .pointer => @intFromPtr(argument),
+        .int => |int| if (int.signedness == .signed) @bitCast(@as(isize, argument)) else argument,
+        .comptime_int => argument,
+        else => @compileError("syscall argument"),
+    };
+    const status = switch (words.len) {
+        1 => linux.syscall1(number, words[0]),
+        2 => linux.syscall2(number, words[0], words[1]),
+        3 => linux.syscall3(number, words[0], words[1], words[2]),
+        4 => linux.syscall4(number, words[0], words[1], words[2], words[3]),
+        else => @compileError("syscall arity"),
+    };
+    const code = linux.errno(status);
+    if (code != .SUCCESS) return .{ .errno = code };
+    return .{ .value = status };
+}
+
+fn sys(comptime name: []const u8) if (builtin.os.tag == .linux) std.os.linux.SYS else void {
+    if (builtin.os.tag != .linux) return {};
+    return @field(std.os.linux.SYS, name);
+}
+
+pub const Affinity = union(enum) { cpus: []i64, errno: std.posix.E };
+
+/// The sorted CPU numbers `pid` may run on. The kernel rejects a buffer
+/// smaller than its CPU mask, so the buffer doubles until it fits.
+pub fn affinity(allocator: std.mem.Allocator, pid: i32) error{OutOfMemory}!Affinity {
+    var words: usize = 16;
+    while (true) {
+        const mask = try allocator.alloc(c_ulong, words);
+        @memset(mask, 0);
+        switch (syscall(sys("sched_getaffinity"), .{ pid, words * @sizeOf(c_ulong), mask.ptr })) {
+            .value => {
+                var cpus: std.ArrayList(i64) = .empty;
+                for (mask, 0..) |word, index| {
+                    for (0..@bitSizeOf(c_ulong)) |bit| {
+                        if (word >> @intCast(bit) & 1 == 1) try cpus.append(allocator, @intCast(index * @bitSizeOf(c_ulong) + bit));
+                    }
+                }
+                return .{ .cpus = cpus.items };
+            },
+            .errno => |code| {
+                if (code == .INVAL and words < 1 << 14) {
+                    words *= 2;
+                    continue;
+                }
+                return .{ .errno = code };
+            },
+        }
+    }
+}
+
+pub fn setAffinity(pid: i32, mask: []const c_ulong) Status {
+    return syscall(sys("sched_setaffinity"), .{ pid, mask.len * @sizeOf(c_ulong), mask.ptr });
+}
+
+pub fn getAttr(pid: i32, attr: *SchedAttr) Status {
+    return syscall(sys("sched_getattr"), .{ pid, attr, @as(usize, @sizeOf(SchedAttr)), 0 });
+}
+
+pub fn setAttr(pid: i32, attr: *const SchedAttr) Status {
+    return syscall(sys("sched_setattr"), .{ pid, attr, 0 });
+}
+
+/// The raw call, because musl's `sched_setscheduler` is a stub that always
+/// fails. The kernel's struct sched_param is the priority alone.
+pub fn setScheduler(pid: i32, policy: i32, priority_value: *const i32) Status {
+    return syscall(sys("sched_setscheduler"), .{ pid, policy, priority_value });
+}
+
+pub const Range = union(enum) { range: struct { min: i64, max: i64 }, errno: std.posix.E };
+
+pub fn priorityRange(policy: i32) Range {
+    const min = switch (syscall(sys("sched_get_priority_min"), .{policy})) {
+        .value => |value| value,
+        .errno => |code| return .{ .errno = code },
+    };
+    const max = switch (syscall(sys("sched_get_priority_max"), .{policy})) {
+        .value => |value| value,
+        .errno => |code| return .{ .errno = code },
+    };
+    return .{ .range = .{ .min = @intCast(min), .max = @intCast(max) } };
+}
+
+pub fn ioprioGet(which: i32, who: i32) Status {
+    return syscall(sys("ioprio_get"), .{ which, who });
+}
+
+pub fn ioprioSet(which: i32, who: i32, value: i32) Status {
+    return syscall(sys("ioprio_set"), .{ which, who, value });
+}

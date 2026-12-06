@@ -7857,6 +7857,7 @@ const Machine = struct {
             .system_locale_numeric_info, .system_locale_time_info, .system_parse_long_double, .system_format_long_double => return self.localeNumericCall(scratch, call, args, result_type, span),
             .process_signals, .process_group_id, .process_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
             .process_rlimit, .process_rlimits, .process_set_rlimit => return self.resourceLimitCall(scratch, call, args, result_type, span),
+            .process_affinity, .process_set_affinity, .process_scheduler, .process_set_scheduler, .process_scheduler_priorities, .process_io_priority, .process_set_io_priority => return self.schedulingCall(scratch, call, args, result_type, span),
             .io_write_stderr_bytes => {
                 try self.host.err.writeAll(args.get(0).?.bytes.bytes);
                 return self.successValue(.unit);
@@ -8089,6 +8090,205 @@ const Machine = struct {
                 return switch (limits.prlimit(pid, resource.?, limit)) {
                     .limit => self.successValue(.unit),
                     .errno => |code| self.hostFailure("process-set-rlimit", null, code, span),
+                };
+            },
+        }
+    }
+
+    fn schedulingCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const sched = host_process_control;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const Target = union(enum) { pid: i32, failure: Slot };
+        const target = struct {
+            fn get(machine: *Machine, host_args: HostOperands, index: usize, operation: []const u8, at: u32) Error!Target {
+                const pid = host_args.optionalInt(index) orelse 0;
+                if (std.math.cast(i32, pid)) |value| return .{ .pid = value };
+                var message: [64]u8 = undefined;
+                const text = std.fmt.bufPrint(&message, "{s}: pid is out of range", .{operation}) catch unreachable;
+                return .{ .failure = try machine.failureValue(text, "pid-range", at) };
+            }
+        };
+        const policyArg = struct {
+            fn get(machine: *Machine, allocator: std.mem.Allocator, name: []const u8, at: u32) Error!union(enum) { policy: i32, failure: Slot } {
+                if (sched.policyNumber(name)) |number| return .{ .policy = number };
+                var expected: std.ArrayList(u8) = .empty;
+                for (sched.policies, 0..) |entry, index| {
+                    if (index != 0) try expected.appendSlice(allocator, ", ");
+                    try expected.appendSlice(allocator, entry[0]);
+                }
+                const message = try std.fmt.allocPrint(allocator, "policy must be one of {s}, found `{s}`", .{ expected.items, name });
+                return .{ .failure = try machine.failureValue(message, "invalid-argument", at) };
+            }
+        };
+        const ioTarget = struct {
+            fn get(machine: *Machine, allocator: std.mem.Allocator, host_args: HostOperands, which_index: usize, operation: []const u8, at: u32) Error!union(enum) { target: struct { i32, i32 }, failure: Slot } {
+                const which_text = if (host_args.get(which_index)) |value| value.str.bytes else "process";
+                const which = sched.parseWhich(which_text) orelse {
+                    const message = try std.fmt.allocPrint(allocator, "which must be `process`, `group`, or `user`, found `{s}`", .{which_text});
+                    return .{ .failure = try machine.failureValue(message, "invalid-argument", at) };
+                };
+                switch (which) {
+                    .process, .group => return switch (try target.get(machine, host_args, 0, operation, at)) {
+                        .pid => |pid| .{ .target = .{ if (which == .process) 1 else 2, pid } },
+                        .failure => |failure| .{ .failure = failure },
+                    },
+                    .user => {
+                        const id = host_args.optionalInt(0) orelse 0;
+                        if (id == 0) return .{ .target = .{ 3, @bitCast(std.c.getuid()) } };
+                        const uid = std.math.cast(u32, id) orelse std.math.maxInt(u32);
+                        if (uid == std.math.maxInt(u32)) return .{ .failure = try machine.failureValue("uid is out of range", "invalid-argument", at) };
+                        return .{ .target = .{ 3, @bitCast(uid) } };
+                    },
+                }
+            }
+        };
+        switch (call) {
+            .process_affinity => {
+                const pid = switch (try target.get(self, args, 0, "process.affinity", span)) {
+                    .pid => |pid| pid,
+                    .failure => |failure| return failure,
+                };
+                const cpus = switch (try sched.affinity(scratch, pid)) {
+                    .cpus => |cpus| cpus,
+                    .errno => |code| return self.hostFailure("process-affinity", null, code, span),
+                };
+                const entries = try self.newList(&.{}, cpus.len);
+                for (cpus) |cpu| entries.items.appendAssumeCapacity(.{ .int = cpu });
+                return self.successValue(.{ .list = entries });
+            },
+            .process_set_affinity => {
+                const pid = switch (try target.get(self, args, 0, "process.set_affinity", span)) {
+                    .pid => |pid| pid,
+                    .failure => |failure| return failure,
+                };
+                const bits = @bitSizeOf(c_ulong);
+                var words: std.ArrayList(c_ulong) = .empty;
+                try words.append(scratch, 0);
+                for (args.get(1).?.list.items.items) |item| {
+                    const cpu = item.int;
+                    if (cpu < 0 or cpu >= sched.affinity_cpu_limit) {
+                        const message = try std.fmt.allocPrint(scratch, "cpu {d} is outside 0..{d}", .{ cpu, sched.affinity_cpu_limit });
+                        return self.failureValue(message, "invalid-argument", span);
+                    }
+                    const index: usize = @intCast(@divTrunc(cpu, bits));
+                    if (index >= words.items.len) try words.appendNTimes(scratch, 0, index + 1 - words.items.len);
+                    words.items[index] |= @as(c_ulong, 1) << @intCast(@mod(cpu, bits));
+                }
+                return switch (sched.setAffinity(pid, words.items)) {
+                    .value => self.successValue(.unit),
+                    .errno => |code| self.hostFailure("process-set-affinity", null, code, span),
+                };
+            },
+            .process_scheduler => {
+                const pid = switch (try target.get(self, args, 0, "process.scheduler", span)) {
+                    .pid => |pid| pid,
+                    .failure => |failure| return failure,
+                };
+                var attr: sched.SchedAttr = .{};
+                switch (sched.getAttr(pid, &attr)) {
+                    .value => {},
+                    .errno => |code| return self.hostFailure("process-scheduler", null, code, span),
+                }
+                const nanos = struct {
+                    fn slot(value: u64) Slot {
+                        return .{ .int = std.math.cast(i64, value) orelse std.math.maxInt(i64) };
+                    }
+                };
+                const fields = view.desc(view.desc(result_type).result).record;
+                const record = try self.newRecord(fields, &[_]Slot{
+                    nanos.slot(attr.deadline),
+                    nanos.slot(attr.period),
+                    staticText(sched.policyName(@bitCast(attr.policy))),
+                    .{ .int = attr.priority },
+                    .{ .boolean = attr.flags & sched.flag_reset_on_fork != 0 },
+                    nanos.slot(attr.runtime),
+                });
+                return self.successValue(.{ .record = record });
+            },
+            .process_set_scheduler => {
+                const pid = switch (try target.get(self, args, 0, "process.set_scheduler", span)) {
+                    .pid => |pid| pid,
+                    .failure => |failure| return failure,
+                };
+                const policy = switch (try policyArg.get(self, scratch, args.get(1).?.str.bytes, span)) {
+                    .policy => |policy| policy,
+                    .failure => |failure| return failure,
+                };
+                const priority = std.math.cast(i32, args.optionalInt(2) orelse 0) orelse return self.failureValue("priority is out of range", "invalid-argument", span);
+                const reset_on_fork = args.flag(3, false);
+                var times: [3]?u64 = undefined;
+                for (&times, 4..) |*time, index| {
+                    const value = args.optionalInt(index) orelse {
+                        time.* = null;
+                        continue;
+                    };
+                    time.* = std.math.cast(u64, value) orelse return self.failureValue("a time parameter cannot be negative", "invalid-argument", span);
+                }
+                const timed = times[0] != null or times[1] != null or times[2] != null;
+                const status = if (timed or policy == sched.policy_deadline) blk: {
+                    const nice = switch (sched.priority(.process, @bitCast(pid))) {
+                        .value => |value| value,
+                        .errno => |code| return self.hostFailure("process-set-scheduler", null, code, span),
+                    };
+                    break :blk sched.setAttr(pid, &.{
+                        .policy = @bitCast(policy),
+                        .flags = if (reset_on_fork) sched.flag_reset_on_fork else 0,
+                        .nice = @intCast(nice),
+                        .priority = @bitCast(priority),
+                        .runtime = times[0] orelse 0,
+                        .deadline = times[1] orelse 0,
+                        .period = times[2] orelse 0,
+                    });
+                } else sched.setScheduler(pid, policy | if (reset_on_fork) sched.policy_reset_on_fork else 0, &priority);
+                return switch (status) {
+                    .value => self.successValue(.unit),
+                    .errno => |code| self.hostFailure("process-set-scheduler", null, code, span),
+                };
+            },
+            .process_scheduler_priorities => {
+                const policy = switch (try policyArg.get(self, scratch, args.get(0).?.str.bytes, span)) {
+                    .policy => |policy| policy,
+                    .failure => |failure| return failure,
+                };
+                const range = switch (sched.priorityRange(policy)) {
+                    .range => |range| range,
+                    .errno => |code| return self.hostFailure("process-scheduler-priorities", null, code, span),
+                };
+                const fields = view.desc(view.desc(result_type).result).record;
+                return self.successValue(.{ .record = try self.newRecord(fields, &[_]Slot{ .{ .int = range.max }, .{ .int = range.min } }) });
+            },
+            .process_io_priority => {
+                const which, const who = switch (try ioTarget.get(self, scratch, args, 1, "process.io_priority", span)) {
+                    .target => |pair| pair,
+                    .failure => |failure| return failure,
+                };
+                const value: i32 = switch (sched.ioprioGet(which, who)) {
+                    .value => |value| @truncate(@as(isize, @bitCast(value))),
+                    .errno => |code| return self.hostFailure("process-io-priority", null, code, span),
+                };
+                const class: usize = @intCast(value >> sched.ioprio_class_shift);
+                const class_name = if (class < sched.ioprio_classes.len) sched.ioprio_classes[class] else "unknown";
+                const fields = view.desc(view.desc(result_type).result).record;
+                return self.successValue(.{ .record = try self.newRecord(fields, &[_]Slot{ staticText(class_name), .{ .int = value & (sched.ioprio_level_limit - 1) } }) });
+            },
+            else => {
+                const which, const who = switch (try ioTarget.get(self, scratch, args, 3, "process.set_io_priority", span)) {
+                    .target => |pair| pair,
+                    .failure => |failure| return failure,
+                };
+                const class_name = args.get(1).?.str.bytes;
+                const class = for (sched.ioprio_classes, 0..) |name, index| {
+                    if (std.mem.eql(u8, name, class_name)) break index;
+                } else {
+                    const message = try std.fmt.allocPrint(scratch, "class must be one of none, realtime, best-effort, idle, found `{s}`", .{class_name});
+                    return self.failureValue(message, "invalid-argument", span);
+                };
+                const level = args.optionalInt(2) orelse 0;
+                if (level < 0 or level >= sched.ioprio_level_limit) return self.hostFailure("process-set-io-priority", null, .INVAL, span);
+                const value: i32 = @intCast((@as(i64, @intCast(class)) << sched.ioprio_class_shift) | level);
+                return switch (sched.ioprioSet(which, who, value)) {
+                    .value => self.successValue(.unit),
+                    .errno => |code| self.hostFailure("process-set-io-priority", null, code, span),
                 };
             },
         }
