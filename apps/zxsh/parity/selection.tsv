@@ -4527,3 +4527,7 @@ local/bpoz258/wait-selected-release	local:cases/bpoz258/wait-selected-release.xs
 local/bpoz258/inferred-handle-tail	local:cases/bpoz258/inferred-handle-tail.xsh	[]
 local/bpoz258/try-collect-stream	local:cases/bpoz258/try-collect-stream.xsh	[]
 local/bpoz258/try-collect-stream-type	local:cases/bpoz258/try-collect-stream-type.xsh	[]
+local/bpoz262-standard-record-type-name	local:cases/bpoz262/standard-record-type-name.xsh	[]
+local/bpoz262-type-size-at-limit	local:cases/bpoz262/type-size-at-limit.xsh	[]
+local/bpoz262-type-size-annotation	local:cases/bpoz262/type-size-annotation.xsh	[]
+local/bpoz262-type-size-record-literal	local:cases/bpoz262/type-size-record-literal.xsh	[]

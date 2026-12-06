@@ -1557,6 +1557,7 @@ const Checker = struct {
     run_try: ?u32 = null,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
+    constant_initializer: bool = false,
     mock_result: bool = false,
     aggregate_initializer: ?*const ast.Expr = null,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -1665,6 +1666,10 @@ const Checker = struct {
                     const message = try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
                     try self.err("check.duplicate-name", message, stmt.span, message);
                     continue;
+                }
+                if (builtinOrStandardRecordTypeName(decl.name)) {
+                    const message = try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
+                    try self.err("check.duplicate-name", message, stmt.span, message);
                 }
                 if (self.module_types[mi].contains(decl.name)) {
                     try self.err("check.duplicate-name", "duplicate name in scope", decl.name_span, "duplicate name in scope");
@@ -5000,6 +5005,10 @@ const Checker = struct {
         const result = try self.resolveTypeInner(t);
         if (try self.refuseDepth(t.span)) return .poison;
         if (try self.refuseInvalidTypes(t.span)) return .poison;
+        if (self.facts.table.exceedsTypeSize(result)) {
+            try self.err("check.type-size", "type exceeds the supported size", t.span, "type exceeds the supported size");
+            return .poison;
+        }
         if (self.typeContainsStream(result, 0)) {
             if (!self.resolving_stream_signature and !self.stream_annotation) return self.unsupportedType(t, "this type");
             if (self.signature_stream_span == null) self.signature_stream_span = t.span;
@@ -10852,6 +10861,9 @@ const Checker = struct {
     }
 
     fn constantValueType(self: *Checker, l: anytype, declared: ?Type) error{OutOfMemory}!Type {
+        const outer = self.constant_initializer;
+        self.constant_initializer = true;
+        defer self.constant_initializer = outer;
         if (l.value.kind == .list or l.value.kind == .map or l.value.kind == .record) self.list_expected = declared;
         if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = declared;
         return if (declared != null and self.facts.table.desc(declared.?) == .map and l.value.kind == .record_spread) blk: {
@@ -12096,7 +12108,12 @@ const Checker = struct {
                         return expected;
                     }
                 };
-                return self.recordType(fields, self.literalContext(e));
+                const record = try self.recordType(fields, self.literalContext(e));
+                if (!self.constant_initializer and self.facts.table.exceedsTypeSize(record)) {
+                    try self.err("check.type-size", "type exceeds the supported size", e.span, "type exceeds the supported size");
+                    return .poison;
+                }
+                return record;
             },
             .record_spread => |entries| {
                 if (opaqueRecordLiteralMessage(result_expected orelse .poison)) |message| {
@@ -14352,6 +14369,7 @@ const Checker = struct {
                 return .poison;
             };
             if (expected) |t| if (self.isList(t)) return t;
+            if (expected == .poison) return .poison;
             if (self.erased_record_literal_depth != 0) return (try self.listOf(.any)).?;
             if (surrounding) |scope| {
                 try scope.noteEmpty(self.arena, e);
@@ -26808,6 +26826,32 @@ fn isBroadResult(t: *const ast.TypeExpr) bool {
     if (t.args.len != 2) return false;
     const failure = t.args[1];
     return failure.module == null and !failure.optional and failure.args.len == 0 and std.mem.eql(u8, failure.name, "Error");
+}
+
+/// XSH's built-in type names and standard record names, which a declared type cannot reuse.
+fn builtinOrStandardRecordTypeName(name: []const u8) bool {
+    const names = [_][]const u8{
+        "Unit",                   "Any",                      "Null",                         "Bool",                  "Int",                   "UInt",                "Float",                "Duration",
+        "Str",                    "Bytes",                    "Digest",                       "Regex",                 "Path",                  "Map",                 "Module",               "Record",
+        "Status",                 "EnvPathList",              "ProcessError",                 "Pure",                  "Proc",                  "Command",             "ProcessHandle",        "NetJob",
+        "FsRoot",                 "FsLock",                   "SshSession",                   "RelPath",               "SqliteDb",              "ArchiveEntry",        "DiffResult",           "DnsHost",
+        "DnsLookup",              "ElfDynamicTag",            "ElfInfo",                      "EnvEntry",              "EnvRawEntry",           "EnvPathEntry",        "FsCopyFileResult",     "FsCopyTreeResult",
+        "FsDataRange",            "FsEntry",                  "FsFilesystemStats",            "FsRootFilesystemStats", "FsStat",                "FsStatvfs",           "FsMount",              "FsRemoveManifestResult",
+        "FsRootChildrenResult",   "FsRootReadResult",         "FsRootRegularRead",            "FsRootReadlinkResult",  "Group",                 "LinuxBlockDevice",    "LinuxDiskUsage",       "LinuxFileAttrs",
+        "LinuxAcceptedSocket",    "LinuxControlMessage",      "LinuxNetConstants",            "LinuxNetlinkAck",       "LinuxNetlinkAttribute", "LinuxNetlinkMessage", "LinuxReceivedMessage", "LinuxSocketAddress",
+        "LinuxNetworkAddress",    "LinuxNetworkIssue",        "LinuxNetworkLink",             "LinuxNetworkNexthop",   "LinuxNetworkRoute",     "LinuxNetworkRule",    "LinuxNetworkDump",     "LinuxLoopDevice",
+        "LinuxNamespace",         "LinuxMemInfo",             "LinuxSystemVSemaphoreElement", "LinuxSample",           "LinuxCpuSample",        "LinuxDiskSample",     "LinuxProcessSample",   "LinuxModulePlan",
+        "LinuxBlockdevInfo",      "LinuxPrivileges",          "LinuxSgIo",                    "LinuxAtaResult",        "LinuxAtaSmartStatus",   "LinuxNvmeCommand",    "LinuxStorageCandidate", "LinuxBlkid",
+        "LinuxFsck",              "LinuxModinfo",             "LinuxModule",                  "LinuxModuleParam",      "LinuxOpenFile",         "LinuxPartition",      "LinuxPartitionTable",  "LinuxRfkill",
+        "LinuxUevent",            "MeasuredCommand",          "TimeCalendar",                 "MimeInfo",              "MimeParse",             "NetHeader",           "NetPool",              "NetResponse",
+        "PatchResult",            "ProcessEntry",             "ProcessPort",                  "ProcessThread",         "ProcessIoPriority",     "ProcessScheduler",    "ProcessSchedulerRange", "Rlimit",
+        "Signal",                 "Spawn",                    "SystemMemory",                 "SystemExecutionUnits",  "SystemOsRelease",       "TestCall",            "TestContext",          "Uname",
+        "UnixChildEvent",         "UnixGroupId",              "UnixId",                       "UnixKillAllResult",     "UnixPollEntry",         "UnixLoadAverage",     "UnixLoggedProcessGroup", "UnixPid1Event",
+        "UnixPid1Shutdown",       "UnixPty",                  "UnixSpawnedChild",             "UnixTtyAttrs",          "UnixTtyChar",           "UnixTtyFlag",         "UnixTtyTable",         "UnixUtmp",
+        "UnixWindowSize",         "User",
+    };
+    for (names) |n| if (std.mem.eql(u8, name, n)) return true;
+    return false;
 }
 
 fn builtinTypeName(name: []const u8) bool {
