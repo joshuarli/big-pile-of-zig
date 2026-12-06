@@ -8994,16 +8994,21 @@ test "an Err pattern test with an unqualified record variant takes the family fr
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
-test "a literal pattern test prepares and a record payload pattern test is named as unsupported" {
+test "literal and literal record pattern tests prepare and a record payload binding is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let n = 3\nlet matched = n is 3\n", .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     }
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let nested = Ok({answer: 42})\nlet matched = nested is Ok({answer: 42})\n", .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    }
     const source =
         \\let nested = Ok({answer: 42})
-        \\let matched = nested is Ok({answer: 42})
+        \\let answer = 42
+        \\let matched = nested is Ok({answer: answer})
         \\
     ;
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {

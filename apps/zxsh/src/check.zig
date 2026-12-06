@@ -3762,7 +3762,7 @@ const Checker = struct {
                 const current = self.facts.types[x.value.id];
                 const view = self.facts.table.view();
                 if (!view.isUnion(current) and current != .any) return;
-                const tested = scalarNamed(x.ty) orelse return;
+                const tested = scalarNamed(x.ty) orelse if (current == .any and outcome and !x.ty.optional and x.ty.module == null and std.mem.eql(u8, x.ty.name, "List")) try self.resolveType(x.ty) else return;
                 if (current != .any and !view.within(tested, current)) return;
                 const narrowed_to = if (outcome) tested else blk: {
                     if (current == .any) return;
@@ -12312,6 +12312,9 @@ const Checker = struct {
                 if (ty != .result and ty != .typed_result) {
                     const message = "constructor patterns require a Result value";
                     try self.err("check.pattern-type", message, x.pattern, message);
+                } else if (x.bare and (x.payload != .ok or (if (ty == .result) ty.result else ty.typed_result.item) != .unit)) {
+                    const message = "constructor pattern needs an argument for this Result type";
+                    try self.err("check.pattern-arity", message, x.pattern, message);
                 } else if (x.literal) |literal| {
                     const literal_type = try self.checkExpr(literal);
                     const payload = if (x.payload == .ok) (if (ty == .result) ty.result else ty.typed_result.item) else (if (ty == .result) .poison else ty.typed_result.failure);
@@ -12324,7 +12327,7 @@ const Checker = struct {
                     }
                 } else if (x.payload == .err_facet) {
                     const facet = self.source.slice(x.payload.err_facet);
-                    const declared = ty == .typed_result and archive_codec.isErrorFamily(self.facts.table.view(), ty.typed_result.failure) and
+                    const declared = ty == .typed_result and self.facts.table.desc(ty.typed_result.failure) == .error_family and
                         types.ErrorFacet.fromDeclaredName(facet) != null and (try self.errorFacetVariants(self.facts.table.desc(ty.typed_result.failure).error_family, facet)).len != 0;
                     if (!declared and (ty != .result or types.ErrorFacet.fromName(facet) == null)) {
                         return self.unsupportedTypeExpr(e, "this Result error facet");

@@ -5848,12 +5848,27 @@ const Parser = struct {
         return .{ .conditional = if (context == .conditional) context.conditional else null, .elements = try elements.toOwnedSlice(self.arena), .rest = rest, .tail = tail, .span = open.join(close) };
     }
 
+    fn literalRecordPattern(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .record => |fields| for (fields) |field| {
+                if (field.path_tail.len != 0 or !literalRecordPattern(field.value)) break false;
+            } else true,
+            .int, .string, .boolean, .null => true,
+            else => false,
+        };
+    }
+
     fn parseResultPatternTest(self: *Parser, value: *ast.Expr) Error!?*ast.Expr {
         const ok = self.isIdent("Ok");
         if (!ok and !self.isIdent("Err")) return null;
         const start = self.tok.span;
         var probe = self.lex;
-        if (probe.next().tag != .lparen) return null;
+        if (probe.next().tag != .lparen) {
+            self.advance();
+            return self.newExpr(value.span.join(start), .{ .is_result = .{
+                .value = value, .payload = if (ok) .{ .ok = null } else .{ .err = null }, .pattern = start, .bare = true,
+            } });
+        }
         const payload = probe.next();
         const bool_literal = payload.tag == .ident and eqlAny(self.text(payload.span), &.{ "true", "false" });
         if (((!ok and payload.tag == .string) or (ok and (payload.tag == .int or bool_literal))) and probe.next().tag == .rparen) {
@@ -5866,6 +5881,16 @@ const Parser = struct {
             } });
         }
         if (!ok and payload.tag == .dot) return self.parseInferredErrorPatternTest(value, start, payload.span, probe);
+        if (ok and payload.tag == .lbrace) {
+            self.advance();
+            self.advance();
+            const literal = try self.parsePrimary();
+            if (!literalRecordPattern(literal)) return self.unsupported(literal.span, "this `is` pattern");
+            const close = try self.expect(.rparen, "`)`");
+            return self.newExpr(value.span.join(close.span), .{ .is_result = .{
+                .value = value, .payload = .{ .ok = null }, .pattern = start.join(close.span), .literal = literal,
+            } });
+        }
         if (payload.tag != .ident) return null;
         if (!ok and std.mem.eql(u8, self.text(payload.span), "is")) {
             const pattern = try self.parseFacetResultPattern(value);

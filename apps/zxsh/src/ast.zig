@@ -417,6 +417,7 @@ pub const Expr = struct {
             pattern: Span,
             literal: ?*Expr = null,
             nested_ok: ?bool = null,
+            bare: bool = false,
         },
     };
 };
