@@ -25,6 +25,8 @@ pub const Limits = struct {
 pub const Source = union(enum) {
     path: [:0]const u8,
     bytes: []const u8,
+    /// A byte stream's contents, read whole: not seekable.
+    stream: []const u8,
 };
 
 /// An ArchiveError. A host failure has an errno and an empty message; the
@@ -132,6 +134,7 @@ pub const Listing = struct {
         var name: ?[]const u8 = null;
         switch (source) {
             .bytes => |bytes| self.input = .{ .memory = try gpa.dupe(u8, bytes), .owned = true },
+            .stream => |bytes| self.input = .{ .memory = try gpa.dupe(u8, bytes), .owned = true, .seekable = false },
             .path => |path| {
                 name = path;
                 const fd = while (true) {

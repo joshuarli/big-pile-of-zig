@@ -209,7 +209,7 @@ pub const Arg = enum {
             .uint => ty == .uint or ty == .int,
             .int => ty == .int or ty == .uint,
             .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, arg.enumeration().?.name),
-            .archive_source => ty == .path or ty == .bytes,
+            .archive_source => ty == .path or ty == .bytes or (desc == .stream and desc.stream == .bytes),
             .path_list => view.isList(ty) and view.item(ty) == .path,
             .record => ty == .erased_record or view.isRecord(ty),
             .ssh_error => desc == .error_family and host_ssh.isFamily(desc.error_family),

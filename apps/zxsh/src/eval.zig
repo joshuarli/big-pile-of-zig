@@ -8250,13 +8250,37 @@ const Machine = struct {
         }
     }
 
-    fn archiveList(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+    /// A path, bytes, or a process's byte stream read to its end in scratch.
+    fn archiveSource(self: *Machine, scratch: std.mem.Allocator, operand: Slot) (Error || error{ Failed, WithinExpired, ShutdownPending })!union(enum) { source: archive_list.Source, failure: Slot } {
+        switch (operand) {
+            .path => |path| return .{ .source = .{ .path = try self.hostPath(scratch, path.bytes) } },
+            .bytes => |bytes| return .{ .source = .{ .bytes = bytes.bytes } },
+            .stream => |cursor| {
+                if (cursor.source != .process_lines) return self.fail(.{ .dynamic_unsupported = .{ .message = "an archive read from a byte stream other than a process's is not supported by zxsh yet", .span = cursor.origin } });
+                var contents: std.ArrayList(u8) = .empty;
+                while (true) {
+                    const item = try self.nextProcessLine(cursor);
+                    switch (item) {
+                        .none => break,
+                        .bytes => |chunk| {
+                            defer self.release(item);
+                            try contents.appendSlice(scratch, chunk.bytes);
+                        },
+                        else => return .{ .failure = item },
+                    }
+                }
+                return .{ .source = .{ .stream = contents.items } };
+            },
+            else => unreachable,
+        }
+    }
+
+    fn archiveList(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
         const typed = view.desc(result_type).typed_result;
-        const source: archive_list.Source = switch (args.get(0).?) {
-            .path => |path| .{ .path = try self.hostPath(scratch, path.bytes) },
-            .bytes => |bytes| .{ .bytes = bytes.bytes },
-            else => unreachable,
+        const source: archive_list.Source = switch (try self.archiveSource(scratch, args.get(0).?)) {
+            .source => |found| found,
+            .failure => |failure| return failure,
         };
         const format: archive_list.Format = @enumFromInt(args.get(1).?.tag.ordinal);
         const codec: archive_list.Compression = if (args.get(2)) |value| @enumFromInt(value.tag.ordinal) else .auto;
@@ -8284,19 +8308,38 @@ const Machine = struct {
             },
         };
         errdefer entries.listing.deinit();
+        if (source == .stream) {
+            defer self.heap.destroy(entries);
+            defer entries.listing.deinit();
+            const records = try self.newList(&.{}, 0);
+            var own_records = true;
+            defer if (own_records) self.release(.{ .list = records });
+            while (true) {
+                const meta = entries.listing.next() catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.Failed => return self.archiveFailure(entries),
+                } orelse break;
+                const entry = try self.archiveRecord(entries, meta);
+                errdefer self.release(entry);
+                try records.items.append(self.heap, entry);
+            }
+            const snapshot = try self.heap.create(StreamCursor);
+            snapshot.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+            own_records = false;
+            return self.successValue(.{ .stream = snapshot });
+        }
         const cursor = try self.heap.create(StreamCursor);
         cursor.* = .{ .refs = 1, .origin = span, .source = .{ .archive = entries } };
         return self.successValue(.{ .stream = cursor });
     }
 
-    fn archiveExtract(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type) Error!Slot {
+    fn archiveExtract(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
         const format: archive_list.Format = @enumFromInt(args.get(2).?.tag.ordinal);
         var request: archive_extract.Request = .{
-            .source = switch (args.get(0).?) {
-                .path => |path| .{ .path = try self.hostPath(scratch, path.bytes) },
-                .bytes => |bytes| .{ .bytes = bytes.bytes },
-                else => unreachable,
+            .source = switch (try self.archiveSource(scratch, args.get(0).?)) {
+                .source => |found| found,
+                .failure => |failure| return failure,
             },
             .dest = try self.hostPath(scratch, args.path(1)),
             .format = format,
@@ -8389,6 +8432,11 @@ const Machine = struct {
             cursor.finished = true;
             return .none;
         };
+        if (cursor.remaining) |*remaining| remaining.* -= 1;
+        return self.archiveRecord(entries, meta);
+    }
+
+    fn archiveRecord(self: *Machine, entries: *const ArchiveEntries, meta: archive_list.Meta) Error!Slot {
         const uint = struct {
             fn of(value: anytype) Slot {
                 return if (value) |number| .{ .int = @intCast(number) } else .none;
@@ -8412,7 +8460,6 @@ const Machine = struct {
         values[9] = uint(meta.uid);
         const record = try self.heap.create(RecordObj);
         record.* = .{ .refs = 1, .names = entries.fields, .values = values };
-        if (cursor.remaining) |*remaining| remaining.* -= 1;
         return .{ .record = record };
     }
 

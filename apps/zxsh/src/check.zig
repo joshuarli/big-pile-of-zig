@@ -16645,6 +16645,22 @@ const Checker = struct {
         })).?;
     }
 
+    /// The type of an archive source named by a local Stream[Bytes] binding,
+    /// which the call takes as a stream rather than a value.
+    fn byteStreamSource(self: *Checker, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!?Type {
+        const source = if (args.len != 0) args[0] else for (named) |arg| {
+            if (std.mem.eql(u8, arg.name, "source")) break arg.value;
+        } else return null;
+        const expression = unparen(source);
+        if (expression.kind != .name) return null;
+        const binding = self.lookup(expression.kind.name) orelse return null;
+        if (binding.ref != .local or (binding.entry_stream and self.ctx.func != null)) return null;
+        const descriptor = self.facts.table.desc(binding.ty);
+        if (descriptor != .stream or descriptor.stream != .bytes) return null;
+        try self.splice_checked.put(self.arena, source.id, try self.checkExprExpected(source, binding.ty));
+        return binding.ty;
+    }
+
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
@@ -16675,7 +16691,7 @@ const Checker = struct {
                 .optional_path => try self.facts.table.optional(self.arena, .path),
                 .str_list => try self.facts.table.list(self.arena, .str),
                 .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
-                .archive_source => try self.facts.table.@"union"(self.arena, &.{ .path, .bytes }),
+                .archive_source => try self.byteStreamSource(args, named) orelse try self.facts.table.@"union"(self.arena, &.{ .path, .bytes }),
                 .path_list => try self.facts.table.list(self.arena, .path),
                 .record => .erased_record,
                 .ssh_error => try host_ssh.family(&self.facts.table, self.arena),
