@@ -32,6 +32,7 @@ const archive_create = @import("archive_create.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
 const host_identity = @import("host_identity.zig");
+const host_system = @import("host_system.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_dns = @import("host_dns.zig");
@@ -7849,6 +7850,7 @@ const Machine = struct {
                 }
                 return self.rootObservationRecord(result_type, &values);
             },
+            .system_hostname, .system_memory, .system_os_release, .system_execution_units, .cpu_count, .time_boottime, .time_clock_resolution, .time_duration_compact => return self.systemCall(scratch, call, args, result_type, span),
             .applet_current_exe => {
                 if (builtin.os.tag.isDarwin()) {
                     var size: u32 = 1024;
@@ -7863,6 +7865,47 @@ const Machine = struct {
                 };
             },
         }
+    }
+
+    fn systemCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        switch (call) {
+            .cpu_count => return .{ .int = host_system.cpuCount() },
+            .time_duration_compact => return self.ownStr(try host_system.durationCompact(self.heap, args.int(0))),
+            .system_hostname => {
+                const uts = std.posix.uname();
+                const text = try lossyUtf8(scratch, std.mem.sliceTo(&uts.nodename, 0));
+                return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
+            },
+            .time_boottime => return self.systemObservation(i64, host_system.boottimeNs(), result_type, span),
+            .time_clock_resolution => return self.systemObservation(i64, host_system.clockResolution(), result_type, span),
+            .system_memory => return self.systemObservation(host_system.Memory, try host_system.memory(scratch), result_type, span),
+            .system_os_release => return self.systemObservation(host_system.OsRelease, try host_system.osRelease(scratch), result_type, span),
+            .system_execution_units => return self.systemObservation(host_system.ExecutionUnits, host_system.executionUnits(), result_type, span),
+            else => unreachable,
+        }
+    }
+
+    fn systemObservation(self: *Machine, comptime T: type, observation: host_system.Observation(T), result_type: ir.Type, span: u32) Error!Slot {
+        const value = switch (observation) {
+            .value => |value| value,
+            .failure => |failure| {
+                if (failure.code) |code| {
+                    const message = try osErrorMessage(self.heap, code);
+                    defer self.heap.free(message);
+                    return self.failureValue(message, failure.kind, span);
+                }
+                return self.failureValue(failure.message, failure.kind, span);
+            },
+        };
+        if (T == i64) return self.successValue(.{ .int = value });
+        const names = comptime std.meta.fieldNames(T);
+        var values: [names.len]Slot = @splat(.none);
+        defer for (values) |slot| self.release(slot);
+        inline for (names, 0..) |name, i| {
+            const field = @field(value, name);
+            values[i] = if (@TypeOf(field) == i64) .{ .int = field } else try self.ownStr(try self.heap.dupe(u8, field));
+        }
+        return self.rootObservationRecord(result_type, &values);
     }
 
     fn argvWords(self: *Machine, text: []const u8, span: u32) Error!Slot {

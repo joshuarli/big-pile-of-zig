@@ -4858,3 +4858,5 @@ local/bpoz294-fs-mounts-diagnostics	local:cases/bpoz294/fs-mounts-diagnostics.xs
 local/bpoz286/buffer-adapter-bare	local:cases/bpoz286/buffer-adapter-bare.xsh	[]
 local/bpoz286/buffer-adapter-bare-mismatch	local:cases/bpoz286/buffer-adapter-bare-mismatch.xsh	[]
 local/bpoz286/buffer-adapter-bare-invalid	local:cases/bpoz286/buffer-adapter-bare-invalid.xsh	[]
+local/bpoz299-system-host	local:cases/bpoz299/system-host.xsh	[]
+local/bpoz299-system-host-arity	local:cases/bpoz299/system-host-arity.xsh	[]

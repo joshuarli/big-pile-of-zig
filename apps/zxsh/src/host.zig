@@ -201,6 +201,14 @@ pub const Call = enum(u32) {
     linux_shutdown,
     linux_getsockname,
     linux_accept,
+    system_hostname,
+    system_memory,
+    system_os_release,
+    system_execution_units,
+    cpu_count,
+    time_boottime,
+    time_clock_resolution,
+    time_duration_compact,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -364,7 +372,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -709,6 +717,11 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .env_entries = .{ .owner = .module, .module = "env", .name = "entries", .output = .env_entries, .effects = &.{.env}, .params = &.{} },
     .process_which = .{ .owner = .module, .module = "process", .name = "which", .output = .path, .effects = process, .params = &.{.{ .name = "name", .arg = .process_word }} },
     .system_uname = .{ .owner = .module, .module = "system", .name = "uname", .output = .uname, .effects = &.{.env}, .params = &.{} },
+    .system_hostname = .{ .owner = .module, .module = "system", .name = "hostname", .output = .str, .effects = &.{.env}, .params = &.{} },
+    .system_memory = .{ .owner = .module, .module = "system", .name = "memory", .output = .system_memory, .effects = &.{.env}, .params = &.{} },
+    .system_os_release = .{ .owner = .module, .module = "system", .name = "os_release", .output = .system_os_release, .effects = &.{.env}, .params = &.{} },
+    .system_execution_units = .{ .owner = .module, .module = "system", .name = "execution_units", .output = .system_execution_units, .effects = &.{.env}, .params = &.{} },
+    .cpu_count = .{ .owner = .module, .module = "cpu", .name = "count", .output = .int, .fallible = false, .effects = &.{}, .params = &.{} },
     .applet_current_exe = .{ .owner = .module, .module = "applet", .name = "current_exe", .output = .path, .effects = process, .params = &.{} },
     .applet_current_euid = .{ .owner = .module, .module = "applet", .name = "current_euid", .output = .int, .fallible = false, .effects = process, .params = &.{} },
     .user_current = .{ .owner = .module, .module = "user", .name = "current", .output = .user_record, .effects = fs, .params = &.{} },
@@ -854,6 +867,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
     .time_monotonic = .{ .owner = .module, .module = "time", .name = "monotonic", .output = .int, .effects = &.{.time}, .params = &.{} },
+    .time_boottime = .{ .owner = .module, .module = "time", .name = "boottime", .output = .int, .effects = &.{.time}, .params = &.{} },
+    .time_clock_resolution = .{ .owner = .module, .module = "time", .name = "clock_resolution", .output = .int, .effects = &.{.time}, .params = &.{} },
+    .time_duration_compact = .{ .owner = .module, .module = "time", .name = "duration_compact", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "stat", .arg = .bool, .optional = true },
@@ -1319,6 +1335,27 @@ const linux_accepted_socket_fields = [_]ShapeField{
 };
 
 /// `FsStat`, with its fields in record order.
+pub const system_memory_fields = [_]ShapeField{
+    .{ .name = "available", .item = .int },
+    .{ .name = "free", .item = .int },
+    .{ .name = "swap_free", .item = .int },
+    .{ .name = "swap_total", .item = .int },
+    .{ .name = "total", .item = .int },
+};
+
+pub const system_os_release_fields = [_]ShapeField{
+    .{ .name = "id", .item = .str },
+    .{ .name = "name", .item = .str },
+    .{ .name = "pretty_name", .item = .str },
+    .{ .name = "version", .item = .str },
+    .{ .name = "version_id", .item = .str },
+};
+
+pub const system_execution_units_fields = [_]ShapeField{
+    .{ .name = "clock_ticks_per_second", .item = .int },
+    .{ .name = "page_size_bytes", .item = .int },
+};
+
 pub const uname_fields = [_]ShapeField{
     .{ .name = "machine", .item = .str },
     .{ .name = "nodename", .item = .str },
@@ -1669,6 +1706,9 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .linux_net_constants => shapeType(&linux_net_constant_fields, table, arena),
         .linux_socket_address => shapeType(&linux_socket_address_fields, table, arena),
         .linux_accepted_socket => shapeType(&linux_accepted_socket_fields, table, arena),
+        .system_memory => shapeType(&system_memory_fields, table, arena),
+        .system_os_release => shapeType(&system_os_release_fields, table, arena),
+        .system_execution_units => shapeType(&system_execution_units_fields, table, arena),
     };
 }
 
@@ -1732,6 +1772,9 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .linux_net_constants => matchesShape(&linux_net_constant_fields, view, ty),
         .linux_socket_address => matchesShape(&linux_socket_address_fields, view, ty),
         .linux_accepted_socket => matchesShape(&linux_accepted_socket_fields, view, ty),
+        .system_memory => matchesShape(&system_memory_fields, view, ty),
+        .system_os_release => matchesShape(&system_os_release_fields, view, ty),
+        .system_execution_units => matchesShape(&system_execution_units_fields, view, ty),
     };
 }
 
