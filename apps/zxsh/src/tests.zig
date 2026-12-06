@@ -578,6 +578,7 @@ test {
     _ = @import("archive_extract.zig");
     _ = @import("cli_main.zig");
     _ = @import("handler_format.zig");
+    _ = @import("handler_tools.zig");
     _ = @import("sqlite_adapter.zig");
     _ = @import("host_dns.zig");
     _ = @import("host_ssh.zig");

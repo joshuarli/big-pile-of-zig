@@ -18,6 +18,18 @@ pub fn migrationOnly(diagnostics: []const diag.Diagnostic) bool {
     return true;
 }
 
+fn unportedMigrationOnly(diagnostics: []const diag.Diagnostic) bool {
+    var unported = false;
+    for (diagnostics) |finding| {
+        if (std.mem.eql(u8, finding.code, "parse.enum-migration") or
+            (std.mem.eql(u8, finding.code, "check.removed-record-require") and finding.help != null))
+        {
+            unported = true;
+        } else if (!std.mem.eql(u8, finding.code, "parse.block-header-migration")) return false;
+    }
+    return unported;
+}
+
 pub fn renderMigrationWarnings(err: *std.Io.Writer, source: zxsh.Source, diagnostics: []const diag.Diagnostic) !void {
     for (diagnostics, 0..) |finding, i| {
         if (i != 0) try err.writeByte('\n');
@@ -56,6 +68,7 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     const prepared = (try prepare(arena, io, env, err, path, original)) orelse return .{ .status = .rejected };
     const edits = switch (prepared) {
         .rejected => |r| legacy: {
+            if (unportedMigrationOnly(r.diagnostics)) return .{ .unsupported = "lint fixes for removed `type` enum declarations and `record.require` calls are not supported by zxsh yet" };
             if (!migrationOnly(r.diagnostics)) {
                 try diag.renderAll(err, r.source, r.diagnostics);
                 return .{ .status = .rejected };
@@ -167,4 +180,18 @@ fn replaceFile(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, path: []co
     const current = try cwd.readFileAlloc(io, resolved, arena, .limited(zxsh.max_source_bytes));
     if (!std.mem.eql(u8, original, current)) return error.SourceChanged;
     try file.replace(io);
+}
+
+test "lint fixes refuse only rejections made of migrations zxsh cannot apply" {
+    const span: @FieldType(diag.Diagnostic, "span") = .{ .start = 0, .end = 1 };
+    const enum_migration: diag.Diagnostic = .{ .code = "parse.enum-migration", .message = "", .span = span, .label = "" };
+    const fixable_require: diag.Diagnostic = .{ .code = "check.removed-record-require", .message = "", .span = span, .label = "", .help = "{name: 7}.require(Name)" };
+    const unfixable_require: diag.Diagnostic = .{ .code = "check.removed-record-require", .message = "", .span = span, .label = "" };
+    const header: diag.Diagnostic = .{ .code = "parse.block-header-migration", .message = "", .span = span, .label = "" };
+    const mismatch: diag.Diagnostic = .{ .code = "check.type-mismatch", .message = "", .span = span, .label = "" };
+    try std.testing.expect(unportedMigrationOnly(&.{enum_migration}));
+    try std.testing.expect(unportedMigrationOnly(&.{ fixable_require, header }));
+    try std.testing.expect(!unportedMigrationOnly(&.{unfixable_require}));
+    try std.testing.expect(!unportedMigrationOnly(&.{ enum_migration, mismatch }));
+    try std.testing.expect(!unportedMigrationOnly(&.{header}));
 }

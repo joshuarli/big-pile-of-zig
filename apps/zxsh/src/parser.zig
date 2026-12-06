@@ -127,6 +127,7 @@ fn endsWithBlock(stmt: *const ast.Stmt) bool {
 
 const Parser = struct {
     loop_break: ?*bool = null,
+    export_start: ?Span = null,
     arena: std.mem.Allocator,
     source: Source,
     diags: *diag.List,
@@ -1221,6 +1222,9 @@ const Parser = struct {
             const what = try self.diags.fmt("`export {s}`", .{word});
             return self.unsupported(start.join(self.tok.span), what);
         }
+        const saved_export = self.export_start;
+        self.export_start = if (std.mem.eql(u8, word, "type")) start else null;
+        defer self.export_start = saved_export;
         const stmt = try self.parseStmt();
         switch (stmt.kind) {
             .func => |f| f.exported = true,
@@ -1303,6 +1307,54 @@ const Parser = struct {
         return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
     }
 
+    const enum_migration = "tagged unions use `enum Name { A, B }`; replace this `type` declaration";
+
+    fn legacyEnum(self: *Parser, declaration: Span, eq: Span) Error!void {
+        const saved = self.snapshot();
+        const multiline = self.tok.tag == .newline;
+        self.skipNewlines();
+        var payload = false;
+        var alternatives: usize = 0;
+        var end = eq;
+        while (self.tok.tag == .ident) {
+            end = self.tok.span;
+            self.advance();
+            if (self.tok.tag == .lparen and self.tok.span.start == end.end) {
+                payload = true;
+                var depth: usize = 0;
+                while (self.tok.tag != .eof and self.tok.tag != .newline) {
+                    if (self.tok.tag == .lparen) depth += 1;
+                    if (self.tok.tag == .rparen) depth -= 1;
+                    end = self.tok.span;
+                    self.advance();
+                    if (depth == 0) break;
+                }
+            }
+            const line_tok = self.tok;
+            const line_lex = self.lex;
+            if (multiline) self.skipNewlines();
+            if (self.tok.tag != .pipe) {
+                self.tok = line_tok;
+                self.lex = line_lex;
+                break;
+            }
+            alternatives += 1;
+            self.advance();
+            if (multiline) self.skipNewlines();
+        }
+        if (alternatives == 0 or !(multiline or payload)) return self.restore(saved);
+        try self.diags.add(.{ .code = "parse.enum-migration", .message = enum_migration, .span = declaration.join(if (multiline) eq else end), .label = "use an explicit enum declaration", .help = try self.enumMigrationHelp(alternatives) });
+        return error.RecoverFromToken;
+    }
+
+    fn enumMigrationHelp(self: *Parser, alternatives: usize) error{OutOfMemory}![]const u8 {
+        var help: std.ArrayList(u8) = .empty;
+        try help.appendSlice(self.arena, "use enum -> enum\nhelp: use enum delimiters -> {");
+        for (0..alternatives) |_| try help.appendSlice(self.arena, "\nhelp: use enum delimiters -> ,");
+        try help.appendSlice(self.arena, "\nhelp: close enum body ->  }");
+        return help.toOwnedSlice(self.arena);
+    }
+
     fn parseTypeDecl(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
@@ -1320,17 +1372,23 @@ const Parser = struct {
             _ = try self.expect(.rbracket, "`]`");
             if (parameters.items.len == 0) return self.unsupported(name_span, "empty generic type parameters");
         }
-        _ = try self.expect(.eq, "`=`");
+        const eq = (try self.expect(.eq, "`=`")).span;
+        const declaration = self.export_start orelse start;
+        self.export_start = null;
+        try self.legacyEnum(declaration, eq);
         const value = if (self.isIdent("module") or self.isIdent("exact")) try self.parseModuleContract() else if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
         if (self.tok.tag == .pipe and value.module == null and value.args.len == 0 and !value.optional) {
             var end = value.span;
+            var alternatives: usize = 0;
             while (self.tok.tag == .pipe) {
+                alternatives += 1;
                 self.advance();
                 if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this legacy enum declaration");
                 end = self.tok.span;
                 self.advance();
             }
-            return self.fail("parse.enum-migration", "tagged unions use `enum Name { A, B }`; replace this `type` declaration", start.join(end), "use an explicit enum declaration");
+            try self.diags.add(.{ .code = "parse.enum-migration", .message = enum_migration, .span = declaration.join(end), .label = "use an explicit enum declaration", .help = try self.enumMigrationHelp(alternatives) });
+            return error.Reported;
         }
         if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
         return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value, .parameters = try parameters.toOwnedSlice(self.arena) } });
