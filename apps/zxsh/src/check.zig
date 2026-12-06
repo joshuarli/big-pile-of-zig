@@ -18110,15 +18110,12 @@ const Checker = struct {
         const in_stream = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
         switch (descriptor) {
             .typed_result => |result| {
-                if (self.ctx.parallel_worker) {
-                    try self.unsupported(at, "Result propagation out of a multi-worker par-map callback");
-                    return .poison;
-                }
                 const context = self.facts.table.desc(self.ctx.ret);
                 const nominal = self.facts.table.desc(result.failure) == .error_family;
                 const text = self.facts.table.view().present(result.failure) == .str;
                 const signal_hook = if (self.ctx.func) |index| self.facts.funcs[index].decl.signal != null else false;
-                if (text and (context == .result or signal_hook) and !self.ctx.in_recovery) {
+                const worker_text = self.ctx.parallel_worker and (self.ctx.in_test or (self.ctx.kind == .proc and self.ctx.ret == .unit));
+                if (text and (context == .result or signal_hook or worker_text) and !self.ctx.in_recovery) {
                     try self.requireEffect(.@"error", at, "`?` requires the `error` effect");
                     const label = try self.diags.fmt("cannot propagate {s} from function returning Error", .{try self.typeName(result.failure)});
                     try self.err("check.try-error", "incompatible propagated error", at, label);

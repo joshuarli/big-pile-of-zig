@@ -5753,18 +5753,35 @@ test "allocation failure releases an owned par-map fault" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 3 });
 }
 
-test "a worker refuses typed Result propagation to its enclosing function" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const source =
+test "a worker propagates a typed Result to its enclosing function" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
         \\proc parse(x: Int) [error] -> Result[Int, Str] {
         \\  if x == 0 { return Err("bad") }
         \\  Ok(x)
         \\}
-        \\proc apply() [error] -> Result[List[Int], Str] {
-        \\  Ok([1, 0] |> par-map(jobs: 2) { |x| parse(x)? })
+        \\proc apply(xs: List[Int]) [error] -> Result[List[Int], Str] {
+        \\  Ok(xs |> par-map(jobs: 2) { |x| parse(x)? })
         \\}
-        \\assert apply() == Err("bad")
+        \\assert apply([1, 0]) == Err("bad")
+        \\assert apply([1, 2])? == [1, 2]
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a worker refuses text Result propagation into a try block" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\pure parse(x: Int) -> Result[Int, Str] {
+        \\  if x == 0 { return Err("bad") }
+        \\  Ok(x)
+        \\}
+        \\let outcome = try { [1, 0] |> par-map(jobs: 2) { |x| parse(x)? } }
         \\
     ;
     switch (try zxsh.prepare(arena_state.allocator(), "workers.xsh", source, .run)) {
@@ -5786,15 +5803,21 @@ test "the verifier rejects escaping Result unwrapping in a worker" {
         \\  if x == 0 { return Err("bad") }
         \\  Ok(x)
         \\}
-        \\let results = [1, 0] |> par-map(jobs: 2) { |x|
-        \\  { if let Ok(value) = parse(x) { value } else { 0 } }
+        \\proc total() -> Int {
+        \\  let results = [1, 0] |> par-map(jobs: 2) { |x|
+        \\    { if let Ok(value) = parse(x) { value } else { 0 } }
+        \\  }
+        \\  results.len()
         \\}
-        \\assert results == [1, 0]
+        \\assert total() == 2
         \\
     ;
     const p = try prepared(arena, source);
     var mutable = try Mutable.init(arena, p);
-    const worker = mutable.code[mutable.find(0, .par_map)].d;
+    const parent: u32 = for (mutable.functions, 0..) |function, i| {
+        if (std.mem.eql(u8, function.name, "total")) break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    const worker = mutable.code[mutable.find(parent, .par_map)].d;
     mutable.code[mutable.find(worker, .result_value)].op = .result_unwrap;
     try expectRejected(arena, mutable.program(), "typed error cannot propagate to the return type");
 }
@@ -6795,7 +6818,7 @@ test "the verifier binds worker propagation to the parent recovery" {
         var m = try Mutable.init(arena, p);
         const worker = m.code[m.find(0, .par_map)].d;
         m.functions[worker].worker_recovery = null;
-        try expectRejected(arena, m.program(), "typed error cannot propagate to the return type");
+        try expectRejected(arena, m.program(), "bad recovery control flow");
     }
     {
         var m = try Mutable.init(arena, p);

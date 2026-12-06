@@ -395,7 +395,11 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
         },
         .par_map => {
             if (inst.d >= p.functions.len) return @intCast(i);
-            if (p.functions[inst.d].worker_recovery) |recovery| {
+            const worker = p.functions[inst.d];
+            if (worker.worker_recovery == null and boundary != null) {
+                for (p.code[worker.code.start..worker.code.end()]) |unwrap| if (unwrap.op == .result_unwrap and unwrap.d == ir.none) return @intCast(i);
+            }
+            if (worker.worker_recovery) |recovery| {
                 const scope = boundary orelse return @intCast(i);
                 if (scope.c == ir.retry_recovery or scope.a >= f.slots.len or p.slot_types[f.slots.start + scope.a] != recovery) return @intCast(i);
                 for (code) |registration| {
@@ -1116,10 +1120,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     const recovery_desc = s.table().desc(recovery);
                     break :blk if (recovery_desc == .result) s.table().desc(failure) == .error_family else recovery_desc.typed_result.failure == failure;
                 } else false;
-                if (!entry_failure and !plain_proc_failure and !recovered_failure and !worker_recovery and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
+                const worker_failure = f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and outward_failure and (enclosing_return == .unit or ret == .result);
+                if (!entry_failure and !plain_proc_failure and !recovered_failure and !worker_recovery and !worker_failure and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
             }
             if (inst.op == .result_unwrap and inst.d == ir.none and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
-            if (inst.op == .result_unwrap and f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result or entry";
+            if (inst.op == .result_unwrap and f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result and s.table().desc(enclosing_return) != .typed_result) return "worker propagation requires an enclosing Result or entry";
             if (inst.op == .result_unwrap and inst.d == ir.none and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
         },
         .is_result_error_variant => {
