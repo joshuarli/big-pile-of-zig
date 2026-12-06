@@ -13176,11 +13176,6 @@ const Machine = struct {
         var observation = observe: {
             const host = self.host.scripts orelse break :observe null;
             if (host.records == null or argv.items.len < 2) break :observe null;
-            const resolved = executable orelse spawned: {
-                const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
-                break :spawned if (resolution == .path) resolution.path else break :observe null;
-            };
-            if (!try sameExecutable(scratch.allocator(), host.xsh_bin, resolved)) break :observe null;
             break :observe try self.runObservation(&environment, inst.span);
         };
         defer if (observation) |file| file.close(self.host.io);

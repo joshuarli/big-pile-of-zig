@@ -8436,6 +8436,34 @@ test "failed child status assertion records only an unsupported preparation" {
     }
 }
 
+test "a zxsh refusal reaches the test through a shell that process.run starts" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const source =
+        \\test through_shell { |ctx|
+        \\  let words = [p"sh", p"-c", p"exec \"$@\"", p"sh", ctx.xsh_bin, fp"{ctx.temp_root}/child.xsh"]
+        \\  let status = process.run(process.command_argv(p"/bin/sh", words, ctx.temp_root, {}, b"", p"/dev/null", p"/dev/null"))?
+        \\  assert status.exited_with(0)
+        \\}
+    ;
+    for ([_]struct { child: []const u8, refused: bool }{
+        .{ .child = "exit 2\n", .refused = false },
+        .{ .child = "let report = system.memory()\n", .refused = true },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
+        var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
+        const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
+        try testing.expectEqualSlices(zxsh.eval.TestOutcome, &.{.failed}, outcomes);
+        try testing.expectEqual(@as(usize, if (case.refused) 1 else 0), records.items.len);
+        for (records.items) |record| try testing.expect(record.preparation_refused);
+    }
+}
+
 test "spawned zxsh refusal is recorded whether or not the test waits for it" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
