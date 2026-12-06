@@ -166,7 +166,7 @@ and 8,192 items) and nothing is live at the end.
   The `args:` lists for `test.run_script` and `test.expect` can contain Str and Path
   values. Both pass each argument as a single word, preserving Path bytes.
   They write the source to the test's temporary root and run it with the
-  `zxsh` beside `zxsht`. Relative paths resolve from the runner's working
+  `zxsh` beside `zxsht`, with `--` between the script and its arguments. Relative paths resolve from the runner's working
   directory. The result contains the child's status, stdout and stderr. When a nested script exits
   with only `zxsh.unsupported` diagnostics and no stdout, the enclosing test
   fails with those diagnostics instead of treating the refusal as a script
@@ -671,6 +671,13 @@ and 8,192 items) and nothing is live at the end.
   Each entry parses its own arguments. Help at the root or at a group
   lists the commands below it. Parsing and help run before top-level
   statements. Omitted defaults run afterward.
+  As in XSH, when the last argument is a help word or the script's leading
+  comments include `# xsh: selected-cli`, an entry script whose top level
+  holds only imports, `cli main` entries, constants and type declarations is
+  first prepared as its interface, without entry bodies or imports. Declared
+  help it answers is printed without loading the imports. Under
+  `# xsh: selected-cli`, the entry the arguments select is prepared with only
+  the imports its body names, in their source order.
   Test files cannot declare a CLI entry.
 
 Anything else is refused at check time with `zxsh.unsupported` and exit

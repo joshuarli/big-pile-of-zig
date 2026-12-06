@@ -12733,7 +12733,7 @@ const Machine = struct {
             return self.propagate("test-run-xsh", "failed to write the script", inst.span);
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
-        try argv.appendSlice(self.heap, &.{ host.xsh_bin, path });
+        try argv.appendSlice(self.heap, &.{ host.xsh_bin, path, "--" });
         if (ops[5] != ir.none) for (s[ops[5]].list.items.items) |arg| {
             const word = switch (arg) {
                 .str => |text| text.bytes,

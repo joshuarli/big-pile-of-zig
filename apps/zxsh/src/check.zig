@@ -1690,14 +1690,14 @@ const Checker = struct {
                         for (funcs.items) |earlier| {
                             if (earlier.module != mi or !earlier.decl.cli) continue;
                             if (cliPathEqual(earlier.decl.cli_path, func.cli_path)) {
-                                const message = "this subcommand path is already declared";
+                                const message = "this subcommand path is already declared; subcommand words must be unique after snake_case maps to kebab-case";
                                 try self.err("check.cli-entry", message, func.span, message);
                             }
                         }
-                    } else {
+                    } else if (!func.cli and !funcs.items[previous].decl.cli) {
                         try self.err("check.duplicate-name", "duplicate top-level name", func.span, "duplicate top-level name");
                         continue;
-                    }
+                    } else if (!func.cli) continue;
                 } else {
                     try self.moduleFuncs().put(self.arena, func.name, index);
                 }
@@ -1705,6 +1705,10 @@ const Checker = struct {
                     const message = "`help` is reserved by the CLI parser";
                     try self.err("check.cli-entry", message, func.span, message);
                 };
+                if (func.cli and declaresPlainMain(module.program.stmts)) {
+                    const message = "a signature CLI entry cannot coexist with another `main` declaration";
+                    try self.err("check.cli-entry", message, func.span, message);
+                }
                 try self.facts.func_index.put(self.arena, func, index);
                 // Signatures resolve once the module's imports are bound.
                 const params = try self.arena.alloc(Type, func.params.len);
@@ -26081,6 +26085,14 @@ fn alwaysReturnsWithTargets(stmt: *const ast.Stmt, targets: ControlTargets) bool
         .if_let => |i| if (i.otherwise) |otherwise| divergesWithTargets(i.then, targets) and divergesWithTargets(otherwise, targets) else false,
         else => false,
     };
+}
+
+fn declaresPlainMain(stmts: []const *ast.Stmt) bool {
+    for (stmts) |stmt| switch (stmt.kind) {
+        .func => |func| if (!func.cli and func.kind != .@"test" and std.mem.eql(u8, func.name, "main")) return true,
+        else => {},
+    };
+    return false;
 }
 
 fn lintFlowExits(stmt: *const ast.Stmt, targets: ControlTargets) bool {
