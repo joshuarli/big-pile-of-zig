@@ -226,6 +226,11 @@ pub const Call = enum(u32) {
     digest_base64,
     hash_crc32,
     hash_crc32c,
+    hash_digest_file,
+    hash_digest_stdin,
+    hash_checksum,
+    hash_checksum_stdin,
+    hash_parse_check_line,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -391,7 +396,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -1147,16 +1152,16 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .hash_sha512 = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
     } },
-    .hash_md5_file = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .effects = fs, .params = &.{
+    .hash_md5_file = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .hash_sha1_file = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .effects = fs, .params = &.{
+    .hash_sha1_file = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .hash_sha256_file = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .effects = fs, .params = &.{
+    .hash_sha256_file = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .hash_sha512_file = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .effects = fs, .params = &.{
+    .hash_sha512_file = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
     .bytes_md5 = .{ .owner = .bytes_method, .module = "Bytes", .name = "md5", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
@@ -1170,6 +1175,25 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .hash_crc32c = .{ .owner = .module, .module = "hash", .name = "crc32c", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
+    } },
+    .hash_digest_file = .{ .owner = .module, .module = "hash", .name = "digest_file", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "algorithm", .arg = .str },
+        .{ .name = "length", .arg = .int, .optional = true },
+    } },
+    .hash_digest_stdin = .{ .owner = .module, .module = "hash", .name = "digest_stdin", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "algorithm", .arg = .str },
+        .{ .name = "length", .arg = .int, .optional = true },
+    } },
+    .hash_checksum = .{ .owner = .module, .module = "hash", .name = "checksum", .output = .hash_checksum, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "algorithm", .arg = .str },
+    } },
+    .hash_checksum_stdin = .{ .owner = .module, .module = "hash", .name = "checksum_stdin", .output = .hash_checksum, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "algorithm", .arg = .str },
+    } },
+    .hash_parse_check_line = .{ .owner = .module, .module = "hash", .name = "parse_check_line", .output = .checksum_line, .effects = &.{}, .params = &.{
+        .{ .name = "line", .arg = .str },
     } },
 });
 
@@ -1225,6 +1249,17 @@ pub const bytes_comparison_fields = [_]ShapeField{
 const bytes_copy_fields = [_]ShapeField{
     .{ .name = "blocks", .item = .int },
     .{ .name = "bytes", .item = .int },
+};
+
+const hash_checksum_fields = [_]ShapeField{
+    .{ .name = "checksum", .item = .int },
+    .{ .name = "size", .item = .int },
+};
+
+const checksum_line_fields = [_]ShapeField{
+    .{ .name = "binary", .item = .bool },
+    .{ .name = "hex", .item = .str },
+    .{ .name = "path", .item = .str },
 };
 
 pub const calendar_fields = [_]ShapeField{
@@ -1766,6 +1801,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .calendar => shapeType(&calendar_fields, table, arena),
         .bytes_comparison => shapeType(&bytes_comparison_fields, table, arena),
         .bytes_copy => shapeType(&bytes_copy_fields, table, arena),
+        .hash_checksum => shapeType(&hash_checksum_fields, table, arena),
+        .checksum_line => shapeType(&checksum_line_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
@@ -1830,6 +1867,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .calendar => matchesShape(&calendar_fields, view, ty),
         .bytes_comparison => matchesShape(&bytes_comparison_fields, view, ty),
         .bytes_copy => matchesShape(&bytes_copy_fields, view, ty),
+        .hash_checksum => matchesShape(&hash_checksum_fields, view, ty),
+        .checksum_line => matchesShape(&checksum_line_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),

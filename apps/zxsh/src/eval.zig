@@ -6272,6 +6272,222 @@ const Machine = struct {
         };
     }
 
+    const HashInput = union(enum) { fd: std.posix.fd_t, stdin };
+
+    const HashRead = union(enum) { count: usize, failure: Slot };
+
+    fn readHashInput(self: *Machine, input: HashInput, buffer: []u8, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!HashRead {
+        const kind = "hash-read";
+        switch (input) {
+            .fd => |fd| while (true) {
+                const count = std.c.read(fd, buffer.ptr, buffer.len);
+                const code = std.posix.errno(count);
+                if (code == .INTR) continue;
+                if (code != .SUCCESS) return .{ .failure = try self.hostFailure(kind, null, code, span) };
+                return .{ .count = @intCast(count) };
+            },
+            .stdin => {
+                const fs = @import("zio").os.fs;
+                var fds = [_]std.posix.pollfd{.{ .fd = fs.stdin(), .events = std.posix.POLL.IN, .revents = 0 }};
+                while (true) {
+                    try self.checkInputWait();
+                    const ready = std.posix.poll(&fds, 10) catch |err| return .{ .failure = try self.stdinFailureAs(err, kind, span) };
+                    if (ready == 0) continue;
+                    const count = fs.read(fds[0].fd, buffer) catch |err| switch (err) {
+                        error.WouldBlock => continue,
+                        else => return .{ .failure = try self.stdinFailureAs(err, kind, span) },
+                    };
+                    return .{ .count = count };
+                }
+            },
+        }
+    }
+
+    /// Feeds the whole input to `sink.update`; a read failure comes back as its Result value.
+    fn streamHashInput(self: *Machine, input: HashInput, sink: anytype, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!?Slot {
+        var buffer: [64 * 1024]u8 = undefined;
+        while (true) switch (try self.readHashInput(input, &buffer, span)) {
+            .failure => |failure| return failure,
+            .count => |count| {
+                if (count == 0) return null;
+                sink.update(buffer[0..count]);
+            },
+        };
+    }
+
+    const NamedHasher = union(enum) {
+        md5: std.crypto.hash.Md5,
+        sha1: std.crypto.hash.Sha1,
+        sha224: std.crypto.hash.sha2.Sha224,
+        sha256: std.crypto.hash.sha2.Sha256,
+        sha384: std.crypto.hash.sha2.Sha384,
+        sha512: std.crypto.hash.sha2.Sha512,
+        blake2b: std.crypto.hash.blake2.Blake2b512,
+        sha3_224: std.crypto.hash.sha3.Sha3_224,
+        sha3_256: std.crypto.hash.sha3.Sha3_256,
+        sha3_384: std.crypto.hash.sha3.Sha3_384,
+        sha3_512: std.crypto.hash.sha3.Sha3_512,
+        shake128: std.crypto.hash.sha3.Shake128,
+        shake256: std.crypto.hash.sha3.Shake256,
+        sm3: digest_lib.SM3,
+        blake3: std.crypto.hash.Blake3,
+
+        fn update(hasher: *NamedHasher, chunk: []const u8) void {
+            switch (hasher.*) {
+                inline else => |*state| state.update(chunk),
+            }
+        }
+
+        fn final(hasher: *NamedHasher, out: []u8) void {
+            switch (hasher.*) {
+                inline .shake128, .shake256, .blake3 => |*state| state.final(out),
+                .blake2b => |*state| {
+                    var full: [std.crypto.hash.blake2.Blake2b512.digest_length]u8 = undefined;
+                    state.final(&full);
+                    @memcpy(out, full[0..out.len]);
+                },
+                inline else => |*state| state.final(out[0..@TypeOf(state.*).digest_length]),
+            }
+        }
+    };
+
+    const NamedHash = union(enum) {
+        hasher: struct { state: NamedHasher, bits: usize },
+        algorithm,
+        length: []const u8,
+    };
+
+    /// Rust's `hash.digest_file` and `digest_stdin` algorithm and output-length rules.
+    fn namedHash(algorithm: []const u8, length: i64) NamedHash {
+        const eql = std.mem.eql;
+        const crypto = std.crypto.hash;
+        if (eql(u8, algorithm, "sha3")) return switch (length) {
+            224 => .{ .hasher = .{ .state = .{ .sha3_224 = .init(.{}) }, .bits = 224 } },
+            256 => .{ .hasher = .{ .state = .{ .sha3_256 = .init(.{}) }, .bits = 256 } },
+            384 => .{ .hasher = .{ .state = .{ .sha3_384 = .init(.{}) }, .bits = 384 } },
+            512 => .{ .hasher = .{ .state = .{ .sha3_512 = .init(.{}) }, .bits = 512 } },
+            else => .{ .length = "SHA3 length must be 224, 256, 384, or 512 bits" },
+        };
+        if (eql(u8, algorithm, "shake128") or eql(u8, algorithm, "shake256") or eql(u8, algorithm, "blake3")) {
+            const shake128 = eql(u8, algorithm, "shake128");
+            const blake3 = eql(u8, algorithm, "blake3");
+            if (length < 0) return .{ .length = if (shake128) "SHAKE128 length must be positive" else if (blake3) "BLAKE3 length must be positive" else "SHAKE256 length must be positive" };
+            const bits: usize = if (length != 0) @intCast(length) else if (shake128 or blake3) 256 else 512;
+            if (blake3) {
+                if (bits % 8 != 0) return .{ .length = "BLAKE3 length must be a multiple of 8 bits" };
+                return .{ .hasher = .{ .state = .{ .blake3 = .init(.{}) }, .bits = bits } };
+            }
+            if (shake128) return .{ .hasher = .{ .state = .{ .shake128 = .init(.{}) }, .bits = bits } };
+            return .{ .hasher = .{ .state = .{ .shake256 = .init(.{}) }, .bits = bits } };
+        }
+        if (eql(u8, algorithm, "sm3")) {
+            if (length != 0) return .{ .length = "SM3 does not accept an output length" };
+            return .{ .hasher = .{ .state = .{ .sm3 = .init(.{}) }, .bits = digest_lib.SM3.digest_length * 8 } };
+        }
+        if (eql(u8, algorithm, "blake2b")) {
+            const bits = if (length == 0) 512 else length;
+            if (bits < 8 or bits > 512 or @rem(bits, 8) != 0) return .{ .length = "BLAKE2b length must be a multiple of 8 between 8 and 512 bits" };
+            return .{ .hasher = .{ .state = .{ .blake2b = .init(.{ .expected_out_bits = @intCast(bits) }) }, .bits = @intCast(bits) } };
+        }
+        const fixed = [_]struct { []const u8, NamedHasher, usize }{
+            .{ "md5", .{ .md5 = .init(.{}) }, crypto.Md5.digest_length },
+            .{ "sha1", .{ .sha1 = .init(.{}) }, crypto.Sha1.digest_length },
+            .{ "sha224", .{ .sha224 = .init(.{}) }, crypto.sha2.Sha224.digest_length },
+            .{ "sha256", .{ .sha256 = .init(.{}) }, crypto.sha2.Sha256.digest_length },
+            .{ "sha384", .{ .sha384 = .init(.{}) }, crypto.sha2.Sha384.digest_length },
+            .{ "sha512", .{ .sha512 = .init(.{}) }, crypto.sha2.Sha512.digest_length },
+        };
+        for (fixed) |entry| if (eql(u8, algorithm, entry[0])) return .{ .hasher = .{ .state = entry[1], .bits = entry[2] * 8 } };
+        return .algorithm;
+    }
+
+    fn namedDigest(self: *Machine, input: HashInput, algorithm: []const u8, length: i64, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        var chosen = switch (namedHash(algorithm, length)) {
+            .hasher => |hasher| hasher,
+            .algorithm => return self.failureValue("unsupported digest algorithm", "hash-algorithm", span),
+            .length => |message| return self.failureValue(message, "hash-length", span),
+        };
+        if (try self.streamHashInput(input, &chosen.state, span)) |failure| return failure;
+        const out = self.heap.alloc(u8, std.math.divCeil(usize, chosen.bits, 8) catch unreachable) catch
+            return self.failureValue("digest output cannot be allocated: memory allocation failed because the memory allocator returned an error", "hash-length", span);
+        chosen.state.final(out);
+        if (chosen.bits % 8 != 0) out[out.len - 1] &= (@as(u8, 1) << @intCast(chosen.bits % 8)) - 1;
+        const owned = try self.ownStr(out);
+        return self.successValue(.{ .digest = owned.str });
+    }
+
+    const NumericChecksum = struct {
+        algorithm: enum { crc, crc32b, bsd, sysv },
+        sum: u32 = 0,
+        size: i64 = 0,
+
+        fn posixCrcByte(crc: u32, byte: u8) u32 {
+            var next = crc ^ (@as(u32, byte) << 24);
+            for (0..8) |_| next = (next << 1) ^ (0x04c11db7 & (0 -% (next >> 31)));
+            return next;
+        }
+
+        fn update(checksum: *NumericChecksum, chunk: []const u8) void {
+            checksum.size += @intCast(chunk.len);
+            for (chunk) |byte| checksum.sum = switch (checksum.algorithm) {
+                .crc => posixCrcByte(checksum.sum, byte),
+                .crc32b => blk: {
+                    var next = checksum.sum ^ byte;
+                    for (0..8) |_| next = (next >> 1) ^ (0xedb88320 & (0 -% (next & 1)));
+                    break :blk next;
+                },
+                .bsd => ((checksum.sum >> 1) | ((checksum.sum & 1) << 15)) +% byte & 0xffff,
+                .sysv => checksum.sum +% byte,
+            };
+        }
+
+        fn finish(checksum: NumericChecksum) u32 {
+            switch (checksum.algorithm) {
+                .crc => {
+                    var crc = checksum.sum;
+                    var count: u64 = @intCast(checksum.size);
+                    while (count != 0) : (count >>= 8) crc = posixCrcByte(crc, @truncate(count));
+                    return ~crc;
+                },
+                .crc32b => return ~checksum.sum,
+                .bsd => return checksum.sum,
+                .sysv => {
+                    const once = (checksum.sum & 0xffff) + (checksum.sum >> 16);
+                    return (once & 0xffff) + (once >> 16);
+                },
+            }
+        }
+    };
+
+    fn numericChecksum(self: *Machine, input: HashInput, algorithm: []const u8, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = std.meta.stringToEnum(@FieldType(NumericChecksum, "algorithm"), algorithm) orelse
+            return self.failureValue("unsupported numeric checksum algorithm", "hash-algorithm", span);
+        var checksum: NumericChecksum = .{ .algorithm = kind, .sum = if (kind == .crc32b) std.math.maxInt(u32) else 0 };
+        if (try self.streamHashInput(input, &checksum, span)) |failure| return failure;
+        const values = [_]Slot{ .{ .int = checksum.finish() }, .{ .int = checksum.size } };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    /// Rust's `hash.parse_check_line`: `<hex>  <path>` or `<hex> *<path>`, trailing CRs ignored.
+    fn parseCheckLine(self: *Machine, text: []const u8, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "checksum-line";
+        const line = std.mem.trimEnd(u8, text, "\r");
+        const separator = std.mem.indexOf(u8, line, "  ") orelse std.mem.indexOf(u8, line, " *") orelse
+            return self.failureValue("expected `<hex>  <path>` or `<hex> *<path>`", kind, span);
+        const hex = line[0..separator];
+        const marker = line[separator + 1];
+        var path = line[separator + 2 ..];
+        if (path.len != 0 and path[0] == '*') path = path[1..];
+        if (hex.len == 0 or path.len == 0) return self.failureValue("checksum line is incomplete", kind, span);
+        for (hex) |byte| if (!std.ascii.isHex(byte)) return self.failureValue("checksum is not hexadecimal", kind, span);
+        var values: [3]Slot = @splat(.none);
+        defer for (values) |value| self.release(value);
+        values[0] = .{ .boolean = marker == '*' };
+        values[1] = try self.ownStr(try std.ascii.allocLowerString(self.heap, hex));
+        values[2] = try self.ownStr(try self.heap.dupe(u8, path));
+        return self.rootObservationRecord(result_type, &values);
+    }
+
     fn intWidth(self: *Machine, width: i64, kind: []const u8, span: u32) Error!union(enum) { width: usize, failure: Slot } {
         return switch (width) {
             1, 2, 4, 8 => .{ .width = @intCast(width) },
@@ -7710,6 +7926,25 @@ const Machine = struct {
                 return self.digestSlot(digest);
             },
             .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file => return self.digestFile(scratch, call, args.path(0), span),
+            .hash_digest_file, .hash_checksum => {
+                const fd = switch (hostOpen(try self.hostPath(scratch, args.path(0)), .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
+                    .fd => |fd| fd,
+                    .errno => |code| return self.hostFailure("hash-read", null, code, span),
+                };
+                defer _ = std.c.close(fd);
+                const algorithm = args.get(1).?.str.bytes;
+                if (call == .hash_checksum) return self.numericChecksum(.{ .fd = fd }, algorithm, result_type, span);
+                return self.namedDigest(.{ .fd = fd }, algorithm, args.optionalInt(2) orelse 0, span);
+            },
+            .hash_digest_stdin => {
+                if (self.host.stdin_closed) return self.stdinFailureAs(error.NotOpenForReading, "hash-digest-stdin", span);
+                return self.namedDigest(.stdin, args.get(0).?.str.bytes, args.optionalInt(1) orelse 0, span);
+            },
+            .hash_checksum_stdin => {
+                if (self.host.stdin_closed) return self.stdinFailureAs(error.NotOpenForReading, "hash-checksum-stdin", span);
+                return self.numericChecksum(.stdin, args.get(0).?.str.bytes, result_type, span);
+            },
+            .hash_parse_check_line => return self.parseCheckLine(args.get(0).?.str.bytes, result_type, span),
             .digest_hex => return self.ownStr(try digest_lib.hash.hexLower(self.heap, args.get(0).?.digest.bytes)),
             .digest_base64 => {
                 const raw = args.get(0).?.digest.bytes;
