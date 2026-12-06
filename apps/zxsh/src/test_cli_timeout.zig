@@ -114,7 +114,7 @@ test "zxsht reports forced FIFO shutdown and stops before the next test" {
         \\
     ;
     const started = std.Io.Clock.Timestamp.now(testing.io, .awake);
-    const output = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(12) });
+    const output = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(12), .jobs = "1" });
     const elapsed = std.Io.Clock.Timestamp.untilNow(started, testing.io).raw;
     try testing.expect(elapsed.nanoseconds >= std.Io.Duration.fromSeconds(6).nanoseconds);
     try testing.expect(std.mem.indexOf(u8, output.stderr, "after 6s of cancellation; process shutdown is required") != null);
@@ -125,6 +125,33 @@ test "zxsht reports forced FIFO shutdown and stops before the next test" {
     const marker = try tmp.dir.readFileAlloc(testing.io, "started", arena, .limited(32));
     try testing.expectEqualStrings("ready", marker);
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "sequel", .{}));
+}
+
+test "zxsht runs a file's tests at once and reports them in declaration order" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\test first { |ctx|
+        \\  p"first-started".write("ready")?
+        \\  while p"second-started".exists()? == false { time.sleep(10ms) }
+        \\  time.sleep(300ms)
+        \\}
+        \\test second { |ctx|
+        \\  p"second-started".write("ready")?
+        \\  while p"first-started".exists()? == false { time.sleep(10ms) }
+        \\}
+        \\
+    ;
+    const output = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(10), .status = 0 });
+    try testing.expectEqualStrings("fixture.xsh::first ... ok\nfixture.xsh::second ... ok\ntest result: ok. 2 passed; 0 failed; 0 skipped\n", output.stdout);
+    try testing.expectEqualStrings("", output.stderr);
+    try expectOutcomes(arena, tmp.dir, &.{
+        .{ .case_id = "fixture.xsh::first", .outcome = "passed" },
+        .{ .case_id = "fixture.xsh::second", .outcome = "passed" },
+    });
 }
 
 test "zxsht refuses existing event paths before starting a test" {
@@ -301,6 +328,8 @@ const FixtureRun = struct {
     sink: []const u8 = "events.jsonl",
     stop_on_refusal: bool = false,
     status: u8 = 1,
+    /// `--jobs`; a fixture that needs its tests one after another sets "1".
+    jobs: ?[]const u8 = null,
 };
 
 fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, options: FixtureRun) !process.Output {
@@ -318,9 +347,12 @@ fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, opt
     var env: std.process.Environ.Map = .init(arena);
     try env.put("TMPDIR", cwd);
 
-    const args = [_][]const u8{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink, "fixture.xsh", "--stop-on-unsupported" };
+    var args: std.ArrayList([]const u8) = .empty;
+    try args.appendSlice(arena, &.{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink, "fixture.xsh" });
+    if (options.stop_on_refusal) try args.append(arena, "--stop-on-unsupported");
+    if (options.jobs) |jobs| try args.appendSlice(arena, &.{ "--jobs", jobs });
     var child = try process.Child.spawn(arena, io, .{
-        .argv = if (options.stop_on_refusal) &args else args[0 .. args.len - 1],
+        .argv = args.items,
         .cwd = cwd,
         .environ_map = &env,
         .stdin = .ignore,

@@ -22,9 +22,18 @@ If the CLI's stdout pipe closes, script output is discarded and execution
 continues, including deferred actions. Other output errors remain errors;
 embedded writers retain their own error behavior.
 
-`zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [FILE...]` runs the
+`zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [--jobs N] [FILE...]` runs the
 native tests the files declare, each in a fresh evaluator after its file's
-top level. `--events-jsonl` creates a new file and writes each event as it
+top level. As in XSH, a file's tests run at once: `--jobs N` workers, or one
+per CPU up to 32, and at most half of them, kept within 8 to 16, on one
+file; a file is finished before the next starts. Each worker is a `zxsht`
+process that prepares the file itself and runs one test at a time, because
+the evaluator owns process-wide state (the working directory, signal
+dispositions, the test clock's process group). XSH prints each result as its
+test finishes; zxsht prints results, events and the `failures:` entries in
+declaration order, and numbers temporary roots in that order. A failure entry
+shows the test's captured stdout and stderr, then an error value as
+`KIND: MESSAGE` or a runtime error's report. `--events-jsonl` creates a new file and writes each event as it
 occurs. An existing path is refused before the tests start. The default test
 deadline is 120 seconds. Use `--timeout` to set a whole number of
 milliseconds, seconds, minutes or hours. The limit must fit in an unsigned
@@ -33,7 +42,11 @@ With a deadline enabled, `test.timeout(ctx, duration)` replaces the limit
 measured from the start of that test. Calls and loop back-edges check the
 deadline. It also bounds waits for commands and nested scripts, which are
 cancelled with their process groups. Expiry reports `timed_out`.
-A test blocked in an OS operation has six seconds to finish cancellation. If it still holds the evaluator, the runner writes the timeout event and exits before starting the next test.
+A timed-out test's report shows where the harness canceled it: the test body's
+call or statement then running. XSH reports a test canceled while it waits for
+a command as `canceled: process work was canceled by signal 15`, and one
+canceled in a loop of the test body at the file's first item; zxsh reports both
+at the statement. A test blocked in an OS operation has six seconds to finish cancellation. If it still holds the evaluator, its worker reports the timeout and exits, no further test starts, and zxsht reports the tests already running before it exits with status 1.
 
 The parity runner uses `--stop-on-unsupported` to finish a native case on its
 first observed child preparation refusal and continue with the next case.

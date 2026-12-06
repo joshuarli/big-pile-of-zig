@@ -1018,7 +1018,7 @@ def check_timing_free(stderr: bytes) -> bytes:
 
 
 TEST_HEADER = re.compile(rb'^running (\d+) tests?$')
-TEST_RESULT = re.compile(rb'^(\S+ \.\.\. (?:ok|FAILED|skipped: .*?))(?: \d+(?:\.\d+)?(?:ns|\xc2\xb5s|us|ms|s))?$')
+TEST_RESULT = re.compile(rb'^(\S+ \.\.\. (?:ok|FAILED|TIMEOUT|skipped: .*?))(?: \d+(?:\.\d+)?(?:ns|\xc2\xb5s|us|ms|s))?$')
 
 
 def test_report(stdout: bytes) -> bytes:

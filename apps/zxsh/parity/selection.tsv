@@ -4858,3 +4858,7 @@ local/bpoz294-fs-mounts-diagnostics	local:cases/bpoz294/fs-mounts-diagnostics.xs
 local/bpoz286/buffer-adapter-bare	local:cases/bpoz286/buffer-adapter-bare.xsh	[]
 local/bpoz286/buffer-adapter-bare-mismatch	local:cases/bpoz286/buffer-adapter-bare-mismatch.xsh	[]
 local/bpoz286/buffer-adapter-bare-invalid	local:cases/bpoz286/buffer-adapter-bare-invalid.xsh	[]
+local/bpoz183-test-ordering	local:cases/bpoz183/test-ordering.xsh	["tests/test-ordering.xsh"]	{}	xsht-test
+local/bpoz183-test-ordering-one-job	local:cases/bpoz183/test-ordering.xsh	["--jobs", "1", "tests/test-ordering.xsh"]	{}	xsht-test
+local/bpoz183-test-jobs-zero	local:cases/bpoz183/test-ordering.xsh	["--jobs", "0", "tests/test-ordering.xsh"]	{}	xsht-test
+local/bpoz183-test-timeout	local:cases/bpoz183/test-timeout.xsh	["tests/test-timeout.xsh"]	{}	xsht-test

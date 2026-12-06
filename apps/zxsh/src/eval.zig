@@ -213,6 +213,8 @@ pub const Host = struct {
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
     /// the test runner installs one.
     scripts: ?ScriptHost = null,
+    /// Receives a failed test's report instead of `err` when set.
+    test_failure: ?*std.Io.Writer = null,
 };
 
 pub const preparation_observation_env = "ZXSH_TEST_PREPARATION_OBSERVATION";
@@ -1806,6 +1808,13 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
         error.Failed => {
             if (host.scripts) |scripts| if (scripts.clock) |clock| if (clock.expired.load(.acquire)) {
                 try host.out.flush();
+                if (host.test_failure) |report| {
+                    if (m.test_cancel_span != ir.none) {
+                        m.failure = .{ .runtime_error = .{ .kind = "canceled", .message = "the test harness canceled this test", .span = m.test_cancel_span } };
+                        m.failure_rendered = null;
+                    }
+                    try report.writeAll(try m.renderFailure());
+                }
                 try host.err.flush();
                 return .{ .timed_out = clock.limit().? };
             };
@@ -1821,7 +1830,7 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
                 return .{ .skipped = (try failure.result_failure.detail.display(arena)).bytes };
             }
             try host.out.flush();
-            try host.err.writeAll(try m.renderFailure());
+            try (host.test_failure orelse host.err).writeAll(try m.renderFailure());
             try host.err.flush();
             return .failed;
         },
@@ -2076,6 +2085,9 @@ const Machine = struct {
     deadlines: std.ArrayList(Deadline) = .empty,
     inherited_deadline: ?std.Io.Clock.Timestamp = null,
     test_cancel_delivered: bool = false,
+    /// Where the test runner's deadline stopped the test: the test body's
+    /// call or instruction then running, as XSH reports a harness cancellation.
+    test_cancel_span: u32 = ir.none,
     shutdown_handled: bool = false,
     shutdown_exit: ?u8 = null,
     hook_in_cleanup: bool = false,
@@ -11585,6 +11597,10 @@ const Machine = struct {
     fn failTestDeadline(self: *Machine, clock: *TestClock) error{Failed} {
         clock.expired.store(true, .release);
         if (self.parallel_worker) |worker| return self.fail(.{ .dynamic_unsupported = .{ .message = "test timed out", .span = worker.stage.span } });
+        const frames = self.frames.items;
+        if (frames.len > 1) {
+            self.test_cancel_span = frames[1].call_span;
+        } else if (frames.len == 1 and frames[0].pc > 0) self.test_cancel_span = self.p.code[self.p.functions[frames[0].func].code.start + frames[0].pc - 1].span;
         return self.fail(.{ .test_stop = .{ .skip = false, .message = "test timed out" } });
     }
 
