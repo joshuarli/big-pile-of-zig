@@ -43,7 +43,7 @@ also observes a launcher that replaces itself with the same zxsh through
 `unix.exec_env`. A program's own exit status 2 and stderr retain their usual
 meaning.
 
-`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht test` without explicit files walks `tests/` when the starting directory has no project config. Configured discovery and ignore rules remain unsupported.
+`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht test` without explicit files walks `tests/` when the starting directory has no project config. Configured discovery and ignore rules remain unsupported, and so does `--list`.
 
 `zxsht check FILE...` checks files without running them.
 `zxsht lint FILE...` reports source and checker errors and flags legacy
@@ -319,7 +319,8 @@ and 8,192 items) and nothing is live at the end.
   `run.capture --text WORDS` and `run.capture --bytes WORDS` return
   `{status, stdout, stderr}`. `--accept=[...]` validates exit statuses,
   and `NAME=WORD` sets a value in the child's environment. File redirections
-  are `<`, `>`, `>>`, `2>` and `2>>`. On macOS, `--cpumax=` checks
+  are `<`, `>`, `>>`, `2>` and `2>>`. A `b"..."` word is a typed `Bytes`
+  argument, unsupported in `run` words and redirections. On macOS, `--cpumax=` checks
   that its value is positive. zxsh refuses the option on Linux.
   `run.stream --text WORDS`, with an optional trailing `?`, is a
   `Stream[Str]` of the child's stdout lines, read as each line is pulled. A

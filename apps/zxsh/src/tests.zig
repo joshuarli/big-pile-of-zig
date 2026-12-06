@@ -9620,6 +9620,7 @@ test "test runner recognizes options and rejects unknown options" {
     try testing.expectEqual(xsht.TestOption.timeout, xsht.testOption("--timeout"));
     try testing.expectEqual(xsht.TestOption.events_jsonl, xsht.testOption("--events-jsonl"));
     try testing.expectEqual(xsht.TestOption.exact_id, xsht.testOption("--exact-id"));
+    try testing.expectEqual(xsht.TestOption.list, xsht.testOption("--list"));
     try testing.expectEqual(xsht.TestOption.file, xsht.testOption("file.xsh"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("--bogus"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("-x"));

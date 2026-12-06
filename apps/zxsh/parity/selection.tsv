@@ -4325,3 +4325,4 @@ local/bpoz255/dead-region-after-loop-exits	local:cases/bpoz255/dead-region-after
 local/bpoz255/dead-after-match-without-else	local:cases/bpoz255/dead-after-match-without-else.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
 local/bpoz255/dead-after-nested-and-guarded-matches	local:cases/bpoz255/dead-after-nested-and-guarded-matches.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
 local/bpoz255/dead-after-result-match-and-if	local:cases/bpoz255/dead-after-result-match-and-if.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/spawn-bytes-literal-stdin	local:cases/bpoz255/spawn-bytes-literal-stdin.xsh	[]
