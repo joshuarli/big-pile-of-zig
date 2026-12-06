@@ -125,6 +125,8 @@ pub fn build(b: *std.Build) void {
     const parity_sweep = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--sweep", "--candidate-from-build", "--candidate" });
     parity_sweep.setCwd(b.path("."));
     parity_sweep.addArtifactArg(zxsh_exe);
+    parity_sweep.addArg("--trace-tool");
+    parity_sweep.addFileArg(zxsht);
     parity_sweep.step.dependOn(&parity_run.step);
     parity_step.dependOn(&parity_sweep.step);
 

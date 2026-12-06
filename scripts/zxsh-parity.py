@@ -31,7 +31,9 @@ Verdicts:
 watchdog. A file must match or be unsupported; anything else fails the sweep,
 as does a selected xsh: case that does not match. Native test files run as
 scripts: only their top level runs, so a match there executes no test body
-and is counted separately.
+and is counted separately. The core commands are not run: each is checked
+with the reference's `xsht check` and the `zxsht check` beside the
+candidate (or --trace-tool), and must check the same or be unsupported.
 
 Without --reference, Rust XSH is built in a worktree at the compatibility
 target from apps/zxsh/compat/pins.json, and the run qualifies. A supplied
@@ -1288,9 +1290,20 @@ def run_selection(reference: Path, candidate: Path, cases: list[Case], target: s
     return 0 if counts['match'] == len(cases) else 1
 
 
+def sweep_checked_paths(target: str) -> list[str]:
+    """The core commands and their libraries: running one with no arguments
+    acts on the host, so the sweep checks them instead."""
+    return sorted(p for p in TargetTree.at(target).paths
+                  if p.startswith('core/') and not p.startswith('core/tests/') and p.endswith('.xsh'))
+
+
 def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout: float, selected: list[Case],
-          receipt: Receipt) -> int:
+          receipt: Receipt, check_tool: Path | None = None) -> int:
     paths = sweep_paths(target)
+    check_tools = (reference.with_name('xsht'), check_tool or candidate.with_name('zxsht'))
+    for tool in check_tools:
+        if not tool.is_file():
+            die(f'the sweep checks the core commands with the tool at {tool}')
     verdicts: dict[str, Outcome] = {}
     for path, reason in SWEEP_UNMEASURED.items():
         if path not in paths:
@@ -1308,6 +1321,14 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
         receipt.record(case.case_id, outcome)
         if outcome.verdict in ('differ', 'invalid'):
             print_outcome(f'{path}', outcome)
+    checked: dict[str, Outcome] = {}
+    for path in sweep_checked_paths(target):
+        case = Case(f'check/{path.removesuffix(".xsh")}', f'xsh:{path}', [], mode='xsht-check')
+        outcome = run_case(*check_tools, case, target, run_dir / ('check__' + path.replace('/', '__')), timeout, True)
+        checked[path] = outcome
+        receipt.record(case.case_id, outcome)
+        if outcome.verdict in ('differ', 'invalid'):
+            print_outcome(f'check {path}', outcome)
     unmatched = [c.source for c in selected if c.source.startswith('xsh:') and not c.args and not c.env
                  and c.source[4:] in verdicts and verdicts[c.source[4:]].verdict != 'match']
     for source in unmatched:
@@ -1324,15 +1345,18 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
         'native_test_files_as_scripts': matched(lambda p, o: native(p)),
         'native_test_ids_executed': 0,
         'unsupported': sum(1 for o in verdicts.values() if o.verdict == 'unsupported'),
-        'differ': sum(1 for o in verdicts.values() if o.verdict == 'differ'),
-        'invalid': sum(1 for o in verdicts.values() if o.verdict == 'invalid'),
+        'differ': sum(1 for o in (*verdicts.values(), *checked.values()) if o.verdict == 'differ'),
+        'invalid': sum(1 for o in (*verdicts.values(), *checked.values()) if o.verdict == 'invalid'),
         'unmeasured': len(SWEEP_UNMEASURED),
+        'core_checked': sum(1 for o in checked.values() if o.verdict == 'match'),
+        'core_unsupported': sum(1 for o in checked.values() if o.verdict == 'unsupported'),
     }
     print(f'zxsh-parity: sweep of {len(paths)} XSH files at {target}: '
           f'{counts["executed"]} executed and matched, {counts["rejected"]} rejected as the reference rejects them, '
           f'{counts["native_test_files_as_scripts"]} native test files matched as scripts (no test body runs), '
           f'{counts["unsupported"]} refused as unsupported, {counts["differ"]} divergent, {counts["invalid"]} invalid, '
-          f'{counts["unmeasured"]} unmeasured')
+          f'{counts["unmeasured"]} unmeasured; of {len(checked)} core commands and libraries, '
+          f'{counts["core_checked"]} check as the reference checks them and {counts["core_unsupported"]} are refused as unsupported')
     receipt.write(counts)
     return 1 if counts['differ'] or counts['invalid'] or unmatched else 0
 
@@ -2851,6 +2875,9 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         'lint-dropped-finding': (trace_tool, relinted('lint-dropped', '/^warn\\[lint.dead-code\\]/,$d'), linted, False, 'differ',
                                  'stderr differs'),
         'check-identical': (trace_tool, trace_tool, checked, False, 'match', None),
+        'check-refusal': (trace_tool, fake(controls, 'refuse-check', refusal), checked, True, 'unsupported', None),
+        'check-false-error': (trace_tool, fake(controls, 'false-check-error', 'echo "err[check.type-mismatch]: type mismatch" >&2; exit 2\n'),
+                              checked, True, 'differ', 'stderr differs'),
         'check-times': (trace_tool, relinted('check-retimed', 's/[0-9]+[.][0-9]+s/9.99s/g'), checked, False, 'match', None),
         'check-dropped-stage': (trace_tool, relinted('check-unstaged', 's/, check [0-9.]+s//'), checked, False,
                                 'match' if DIAGNOSTICS == 'structure' else 'differ',
@@ -3177,7 +3204,7 @@ def main() -> int:
             die(f'unknown case id(s): {", ".join(sorted(unknown))}')
         cases = [case for case in cases if case.case_id in wanted]
     if options.reference is None:
-        build_trace = not options.self_test and not options.sweep and any(case.mode in TOOL_MODES for case in cases)
+        build_trace = not options.self_test and (options.sweep or any(case.mode in TOOL_MODES for case in cases))
         reference = reference_binary(target, build_xsht=native_only or build_trace).resolve()
         provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
     else:
@@ -3225,7 +3252,8 @@ def main() -> int:
         if options.self_test:
             return self_test(reference, target, run_dir, receipt, tool)
         if options.sweep:
-            return sweep(reference, candidate, target, run_dir, max(options.timeout, SWEEP_TIMEOUT), cases, receipt)
+            return sweep(reference, candidate, target, run_dir, max(options.timeout, SWEEP_TIMEOUT), cases, receipt,
+                         options.trace_tool.resolve() if options.trace_tool else None)
         print(f'zxsh-parity: target {target}; reference {reference}; candidate {candidate}')
         trace_tool = options.trace_tool.resolve() if options.trace_tool else None
         return run_selection(reference, candidate, cases, target, run_dir, options.timeout, receipt, trace_tool)
