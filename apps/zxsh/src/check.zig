@@ -17346,7 +17346,14 @@ const Checker = struct {
                     const converted = try self.arena.create(ast.Expr);
                     converted.* = .{ .id = receiver.id, .span = receiver.span, .kind = .{ .path = receiver.kind.string } };
                     break :literal converted;
-                } else receiver;
+                } else switch (receiver.kind) {
+                    .if_expr, .if_let_expr, .result_match, .result_match_values, .scalar_match => grouped: {
+                        const group = try self.arena.create(ast.Expr);
+                        group.* = .{ .id = receiver.id, .span = receiver.span, .kind = .{ .paren = receiver } };
+                        break :grouped group;
+                    },
+                    else => receiver,
+                };
                 var positional: std.ArrayList(*ast.Expr) = .empty;
                 var named: std.ArrayList(ast.NamedArg) = .empty;
                 for (rest, 0..) |arg, index| {
