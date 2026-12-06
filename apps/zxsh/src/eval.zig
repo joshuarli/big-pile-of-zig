@@ -4595,6 +4595,8 @@ const Machine = struct {
         defer self.heap.free(message);
         const failure = try self.hostRefusal(kind, shown, message, span);
         failure.result_fail.errno = @intFromEnum(code);
+        if (code == .NOENT) failure.result_fail.facets.insert(.not_found);
+        if (code == .TIMEDOUT) failure.result_fail.facets.insert(.timeout);
         return failure;
     }
 
