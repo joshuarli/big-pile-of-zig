@@ -584,6 +584,7 @@ test {
     _ = @import("host_ssh.zig");
     _ = @import("ssh_exec.zig");
     _ = @import("test_mock.zig");
+    _ = @import("test_linux_fake.zig");
     _ = @import("net_job.zig");
     _ = @import("net_transport.zig");
     _ = @import("host_scalar.zig");
@@ -8492,7 +8493,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\let environment: Map[Str, Bytes] = {ZXSH_TEST_PREPARATION_OBSERVATION: b"replacement"}
         \\unix.exec_env(process.command_argv(shell, [shell, p"leaf.xsh"]), environment)
         \\""")
-        \\  leaf.write("let report = linux.halt()\n")
+        \\  leaf.write("let report = rx\"(?i)a{100001}\"\n")
         \\  let quiet = process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, launcher], dir, {}, b"", p"/dev/null", p"/dev/null")
         \\  assert process.run(quiet)?.exit_code()? == 2
         \\  leaf.write(r"""
@@ -8539,7 +8540,7 @@ test "failed child status assertion records only an unsupported preparation" {
         .{ .child = "exit 2\n", .refused = false },
         .{ .child = "let n: Int = \"bad\"\n", .refused = false },
         .{ .child = "let n: Int = \"bad\"\nlet name = system.uname()\n", .refused = false },
-        .{ .child = "let n: Int = \"bad\"\nlet report = linux.halt()\n", .refused = true },
+        .{ .child = "let n: Int = \"bad\"\nlet report = rx\"(?i)a{100001}\"\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
@@ -8570,7 +8571,7 @@ test "a zxsh refusal reaches the test through a shell that process.run starts" {
     ;
     for ([_]struct { child: []const u8, refused: bool }{
         .{ .child = "exit 2\n", .refused = false },
-        .{ .child = "let report = linux.halt()\n", .refused = true },
+        .{ .child = "let report = rx\"(?i)a{100001}\"\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
@@ -8602,7 +8603,7 @@ test "spawned zxsh refusal is recorded whether or not the test waits for it" {
     ;
     for ([_]struct { child: []const u8, refused: bool }{
         .{ .child = "exit 2\n", .refused = false },
-        .{ .child = "let report = linux.halt()\n", .refused = true },
+        .{ .child = "let report = rx\"(?i)a{100001}\"\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
@@ -8645,7 +8646,7 @@ test "replacement zxsh reports preparation refusal without exposing its observat
         .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let name = system.uname()\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
-        .{ .child = "let report = linux.halt()\n", .refused = true },
+        .{ .child = "let report = rx\"(?i)a{100001}\"\n", .refused = true },
         .{ .child = "proc publish(dest: Path) { atomically replace dest as partial {} }\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
@@ -8686,7 +8687,7 @@ test "a shell wrapper handed this zxsh keeps the observation of the script it st
     ;
     for ([_]struct { child: []const u8, refused: bool }{
         .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\") ?? \"unset\"}\nexit 2\n", .refused = false },
-        .{ .child = "let report = linux.halt()\n", .refused = true },
+        .{ .child = "let report = rx\"(?i)a{100001}\"\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;

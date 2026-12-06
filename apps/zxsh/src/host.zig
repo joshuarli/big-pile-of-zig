@@ -286,6 +286,31 @@ pub const Call = enum(u32) {
     env_path,
     env_path_entries,
     cli_tokens,
+    test_linux_fake,
+    linux_root_device,
+    linux_meminfo,
+    linux_modules,
+    linux_dmesg,
+    linux_is_mountpoint,
+    linux_disk_usage,
+    linux_sysctl_get,
+    linux_sysctl_set,
+    linux_kill_all,
+    linux_mknod,
+    linux_insmod,
+    linux_rmmod,
+    linux_pivot_root,
+    linux_switch_root,
+    linux_hwclock,
+    linux_set_hwclock,
+    linux_set_system_clock,
+    linux_modinfo,
+    linux_module_plan,
+    linux_modprobe,
+    linux_depmod,
+    linux_halt,
+    linux_poweroff,
+    linux_reboot,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -454,7 +479,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -1347,6 +1372,34 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "path", .arg = .path },
         .{ .name = "sha512", .arg = .str, .labeled = true },
     } },
+    .test_linux_fake = .{ .owner = .module, .module = "test", .name = "linux_fake", .output = .unit, .effects = &.{}, .params = &.{
+        .{ .name = "ctx", .arg = .test_context },
+        .{ .name = "settings", .arg = .record, .optional = true },
+    } },
+    .linux_root_device = .{ .owner = .module, .module = "linux", .name = "root_device", .output = .str, .effects = process, .params = &.{} },
+    .linux_meminfo = .{ .owner = .module, .module = "linux", .name = "meminfo", .output = .linux_meminfo, .effects = process, .params = &.{} },
+    .linux_modules = .{ .owner = .module, .module = "linux", .name = "modules", .output = .linux_modules, .effects = process, .params = &.{} },
+    .linux_dmesg = .{ .owner = .module, .module = "linux", .name = "dmesg", .output = .linux_dmesg, .effects = process, .params = &.{} },
+    .linux_is_mountpoint = .{ .owner = .module, .module = "linux", .name = "is_mountpoint", .output = .bool, .effects = process, .params = &.{.{ .name = "path", .arg = .path }} },
+    .linux_disk_usage = .{ .owner = .module, .module = "linux", .name = "disk_usage", .output = .linux_disk_usage, .effects = process, .params = &.{.{ .name = "path", .arg = .path, .optional = true }} },
+    .linux_sysctl_get = .{ .owner = .module, .module = "linux", .name = "sysctl_get", .output = .str, .effects = process, .params = &.{.{ .name = "key", .arg = .str }} },
+    .linux_sysctl_set = .{ .owner = .module, .module = "linux", .name = "sysctl_set", .output = .unit, .effects = process, .params = &.{ .{ .name = "key", .arg = .str }, .{ .name = "value", .arg = .str } } },
+    .linux_kill_all = .{ .owner = .module, .module = "linux", .name = "kill_all", .output = .unit, .effects = process, .params = &.{ .{ .name = "signal", .arg = .str, .optional = true }, .{ .name = "except_pid1", .arg = .bool, .optional = true } } },
+    .linux_mknod = .{ .owner = .module, .module = "linux", .name = "mknod", .output = .unit, .effects = process, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "kind", .arg = .str }, .{ .name = "major", .arg = .int }, .{ .name = "minor", .arg = .int } } },
+    .linux_insmod = .{ .owner = .module, .module = "linux", .name = "insmod", .output = .unit, .effects = process, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "params", .arg = .str, .optional = true } } },
+    .linux_rmmod = .{ .owner = .module, .module = "linux", .name = "rmmod", .output = .unit, .effects = process, .params = &.{ .{ .name = "name", .arg = .str }, .{ .name = "force", .arg = .bool, .optional = true } } },
+    .linux_pivot_root = .{ .owner = .module, .module = "linux", .name = "pivot_root", .output = .unit, .effects = process, .params = &.{ .{ .name = "new_root", .arg = .path }, .{ .name = "put_old", .arg = .path } } },
+    .linux_switch_root = .{ .owner = .module, .module = "linux", .name = "switch_root", .output = .unit, .effects = process, .params = &.{ .{ .name = "new_root", .arg = .path }, .{ .name = "init", .arg = .path } } },
+    .linux_hwclock = .{ .owner = .module, .module = "linux", .name = "hwclock", .output = .int, .effects = process, .params = &.{} },
+    .linux_set_hwclock = .{ .owner = .module, .module = "linux", .name = "set_hwclock", .output = .unit, .effects = process, .params = &.{.{ .name = "epoch_ms", .arg = .int }} },
+    .linux_set_system_clock = .{ .owner = .module, .module = "linux", .name = "set_system_clock", .output = .unit, .effects = process, .params = &.{.{ .name = "epoch_ms", .arg = .int }} },
+    .linux_modinfo = .{ .owner = .module, .module = "linux", .name = "modinfo", .output = .linux_modinfo, .effects = process, .params = &.{.{ .name = "name", .arg = .process_word }} },
+    .linux_module_plan = .{ .owner = .module, .module = "linux", .name = "module_plan", .output = .linux_module_plan, .effects = process, .params = &.{ .{ .name = "name", .arg = .str }, .{ .name = "params", .arg = .str, .optional = true }, .{ .name = "remove", .arg = .bool, .optional = true } } },
+    .linux_modprobe = .{ .owner = .module, .module = "linux", .name = "modprobe", .output = .unit, .effects = process, .params = &.{ .{ .name = "name", .arg = .str }, .{ .name = "params", .arg = .str, .optional = true }, .{ .name = "remove", .arg = .bool, .optional = true } } },
+    .linux_depmod = .{ .owner = .module, .module = "linux", .name = "depmod", .output = .unit, .effects = process, .params = &.{.{ .name = "version", .arg = .str, .optional = true }} },
+    .linux_halt = .{ .owner = .module, .module = "linux", .name = "halt", .output = .unit, .effects = process, .params = &.{} },
+    .linux_poweroff = .{ .owner = .module, .module = "linux", .name = "poweroff", .output = .unit, .effects = process, .params = &.{} },
+    .linux_reboot = .{ .owner = .module, .module = "linux", .name = "reboot", .output = .unit, .effects = process, .params = &.{} },
 });
 
 /// The path overload of a `hash` digest function, which shares its name
@@ -1500,6 +1553,50 @@ const linux_partition_table_fields = [_]ShapeField{
     .{ .name = "label", .item = .str },
     .{ .name = "partitions", .shape = &linux_partition_fields, .wrap = .list },
     .{ .name = "sector_size", .item = .int },
+};
+
+/// `LinuxModule`, with its fields in record order.
+const linux_module_fields = [_]ShapeField{
+    .{ .name = "name", .item = .str },
+    .{ .name = "ref_count", .item = .int },
+    .{ .name = "size", .item = .int },
+    .{ .name = "used_by", .item = .str, .wrap = .list },
+};
+
+/// `LinuxDiskUsage`, with its fields in record order.
+const linux_disk_usage_fields = [_]ShapeField{
+    .{ .name = "available", .item = .int },
+    .{ .name = "device", .item = .str },
+    .{ .name = "fstype", .item = .str },
+    .{ .name = "mount", .item = .str },
+    .{ .name = "total", .item = .int },
+    .{ .name = "used", .item = .int },
+};
+
+/// A module parameter inside `LinuxModinfo`, with its fields in record order.
+const linux_module_param_fields = [_]ShapeField{
+    .{ .name = "description", .item = .str },
+    .{ .name = "name", .item = .str },
+    .{ .name = "type", .item = .str },
+};
+
+/// `LinuxModinfo`, with its fields in record order.
+const linux_modinfo_fields = [_]ShapeField{
+    .{ .name = "description", .item = .str },
+    .{ .name = "fields", .shape = &env_text_entry_fields, .wrap = .list },
+    .{ .name = "filename", .item = .path },
+    .{ .name = "license", .item = .str },
+    .{ .name = "name", .item = .str },
+    .{ .name = "params", .shape = &linux_module_param_fields, .wrap = .list },
+    .{ .name = "version", .item = .str },
+};
+
+/// `LinuxModulePlan`, with its fields in record order.
+const linux_module_plan_fields = [_]ShapeField{
+    .{ .name = "filename", .item = .path },
+    .{ .name = "loaded", .item = .bool },
+    .{ .name = "name", .item = .str },
+    .{ .name = "params", .item = .str },
 };
 
 /// `LinuxSystemVSemaphoreElement`, with its fields in record order.
@@ -2102,6 +2199,12 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .env_list => table.list(arena, try shapeType(&env_text_entry_fields, table, arena)),
         .env_path_entries => table.list(arena, try shapeType(&env_path_entry_fields, table, arena)),
         .cli_tokens => table.list(arena, try shapeType(&cli_token_fields, table, arena)),
+        .linux_meminfo => shapeType(&linux_memory_sample_fields, table, arena),
+        .linux_modules => table.stream(arena, try shapeType(&linux_module_fields, table, arena)),
+        .linux_dmesg => table.stream(arena, .str),
+        .linux_disk_usage => table.stream(arena, try shapeType(&linux_disk_usage_fields, table, arena)),
+        .linux_modinfo => shapeType(&linux_modinfo_fields, table, arena),
+        .linux_module_plan => table.list(arena, try shapeType(&linux_module_plan_fields, table, arena)),
     };
 }
 
@@ -2184,6 +2287,12 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .env_list => view.desc(ty) == .list and matchesShape(&env_text_entry_fields, view, view.desc(ty).list),
         .env_path_entries => view.desc(ty) == .list and matchesShape(&env_path_entry_fields, view, view.desc(ty).list),
         .cli_tokens => view.desc(ty) == .list and matchesShape(&cli_token_fields, view, view.desc(ty).list),
+        .linux_meminfo => matchesShape(&linux_memory_sample_fields, view, ty),
+        .linux_modules => view.desc(ty) == .stream and matchesShape(&linux_module_fields, view, view.desc(ty).stream),
+        .linux_dmesg => view.desc(ty) == .stream and view.desc(ty).stream == .str,
+        .linux_disk_usage => view.desc(ty) == .stream and matchesShape(&linux_disk_usage_fields, view, view.desc(ty).stream),
+        .linux_modinfo => matchesShape(&linux_modinfo_fields, view, ty),
+        .linux_module_plan => view.desc(ty) == .list and matchesShape(&linux_module_plan_fields, view, view.desc(ty).list),
     };
 }
 

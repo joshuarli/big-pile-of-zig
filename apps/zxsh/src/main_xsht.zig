@@ -120,6 +120,12 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
 }
 
 fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.mem.Allocator) !u8 {
+    {
+        var probe: std.heap.ArenaAllocator = .init(gpa);
+        defer probe.deinit();
+        const words = try argv_source.toSlice(probe.allocator());
+        if (words.len >= 2 and std.mem.eql(u8, words[1], @import("test_linux_fake.zig").run_command)) return @import("main.zig").runScript(argv_source, env, gpa, true);
+    }
     var runtime = try zio.Runtime.init(gpa, .{});
     defer runtime.deinit();
     const io = runtime.io();

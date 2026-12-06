@@ -5,6 +5,7 @@
 const std = @import("std");
 const zio = @import("zio");
 const zxsh = @import("zxsh.zig");
+const test_linux_fake = @import("test_linux_fake.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
@@ -31,6 +32,13 @@ pub fn main(init: std.process.Init.Minimal) !u8 {
 }
 
 fn run(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.mem.Allocator) !u8 {
+    return runScript(argv_source, env, gpa, false);
+}
+
+/// Runs a script as `zxsh` does. With `faked`, argv is
+/// `zxsht __test-fake-run [--fake linux | --fake linux.KEY=VALUE]... SCRIPT -- [ARG...]`
+/// and the script runs with the `linux` test fake installed.
+pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.mem.Allocator, faked: bool) !u8 {
     installShutdownHandlers();
     const stdin_closed = try descriptorClosed(0);
     if (stdin_closed and std.c.open("/dev/null", .{ .ACCMODE = .RDONLY }) != 0) return error.Unexpected;
@@ -54,7 +62,30 @@ fn run(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.me
     defer script_out.deinit();
     var err = std.Io.File.stderr().writerStreaming(io, &err_buffer);
 
-    var rest: []const [:0]const u8 = argv[@min(argv.len, 1)..];
+    var rest: []const [:0]const u8 = argv[@min(argv.len, @as(usize, if (faked) 2 else 1))..];
+    var linux_fake: ?test_linux_fake.Fake = null;
+    if (faked) while (rest.len >= 2 and std.mem.eql(u8, rest[0], "--fake")) : (rest = rest[2..]) {
+        const setting = rest[1];
+        const dot = std.mem.indexOfScalar(u8, setting, '.') orelse setting.len;
+        if (!std.mem.eql(u8, setting[0..dot], "linux")) {
+            try err.interface.print("xsht: unknown fake module '{s}'\n", .{setting[0..dot]});
+            try err.interface.flush();
+            return 2;
+        }
+        if (linux_fake == null) linux_fake = .{};
+        if (dot == setting.len) continue;
+        const assignment = setting[dot + 1 ..];
+        const equals = std.mem.indexOfScalar(u8, assignment, '=') orelse {
+            try err.interface.print("xsht: fake setting '{s}' is not MODULE.KEY=VALUE\n", .{setting});
+            try err.interface.flush();
+            return 2;
+        };
+        if (try linux_fake.?.set(arena, assignment[0..equals], assignment[equals + 1 ..])) |message| {
+            try err.interface.print("xsht: {s}\n", .{message});
+            try err.interface.flush();
+            return 2;
+        }
+    };
     const leading_separator = rest.len != 0 and std.mem.eql(u8, rest[0], "--");
     if (leading_separator) rest = rest[1..];
 
@@ -103,6 +134,7 @@ fn run(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.me
         .checked_stdout = &script_out,
         .preparation_observation = if (observation) |observed| observed.file else null,
         .brief_preparation_refusal = if (observation) |observed| observed.brief else false,
+        .linux_fake = linux_fake,
     }) catch |failure| switch (failure) {
         error.Canceled => 1,
         else => return failure,
