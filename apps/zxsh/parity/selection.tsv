@@ -6,7 +6,9 @@
 # xsht trace and zxsht trace and compares any trace summary exactly. xsht-test
 # stages the file as tests/NAME and runs xsht test and zxsht test with ARGS;
 # their reports are compared without the `running N tests` line, each test's
-# wall time or the order concurrent tests finished in.
+# wall time or the order concurrent tests finished in. xsht-lint runs
+# xsht lint ARGS FILE and zxsht lint ARGS FILE and compares the findings
+# without xsht's closing summary line.
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
@@ -4339,3 +4341,20 @@ local/bpoz248/unknown-method	local:cases/bpoz248/unknown-method.xsh	[]
 local/bpoz248/wait-arity	local:cases/bpoz248/wait-arity.xsh	[]
 local/bpoz248/alias-cancel	local:cases/bpoz248/alias-cancel.xsh	[]
 local/bpoz248/start-argument	local:cases/bpoz248/start-argument.xsh	[]
+local/bpoz255/dead-after-returning-arms	local:cases/bpoz255/dead-after-returning-arms.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-region-after-loop-exits	local:cases/bpoz255/dead-region-after-loop-exits.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-after-match-without-else	local:cases/bpoz255/dead-after-match-without-else.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-after-nested-and-guarded-matches	local:cases/bpoz255/dead-after-nested-and-guarded-matches.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-after-result-match-and-if	local:cases/bpoz255/dead-after-result-match-and-if.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/spawn-bytes-literal-stdin	local:cases/bpoz255/spawn-bytes-literal-stdin.xsh	[]
+local/bpoz255/cli-rest-after-separator	local:cases/bpoz255/cli-rest-after-separator.xsh	["--", "--", "--help", "-h", "last"]
+local/bpoz255/declared-help-before-imports	local:cases/bpoz255/declared-help/tool.xsh	["plan", "--help"]
+local/bpoz255/declared-help-word-before-imports	local:cases/bpoz255/declared-help/tool.xsh	["plan", "help"]
+local/bpoz255/declared-help-unrequested	local:cases/bpoz255/declared-help/tool.xsh	["plan"]
+local/bpoz255/declared-help-other-command	local:cases/bpoz255/declared-help/tool.xsh	["other", "--help"]
+local/bpoz255/selected-cli-retained-imports	local:cases/bpoz255/selected-cli/tool.xsh	["selected"]
+local/bpoz255/selected-cli-other-command	local:cases/bpoz255/selected-cli/tool.xsh	["omitted"]
+local/bpoz255/selected-cli-help	local:cases/bpoz255/selected-cli/tool.xsh	["--help"]
+local/bpoz255/eager-cli-imports	local:cases/bpoz255/selected-cli/eager.xsh	["selected"]
+local/bpoz255/cli-entry-beside-main	local:cases/bpoz255/cli-entry-beside-main.xsh	[]
+local/bpoz255/run-script-separator	local:cases/bpoz255/run-script-separator.xsh	["tests/run-script-separator.xsh"]	{}	xsht-test

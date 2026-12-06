@@ -1690,14 +1690,14 @@ const Checker = struct {
                         for (funcs.items) |earlier| {
                             if (earlier.module != mi or !earlier.decl.cli) continue;
                             if (cliPathEqual(earlier.decl.cli_path, func.cli_path)) {
-                                const message = "this subcommand path is already declared";
+                                const message = "this subcommand path is already declared; subcommand words must be unique after snake_case maps to kebab-case";
                                 try self.err("check.cli-entry", message, func.span, message);
                             }
                         }
-                    } else {
+                    } else if (!func.cli and !funcs.items[previous].decl.cli) {
                         try self.err("check.duplicate-name", "duplicate top-level name", func.span, "duplicate top-level name");
                         continue;
-                    }
+                    } else if (!func.cli) continue;
                 } else {
                     try self.moduleFuncs().put(self.arena, func.name, index);
                 }
@@ -1705,6 +1705,10 @@ const Checker = struct {
                     const message = "`help` is reserved by the CLI parser";
                     try self.err("check.cli-entry", message, func.span, message);
                 };
+                if (func.cli and declaresPlainMain(module.program.stmts)) {
+                    const message = "a signature CLI entry cannot coexist with another `main` declaration";
+                    try self.err("check.cli-entry", message, func.span, message);
+                }
                 try self.facts.func_index.put(self.arena, func, index);
                 // Signatures resolve once the module's imports are bound.
                 const params = try self.arena.alloc(Type, func.params.len);
@@ -6743,10 +6747,10 @@ const Checker = struct {
     fn recordDeadCode(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
         const spans = if (self.dead_code) |*entries| entries else return;
         const targets: ControlTargets = .{ .callable = self.ctx.kind != .entry, .loop = self.ctx.loops != 0 };
-        var reachable = true;
-        for (block.stmts) |statement| {
-            if (!reachable) try spans.put(self.arena, statement.span, {});
-            reachable = reachable and !alwaysReturnsWithTargets(statement, targets);
+        for (block.stmts, 1..) |statement, next| {
+            if (!lintFlowExits(statement, targets)) continue;
+            if (next < block.stmts.len) try spans.put(self.arena, block.stmts[next].span, {});
+            return;
         }
     }
 
@@ -26090,6 +26094,45 @@ fn alwaysReturnsWithTargets(stmt: *const ast.Stmt, targets: ControlTargets) bool
         .if_let => |i| if (i.otherwise) |otherwise| divergesWithTargets(i.then, targets) and divergesWithTargets(otherwise, targets) else false,
         else => false,
     };
+}
+
+fn declaresPlainMain(stmts: []const *ast.Stmt) bool {
+    for (stmts) |stmt| switch (stmt.kind) {
+        .func => |func| if (!func.cli and func.kind != .@"test" and std.mem.eql(u8, func.name, "main")) return true,
+        else => {},
+    };
+    return false;
+}
+
+fn lintFlowExits(stmt: *const ast.Stmt, targets: ControlTargets) bool {
+    if (alwaysReturnsWithTargets(stmt, targets)) return true;
+    if (stmt.kind != .expr) return false;
+    return lintFlowExprExits(stmt.kind.expr, targets);
+}
+
+fn lintFlowExprExits(expression: *const ast.Expr, targets: ControlTargets) bool {
+    return switch (expression.kind) {
+        .block => |b| lintFlowBlockExits(b, targets),
+        .scalar_match => |m| {
+            if (m.pattern_condition or m.pattern_test) return false;
+            for (m.arms) |arm| if (!lintFlowExprExits(arm.value, targets)) return false;
+            return true;
+        },
+        .result_match_values => |m| {
+            for (m.arms) |arm| if (!lintFlowExprExits(arm.value, targets)) return false;
+            return true;
+        },
+        .result_match => |m| lintFlowExprExits(m.failure, targets) and lintFlowExprExits(m.otherwise, targets),
+        else => false,
+    };
+}
+
+fn lintFlowBlockExits(block: *const ast.Block, targets: ControlTargets) bool {
+    for (block.stmts) |stmt| {
+        if (lintFlowExits(stmt, targets)) return true;
+        if (targets.loop and (stmt.kind == .@"break" or stmt.kind == .break_value or stmt.kind == .@"continue")) return true;
+    }
+    return false;
 }
 
 fn diverges(block: *const ast.Block) bool {

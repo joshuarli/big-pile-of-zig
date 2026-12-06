@@ -59,7 +59,7 @@ fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
     std.process.exit(@intCast(128 + @intFromEnum(signal)));
 }
 
-pub const TestOption = enum { stop_on_refusal, keep_temp, events_jsonl, timeout, exact_id, exact_ids_file, unknown, file };
+pub const TestOption = enum { stop_on_refusal, keep_temp, events_jsonl, timeout, exact_id, exact_ids_file, list, unknown, file };
 
 pub fn testOption(arg: []const u8) TestOption {
     if (std.mem.eql(u8, arg, "--stop-on-unsupported")) return .stop_on_refusal;
@@ -68,6 +68,7 @@ pub fn testOption(arg: []const u8) TestOption {
     if (std.mem.eql(u8, arg, "--timeout")) return .timeout;
     if (std.mem.eql(u8, arg, "--exact-id")) return .exact_id;
     if (std.mem.eql(u8, arg, "--exact-ids-file")) return .exact_ids_file;
+    if (std.mem.eql(u8, arg, "--list")) return .list;
     return if (std.mem.startsWith(u8, arg, "-")) .unknown else .file;
 }
 
@@ -198,6 +199,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
             continue;
         }
         if (option == .exact_ids_file) return refuse(io, env, &err.interface, "`xsht test --exact-ids-file` is not supported by zxsh yet");
+        if (option == .list) return refuse(io, env, &err.interface, "`xsht test --list` is not supported by zxsh yet");
         if (option == .exact_id) {
             i += 1;
             if (i == argv.len) {
@@ -437,7 +439,9 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 if (r.hasUnsupported()) refused = true;
             },
             .program => |p| if (tool != .lint) {
-                try zxsh.diag.renderAll(err, p.source, p.notes);
+                if (tool == .lint_dead_code) {
+                    for (p.notes) |note| try zxsh.diag.render(err, p.source, note);
+                } else try zxsh.diag.renderAll(err, p.source, p.notes);
                 for (p.notes) |note| if (note.severity == .warn) {
                     status = @max(status, 1);
                     break;

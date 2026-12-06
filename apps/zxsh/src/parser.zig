@@ -6581,7 +6581,7 @@ fn groupedRunStart(text: []const u8, at: u32) bool {
 fn startsTypedArgument(t: []const u8, at: u32) bool {
     if (t[at] == '(') return true;
     if (at + 1 < t.len and t[at + 1] == '"') switch (t[at]) {
-        'f', 'e', 'p', 'g' => return true,
+        'f', 'e', 'p', 'g', 'b' => return true,
         else => {},
     };
     if (at + 2 < t.len and t[at] == 'f' and t[at + 1] == 'p' and t[at + 2] == '"') return true;

@@ -8104,10 +8104,10 @@ test "test script helpers bind named and positional arguments" {
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const outcomes = try runScriptTests(arena,
         \\test named_script_args { |ctx|
-        \\  let a = test.run_script(ctx, r"""printf '%s\n' "$1"; :""", args: ["one"])?
-        \\  let b = test.run_xsh(ctx, r"""printf '%s\n' "$1"; :""", xsh_args: [], script_args: ["two"])?
-        \\  assert a.stdout == "one\n"
-        \\  assert b.stdout == "two\n"
+        \\  let a = test.run_script(ctx, r"""printf '%s %s\n' "$1" "$2"; :""", args: ["one"])?
+        \\  let b = test.run_xsh(ctx, r"""printf '%s %s\n' "$1" "$2"; :""", xsh_args: [], script_args: ["two"])?
+        \\  assert a.stdout == "-- one\n"
+        \\  assert b.stdout == "-- two\n"
         \\}
         \\test positional_expect { |ctx|
         \\  let output = test.expect(ctx, r"printf '7\n'", 0, [], ["7"])?
@@ -8142,15 +8142,15 @@ test "test script argv preserves Path bytes and text order" {
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const text =
         \\test t_paths { |ctx|
-        \\  let cmd = "printf '%s|%s' \"$1\" \"$2\""
+        \\  let cmd = "printf '%s|%s|%s' \"$1\" \"$2\" \"$3\""
         \\  let paths = [p"one path", p"two"]
         \\  let expected = test.expect(ctx, cmd, status: 0, args: paths)?
-        \\  assert expected.stdout == "one path|two"
+        \\  assert expected.stdout == "--|one path|two"
         \\  let mixed = test.run_script(ctx, cmd, [p"mixed path", "ordinary text"])?
-        \\  assert mixed.stdout == "mixed path|ordinary text"
+        \\  assert mixed.stdout == "--|mixed path|ordinary text"
         \\  let words: List[Union[Path, Str]] = [p"last path", "last text"]
         \\  let reversed = test.run_script(ctx, cmd, args: words)?
-        \\  assert reversed.stdout == "last path|last text"
+        \\  assert reversed.stdout == "--|last path|last text"
         \\}
         \\
     ;
@@ -8247,7 +8247,7 @@ test "nested invocation recording is optional and preserves arguments and stderr
     const text =
         \\test t_record { |ctx|
         \\  env.PATH.prepend("/recorded-path")?
-        \\  let r = test.expect(ctx, "printf '\\377%s' \"$1\" >&2; exit 2", status: 2, args: ["hello world"], env: {CUSTOM_TEST_VAR: "test value"})?
+        \\  let r = test.expect(ctx, "printf '\\377%s' \"$2\" >&2; exit 2", status: 2, args: ["hello world"], env: {CUSTOM_TEST_VAR: "test value"})?
         \\  assert r.status == 2
         \\}
         \\
@@ -8259,7 +8259,8 @@ test "nested invocation recording is optional and preserves arguments and stderr
     const on = try runScriptTestsRecording(arena, text, root, .fromSeconds(60), &records);
     try testing.expect(on[0] == .passed);
     try testing.expectEqual(@as(usize, 1), records.items.len);
-    try testing.expectEqualStrings("hello world", records.items[0].argv[0]);
+    try testing.expectEqualStrings("--", records.items[0].argv[0]);
+    try testing.expectEqualStrings("hello world", records.items[0].argv[1]);
     try testing.expect(records.items[0].inherited_environment_changed);
     try testing.expectEqual(@as(usize, 1), records.items[0].environment.len);
     try testing.expectEqualStrings("CUSTOM_TEST_VAR", records.items[0].environment[0].name);
@@ -8269,7 +8270,7 @@ test "nested invocation recording is optional and preserves arguments and stderr
     try zxsh.eval.writeInvocationRecords(arena, testing.io, root, records.items);
     const data = try tmp.dir.readFileAlloc(testing.io, "zxsh-invocations.json", arena, .limited(4096));
     const decoded = try std.json.parseFromSlice([]zxsh.eval.InvocationRecord, arena, data, .{});
-    try testing.expectEqualStrings("hello world", decoded.value[0].argv[0]);
+    try testing.expectEqualStrings("hello world", decoded.value[0].argv[1]);
     try testing.expectEqualStrings("CUSTOM_TEST_VAR", decoded.value[0].environment[0].name);
     try testing.expectEqualStrings("test value", decoded.value[0].environment[0].value);
     try testing.expectEqualStrings("ff68656c6c6f20776f726c64", decoded.value[0].stderr_hex);
@@ -9622,6 +9623,7 @@ test "test runner recognizes options and rejects unknown options" {
     try testing.expectEqual(xsht.TestOption.timeout, xsht.testOption("--timeout"));
     try testing.expectEqual(xsht.TestOption.events_jsonl, xsht.testOption("--events-jsonl"));
     try testing.expectEqual(xsht.TestOption.exact_id, xsht.testOption("--exact-id"));
+    try testing.expectEqual(xsht.TestOption.list, xsht.testOption("--list"));
     try testing.expectEqual(xsht.TestOption.file, xsht.testOption("file.xsh"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("--bogus"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("-x"));
