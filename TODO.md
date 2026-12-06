@@ -12,6 +12,15 @@ Next: 304
 - **Fix with:** make-it-fast
 - **Effort:** L
 
+### BPOZ-183 · P1 · zxsht runs a file's tests one after another, so a slow file is rejected at the native limit
+
+- **Area:** Campaign tooling
+- **Where:** scripts/zxsh-parity.py CHECK_TIMEOUT, TEST_TIMEOUT; core/tests/test-uniq.xsh; tests/xsh/diagnostic-rendering.xsh
+- **Problem:** With the machine saturated, the 2026-12-05 gate on main failed only because `zxsht` exceeded the 60 s per-file limit on core/tests/test-uniq.xsh and tests/xsh/diagnostic-rendering.xsh, which recorded a false gap. Run alone at load 30, test-uniq takes 44 to 52 s, so it sits close to the limit even without contention. A lane also saw `native: cannot map captured test root` on test-uniq with TMPDIR inside its worktree. Since BPOZ-288 core/tests/test-gnu-cut.xsh prepares and is rejected: its 15 tests take 120 to 129 s in zxsht against 20.8 s for Rust xsht, which runs a file's tests in parallel; the native limit is 120 s and the scaled limit applies only when the reference itself takes 60 s. A rejected file fails the native gate, so main cannot qualify until this is fixed. Per invocation zxsh also costs more CPU than Rust on the same work (list comprehension of 262,143 items 0.49 s against 0.09 s; core/cut.xsh on a 256 KiB line 3.7 s against 2.0 s, and 7.8 s against 3.7 s for -c4).
+- **Recommendation:** Run a file's tests concurrently in zxsht as Rust xsht does (read its test runner for the worker count, the output and event order, the temp-root naming, timeouts and --stop-on-unsupported), with paired xsht-test cases and a fixture test for ordering. Then profile the two measured hot paths.
+- **Fix with:** root-cause
+- **Effort:** M
+
 ### BPOZ-287 · P1 · zxsh reports check and parse errors on corpus files that Rust accepts
 
 - **Area:** XSH campaign Z5
@@ -63,15 +72,6 @@ Next: 304
 - **Where:** apps/zxsh/src/eval.zig path_read_text and vendor/zio/src/io.zig fileReadStreamingImpl
 - **Problem:** On macOS arm64 at bed4c30b, create a fresh FIFO named input and run a script containing let text = p"input".read_text()? followed by print $text. From a second process open input for writing, write the six bytes sample, and close it. XSH at 3b22d0a44 prints sample and exits 0. zxsh remains blocked past a two-second watchdog. A process sample shows the evaluator waiting in fileReadStreamingImpl and kqueue.poll. This also prevents a native test from completing normally when its FIFO writer closes.
 - **Recommendation:** Trace data and EOF delivery for the named FIFO in the streaming reader. Add a bounded macOS regression that checks the bytes and normal process exit after the writer closes, and retains the no-writer timeout test.
-- **Fix with:** root-cause
-- **Effort:** M
-
-### BPOZ-183 · P2 · Frontier and native runs time out under load on slow test files
-
-- **Area:** Campaign tooling
-- **Where:** scripts/zxsh-parity.py CHECK_TIMEOUT, TEST_TIMEOUT; core/tests/test-uniq.xsh; tests/xsh/diagnostic-rendering.xsh
-- **Problem:** With the machine saturated, the 2026-12-05 gate on main failed only because `zxsht` exceeded the 60 s per-file limit on core/tests/test-uniq.xsh and tests/xsh/diagnostic-rendering.xsh, which recorded a false gap. Run alone at load 30, test-uniq takes 44 to 52 s, so it sits close to the limit even without contention. A lane also saw `native: cannot map captured test root` on test-uniq with TMPDIR inside its worktree.
-- **Recommendation:** Find why zxsht needs 44 s for test-uniq (compare Rust xsht on the same file) and fix the cause in zxsh if it is a product cost. Make the runner distinguish a load timeout from a result so it cannot write a gap from one. Reproduce and fix the test-root mapping error.
 - **Fix with:** root-cause
 - **Effort:** M
 
@@ -178,7 +178,7 @@ Next: 304
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/check.zig, lower.zig, eval.zig, host.zig
-- **Problem:** At the frontier of 32ef6027, 290 of the 895 Z5 closing files carry these labels. Labels: this method (110 files), this match subject (61), this type (59), `match` (39), a record field of this type (27), this FsRoot method (26), this `if let` pattern (24), this `is` pattern (16), this `for` form (12), this list pattern binding (9), this match pattern, this constant form, the `as` operator, validated types.
+- **Problem:** At the frontier of 32ef6027, 290 of the 895 Z5 closing files carry these labels. Labels: this method (110 files), this match subject (61), this type (59), `match` (39), a record field of this type (27), this FsRoot method (26), this `if let` pattern (24), this `is` pattern (16), this `for` form (12), this list pattern binding (9), this match pattern, this constant form, the `as` operator, validated types. State after the first BPOZ-288 lane (merged; report .work/tmp/codex/bpoz-288.last): done are the for index form and the enumerate stage, byte-literal match arms, target-typed variant alternatives, Path.remove_dir/unlink/touch/relative_to/components/hardlink, Path.write with a positional mode, Float.sqrt, Bytes.compare, Bytes.strings, Map.is_empty, FsRoot.read_bytes/mkdir/symlink/readlink. Still to do: `match` forms (including `match try run.capture`), the `if let`, `is` and list patterns, binding a stream with `if let`, the constant form, validated types and the `as` operator, FsRoot `glob` and the other FsRoot methods of tests/xsh/stdlib/fs_root_methods.xsh, record constructor forms (more positional arguments than fields, field defaults, schema arguments), `range` in tests/xsh/for-index.xsh, an open argument to a nullable parameter, an operator on a typed error (core/tests/test-cpio.xsh), the error constructor of tests/xsh/error-families.xsh, and Path.write_lines, which works but stays refused because enabling it makes 8 tests of checker-modules and wc differ.
 - **Recommendation:** Break "this method" and "this type" down by receiver and type with `zxsht check` over the files, and take them in order of files unblocked; several slices are expected, one commit each. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -277,7 +277,7 @@ Next: 304
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/host.zig, check.zig, eval.zig, test_mock.zig
-- **Problem:** At the frontier of 32ef6027, 66 of the 895 Z5 closing files carry these labels. Labels on 46 files for about 130 linux functions (sockets, netlink, namespaces, mounts, block devices, modules, capabilities), and `test.linux_fake` on 29 files, the only label on 16. On macOS Rust checks every linux call and either skips the test, fails the call with its platform error, or serves it from the fake. Z5 owns that behaviour; Z6 owns the Linux run. Also owned here (found by the BPOZ-284 lane): `linux.run_in_namespaces` with named arguments (core/tests/test-nsenter.xsh).
+- **Problem:** At the frontier of 32ef6027, 66 of the 895 Z5 closing files carry these labels. Labels on 46 files for about 130 linux functions (sockets, netlink, namespaces, mounts, block devices, modules, capabilities), and `test.linux_fake` on 29 files, the only label on 16. On macOS Rust checks every linux call and either skips the test, fails the call with its platform error, or serves it from the fake. Z5 owns that behaviour; Z6 owns the Linux run. Also owned here (found by the BPOZ-284 lane): `linux.run_in_namespaces` with named arguments (core/tests/test-nsenter.xsh). State after the first BPOZ-300 lane (merged; report .work/tmp/codex/bpoz-300.last): the linux file-attribute, IPC, partition, sampling, open_files, chroot, run_in_namespaces and socket calls and linux.net_constants are bound and fail on macOS as Rust does; on Linux they refuse by name (Z6). Still to do: `test.linux_fake` (34 files: a settings table, JSON call logs, netlink, network and storage replay fixtures, and propagation into test.run_xsh, test.run_script and test.expect; Rust runner.rs run_script_with_test_fakes and module_linux.rs) and `test.unix_fake` (3 files; modules/unix.rs UnixFake).
 - **Recommendation:** Generate the checker signatures from crates/xsh-registry so the surface cannot drift, give every call Rust's macOS failure, then implement test.linux_fake and test.unix_fake for the calls the fakes serve. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** L
