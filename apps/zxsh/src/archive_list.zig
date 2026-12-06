@@ -3,6 +3,7 @@
 //! the budgets, member filters and ArchiveError failures of crates/xsh-archive.
 const std = @import("std");
 const archive = @import("archive");
+const host_stat = @import("host_stat.zig");
 const zip = archive.zip;
 
 pub const Format = enum { tar, zip, cpio };
@@ -151,9 +152,10 @@ pub const Listing = struct {
                     break opened;
                 };
                 self.input = .{ .fd = fd };
-                var stat: std.c.Stat = undefined;
-                const code = std.posix.errno(std.c.fstat(fd, &stat));
-                if (code != .SUCCESS) return self.fail(.{ .kind = .Open, .errno = code });
+                const stat = switch (host_stat.descriptor(fd)) {
+                    .stat => |stat| stat,
+                    .errno => |code| return self.fail(.{ .kind = .Open, .errno = code }),
+                };
                 const type_bits = stat.mode & std.posix.S.IFMT;
                 self.input.seekable = !(type_bits == std.posix.S.IFIFO or type_bits == std.posix.S.IFSOCK or type_bits == std.posix.S.IFCHR);
             },

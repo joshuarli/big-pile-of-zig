@@ -5,6 +5,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const ssh = @import("ssh");
 const host_ssh = @import("host_ssh.zig");
+const host_stat = @import("host_stat.zig");
 
 const Failure = host_ssh.Failure;
 const Config = host_ssh.Config;
@@ -277,13 +278,14 @@ fn admitKeyFile(driver: *Driver, path: []const u8) (Stop || error{OutOfMemory})!
         break opened;
     };
     defer _ = std.c.close(fd);
-    var stat: std.c.Stat = undefined;
-    const code = std.posix.errno(std.c.fstat(fd, &stat));
-    if (code != .SUCCESS) return driver.stop(.Key, "SSH key file: {s}: cannot read: {s}", .{ path, try host_ssh.osError(driver.arena, code) });
+    const stat = switch (host_stat.descriptor(fd)) {
+        .stat => |stat| stat,
+        .errno => |code| return driver.stop(.Key, "SSH key file: {s}: cannot read: {s}", .{ path, try host_ssh.osError(driver.arena, code) }),
+    };
     if (stat.mode & std.c.S.IFMT != std.c.S.IFREG) return driver.stop(.Key, "SSH key file: {s}: not a regular file", .{path});
     if (stat.uid == std.c.getuid() and stat.mode & 0o077 != 0)
         return driver.stop(.Key, "SSH key file: {s}: permissions {o:0>4} are too open; a private key must not be accessible by group or others", .{ path, stat.mode & 0o7777 });
-    if (@as(u64, @intCast(stat.size)) > max_key_bytes) return driver.stop(.Key, "SSH key file: {s}: larger than {d} bytes", .{ path, max_key_bytes });
+    if (stat.size > max_key_bytes) return driver.stop(.Key, "SSH key file: {s}: larger than {d} bytes", .{ path, max_key_bytes });
 }
 
 fn produce(driver: *Driver, connection: *Connection, count: usize) (Stop || error{OutOfMemory})!void {

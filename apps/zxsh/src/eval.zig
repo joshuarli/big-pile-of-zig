@@ -23,6 +23,7 @@ const rootfs = @import("rootfs");
 const file_walk = @import("walk").xsh;
 const Root = rootfs.Root;
 const temp_root = @import("temp_root.zig");
+const host_stat = @import("host_stat.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
 const archive_codec = @import("archive_codec.zig");
@@ -15781,9 +15782,10 @@ fn makeDirectory(gpa: std.mem.Allocator, path: []const u8, parents: bool) error{
 }
 
 fn isDirectory(path: [*:0]const u8) bool {
-    var info: std.c.Stat = undefined;
-    if (std.c.stat(path, &info) != 0) return false;
-    return info.mode & std.c.S.IFMT == std.c.S.IFDIR;
+    return switch (host_stat.at(std.c.AT.FDCWD, path, true)) {
+        .stat => |info| info.mode & std.c.S.IFMT == std.c.S.IFDIR,
+        .errno => false,
+    };
 }
 
 /// Rust's Path::with_extension: the path cut after its file stem, then

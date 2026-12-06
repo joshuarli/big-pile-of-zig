@@ -99,6 +99,15 @@ pub fn build(b: *std.Build) void {
     zxsh_build.dependOn(&b.addInstallArtifact(zxsh_exe, .{}).step);
     zxsh_build.dependOn(&b.addInstallArtifact(zxsht_exe, .{}).step);
 
+    const zxsh_cross = b.step("zxsh-cross", "Cross-compile zxsh and zxsht for aarch64-linux-musl and x86_64-linux-musl");
+    for ([_][]const u8{ "aarch64-linux-musl", "x86_64-linux-musl" }) |triple| {
+        const query = std.Target.Query.parse(.{ .arch_os_abi = triple }) catch unreachable;
+        const cross_dep = b.dependency("zxsh", .{ .target = b.resolveTargetQuery(query), .optimize = optimize });
+        zxsh_cross.dependOn(&cross_dep.artifact("zxsh").step);
+        zxsh_cross.dependOn(&cross_dep.artifact("zxsht").step);
+    }
+    check.dependOn(zxsh_cross);
+
     const parity_step = b.step("zxsh-parity", "Compare zxsh with Rust XSH at the compatibility target on the selected cases");
     const parity_controls = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--self-test", "--candidate-from-build", "--native" });
     parity_controls.setCwd(b.path("."));

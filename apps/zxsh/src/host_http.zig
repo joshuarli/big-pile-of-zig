@@ -8,6 +8,7 @@ const http = @import("http");
 const stdx = @import("stdx");
 const tls = @import("tls");
 const types = @import("types.zig");
+const host_stat = @import("host_stat.zig");
 
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
@@ -428,8 +429,10 @@ fn readFile(arena: Allocator, path: []const u8, regular_only: bool) Error!FileRe
     const fd: std.posix.fd_t = @intCast(opened);
     defer _ = std.posix.system.close(fd);
     if (regular_only) {
-        var info: std.posix.Stat = undefined;
-        if (std.posix.errno(std.posix.system.fstat(fd, &info)) == .SUCCESS and !std.posix.S.ISREG(info.mode)) return .irregular;
+        switch (host_stat.descriptor(fd)) {
+            .stat => |info| if (!std.posix.S.ISREG(info.mode)) return .irregular,
+            .errno => {},
+        }
     }
     var bytes: std.ArrayList(u8) = .empty;
     var buffer: [64 * 1024]u8 = undefined;
@@ -659,8 +662,10 @@ fn systemRoots(arena: Allocator, options: CallOptions, bundleRejection: *const f
             const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&entry.name)), 0);
             if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
             const path = try std.fs.path.join(arena, &.{ directory, name });
-            var info: std.c.Stat = undefined;
-            if (std.c.stat(try arena.dupeSentinel(u8, path, 0), &info) != 0) return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, try osMessage(arena, std.posix.errno(@as(c_int, -1))) }) };
+            const info = switch (host_stat.at(std.c.AT.FDCWD, try arena.dupeSentinel(u8, path, 0), true)) {
+                .stat => |info| info,
+                .errno => |code| return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, try osMessage(arena, code) }) },
+            };
             if (std.posix.S.ISREG(info.mode)) try paths.append(arena, path);
         }
         std.mem.sort([]const u8, paths.items, {}, struct {
@@ -1093,11 +1098,10 @@ const Output = struct {
         if (std.posix.errno(opened) != .SUCCESS) return osRefusal(arena, "net-write", std.posix.errno(opened));
         const fd: std.posix.fd_t = @intCast(opened);
         self.fd = fd;
-        var info: std.posix.Stat = undefined;
-        switch (std.posix.errno(std.posix.system.fstat(fd, &info))) {
-            .SUCCESS => {},
-            else => |code| return osRefusal(arena, "net-write", code),
-        }
+        const info = switch (host_stat.descriptor(fd)) {
+            .stat => |info| info,
+            .errno => |code| return osRefusal(arena, "net-write", code),
+        };
         if (std.posix.S.ISCHR(info.mode)) {
             const current = std.c.fcntl(fd, std.posix.F.GETFL);
             const nonblock: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
@@ -1167,13 +1171,14 @@ fn osRefusal(arena: Allocator, kind: []const u8, code: std.posix.E) Error!?Failu
 }
 
 fn exists(path: [:0]const u8) bool {
-    var info: std.c.Stat = undefined;
-    return std.c.stat(path, &info) == 0;
+    return host_stat.at(std.c.AT.FDCWD, path, true) == .stat;
 }
 
 fn isDirectory(path: [:0]const u8) bool {
-    var info: std.c.Stat = undefined;
-    return std.c.stat(path, &info) == 0 and std.posix.S.ISDIR(info.mode);
+    return switch (host_stat.at(std.c.AT.FDCWD, path, true)) {
+        .stat => |info| std.posix.S.ISDIR(info.mode),
+        .errno => false,
+    };
 }
 
 /// Rust's `fs::create_dir_all`: make the parent first when it is missing, and

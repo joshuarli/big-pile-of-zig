@@ -4,6 +4,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const Io = std.Io;
 const compress = @import("compress");
+const host_stat = @import("host_stat.zig");
 
 pub const Codec = enum {
     gzip,
@@ -264,12 +265,6 @@ fn randomBytes(out: []u8) void {
     }
 }
 
-fn fileStat(fd: std.posix.fd_t) union(enum) { stat: std.c.Stat, errno: std.posix.E } {
-    var st: std.c.Stat = undefined;
-    const code = std.posix.errno(std.c.fstat(fd, &st));
-    return if (code == .SUCCESS) .{ .stat = st } else .{ .errno = code };
-}
-
 /// Compresses or decompresses one stream, as Rust XSH's `compression.transform`
 /// does: a named destination is published through a temporary file beside it,
 /// and standard output may receive a partial stream before a failure.
@@ -290,7 +285,7 @@ pub fn transform(gpa: std.mem.Allocator, request: Request, stdout: Stdout, stdin
     }
 
     var source_fd: std.posix.fd_t = 0;
-    var source_stat: ?std.c.Stat = null;
+    var source_stat: ?host_stat.Stat = null;
     defer if (request.source != null) {
         _ = std.c.close(source_fd);
     };
@@ -301,19 +296,16 @@ pub fn transform(gpa: std.mem.Allocator, request: Request, stdout: Stdout, stdin
             source_fd = -1;
             return errnoOutcome(code);
         }
-        switch (fileStat(source_fd)) {
+        switch (host_stat.descriptor(source_fd)) {
             .stat => |st| source_stat = st,
             .errno => |e| return errnoOutcome(e),
         }
     } else if (stdin_closed) return errnoOutcome(.BADF);
 
     if (request.destination) |destination| if (request.source) |source| {
-        var st: std.c.Stat = undefined;
-        const code = std.posix.errno(std.c.stat(destination, &st));
-        const same_file = switch (code) {
-            .SUCCESS => st.dev == source_stat.?.dev and st.ino == source_stat.?.ino,
-            .NOENT => false,
-            else => return errnoOutcome(code),
+        const same_file = switch (host_stat.at(std.c.AT.FDCWD, destination, true)) {
+            .stat => |st| st.device == source_stat.?.device and st.inode == source_stat.?.inode,
+            .errno => |code| if (code == .NOENT) false else return errnoOutcome(code),
         };
         if (same_file or std.mem.eql(u8, source, destination)) return invalid("source and destination are the same file");
     };
@@ -352,7 +344,7 @@ pub fn transform(gpa: std.mem.Allocator, request: Request, stdout: Stdout, stdin
         }
     } else {
         const name: []const u8 = if (request.source) |path| std.fs.path.basename(path) else "";
-        const mtime: u32 = if (source_stat) |st| @intCast(std.math.clamp(st.mtime().sec, 0, std.math.maxInt(u32))) else 0;
+        const mtime: u32 = if (source_stat) |st| @intCast(std.math.clamp(st.mtime.sec, 0, std.math.maxInt(u32))) else 0;
         switch (try encodeInput(gpa, &input, &sink, codec, request.level, if (request.metadata and codec == .gzip) .{ .name = name, .mtime = mtime } else null, request.source != null)) {
             .ok => {},
             .failure => |failure| return .{ .failure = failure },
@@ -364,11 +356,11 @@ pub fn transform(gpa: std.mem.Allocator, request: Request, stdout: Stdout, stdin
         if (source_stat) |st| {
             const changed = std.posix.errno(std.c.fchmod(t.fd, @intCast(st.mode & 0o7777)));
             if (changed != .SUCCESS) return errnoOutcome(changed);
-            var modified = st.mtime();
+            var modified = st.mtime;
             if (request.metadata) if (header_time) |seconds| {
                 modified = .{ .sec = seconds, .nsec = 0 };
             };
-            const times = [2]std.c.timespec{ st.atime(), modified };
+            const times = [2]std.c.timespec{ st.atime, modified };
             const code = std.posix.errno(std.c.futimens(t.fd, &times));
             if (code != .SUCCESS) return errnoOutcome(code);
         }

@@ -6,6 +6,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const archive_list = @import("archive_list.zig");
 const archive_codec = @import("archive_codec.zig");
+const host_stat = @import("host_stat.zig");
 const types = @import("types.zig");
 
 const c = std.c;
@@ -225,10 +226,10 @@ const Run = struct {
                 const kind = stat.mode & posix.S.IFMT;
                 if (kind == posix.S.IFDIR) return self.openAnchor(z);
                 if (kind == posix.S.IFLNK) {
-                    var followed: c.Stat = undefined;
-                    const code = posix.errno(c.fstatat(c.AT.FDCWD, z, &followed, 0));
-                    if (code != .SUCCESS) return self.failOs(.Open, code, null, null);
-                    if (followed.mode & posix.S.IFMT == posix.S.IFDIR) return self.openAnchor(z);
+                    switch (host_stat.at(c.AT.FDCWD, z, true)) {
+                        .stat => |followed| if (followed.mode & posix.S.IFMT == posix.S.IFDIR) return self.openAnchor(z),
+                        .errno => |code| return self.failOs(.Open, code, null, null),
+                    }
                 }
                 return self.fail(.Collision, null, "destination exists and is not a directory", .{});
             },
@@ -880,12 +881,10 @@ const Run = struct {
     }
 };
 
-const Stat = union(enum) { stat: c.Stat, errno: posix.E };
+const Stat = host_stat.Observation;
 
 fn lstat(dir: posix.fd_t, path: [*:0]const u8) Stat {
-    var stat: c.Stat = undefined;
-    const code = posix.errno(c.fstatat(dir, path, &stat, c.AT.SYMLINK_NOFOLLOW));
-    return if (code == .SUCCESS) .{ .stat = stat } else .{ .errno = code };
+    return host_stat.at(dir, path, false);
 }
 
 fn openRetry(dir: posix.fd_t, path: [*:0]const u8, flags: c.O) c_int {
@@ -1031,7 +1030,7 @@ test "archive extract publishes a tree with its hard link and refuses an escape"
     const original = try std.fmt.allocPrintSentinel(gpa, "{s}/a.txt", .{out}, 0);
     defer gpa.free(original);
     const copy_stat = lstat(c.AT.FDCWD, copy).stat;
-    try std.testing.expectEqual(lstat(c.AT.FDCWD, original).stat.ino, copy_stat.ino);
+    try std.testing.expectEqual(lstat(c.AT.FDCWD, original).stat.inode, copy_stat.inode);
     try std.testing.expectEqual(archive_codec.ErrorKind.Collision, (try testExtract(tar, out, .{ .source = undefined, .dest = undefined, .format = .tar, .strip_components = 1 })).?.kind);
 
     const escape = try testTar(gpa, &.{ .{ "ok.txt", '0', "", "fine\n" }, .{ "up", '2', "../outside", "" } });

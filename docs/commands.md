@@ -47,6 +47,7 @@ pinned compiler into `.work/toolchain/`. It passes the selected compiler's
 ./zig build gate-z0
 ./zig build zxsh-parity
 ./zig build zxsh-progress
+./zig build zxsh-cross
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
 (cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
@@ -92,7 +93,13 @@ procedure is recorded in `libs/tls/conformance/README.md`.
 
 `./zig build graph` marks an optional dependency edge with a trailing `?`, as
 in `http`'s `quic?`. `check` is the fast offline gate: compiler pin, local path
-dependencies, excluded brand assets, and graph generation. Formatting is deliberately not a required gate.
+dependencies, excluded brand assets, graph generation, and `zxsh-cross`, which
+compiles `zxsh` and `zxsht` for `aarch64-linux-musl` and `x86_64-linux-musl`
+(about 36 s cold on native macOS arm64, under 2 s cached). A cross target given
+without a CPU, or with the baseline CPU, builds for the fleet floor
+(armv8-a+crypto, x86-64-v3 with AES, PCLMUL and ADX): below it `std.crypto`
+selects its software AES, which does not compile with the pinned Zig.
+Formatting is deliberately not a required gate.
 `-Dmodule=<name>` restricts a leaf step. Unknown names and selections with no
 compatible work fail. The unfiltered build includes the root cross-module
 tests. HTTP also provides filtered integration and end-to-end lanes.
