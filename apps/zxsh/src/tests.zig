@@ -8669,7 +8669,8 @@ test "a shell wrapper handed this zxsh keeps the observation of the script it st
         \\proc main(...args: List[Bytes]) {
         \\  let executable = applet.current_exe()?
         \\  let words = [p"/bin/sh", p"-c", p"umask 022 || exit; exec \"$@\"", p"wrap", executable, args[0] as Path]
-        \\  unix.exec_env(process.command_argv(p"/bin/sh", words), {PATH: b"/usr/bin:/bin"})
+        \\  let environment: Map[Str, Bytes] = {PATH: b"/usr/bin:/bin"}
+        \\  unix.exec_env(process.command_argv(p"/bin/sh", words), environment)
         \\}
         \\
     });
