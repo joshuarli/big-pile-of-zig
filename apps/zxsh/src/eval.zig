@@ -32,6 +32,7 @@ const archive_create = @import("archive_create.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
 const host_identity = @import("host_identity.zig");
+const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
@@ -6231,6 +6232,17 @@ const Machine = struct {
             .linux_posix_semaphore_value, .linux_posix_message_queue_messages, .linux_system_v_semaphore_element => return self.linuxUnavailable(call, "Linux IPC observation requires Linux", "unsupported-platform", span),
             .linux_sample => return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span),
             .linux_run_in_namespaces => return self.runInNamespaces(scratch, args, span),
+            .linux_net_constants => {
+                const view: ir.types.View = .{ .descs = self.p.types };
+                var values: [linux_net_constants.constants.len]Slot = undefined;
+                for (linux_net_constants.constants, &values) |constant, *value| value.* = .{ .int = constant.value };
+                return .{ .record = try self.newRecord(view.desc(result_type).record, &values) };
+            },
+            .linux_socket, .linux_bind, .linux_listen, .linux_connect, .linux_sendto, .linux_shutdown, .linux_getsockname, .linux_accept => {
+                const name = call.signature().name;
+                const message = try std.fmt.allocPrint(scratch, "linux-{s} requires Linux", .{name});
+                return self.linuxUnavailable(call, message, "unsupported", span);
+            },
             .unix_tty => {
                 var name: [1024]u8 = undefined;
                 const code: std.posix.E = @enumFromInt(ttyname_r(0, &name, name.len));
@@ -8738,6 +8750,38 @@ const Machine = struct {
         self.heap.destroy(saved);
     }
 
+    /// A FIFO's whole contents, read until its writers close it; null for any
+    /// other file. `readFileAlloc` does not return from a FIFO on macOS.
+    fn readFifo(self: *Machine, path: []const u8) anyerror!?[]u8 {
+        const path_z = try self.heap.dupeSentinel(u8, path, 0);
+        defer self.heap.free(path_z);
+        switch (hostStat(std.c.AT.FDCWD, path_z, true)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFIFO) return null,
+            .errno => return null,
+        }
+        const fd = std.c.open(path_z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+        if (fd < 0) return switch (std.posix.errno(fd)) {
+            .NOENT => error.FileNotFound,
+            .ACCES, .PERM => error.AccessDenied,
+            else => error.InputOutput,
+        };
+        defer _ = std.c.close(fd);
+        var data: std.ArrayList(u8) = .empty;
+        errdefer data.deinit(self.heap);
+        var chunk: [65536]u8 = undefined;
+        while (true) {
+            const count = std.c.read(fd, &chunk, chunk.len);
+            if (count < 0) {
+                if (std.posix.errno(count) == .INTR) continue;
+                return error.InputOutput;
+            }
+            if (count == 0) break;
+            try data.appendSlice(self.heap, chunk[0..@intCast(count)]);
+        }
+        const value = try data.toOwnedSlice(self.heap);
+        return value;
+    }
+
     fn scopedPath(self: *const Machine, path: []const u8) error{OutOfMemory}!HostPath {
         if (std.fs.path.isAbsolute(path) or std.mem.eql(u8, self.cwd, self.process_cwd)) return .{ .bytes = path };
         const joined = try joinCwd(self.heap, self.cwd, path);
@@ -10953,7 +10997,12 @@ const Machine = struct {
                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
                     const host = try self.scopedPath(path);
                     defer host.deinit(self.heap);
-                    const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, self.heap, .unlimited) catch |err| {
+                    const read: anyerror![]u8 = read: {
+                        const fifo = self.readFifo(host.bytes) catch |err| break :read err;
+                        if (fifo) |bytes| break :read bytes;
+                        break :read std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, self.heap, .unlimited);
+                    };
+                    const data = read catch |err| {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
                         if (err == error.Canceled) return error.Canceled;
                         if (!wraps) return self.propagate("fs-read", @errorName(err), inst.span);

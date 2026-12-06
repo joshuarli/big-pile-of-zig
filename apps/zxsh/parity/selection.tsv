@@ -4729,3 +4729,8 @@ local/bpoz300-namespaces-unavailable	local:cases/bpoz300/namespaces-unavailable.
 local/bpoz300-namespaces-invalid	local:cases/bpoz300/namespaces-invalid.xsh	[]
 local/bpoz300-namespaces-match	local:cases/bpoz300/namespaces-match.xsh	[]
 local/bpoz300-chroot-effect	local:cases/bpoz300/chroot-effect.xsh	[]
+local/bpoz300-sockets-unsupported	local:cases/bpoz300/sockets-unsupported.xsh	[]
+local/bpoz300-net-constants-all	local:cases/bpoz300/net-constants-all.xsh	[]
+local/bpoz300-sockets-effects	local:cases/bpoz300/sockets-effects.xsh	[]
+local/bpoz300-sockets-argument-types	local:cases/bpoz300/sockets-argument-types.xsh	[]
+local/bpoz300-sockets-inferred-address	local:cases/bpoz300/sockets-inferred-address.xsh	[]

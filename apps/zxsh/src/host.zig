@@ -9,6 +9,7 @@ const archive_list = @import("archive_list.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_ssh = @import("host_ssh.zig");
 const host_http = @import("host_http.zig");
+const linux_net_constants = @import("linux_net_constants.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
@@ -146,6 +147,15 @@ pub const Call = enum(u32) {
     linux_open_files,
     linux_chroot,
     linux_run_in_namespaces,
+    linux_net_constants,
+    linux_socket,
+    linux_bind,
+    linux_listen,
+    linux_connect,
+    linux_sendto,
+    linux_shutdown,
+    linux_getsockname,
+    linux_accept,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -190,6 +200,8 @@ pub const Arg = enum {
     test_context,
     any,
     net_job,
+    socket_address,
+    optional_socket_address,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
@@ -222,7 +234,7 @@ pub const Arg = enum {
             .ssh_session => .ssh_session,
             .any => .any,
             .net_job => .net_job,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership => null,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address => null,
             .uint => .uint,
         };
     }
@@ -240,6 +252,7 @@ pub const Arg = enum {
             .archive_modes => archive_extract.policyType(table, arena, archive_extract.Modes),
             .archive_ownership => archive_extract.policyType(table, arena, archive_extract.Ownership),
             .test_context => shapeType(&test_context_fields, table, arena),
+            .socket_address, .optional_socket_address => .any,
             else => arg.scalar().?,
         };
     }
@@ -263,6 +276,8 @@ pub const Arg = enum {
             .record => ty == .erased_record or view.isRecord(ty),
             .ssh_error => desc == .error_family and host_ssh.isFamily(desc.error_family),
             .test_context => matchesShape(&test_context_fields, view, ty),
+            .socket_address => ty == .any or ty == .bytes or ty == .erased_record or view.isRecord(ty),
+            .optional_socket_address => ty == .any or ty == .null or ty == .bytes or ty == .erased_record or view.isRecord(ty) or (view.isOptional(ty) and (view.present(ty) == .bytes or view.present(ty) == .erased_record or view.isRecord(view.present(ty)))),
             .any => true,
             else => ty == arg.scalar().?,
         };
@@ -298,7 +313,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, process_status, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, user_record, group_record, unix_id, int_list, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files };
+pub const Output = enum { unit, process_status, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, user_record, group_record, unix_id, int_list, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -521,6 +536,24 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .linux_sample = .{ .owner = .module, .module = "linux", .name = "sample", .output = .linux_sample, .effects = fs, .params = &.{.{ .name = "proc_root", .arg = .optional_path, .optional = true }} },
     .linux_open_files = .{ .owner = .module, .module = "linux", .name = "open_files", .output = .linux_open_files, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .linux_chroot = .{ .owner = .module, .module = "linux", .name = "chroot", .output = .unit, .effects = process, .params = &.{.{ .name = "path", .arg = .path }} },
+    .linux_net_constants = .{ .owner = .module, .module = "linux", .name = "net_constants", .output = .linux_net_constants, .fallible = false, .effects = &.{}, .params = &.{} },
+    .linux_socket = .{ .owner = .module, .module = "linux", .name = "socket", .output = .int, .effects = descriptor_io, .params = &.{
+        .{ .name = "family", .arg = .int },
+        .{ .name = "kind", .arg = .int },
+        .{ .name = "protocol", .arg = .int, .optional = true },
+    } },
+    .linux_bind = .{ .owner = .module, .module = "linux", .name = "bind", .output = .unit, .effects = descriptor_io, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "address", .arg = .socket_address } } },
+    .linux_listen = .{ .owner = .module, .module = "linux", .name = "listen", .output = .unit, .effects = descriptor_io, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "backlog", .arg = .int, .optional = true } } },
+    .linux_connect = .{ .owner = .module, .module = "linux", .name = "connect", .output = .unit, .effects = descriptor_io, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "address", .arg = .socket_address } } },
+    .linux_sendto = .{ .owner = .module, .module = "linux", .name = "sendto", .output = .int, .effects = descriptor_io, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "address", .arg = .optional_socket_address, .optional = true },
+        .{ .name = "flags", .arg = .int, .optional = true },
+    } },
+    .linux_shutdown = .{ .owner = .module, .module = "linux", .name = "shutdown", .output = .unit, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "how", .arg = .int } } },
+    .linux_getsockname = .{ .owner = .module, .module = "linux", .name = "getsockname", .output = .linux_socket_address, .effects = process, .params = &.{.{ .name = "fd", .arg = .int }} },
+    .linux_accept = .{ .owner = .module, .module = "linux", .name = "accept", .output = .linux_accepted_socket, .effects = descriptor_io, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "nonblock", .arg = .bool, .optional = true } } },
     .linux_run_in_namespaces = .{ .owner = .module, .module = "linux", .name = "run_in_namespaces", .output = .process_status, .failure = .process, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "unshare", .arg = .str_list, .optional = true },
@@ -1034,6 +1067,28 @@ const linux_open_file_fields = [_]ShapeField{
     .{ .name = "type", .item = .str },
 };
 
+/// `LinuxNetConstants`: every field an Int, in record order.
+const linux_net_constant_fields = blk: {
+    var fields: [linux_net_constants.constants.len]ShapeField = undefined;
+    for (linux_net_constants.constants, &fields) |constant, *field| field.* = .{ .name = constant.name, .item = .int };
+    break :blk fields;
+};
+
+/// `LinuxSocketAddress`, with its fields in record order.
+const linux_socket_address_fields = [_]ShapeField{
+    .{ .name = "address", .item = .str },
+    .{ .name = "family", .item = .str },
+    .{ .name = "port", .item = .int },
+    .{ .name = "raw", .item = .bytes },
+    .{ .name = "scope_id", .item = .int },
+};
+
+/// `LinuxAcceptedSocket`, with its fields in record order.
+const linux_accepted_socket_fields = [_]ShapeField{
+    .{ .name = "fd", .item = .int },
+    .{ .name = "peer", .shape = &linux_socket_address_fields },
+};
+
 /// `FsStat`, with its fields in record order.
 pub const uname_fields = [_]ShapeField{
     .{ .name = "machine", .item = .str },
@@ -1272,6 +1327,9 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .linux_semaphore_element => shapeType(&linux_semaphore_element_fields, table, arena),
         .linux_sample => shapeType(&linux_sample_fields, table, arena),
         .linux_open_files => table.stream(arena, try shapeType(&linux_open_file_fields, table, arena)),
+        .linux_net_constants => shapeType(&linux_net_constant_fields, table, arena),
+        .linux_socket_address => shapeType(&linux_socket_address_fields, table, arena),
+        .linux_accepted_socket => shapeType(&linux_accepted_socket_fields, table, arena),
     };
 }
 
@@ -1320,6 +1378,9 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .linux_semaphore_element => matchesShape(&linux_semaphore_element_fields, view, ty),
         .linux_sample => matchesShape(&linux_sample_fields, view, ty),
         .linux_open_files => view.desc(ty) == .stream and matchesShape(&linux_open_file_fields, view, view.desc(ty).stream),
+        .linux_net_constants => matchesShape(&linux_net_constant_fields, view, ty),
+        .linux_socket_address => matchesShape(&linux_socket_address_fields, view, ty),
+        .linux_accepted_socket => matchesShape(&linux_accepted_socket_fields, view, ty),
     };
 }
 
