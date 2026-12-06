@@ -11,14 +11,21 @@ pub fn build(b: *std.Build) void {
     const json = b.dependency("json", args).module("json");
     const regex = b.dependency("regex", args).module("regex");
     const rootfs = b.dependency("rootfs", args).module("rootfs");
+    const datetime = b.dependency("datetime", args).module("datetime");
+    const posix_regex = b.dependency("posix_regex", args).module("posix-regex");
+    const walk = b.dependency("walk", args).module("walk");
     const imports: []const std.Build.Module.Import = &.{
+        .{ .name = "datetime", .module = datetime },
         .{ .name = "json", .module = json },
+        .{ .name = "posix-regex", .module = posix_regex },
         .{ .name = "process", .module = process },
         .{ .name = "regex", .module = regex },
         .{ .name = "rootfs", .module = rootfs },
         .{ .name = "zio", .module = zio },
         .{ .name = "sqlite", .module = sqlite },
         .{ .name = "text", .module = text },
+        .{ .name = "walk", .module = walk },
+        .{ .name = "xsh_api", .module = b.createModule(.{ .root_source_file = b.path("compat/inventory/api.tsv") }) },
     };
 
     const root = b.createModule(.{

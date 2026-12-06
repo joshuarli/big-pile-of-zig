@@ -1,6 +1,6 @@
 const std = @import("std");
 
-pub const Validity = enum { valid, unsupported, unclosed_class };
+pub const Validity = enum { valid, unsupported, unclosed_class, invalid_hex_scalar };
 
 const Atom = struct { end: usize, base_end: usize, quantifier: u8, minimum: u16 = 0, maximum: ?u16 = null };
 const Character = struct { end: usize, value: u21 };
@@ -14,7 +14,7 @@ fn character(pattern: []const u8, start: usize) ?Character {
 }
 
 const ClassRange = struct { first: u21, last: u21 };
-const ClassError = error{ Unsupported, Unclosed };
+const ClassError = error{ Unsupported, Unclosed, InvalidHexScalar };
 const Class = struct {
     pattern: []const u8,
     pos: usize,
@@ -46,6 +46,7 @@ const Class = struct {
             'r' => '\r',
             't' => '\t',
             'x' => blk: {
+                if (self.pos < self.pattern.len and self.pattern[self.pos] == '{') break :blk try self.bracedHex();
                 if (self.pattern.len - self.pos < 2) return error.Unsupported;
                 if (!std.ascii.isHex(self.pattern[self.pos]) or !std.ascii.isHex(self.pattern[self.pos + 1])) return error.Unsupported;
                 const value = std.fmt.parseInt(u8, self.pattern[self.pos .. self.pos + 2], 16) catch return error.Unsupported;
@@ -54,6 +55,18 @@ const Class = struct {
             },
             else => if (std.mem.indexOfScalar(u8, "\\.[](){}*+?|^$-&~", escaped) != null) escaped else error.Unsupported,
         };
+    }
+
+    fn bracedHex(self: *Class) ClassError!u21 {
+        const start = self.pos + 1;
+        const end = std.mem.indexOfScalarPos(u8, self.pattern, start, '}') orelse return error.Unsupported;
+        const digits = self.pattern[start..end];
+        if (digits.len == 0) return error.Unsupported;
+        for (digits) |digit| if (!std.ascii.isHex(digit)) return error.Unsupported;
+        const value = std.fmt.parseInt(u21, digits, 16) catch return error.InvalidHexScalar;
+        if (!std.unicode.utf8ValidCodepoint(value)) return error.InvalidHexScalar;
+        self.pos = end + 1;
+        return value;
     }
 
     fn next(self: *Class) ClassError!?ClassRange {
@@ -189,7 +202,7 @@ fn hasSpecialGroup(pattern: []const u8) bool {
             '\\' => if (i + 1 < pattern.len) { i += 1; },
             '[' => in_class = true,
             ']' => in_class = false,
-            '(' => if (!in_class and std.mem.startsWith(u8, pattern[i..], "(?")) return true,
+            '(' => if (!in_class and std.mem.startsWith(u8, pattern[i..], "(?") and !std.mem.startsWith(u8, pattern[i..], "(?:")) return true,
             else => {},
         }
     }
@@ -239,6 +252,7 @@ fn validateAlternative(pattern: []const u8) Validity {
             _ = classEnd(body, i) catch |err| return switch (err) {
                 error.Unclosed => .unclosed_class,
                 error.Unsupported => .unsupported,
+                error.InvalidHexScalar => .invalid_hex_scalar,
             };
         }
         const a = atom(body, i) orelse return .unsupported;

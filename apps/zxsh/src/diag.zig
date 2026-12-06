@@ -15,8 +15,10 @@ const Span = @import("source.zig").Span;
 const scalarCount = @import("source.zig").scalarCount;
 
 pub const Secondary = struct { span: Span, label: []const u8 };
+pub const SourceEdit = struct { span: Span, replacement: []const u8 };
 
 pub const Diagnostic = struct {
+    severity: enum { err, note, warn } = .err,
     code: []const u8,
     message: []const u8,
     span: Span,
@@ -24,7 +26,10 @@ pub const Diagnostic = struct {
     label: []const u8,
     secondary: []const Secondary = &.{},
     note: ?[]const u8 = null,
+    additional_notes: []const []const u8 = &.{},
     help: ?[]const u8 = null,
+    migration_edit: ?SourceEdit = null,
+    primary_marker: ?u8 = null,
     /// XSH reports a stage's diagnostics grouped by pass: lexing before
     /// parsing; module docs and cycles, constant preparation, grouping,
     /// purity, then everything else when checking. Within a phase they keep
@@ -60,9 +65,9 @@ pub const List = struct {
 };
 
 pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
-    try w.print("err[{s}]: {s}\n", .{ d.code, d.message });
+    try w.print("{s}[{s}]: {s}\n", .{ @tagName(d.severity), d.code, d.message });
     if (d.secondary.len == 0) {
-        try excerpt(w, source, d.span, d.label);
+        try excerptWithMarker(w, source, d.span, d.label, d.primary_marker orelse if (d.severity == .warn) '-' else '^');
     } else {
         const pos = source.position(d.span.start);
         try w.print("  {s}:{d}:{d}\n", .{ source.pathAt(d.span.start), pos.line, pos.column });
@@ -75,6 +80,7 @@ pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Er
         }
     }
     if (d.note) |note| try w.print("note: {s}\n", .{note});
+    for (d.additional_notes) |note| try w.print("note: {s}\n", .{note});
     if (d.help) |help| try w.print("help: {s}\n", .{help});
 }
 
@@ -84,9 +90,13 @@ fn beforePrimaryLabel(secondary: Span, primary: Span) bool {
 
 /// The location, source line and marker that follow a diagnostic's header.
 pub fn excerpt(w: *std.Io.Writer, source: Source, span: Span, label: []const u8) std.Io.Writer.Error!void {
+    try excerptWithMarker(w, source, span, label, '^');
+}
+
+fn excerptWithMarker(w: *std.Io.Writer, source: Source, span: Span, label: []const u8, symbol: u8) std.Io.Writer.Error!void {
     const pos = source.position(span.start);
     try w.print("  {s}:{d}:{d}\n", .{ source.pathAt(span.start), pos.line, pos.column });
-    try marker(w, source, span, label, '^');
+    try marker(w, source, span, label, symbol);
 }
 
 fn marker(w: *std.Io.Writer, source: Source, span: Span, label: []const u8, symbol: u8) std.Io.Writer.Error!void {

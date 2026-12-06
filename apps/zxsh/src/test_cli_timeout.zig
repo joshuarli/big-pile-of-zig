@@ -218,7 +218,7 @@ test "zxsht still rejects a file zxsh refuses as unsupported" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    const output = try runFixture(arena, tmp.dir, "test refused { |ctx|\n  let p = Path.parse_bytes(b\"/tmp\")\n}\n", .{
+    const output = try runFixture(arena, tmp.dir, "test refused { |ctx|\n  let plan = process.command_argv(\"true\", [\"true\"], detach: true)\n}\n", .{
         .watchdog = .fromSeconds(3),
         .status = 2,
     });
@@ -228,22 +228,62 @@ test "zxsht still rejects a file zxsh refuses as unsupported" {
     try testing.expectEqualStrings("{\"event\":\"file_rejected\",\"file\":\"fixture.xsh\",\"reason\":\"unsupported\"}\n", data);
 }
 
+test "native parity stops the refused case and continues past an ordinary child exit two" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\test refused { |ctx|
+        \\  test.timeout(ctx, 10s)
+        \\  let script = test.temp_file(ctx, contents: b"let report = system.memory()\n")?
+        \\  let log = fp"{ctx.temp_root}/err"
+        \\  let ran = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {}, b"", log, log))?
+        \\  p"continued-after-refusal".write("unexpected")
+        \\}
+        \\test ordinary { |ctx|
+        \\  test.timeout(ctx, 10s)
+        \\  let script = test.temp_file(ctx, contents: b"let name = system.uname()\nexit 2\n")?
+        \\  let log = fp"{ctx.temp_root}/err"
+        \\  let ran = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {}, b"", log, log))?
+        \\  assert ran.exit_code()? == 2
+        \\}
+        \\
+    ;
+    _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true });
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
+    try expectOutcomes(arena, tmp.dir, &.{
+        .{ .case_id = "fixture.xsh::refused", .outcome = "failed", .detail = "err[zxsh.unsupported]: `system.memory` is not supported by zxsh yet\n" },
+        .{ .case_id = "fixture.xsh::ordinary", .outcome = "passed" },
+    });
+}
+
 const FixtureRun = struct {
     watchdog: std.Io.Duration,
     sink: []const u8 = "events.jsonl",
+    stop_on_refusal: bool = false,
     status: u8 = 1,
 };
 
 fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, options: FixtureRun) !process.Output {
     const io = testing.io;
     const cwd = try dir.realPathFileAlloc(io, ".", arena);
-    const zxsht = try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsht, arena);
+    const emitted = try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsht, arena);
+    const zxsht = if (options.stop_on_refusal) bin: {
+        // The test runner resolves zxsh beside itself. Zig emits the two binaries in separate cache directories.
+        try std.Io.Dir.cwd().copyFile(emitted, dir, "zxsht", io, .{});
+        const candidate = try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsh, arena);
+        try dir.symLink(io, candidate, "zxsh", .{});
+        break :bin try dir.realPathFileAlloc(io, "zxsht", arena);
+    } else emitted;
     try dir.writeFile(io, .{ .sub_path = "fixture.xsh", .data = source });
     var env: std.process.Environ.Map = .init(arena);
     try env.put("TMPDIR", cwd);
 
+    const args = [_][]const u8{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink, "fixture.xsh", "--stop-on-unsupported" };
     var child = try process.Child.spawn(arena, io, .{
-        .argv = &.{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink, "fixture.xsh" },
+        .argv = if (options.stop_on_refusal) &args else args[0 .. args.len - 1],
         .cwd = cwd,
         .environ_map = &env,
         .stdin = .ignore,

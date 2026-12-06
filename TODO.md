@@ -1,7 +1,133 @@
 Prefix: BPOZ
-Next: 182
+Next: 238
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
+
+### BPOZ-182 · P1 · Make the lane build and test loop efficient across worktrees
+
+- **Area:** Campaign tooling
+- **Where:** zig launcher, build.zig, apps/zxsh/build.zig, scripts/zxsh-parity.py
+- **Problem:** Measured 2026-12-05 on a 10-core Mac with a dozen lanes: a fresh worktree at the commit the integration checkout had built, sharing ZIG_LOCAL_CACHE_DIR, took 147 s for its first zxsh build against 5 s for an in-place rebuild, so identical sources in another worktree miss the Zig cache. Every edit recompiles zxsh as one unit. Load average reached 80 and the full gate took over 25 minutes instead of 14. The owner asks whether `kache` can cache Zig compilation and whether the worktree optimizations of the custom git build apply.
+- **Recommendation:** Measure the loop (first build, rebuild after one edit, test binary, app tests, paired selection, progress gate), find why a second worktree misses and make it hit, evaluate the self-hosted backend and incremental compilation for the development loop, evaluate kache for Zig, and parallelize or reuse runner work where that is safe. Gates keep building and checking exactly what they do now.
+- **Fix with:** make-it-fast
+- **Effort:** L
+
+### BPOZ-212 · P1 · The zxsh app test suite takes ten minutes per run
+
+- **Area:** Campaign tooling
+- **Where:** apps/zxsh/build.zig test step; apps/zxsh/src/tests.zig and the other test roots
+- **Problem:** Measured by the BPOZ-182 lane: `(cd apps/zxsh && ../../zig build test --summary all)` took 636 s wall and 206 s CPU for 465 tests, of which the test runner spent nine minutes executing and one minute compiling. Every lane runs the suite at least once per slice and the integrator once per batch, so it is the largest fixed cost in the lane loop after the gates.
+- **Recommendation:** Profile the suite per test (wall and CPU), find what dominates (child processes started serially, sleeps and timeouts waited out, Debug allocator cost, a few very slow tests), and cut it without removing or weakening any test: run independent tests in parallel if the runner allows, replace waited-out timeouts with event-driven waits, share expensive fixtures. Report before and after per-test distributions.
+- **Fix with:** make-it-fast
+- **Effort:** M
+
+### BPOZ-213 · P1 · Three ratcheted native tests regressed on the merged Z3 head
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/guarded-row-null-input.xsh, tests/xsh/full-inference-conversions.xsh, tests/xsh/full-inference-membership.xsh, tests/xsh/full-inference-pattern-guards.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). Lost against passing.txt: guarded-row-null-input::test_guarded_row_null_inputs_preserve_scope_execution (Z2 and Z3 closing sets; zxsh now reports check.type-mismatch "completions of proc `execute` produce `Unit` and `Result[Unit, Error]`" for a script Rust runs), full-inference-conversions::test_conversion_rejects_unresolved_invalid_and_dynamic_sources and full-inference-membership::test_full_inference_membership_preserves_container_domains. Also differs: full-inference-pattern-guards::test_full_inference_guarded_payload_reaches_an_optional_annotation_through_else_if. One of the lanes merged on 2026-12-05 (scope and proc completion typing in BPOZ-172, guarded statements in BPOZ-210, else-if after if-let in BPOZ-171, Result conditions in BPOZ-208) changed the rule. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-220 · P1 · Native runner rejects a file whose reference run outlasts the watchdog, and leaves its children running
+
+- **Area:** Campaign tooling
+- **Where:** scripts/zxsh-parity.py (native file watchdog), core/tests/test-gnu-od.xsh
+- **Problem:** core/tests/test-gnu-od.xsh::test_gnu_od_big_w_log pipes 12,148,002,021 bytes through Darwin `tr -s`. Measured by the BPOZ-183 follow-up lane on 2026-12-05: Debug zxsh writes the bytes in 3.35 s and pinned Rust XSH in 4.69 s, but `tr` needs about 313 CPU seconds, so the Rust reference itself was still running after 70 s and no interpreter can finish the file inside the 120 s per-file watchdog on this host. Since BPOZ-215 made the test executable in zxsh, the runner times the file out and rejects its seven tests, which fails the native gate. The watchdog also killed only zxsht: the zxsh child and `tr` kept running and used CPU until they were killed by hand.
+- **Recommendation:** Keep the watchdog as the hang guard, but judge slowness against the reference: when a file exceeds the limit, time the reference xsht on the same file under the same harness; if the reference needs more than half the limit, rerun the candidate with a limit of three times the reference wall time and record the file as slow in the reference in the receipt and the summary. A candidate that exceeds the scaled limit is still rejected. Kill the whole process group when a watchdog fires. Add self-test controls for a slow reference that the candidate matches, a slow reference the candidate still outlasts, and a child left behind by a killed run.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-221 · P1 · Regressions on the merged head: two spurious passes in assertions.xsh, a deferred-result differ and a doubled diagnostic
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/assertions.xsh, tests/xsh/ceremonial-propagation.xsh, apps/zxsh/parity/cases/try-retry
+- **Problem:** Found by the full native and paired runs on 29819665 at 2c92eebef (receipts 20261205T215624Z-native-76312.json and 20261205T221329Z-selection-50607.json). tests/xsh/assertions.xsh::test_assertion_defers_preserve_primary_failure and ::test_unit_tail_and_non_tail_asserts_fail matched their recorded outcome at 57859281 and are now spurious passes (Z3 closing set). tests/xsh/ceremonial-propagation.xsh::test_a_deferred_result_fails_the_same_with_and_without_propagation differs. The paired case local/try-retry-module-proc differs: zxsh prints an extra `err[runtime.error]: invalid integer` diagnostic before the uncaught-error report that Rust prints alone. The lanes merged between the two heads are BPOZ-192, 213 (second commit), 215, 216 and 219 (second commit). The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Bisect over the merges between 57859281 and 29819665, fix the rule that changed, and pair each regression.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-222 · P1 · `spawn run` passes env overlays, redirection targets and flag values to the child as argv
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/lower.zig:3301-3318, apps/zxsh/src/eval.zig spawnChild (about 10429)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). lower.zig puts every operand of `spawn run` into one list and spawnChild turns each into an argv word; Rust (src/runtime/eval/lower/commands.rs:479-500) lowers spawn through the same operands as a plain run. `spawn run VALUE=underlay /bin/sh -c 'echo $VALUE'`: Rust prints `underlay`, zxsh an empty line. `spawn run /bin/echo hello > log`: Rust writes the file, zxsh prints `hello log`. `--accept=[7]` panics at lower.zig:211 and `--cpumax=1` exits 70 with an internal verifier error. core/xargs.xsh:424 and core/lib/awk.xsh:2914 use these forms.
+- **Recommendation:** Lower spawn through the run operand model (overlays, redirections, flags) and pair each operand kind, including the flags zxsh must refuse as unsupported rather than crash on.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-223 · P1 · Block-scope exit does not release locks, spawned children or stream producers, and releases after the defers
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig (value release about 2117, popFrame about 3321, scope exit)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (src/runtime/eval.rs:7541, 7604-7630) unlocks every lock a scope owns and cancels the scope's children before its deferred actions run, at the exit of every block scope. zxsh frees a lock only on unlock, a `with` scope or interpreter teardown, and stops a spawned child or an unconsumed `run.stream` producer only when its slot is overwritten or the function frame ends, after the defers. Witnesses: a loop taking the same lock each iteration exits 3 with "fs-lock: Resource temporarily unavailable" in zxsh and 0 in Rust; a child spawned in an `if` block is still alive after the block; a defer that probes the child finds it alive; an unconsumed `run.stream` in a block runs to completion and creates its file; a child spawned in a `tempdir` scope outlives the directory.
+- **Recommendation:** Give each block scope ownership of the resources created in it and release them in Rust's order at every exit path (fallthrough, break, continue, return, ?, fail, cancellation); pair each witness and each exit path.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-224 · P1 · Shutdown by signal: a running defer is abandoned, `time.sleep` is not interruptible, and an interrupted `wait h?` exits silently
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig:7731 (shutdown check), 7582-7601 (sleep), waitHandle about 10594
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (eval.rs:4456-4462) lets deferred cleanup run to completion on a non-forced shutdown; zxsh checks for shutdown before every instruction, including inside cleanup, so a TERM during a defer skips the rest of it (Rust prints `cleanup done` and writes the file, zxsh does neither; both exit 3). Rust sleeps in short slices and handles pending signals (lowered_run.rs:5962-5975); zxsh sleeps the whole duration, so `sleep 3s` with TERM exits after 3.0 s instead of 0.27 s, a TERM hook runs late and a spawned child's side effect happens. `wait h?` interrupted by TERM exits 3 with no message; Rust prints "err: canceled: process work was canceled by signal 15" with the location (waitHandle does not mark the cancellation as a shutdown cancellation, unlike eval.zig:10916).
+- **Recommendation:** Match Rust's shutdown state machine: non-forced shutdown defers to cleanup completion, a second signal forces; make every blocking primitive (sleep, wait, wait_timeout) observe pending signals and hooks; pair each with signals delivered at controlled moments.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-225 · P1 · A redirection target is truncated before the executable is resolved, and `unix.exec_env` ignores the enclosing `cd` scope
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig:11216-11240 and 10794-10800 (redirections), 4844 (exec_env cwd)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). `run.status /missing > log` with an existing `log`: Rust (process.rs:4052-4079, 4151) resolves the executable before opening any redirection and leaves the file intact; zxsh opens and truncates it first, in the direct path and the plan path (a comment at eval.zig:10925 claims this matches Rust). `unix.exec_env` inside a `cd` scope: Rust (module_unix.rs:447-449) uses the scope's cwd and prints `inner`; zxsh changes directory only when the plan names a cwd and prints `outer`. The front-end review adds: the app test at apps/zxsh/src/tests.zig:7763-7767 (changed in 6ffb3b29) uses p"/bin/true", which does not exist on macOS, and so encodes zxsh opening the redirect before the lookup; Rust xsht fails that test with "executable not found" (src/runtime/process.rs:4345-4348, 4769-4773). For `process.run` with a missing executable, script mode: Rust returns Ok(status) with exit_code Err "status was not an exit", zxsh returns Err with ENOENT; xsht mode: Rust returns Err "executable not found: …", zxsh returns Ok or ENOENT (the `missing` test at tests.zig:7748 depends on this too).
+- **Recommendation:** Resolve before opening in both paths, fix the comment, and apply the scope cwd in exec_env; pair not-found, not-executable and directory targets with truncating and appending redirections.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-226 · P1 · zxsh accepts uses of a released resource and `exit` without the `process` effect, which Rust rejects at check time
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/check.zig (no resource-state tracking; effect check about 7877)
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (src/sema/check/resource.rs) reports `check.use-after-release` for a double `wait h`, `wait` after `cancel`, and `lock.path` after `fs.unlock`, and exits 2; zxsh runs the programs and exits 0. Rust also rejects `exit` in a proc without the `process` effect with `check.effect-violation`; zxsh requires the effect only in signal-hook procs and runs the proc.
+- **Recommendation:** Port the resource-state analysis (released, moved, maybe-released across branches and loops) with its diagnostics and spans, and the `exit` effect rule; pair every branch of resource.rs.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-228 · P1 · A failed `run` inside a proc that returns `Result` is fatal; Rust returns `Err` to the caller
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig:6165-6220 (recoverable, observed_error), 6387-6398 (routeFailure)
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). `proc f() -> Result[Unit] { run false; Ok() }` then `match f() { Ok(_) => print "ok"; Err(e) => print "err" }`: Rust exits 0 and prints `err` (src/runtime/run.rs:13-23, RunErrorBoundary::propagates); zxsh exits 3 with the uncaught command failure. observed_error handles only worker_fault, assertion and propagated; command and process failures fall to `else => null` and routeFailure treats them as fatal, although `recoverable` handles them. The same holds for `let r = f()`, `f() is Err(_)`, `f()?` inside another Result proc, `run.text false`, and all of these inside `with`, `cd` and `env` scopes and under defer. `proc f() { run false }` is also not inferred as fallible (zxsh reports check.pattern-type).
+- **Recommendation:** Route command and process failures through the Result boundary as Rust does, infer fallibility for procs whose body runs commands, and pair every form in the finding plus `within` and `retry` around a failing run.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-229 · P1 · The parser accepts source Rust rejects: command-word characters, `run` words closed by `]` and `)`, interpolation in expression strings, and `as _`
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/parser.zig:3335-3360 (command words), 1666 (match-arm alias); no rule for expression-string interpolation
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). In each case Rust exits 2 and zxsh runs the program. (1) The command-word scanner adds any byte to a word (Rust src/syntax/lexer.rs:320-395): `run echo a^b`, `print a ^ b`, `run echo ~`, `run echo ~/x`, `run echo a\b`, `run echo héllo` (lex errors) and `run echo =x` (parse.expected-command-arg). (2) Inside brackets or call arguments zxsh ends a `run` word at `]` and `)` (commits b2ba446b, d00ec437): `[run.text echo a]`, `ok(run.status true)`, `[run.status true, run.status false]`, a comprehension filter `if run.status true` (Rust: parse.expected-token). (3) Interpolation in an expression string (Rust src/syntax/parser/expr.rs:1657-1676, parse.expr-string-interpolation): `let s = "a ${1}"`, in call arguments, lists and `fail`. (4) A match-arm alias `as _` (Rust src/syntax/parser/pattern.rs:270, parse.pattern-alias-name): parser.zig:1666 drops the `_`. Also: a line continuation without a space is lex.unexpected-character in Rust and parse.line-continuation in zxsh.
+- **Recommendation:** Port each lexer and parser rule with its diagnostic code and span; pair every witness and the accepted neighbors of each rule so nothing valid is newly rejected; rerun the paired selection rows that use command words.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-230 · P1 · The checker rejects programs Rust accepts: a braceless `fail` match arm at a Unit tail, nested mixed value-`if`, and a value after `return`
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/check.zig:9059 (checkMatchArm), 18360-18424 (ifValueExpected), 25136-25155 (isValueIf); apps/zxsh/src/tests.zig value-conditional test
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). `proc g() { let r: Result[Int] = Ok(1); match r { Ok(c) => fail "code"; Err(e) => fail "y" } }; g()`: Rust exits 3 with "validation: code"; zxsh exits 2 with check.type-mismatch "expected Unit, found Result[<unknown>, Error]" (scalar matches, mixed arms and `test` bodies too, so tests/xsh/fail.xsh, stdlib/source_locks.xsh and parser-diagnostics.xsh are affected). `pure f(n: Int) -> Int { if n > 0 { if n > 5 { return 1 } else { 2 } } else { 3 } }` and `pure f(flag: Bool) -> Int { if flag { return 1; 5 } else { 6 } }`: Rust exits 0; zxsh exits 2 with check.ignored-result (and check.missing-return). The app test "a value conditional with no completing branch is named as unsupported" was loosened from checking the first diagnostic to accepting any diagnostic, which hides two spurious check.ignored-result errors on a source Rust accepts.
+- **Recommendation:** Fix the completion and value-position rules, restore the test to assert the exact outcome Rust gives, and pair each witness with its neighbors.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-232 · P1 · A nested `xsht check` that is partly refused counts as passed, and four runner paths have no self-test control
+
+- **Area:** XSH campaign Z4
+- **Where:** scripts/zxsh-parity.py (nested check refusal recording from 7f5830b8, judge, self-test controls)
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). The control `check-preparation-mixed_files` expects "passed" for `xsht check lookup.xsh invalid.xsh` although zxsh refused lookup.xsh, so a test can enter the passing ratchet with half its subject unchecked; nested script runs treat the same mix as refused (2a91dae9), and captured_differences does not replay nested checks. Controls are missing for: a differing trace summary in xsht-trace mode (should be differ), a missing trace tool, the test-preparation descriptor passing through a non-zxsh process or a grandchild, and the older rule that turns a failed result containing `err[zxsh.unsupported]` into unsupported. Also recorded: judge() never looks at the Rust exit status, so a construct Rust rejects and zxsh refuses scores unsupported, and the native mode compares neither message text nor span ends.
+- **Recommendation:** Make a partly refused nested check refuse the test, as nested runs do, and regenerate nothing by hand: any id that leaves passing.txt because of it is listed in the commit. Add the four controls. Decide and document the two recorded limits in docs/roadmap.md "Progress ratchet".
+- **Fix with:** reference-parity
+- **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -57,15 +183,6 @@ Next: 182
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-119 · P2 · zxsh does not relay SIGTERM to a running command or clean up on cancellation
-
-- **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/eval.zig runCommand; XSH docs/SPEC.md 12.1-12.3
-- **Problem:** runCommand waits on its child with no signal owner. SIGTERM delivered to the zxsh process alone ends it while the `run` child, in the same process group, keeps running; XSH's cancellation and exit-status rules are not implemented. Found by the standards review of 6a3f294f.
-- **Recommendation:** Probe the oracle's behavior for SIGTERM and SIGINT during `run` (delivery to the process versus its group, the child's fate, the exit status), then give the evaluator one signal owner that cancels and reaps the child and exits as XSH does, with paired-runner witnesses.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-156 · P2 · macOS Path.read_text hangs after a FIFO writer closes
 
 - **Area:** zxsh filesystem I/O
@@ -111,48 +228,336 @@ Next: 182
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-176 · P2 · Match try-block Result propagation and retry attempt failures
+### BPOZ-183 · P2 · Frontier and native runs time out under load on slow test files
+
+- **Area:** Campaign tooling
+- **Where:** scripts/zxsh-parity.py CHECK_TIMEOUT, TEST_TIMEOUT; core/tests/test-uniq.xsh; tests/xsh/diagnostic-rendering.xsh
+- **Problem:** With the machine saturated, the 2026-12-05 gate on main failed only because `zxsht` exceeded the 60 s per-file limit on core/tests/test-uniq.xsh and tests/xsh/diagnostic-rendering.xsh, which recorded a false gap. Run alone at load 30, test-uniq takes 44 to 52 s, so it sits close to the limit even without contention. A lane also saw `native: cannot map captured test root` on test-uniq with TMPDIR inside its worktree.
+- **Recommendation:** Find why zxsht needs 44 s for test-uniq (compare Rust xsht on the same file) and fix the cause in zxsh if it is a product cost. Make the runner distinguish a load timeout from a result so it cannot write a gap from one. Reproduce and fix the test-root mapping error.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-184 · P2 · A typed error constructor is refused as the failure of an [error] proc
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig; dev/source_metrics.xsh:63
+- **Problem:** Found by BPOZ-177 at 2c92eebef: `proc invalid(...) [error] { Err(MetricError.Invalid(...)) }` gets check.type-mismatch "expected Error, found MetricError" in zxsh; Rust accepts it. It became visible in dev/source_metrics.xsh once `when`/`unless` modifiers stopped ending the check early, and reproduces on a minimal script.
+- **Recommendation:** Pair the minimal script and its variants (typed error enum, error family, nested Result) and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-187 · P2 · A ctx match arm with a list literal is refused against List[Str?]
 
 - **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/check.zig try/retry checking; lower.zig, eval.zig
-- **Problem:** Z3 closing-set files refuse try-block and retry constructs in their nested test scripts: "Result propagation in a try block", "`?` on this expression", "a proc call in a try block", "this statement in a try block", "a call with an implicit error in a retry attempt", "mixed retry failure types". Owners: tests/xsh/assert.xsh, defer-blocks.xsh, ground-producer-contracts.xsh, statement-value-contracts.xsh, assertions.xsh.
-- **Recommendation:** Implement each refused form as Rust XSH 2c92eebef does, with paired cases first, until those labels leave the frontier and the affected native IDs match unchanged.
+- **Where:** apps/zxsh/src/check.zig; tests/xsh/ground-producer-contracts.xsh::test_checked_list_storage_accepts_conditional_arms_with_null_and_empty_lists
+- **Problem:** Exposed by BPOZ-176 at 2c92eebef: the test now runs and differs with ERR check.type-mismatch. The cause is a `ctx "label" { ["c"] }` match arm checked against `List[Str?]`; it fails outside a try block as well. Rust accepts it. The file is in the Z3 closing set.
+- **Recommendation:** Pair the arm shape (ctx block, list literal, optional element type, null and empty-list sibling arms) and match Rust; then run the file unchanged.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-189 · P2 · Match cli GNU mode for the cat and head applets
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src cli module; XSH src/modules/cli/gnu.rs; core/cat.xsh:270, core/head.xsh:187
+- **Problem:** Found by BPOZ-173 at 2c92eebef: core/cat.xsh and core/head.xsh declare their command line with cli GNU mode (`gnu: {status: 1}`), which zxsh refuses. core/tests/test-bb-cat.xsh (6 IDs) and test-bb-head.xsh (3 IDs) launch those applets as child processes, so none of the nine Z3 closing IDs can pass without it. The Rust module is about 600 lines. Other refusals further into the two applets cannot be seen until this lands.
+- **Recommendation:** Port GNU-mode parsing as Rust does it (option permutation, clustering, abbreviations, `--`, error text and exit status), with paired cases per rule, then run both applets unchanged and continue through whatever each next refuses until the nine IDs match or a construct owned by another ticket is reached.
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-177 · P2 · Match defer, loop-exit and guarded control flow forms
+### BPOZ-190 · P2 · Match unix.exec_env including the argv0 form
 
 - **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/check.zig control-flow checking; lower.zig
-- **Problem:** Z3 closing-set files refuse: "control flow escaping a defer block", "control flow in a defer block", "`break` or `continue` outside a loop", "a break value outside a value loop", "statement modifiers", "a `guard` whose `else` can fall through", "a value branch paired with an early return". Owners: tests/xsh/defer-blocks.xsh, guarded-control.xsh, sugar-conditionals.xsh, statement-value-contracts.xsh.
-- **Recommendation:** Match Rust XSH diagnostics and behavior for each form (several are Rust rejections that zxsh must report with the same codes), paired cases first.
+- **Where:** apps/zxsh/src/host.zig; core/tests/support/uu-launch.xsh:24,27
+- **Problem:** Found by BPOZ-173 at 2c92eebef: the launcher the cat and head applet tests use calls `unix.exec_env`, including its `argv0:` form, which zxsh refuses. It blocks the nine Z3 closing IDs of test-bb-cat.xsh and test-bb-head.xsh together with cli GNU mode.
+- **Recommendation:** Add it to the host-call table with Rust's argument binding, diagnostics and failure kinds, replacing the process image as Rust does, with paired cases (success, argv0, environment replacement, not found, not executable).
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-192 · P2 · Signal relay does not cover every form that owns a child
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/eval.zig Relay; run.stream, process.run, run.status and run.text, spawn handles, within
+- **Problem:** BPOZ-119 relays SIGINT and SIGTERM to the child of `run`, `run --timeout=` and `run.bytes`. Children owned by `run.stream` (BPOZ-181), `process.run` plans (BPOZ-173), the capture forms of BPOZ-171, spawn handles (BPOZ-174) and `within` scopes landed in parallel and are not relayed. Rust also behaves differently for run.status: it exits 3 silently instead of raising `canceled`. `on SIGINT` hooks remain unsupported.
+- **Recommendation:** After BPOZ-171 and BPOZ-174 merge, probe Rust for each child-owning form and extend the one signal owner to all of them, with a paired witness per form.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-193 · P2 · An if-let value with a null else arm is refused against an optional Bytes annotation
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig; core/lib/checksums.xsh:411
+- **Problem:** Found while fixing the native refusal marker at 2c92eebef: `pure missing(input: Str?) -> Bool { let value: Bytes? = if let s = input { bytes.from_text(s) } else { null }; value == null }` exits 0 in Rust and gets check.type-mismatch "expected Bytes, found Null" at the `null` in zxsh. It is one of the diagnostics that refuse core/lib/checksums.xsh, behind the six checksum applet test files.
+- **Recommendation:** Pair the reproduction and its variants (other optional types, if/else, match arms) and make the expected optional type reach both arms as Rust does.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-194 · P2 · A 262143-element comprehension into bytes.concat times out in zxsht
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/eval.zig list comprehension and bytes.concat; core/tests/test-gnu-cut.xsh
+- **Problem:** Found by the native-runner lane at 2c92eebef: `let boundary = bytes.concat([b"a" for _ in range(262143)])` inside a test passes in Rust xsht and exceeds a 5 s limit in the debug zxsht, so the first case of core/tests/test-gnu-cut.xsh hits the 120 s file watchdog and the file is rejected. The cost is not yet attributed between the comprehension, the list growth and bytes.concat.
+- **Recommendation:** Measure each of the three steps at 1e4, 1e5 and 262143 elements in debug and release builds, find the superlinear one, fix it, and pin a bounded-time app test.
+- **Fix with:** make-it-fast
+- **Effort:** S
+
+### BPOZ-195 · P2 · Handler header, dynamic-boundary and integer-division diagnostics differ from Rust
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/parser.zig parseBlockWithPair, parseGuard, parsePatternBranch
+- **Problem:** Exposed by the BPOZ-171 run forms at 2c92eebef: native tests that now reach their nested scripts differ from Rust. These are causes 1, 2, 3, 27 as numbered in the body of commit e782212e (campaign/bpoz-171), which gives the test ids, a minimal witness and both outputs for each: (1) The handler header parser expects a close pipe before it can diagnose excess parameters. (2) A legacy exterior error-handler header takes the ordinary missing-brace path. (3) List[Any].get assigned to Result[Int] misses the dynamic-boundary diagnostic. (27) A second slash in // is treated as a bare path instead of naming the unsupported integer-division operator. The native gate fails on any differing test.
+- **Recommendation:** Pair each witness against the Rust binary, match Rust, then rerun the named native tests on a build that has the run forms and fix what the witness hid.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-196 · P2 · Parser diagnostics differ from Rust: bare commands, fold arity, continuations, shell tests, index dots, reserved names, empty pipes
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/lexer.zig; apps/zxsh/src/parser.zig parsePrimary, binaryOp, parseIndexSuffix, decodeBytes
+- **Problem:** Exposed by the BPOZ-171 run forms at 2c92eebef: native tests that now reach their nested scripts differ from Rust. These are causes 4, 9, 11, 21, 47, 48, 50 as numbered in the body of commit e782212e (campaign/bpoz-171), which gives the test ids, a minimal witness and both outputs for each: (4) Bare proc-command heads fall back to name, arithmetic or ignored-value diagnostics. (9) A third fold-block parameter never reaches the arity diagnostic. (11) A backslash-newline in an expression falls into generic expression recovery. (21) A shell test in a condition parses as a malformed list instead of foreign syntax. (47) Separated dots in an index take the field-suffix recovery path instead of the index delimiter diagnostic. (48) The binding error omits the reserved name and its rename hint. (50) Empty pipes become an expression error instead of a block parameter diagnostic. The native gate fails on any differing test.
+- **Recommendation:** Pair each witness against the Rust binary, match Rust, then rerun the named native tests on a build that has the run forms and fix what the witness hid.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-197 · P2 · Checker reports a different diagnostic than Rust for eight invalid programs
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/parser.zig parseStmt, parseFunc, parseLet, chain, record fields, scalar-match arms; apps/zxsh/src/check.zig checkListedStmt
+- **Problem:** Exposed by the BPOZ-171 run forms at 2c92eebef: native tests that now reach their nested scripts differ from Rust. These are causes 5, 6, 7, 8, 10, 14, 16, 19 as numbered in the body of commit e782212e (campaign/bpoz-171), which gives the test ids, a minimal witness and both outputs for each: (5) Record construction of opaque Status misses the runtime-only diagnostic. (6) The removed record.require namespace API misses the schema migration diagnostic. (7) The invalid + operator reports a type mismatch in place of an operator-domain error. (8) reveal_type is unresolved before its intrinsic arity can be diagnosed. (10) An invalid inner iterator in a map comprehension uses the list comprehension diagnostic. (14) The removed abort diagnostic offers a rewrite in an expression and when force is present. (16) An invalid guarded return at entry lets the following diagnostic disappear. (19) A scalar tail in a pure Unit callable goes through statement discard instead of return-type checking. The native gate fails on any differing test.
+- **Recommendation:** Pair each witness against the Rust binary, match Rust, then rerun the named native tests on a build that has the run forms and fix what the witness hid.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-198 · P2 · Ten accepted-or-misdiagnosed forms: print call, negative index, bytes escape, reserved callable names, erased Pure, terminal-if propagation
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/check.zig plainMethodType, checkArgAsAt, binaryType, callType, forItemType, checkBody, boolStatement
+- **Problem:** Exposed by the BPOZ-171 run forms at 2c92eebef: native tests that now reach their nested scripts differ from Rust. These are causes 22, 23, 24, 25, 26, 28, 30, 32, 35, 39 as numbered in the body of commit e782212e (campaign/bpoz-171), which gives the test ids, a minimal witness and both outputs for each: (22) An unspaced print call is accepted instead of getting the command-argument rewrite. (23) The list index opcode normalizes all negative values. Rust applies from-end indexing only to negative literals (24) The bytes literal decoder accepts Unicode escapes. (25) Separated pipes miss the disallowed symbolic Boolean operator diagnostic. (26) Clause keywords are accepted as callable declaration names. (28) A doubled item dot takes generic expression recovery instead of requiring a member name. (30) A hyphenated binding name gets as far as the expected equals sign. (32) A malformed assignment to print is accepted as words in a print command. (35) Calling through erased Pure loses the unknown-effect summary across the forwarding call. (39) Terminal if branches treat explicit propagation of Result[Unit, Step] as a value to unify instead of statement The native gate fails on any differing test.
+- **Recommendation:** Pair each witness against the Rust binary, match Rust, then rerun the named native tests on a build that has the run forms and fix what the witness hid.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-199 · P2 · Seven parser and checker divergences: proc signature, unterminated regex, callback fix hint, target-typed variants, block-tail grouping, pure propagation
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/check.zig checkBody, ifValueExpected, statementValue, redundantParens, parensRequired
+- **Problem:** Exposed by the BPOZ-171 run forms at 2c92eebef: native tests that now reach their nested scripts differ from Rust. These are causes 33, 34, 36, 40, 42, 43, 44 as numbered in the body of commit e782212e (campaign/bpoz-171), which gives the test ids, a minimal witness and both outputs for each: (33) A proc without parentheses misses the required-signature diagnostic. (34) An unterminated regex falls back to a generic parser error. (36) The generic Bool-as-statement fix is offered for a callback argument where the edit cannot apply. (40) A later typed call does not feed its enum family back into an earlier target-typed comparison. (42) A target-typed variant can head a match arm in zxsh even though Rust forbids the syntax. (43) Grouping a bare binding at a block tail selects a value before deferred cleanup. zxsh diagnoses the grouping a (44) An inferred pure callable checks its statement propagation before resolving the Result tail. The native gate fails on any differing test.
+- **Recommendation:** Pair each witness against the Rust binary, match Rust, then rerun the named native tests on a build that has the run forms and fix what the witness hid.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-200 · P2 · Control-flow, lowering and inference gaps: all-exit match, unreachable break, callback return, observer verifier, Result lifting, range stage input
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/check.zig checkEffects, callEffectsIn, valuePipelineType, binaryType, exprType, generic specialization
+- **Problem:** Exposed by the BPOZ-171 run forms at 2c92eebef: native tests that now reach their nested scripts differ from Rust. These are causes 15, 17, 18, 38, 45, 49 as numbered in the body of commit e782212e (campaign/bpoz-171), which gives the test ids, a minimal witness and both outputs for each: (15) An all-exit scalar match in a plain proc leaves a poison type for lowering. (17) The always-transferring loop with an unreachable expression break is judged able to fall through. (18) A return in an eagerly collected map callback does not establish the enclosing callable return. (38) The observer propagation verifier disallows a proc with implicit Unit return and a declared error effect. (45) A typed Result[Unit, Step] from a terminal conditional is not lifted into the declared Result[Unit]. (49) The range stage does not provide an inferred contract for an empty-list input, preventing the subsequent order The native gate fails on any differing test.
+- **Recommendation:** Pair each witness against the Rust binary, match Rust, then rerun the named native tests on a build that has the run forms and fix what the witness hid.
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-178 · P2 · Match test declarations and assertion helper surface
+### BPOZ-201 · P2 · Keyword record labels, comparison-chain hint, grouped pipeline iterables and generic target variants differ from Rust
 
 - **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/check.zig test and assertion builtins
-- **Problem:** Z3 closing-set files refuse: "`export test`", "calling a test", "an operator on a typed error or Result", "`test.contains`", "`test.ok` with named arguments", "a non-scalar schema argument", "an assertion in a typed Result callable", "an inferred return type", "this method", "this type". Owners: tests/xsh/test-declarations.xsh, assertions.xsh.
-- **Recommendation:** Implement or diagnose each as Rust XSH does at 2c92eebef, paired cases first; run both native files unchanged.
+- **Where:** apps/zxsh/src/eval.zig reportFailure, step .list_index; apps/zxsh/src/lower.zig ifStmt, scalarMatch; apps/zxsh/src/verify.zig observer_propagate
+- **Problem:** Exposed by the BPOZ-171 run forms at 2c92eebef: native tests that now reach their nested scripts differ from Rust. These are causes 29, 31, 37, 41 as numbered in the body of commit e782212e (campaign/bpoz-171), which gives the test ids, a minimal witness and both outputs for each: (29) A keyword record label is accepted as a punned name. (31) The comparison-chain hint duplicates a call in the middle operand. Rust directs the reader to bind it once. (37) Grouping around a named pipeline in a for iterable is rejected as redundant. (41) Target-typed variant selection is attempted before generic caller-specific record field types are substituted. The native gate fails on any differing test.
+- **Recommendation:** Pair each witness against the Rust binary, match Rust, then rerun the named native tests on a build that has the run forms and fix what the witness hid.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-202 · P2 · Nested xsht check refusals are not recorded, and a bare check operand is not staged
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/main_xsht.zig check; scripts/zxsh-parity.py TargetTree.fixtures
+- **Problem:** Exposed by the BPOZ-171 run forms at 2c92eebef: native tests that now reach their nested scripts differ from Rust. These are causes 13, 20, 46 as numbered in the body of commit e782212e (campaign/bpoz-171), which gives the test ids, a minimal witness and both outputs for each: (13) DNS built-in refusal in a nested xsht check is counted as a failure by the outer assertion. The same refusal i (20) The nested check refuses command argv splices. The outer run accept policy treats exit 2 as an ordinary discre (46) The parity runner fails to stage the bare operand of xsht check. When the fixture is present the two tools rep The native gate fails on any differing test.
+- **Recommendation:** Pair each witness against the Rust binary, match Rust, then rerun the named native tests on a build that has the run forms and fix what the witness hid.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-203 · P2 · Checksum, cksum and grep applets differ on missing files
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-uu-b2sum.xsh, test-uu-cksum-3.xsh, test-uu-cksum-4.xsh, test-uu-sha1sum.xsh, test-uu-sha224sum.xsh, test-uu-sha256sum.xsh, test-uu-sha384sum.xsh, test-uu-sha512sum.xsh, test-bb-grep.xsh, test-bb-find.xsh
+- **Problem:** Exposed at 2c92eebef when process.command_argv plans (BPOZ-173), unix.exec_env (BPOZ-190) and cli GNU mode (BPOZ-189) let these native files run: test_uu_b2sum_b2sum_missing_file, test_uu_cksum_check_failed_to_read, test_uu_cksum_nonexisting_file_out, test_uu_cksum_one_nonexisting_file, test_uu_sha1sum_check_file_not_found_warning, the five sha*_missing_file tests, test_bb_grep_grep_exit_success_7f2ada07, the two bb-grep nofile tests, test_bb_find_find_supports_minus_xdev_7ca1b085. The native gate fails on any differing or rejected test, so these block the next green integration head.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-204 · P2 · expr, cut and dirname applet tests time out or abort in zxsht
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-gnu-expr.xsh and test-uu-expr-2.xsh (each killed at the 120 s file watchdog), test-uu-dirname.xsh (killed by signal 6: a panic), test-bb-expr.xsh, test-gnu-cut.xsh
+- **Problem:** Exposed at 2c92eebef when process.command_argv plans (BPOZ-173), unix.exec_env (BPOZ-190) and cli GNU mode (BPOZ-189) let these native files run: test_bb_expr_expr_big_f324ed8b differs; the other files are rejected whole. For the two timeouts find the test that hangs or is slow and why (a superlinear builtin, regex backtracking, big-integer arithmetic, or a wait that never returns); for the abort get the panic message and stack from zxsht run alone. The native gate fails on any differing or rejected test, so these block the next green integration head.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-205 · P2 · basenc, fmt, nproc, uniq, tr and pwd applet tests differ
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-gnu-basenc.xsh, test-gnu-fmt.xsh, test-gnu-nproc.xsh, test-gnu-uniq.xsh, test-uu-tr-2.xsh, test-gnu-pwd.xsh
+- **Problem:** Exposed at 2c92eebef when process.command_argv plans (BPOZ-173), unix.exec_env (BPOZ-190) and cli GNU mode (BPOZ-189) let these native files run: test_gnu_basenc_large_input_log, test_gnu_fmt_non_space_log, test_gnu_nproc_nproc_avail_log, test_gnu_nproc_nproc_positive_log, test_gnu_uniq_uniq_collate_log, test_uu_tr_truncate_non_utf8_set differ; test-gnu-pwd.xsh is rejected whole (find why the runner rejects it). The native gate fails on any differing or rejected test, so these block the next green integration head.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-206 · P2 · Language corpus tests differ or are rejected once process plans run
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/expression-route-oracles.xsh, full-inference-procedures.xsh, statement-value-contracts.xsh, stdlib/fs_root_symlink_labels.xsh, display-strings.xsh, stdlib/bytes_views.xsh, dev/tests/test-archive-discovery.xsh
+- **Problem:** Exposed at 2c92eebef when process.command_argv plans (BPOZ-173), unix.exec_env (BPOZ-190) and cli GNU mode (BPOZ-189) let these native files run: test_expr_dynamic_call, test_expr_fs_remove, test_expr_target_variant, test_full_inference_generic_proc_builds_a_process_command_from_literals, try_error_only_rejected, test_required_argument_label_diagnostic_offers_a_concrete_edit differ; display-strings.xsh, bytes_views.xsh and test-archive-discovery.xsh are rejected whole (find why the runner rejects each: a zxsht crash, a timeout, or a check failure Rust does not have). The native gate fails on any differing or rejected test, so these block the next green integration head.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-207 · P2 · par-map-result.xsh refuses assignment targets Rust accepts
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/par-map-result.xsh (Z3 closing set)
+- **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): four of its eleven tests fail: zxsh refuses "assignment to this target" and "assignment whose target type could not be checked", and one test fails without a diagnostic. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-208 · P2 · Last refusals in test-declarations, operand-order-collections and assertions
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/test-declarations.xsh, tests/xsh/operand-order-collections.xsh, tests/xsh/assertions.xsh (all in the Z3 closing set)
+- **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): test-declarations: one test refused with "propagating this typed error" (the typed-error propagation rule of BPOZ-185: implement what this file needs and pair the rule's other branches); operand-order-collections: one test refused for a `g"` string literal (implement the literal as Rust defines it: find its lexer and semantics in the Rust source); assertions: one test refused for `range`, and tests/xsh/assertions.xsh::test_assertion_aliases_dynamic_boundaries_and_integer_status passes spuriously (zxsh reports check.redundant-parens at 2:1 where Rust reports check.ignored-result at 2:2 for the nested script). The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-209 · P2 · Tooling check sessions, project module paths and script paths differ from Rust
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/tooling-check-session.xsh, tests/xsh/project-module-path.xsh, tests/xsh/stdlib/process_script_path.xsh
+- **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): tooling-check-session: test_existing_unreadable_candidate_cannot_fall_through_to_a_later_file, test_invalid_utf8_import_keeps_its_source_boundary_code, test_invalid_utf8_stops_parsing_and_import_loading_in_every_tool, test_source_errors_stay_before_checking, test_unreadable_candidate_is_a_load_error_in_every_tool; project-module-path: a_malformed_project_config_stops_the_run, a_script_without_a_project_config_has_no_project_roots, the_starting_directory_is_not_a_module_root; process_script_path: test_module_initializer_sees_the_invoking_script. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-210 · P2 · Guarded statements, scope spellings, capability witnesses and boolean guards differ from Rust
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/guarded-statements.xsh, tests/xsh/parser-diagnostics.xsh, tests/xsh/typing-capability-witnesses.xsh, tests/xsh/operand-order-host.xsh, tests/xsh/boolean-guards.xsh
+- **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): guarded-statements: test_a_guarded_statement_with_an_ignored_value_has_no_discard_fix, test_guard_else_fail_without_braces_names_the_braced_form; parser-diagnostics: test_command_scope_spellings_are_rejected_with_the_call_line only (its other differing tests belong to BPOZ-196, in flight); typing-capability-witnesses: test_typing_recursive_parameter_conflicts_in_both_orders; operand-order-host: test_tempdir_scope_captures_output_and_tempdir_cleans_up; boolean-guards.xsh is rejected whole (11 tests: find why the runner rejects the file). The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-211 · P2 · Showcase and repository-contract tests differ or are rejected
+
+- **Area:** XSH campaign Z3
+- **Where:** showcase/tests/test-jq.xsh, showcase/tests/test-release-pack.xsh, showcase/tests/test-wait-for.xsh, dev/tests/test-repository-contracts.xsh
+- **Problem:** Found by the full native run on d4813b70 at 2c92eebef (receipt 20261205T190118Z-native-94958.json): test-jq.xsh (15 tests) and test-release-pack.xsh (4 tests) are rejected whole (find why: a zxsht crash, a timeout, or a check failure Rust does not have); test_wait_for_total_timeout_caps_long_poll_interval differs; test-repository-contracts: test_command_inventory_matches_sources_and_pinned_scope, test_core_kernel_state_uses_typed_domain_apis, test_core_options_do_not_gain_discard_buckets, test_native_origin_exclusions_are_exact_and_explained, test_native_origins_cover_the_frozen_behavior. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-214 · P2 · errdefer.xsh: six tests differ
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/errdefer.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). All six executing tests differ: test_errdefer_does_not_run_for_break_continue_or_a_block_value, test_errdefer_removes_a_partial_file_only_on_failure, test_errdefer_runs_for_every_way_a_failure_leaves, test_errdefer_runs_once_a_later_cleanup_fails, test_errdefer_runs_only_when_the_function_fails, test_errdefer_shares_one_order_with_defer. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-215 · P2 · Core applet tests differ: diff, od, seq, tee, tail
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-bb-diff.xsh, core/tests/test-gnu-od.xsh, core/tests/test-gnu-seq.xsh, core/tests/test-tee.xsh, core/tests/test-uu-tail-1-native-only.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). One test differs in each: test_bb_diff_diff_of_stdin_twice_3a25d51e, test_gnu_od_od_N_log, test_gnu_seq_seq_precision_log, test_tee_broken_stdout_pipe_modes_keep_file_writes, test_uu_tail_follow_name_shows_headers_on_creation_default_50ms. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-216 · P2 · Diagnostic tests differ: cascades, mistakes, block-parameter migration
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/diagnostic-cascades.xsh, tests/xsh/mistakes.xsh, tests/xsh/block-parameters.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). diagnostic-cascades: test_generic_body_rejection_does_not_hide_an_independent_declaration and test_generic_body_rejection_reports_one_diagnostic; mistakes: test_shell_habits_name_the_xsh_spelling (assignment without let) and test_xsh_typing_mistakes_name_the_real_cause; block-parameters: test_block_header_migration_preserves_comments_and_converges. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-217 · P2 · test-bench, operand-order-control-oracles and path_sinks_argv differ
+
+- **Area:** XSH campaign Z3
+- **Where:** dev/tests/test-bench.xsh, tests/xsh/operand-order-control-oracles.xsh, tests/xsh/stdlib/path_sinks_argv.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). test-bench: test_bench_ceiling_area_and_exclusions and test_bench_selectors_reject_empty_unknown_and_full; operand-order-control-oracles: test_calls_methods_and_module_operations_preserve_argument_order; path_sinks_argv: test_env_path_takes_a_string_literal_as_a_path. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-218 · P2 · system-report.xsh is a rejected file
+
+- **Area:** XSH campaign Z3
+- **Where:** tests/xsh/system-report.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). The file now gets past the unsupported refusals and is rejected as a whole: 133 tests have no verdict. Find why the runner rejects the file (a preparation diagnostic Rust does not report, a crash, a timeout or a malformed result stream) and fix that cause; then fix what differs among the tests that execute. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-179 · P2 · Match remaining Z3 language refusals
+### BPOZ-219 · P2 · Last two Z3 closing tests: `wait` boundaries and `xsht trace` refusing a script
 
 - **Area:** XSH campaign Z3
-- **Where:** apps/zxsh/src/check.zig, parser.zig
-- **Problem:** Z3 closing-set files refuse: "an empty enum" (enum-declarations.xsh), "`range`" and "`Err`" (operand-order-collections.xsh, statement-value-contracts.xsh), "this dynamic named pattern" (statement-route-oracles.xsh), "ERR check.redundant-parens" and "propagating this typed error" (statement-value-contracts.xsh), "interpolation width specs" and "an empty list without a declared type" (ground-producer-contracts.xsh), "this command argument type" (command-operation-boundaries.xsh).
-- **Recommendation:** Match each against Rust XSH 2c92eebef with paired cases, then confirm the owning native IDs match unchanged.
+- **Where:** tests/xsh/command-operation-boundaries.xsh, tests/xsh/par-map-result.xsh
+- **Problem:** Found by the full native run on the merged Z3 head at 2c92eebef (receipt 20261205T205441Z-native-66152.json, rerun on the files with BPOZ-210 merged: 20261205T210423Z-native-85873.json). command-operation-boundaries::test_display_and_wait_reject_invalid_boundaries_before_execution is refused because `wait` is not supported (the test needs the checker rules: `wait 7`, `wait` in a proc with an empty capability list, `wait` in a pure function). par-map-result::test_par_map_tracing_rejects_an_erased_write runs `xsht trace SCRIPT` on a script whose preparation fails with par-map-captured-write; zxsht has no `trace` command. Tracing a script that prepares cleanly is Z5 work; the preparation-failure path of `xsht trace` is needed now. The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to a minimal script that differs between the Rust binary and zxsh, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-227 · P2 · Group cancellation kills descendants after the leader has exited, and an unclosed temporary root is deleted by pathname
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/process/src/status.zig:133-141 (cancelGroup), apps/zxsh/src/eval.zig:2103-2106 and 3592-3600
+- **Problem:** Z3 gate review finding (runtime review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Rust (process.rs:3127-3150) SIGKILLs the process group after the grace period only if the leader is still alive; cancelGroup always does, so a grandchild that ignores TERM survives par-map cancellation and `within` expiry in Rust and is killed by zxsh. A `fs.tempdir()` root that is never closed: Rust (fs.rs:2435-2446) leaves the directory in place if the root was moved or replaced; zxsh deletes whatever now sits at the path, including a new directory holding other files.
+- **Recommendation:** Match the leader check in cancelGroup (libs/process contract test and a zxsh paired case); identify the temporary root by its directory identity before removing it.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-231 · P2 · Diagnostic codes, locations and message text differ from Rust in eleven places
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/check.zig, parser.zig, eval.zig diagnostics
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). Codes or locations: `proc f() -> Int { print "x" }` (Rust check.type-mismatch at 1:19, src/sema/check/stmt.rs:4912; zxsh check.missing-return at 1:17); `spawn` in `pure` (Rust check.pure-run, src/sema/check/expr.rs:620; zxsh check.pure-command plus check.try-context); `fs.mkdir` (Rust check.removed-fs-function; zxsh check.unknown-module-api); check.match-value-exhaustive placement (Rust src/sema/check/pattern.rs:1272: scalar match at the subject 1:31, zxsh at `match` 1:25; enum match at the whole match 3:9, zxsh at the subject 3:15). Message or span text: the not-found message lacks `: "name"`; the with-resource message; the `as` label; the inferred-variant message; `.Count` instead of `Count`; spawn and wait types printed as `Result[…, Error]` instead of `ProcessError`; the assert span end (13 instead of 12 characters).
+- **Recommendation:** Match each against the Rust source with --diagnostics exact paired cases.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-233 · P2 · Verifier gaps for `wait_timeout` and `signal`, and two refusal tests use constructs Rust rejects
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/verify.zig:2000-2001, apps/zxsh/src/tests.zig refusal tests
+- **Problem:** Z3 gate review finding (front-end review of 657625fc..29819665 against Rust XSH 2c92eebef, 2026-12-05). `.wait_timeout` does not check that args[0] is a List[ProcessHandle] or the shape of its payload record; `.signal` checks only that the result is a record. Two refusal tests use constructs Rust rejects rather than ones it accepts: `B =>` on a payload variant (Rust: check.pattern-capitalized-binding) and `atomically {}` (Rust: parse.expected-expression).
+- **Recommendation:** Add the verifier checks with ill-formed IR tests; replace the two refusal examples with constructs Rust accepts and zxsh still refuses, and pair the two Rust rejections.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-234 · P2 · Core applet tests differ or are rejected: diff, find, grep, tty, fold
+
+- **Area:** XSH campaign Z3
+- **Where:** core/tests/test-bb-diff.xsh, test-bb-find.xsh, test-bb-grep.xsh, test-tty.xsh, test-uu-tty.xsh, test-gnu-fold.xsh
+- **Problem:** Found by the full native run on f76725ca at 2c92eebef (receipt 20261205T224545Z-native-16576.json), in tests that executed for the first time. Differ: test-bb-diff (test_bb_diff_diff_always_takes_context_from_old_file_93415550, test_bb_diff_diff_of_stdin_twice_3a25d51e), test-bb-find (test_bb_find_find_name_9fe1cb1f), test-bb-grep (test_bb_grep_grep_w_doesn_t_stop_on_1st_mismatch_cae47651, test_bb_grep_grep_w_str_doesn_t_match_str_not_at_the_beginning_28444e7f), test-tty (test_tty_closed_output_obeys_the_inherited_sigpipe_action), test-uu-tty (test_uu_tty_stdout_fail). test-gnu-fold.xsh is rejected as a whole file (9 tests). The native gate fails on any differing, spurious or rejected test.
+- **Recommendation:** Run each file with --native-only, reduce every failure to the zxsh builtin, method or process form the applet uses, pair it, and match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-235 · P2 · Checker and parser differs left open by the Z3 gate-review fixes
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/parser.zig
+- **Problem:** The lanes that fixed BPOZ-222 to BPOZ-233 recorded these remaining differences from Rust XSH 2c92eebef, each outside its own ticket. (1) spawn and wait results are typed `Result[..., Error]` where Rust uses `ProcessError`; typing them as ProcessError broke 11 of 116 spawn/wait paired cases, so BPOZ-231 reverted it. (2) A proc with a `fail` branch next to a value branch written with `if` gets a wrong type error (the `match` form is a named refusal). (3) The span of a braceless `fail` arm at top level is one character short. (4) A test body with an env scope and `fail` does not fail the test. (5) Rust accepts a plain `run` under a mismatched `Result[Unit, Str]` annotation; zxsh refuses it. (6) A repeated run option is refused as unsupported where Rust reports `parse.run-option`. (7) Several diagnostics for one program print in source order where Rust prints its hash order. (8) zxsh stops at the first parse error where Rust reports follow-on `parse.expected-token` and `parse.expected-terminator` errors, e.g. `if true { atomically }`. (9) `check.unreachable-match-arm` is never emitted. (10) The command form `fs.mkdir x` is refused where Rust reports `check.removed-fs-function`.
+- **Recommendation:** Take each item as one paired case with `--diagnostics exact` proven against Rust first. Do (1) as its own slice: read how Rust types spawn and wait results and move every dependent case together.
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-181 · P2 · Match run.stream line delivery
+### BPOZ-236 · P2 · Runtime differs left open by the Z3 gate-review fixes
 
-- **Area:** XSH campaign Z3
-- **Where:** tests/xsh/process-stream-proof.xsh; apps/zxsh/src/parser.zig run forms; eval.zig
-- **Problem:** The Z3 closing file tests/xsh/process-stream-proof.xsh has 2 macOS-reference IDs and no zxsh matches: its nested scripts use `run.stream --text`, which zxsh refuses as a `run` form. No other ticket names this file.
-- **Recommendation:** Implement `run.stream` as Rust XSH 2c92eebef does (incremental delivery, failure and early-exit behavior), paired cases first, and match both IDs unchanged.
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/eval.zig, apps/zxsh/src/main_xsht.zig, scripts/zxsh-parity.py
+- **Problem:** Recorded by the BPOZ-224, 227 and 232 lanes as outside their tickets. (1) The line Rust reports when a signal cancels a child during a proc differs from zxsh. (2) A failing top-level `defer` is reported differently. (3) The xsht test-deadline paths follow the leader-aware kill rule from BPOZ-227 but have no paired case. (4) A refusal in a zxsh grandchild is not passed up to the native runner, so the test scores differ where it should score unsupported; a self-test control pins the current behaviour.
+- **Recommendation:** Pair (1) and (2) against Rust with ready files and fix them; add a paired case for (3); for (4) propagate the grandchild refusal through the nested run observation and flip the control.
 - **Fix with:** reference-parity
 - **Effort:** M
 
@@ -200,4 +605,49 @@ Next: 182
 - **Recommendation:** Add paired cases for each and match Rust codes and spans.
 - **Fix with:** reference-parity
 - **Effort:** S
+
+### BPOZ-185 · P3 · Match Rust on typed-error propagation and enum pattern diagnostics left by BPOZ-179
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, parser.zig
+- **Problem:** Checked against Rust 2c92eebef by BPOZ-179 and left: propagating a Str typed error into an untyped Result is refused where Rust reports check.try-error; a typed `?` in a proc returning a non-Result value other than Unit is refused where Rust accepts it; a duplicate name in an enum payload pattern gives check.duplicate-name where Rust gives check.pattern-binding; negative literals in payload patterns are refused; on an Any subject a capitalized name that is a payload variant or no variant is refused where Rust reports check.pattern-capitalized-binding; `Err(null)` and `Err(Err(..))` without a declared type are refused where Rust accepts them.
+- **Recommendation:** One paired case per item, then match Rust codes, spans and behavior.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-186 · P3 · Match the remaining run.stream forms
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/parser.zig run forms; check.zig; eval.zig
+- **Problem:** BPOZ-181 landed `run.stream --text`. Still refused as `run` where Rust 2c92eebef accepts: `run.stream --bytes`, `run.stream --text --timeout=...`, environment overlays, `run.stream` in parentheses, as a `for` iterable directly, and followed by a stage pipeline. Rust reports check.pipeline-capture for `| run cat` after run.stream; zxsh refuses it as `run`.
+- **Recommendation:** Extend the shared run-form grammar after BPOZ-171 lands, with a paired case per form.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-188 · P3 · zxsh accepts a try-block shape Rust refuses with compact.indexed-build
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/README.md Differences from XSH; laputa-systems/xsh
+- **Problem:** Found by BPOZ-176 at 2c92eebef: a try block that assigns a `var` inside an `if` and ends with an f-string reading it fails in Rust with compact.indexed-build ("ground producer operand has no checked contract"). zxsh runs it. The paired cases avoid the shape. This is the same class as BPOZ-175: an internal-only refusal of Rust's compact IR.
+- **Recommendation:** Reduce it, confirm it at the tip of the XSH default branch, and file it in laputa-systems/xsh per the bug-report skill. Integrator recommendation under the owner's 2026-12-05 standing approval: record it as a deliberate difference in the README, as BPOZ-175 was, since reproducing a compact-IR contract gap has no user value.
+- **Fix with:** bug-report
+- **Effort:** S
+
+### BPOZ-191 · P3 · Match Rust on assertion-surface mismatches left by BPOZ-178 and BPOZ-173
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, parser.zig, host.zig
+- **Problem:** Checked against Rust 2c92eebef and left: zxsh accepts `print $f()?` where Rust applies the `?` to the whole print and rejects it; `NetError` gives check.unknown-type where Rust accepts it; `!r` on a Result outside a condition is refused where Rust reports check.type-mismatch; `e.status` on ProcessError is refused where Rust reports check.unknown-field; `e.kind` on a process.run error gives check.error-removed where Rust accepts it and prints the kind; a pure function stored in a record with no fixed signature cannot be called after erasure; Rust's follow-on diagnostics after a Path-method binding error are not reproduced; the missing-startup-descriptor check covers stdin only; `(code)` as a proc's last value gives check.ignored-result where Rust gives check.type-mismatch.
+- **Recommendation:** One paired case per item, most severe first (zxsh accepting what Rust rejects), then match Rust.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-237 · P3 · Constructs still refused after the Z3 gate-review fixes
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/parser.zig, apps/zxsh/src/lower.zig
+- **Problem:** Refusals (zxsh.unsupported) the gate-review lanes met and left: commands and spawns inside a `defer` block (blocks two reviewer witnesses of BPOZ-224); fs effects inside a multi-worker par-map callback; the standard record type names such as `UnixTtyAttrs`; `let v = match ...` and `_ =>` arms; `atomically replace DEST as NAME { }` including its `parse.expected-keyword` error; list and record match patterns and `for [A, b]` destructuring; `spawn run ... $?`; an inferred `Result[Int]` proc whose `match` has a `fail` arm next to a value arm. The selected-wait, NetJob and SshSession release branches of BPOZ-226 wait on the Z4 adapters.
+- **Recommendation:** Take them in the order the frontier ranks them (`frontier.tsv` counts the native tests each refusal blocks); each needs paired cases proven against Rust before it is accepted.
+- **Fix with:** reference-parity
+- **Effort:** L
 

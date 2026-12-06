@@ -283,6 +283,19 @@ receipt, and evidence for every case that did not match, under
 It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
 
+For a lane install, run these commands from the repository root. The install
+and progress gate use the same compile steps for both executables. Keep the
+cache, target and optimization options the same across commands.
+
+```sh
+./zig build zxsh-build --prefix .work/tmp/zxsh-build
+python3 -I scripts/zxsh-parity.py --candidate .work/tmp/zxsh-build/bin/zxsh
+./zig build zxsh-progress
+```
+
+Run the app suite with `(cd apps/zxsh && ../../zig build test --summary all)`.
+The macOS arm64 profile measured about one minute of test execution.
+
 `./zig build zxsh-progress` checks native passes and per-file gaps against
 `apps/zxsh/compat/progress/`; `zxsh-parity` runs it too. Record progress with
 `python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht

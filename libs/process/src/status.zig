@@ -130,13 +130,20 @@ pub const Status = struct {
         _ = c.kill(target, .KILL);
     }
 
+    /// Sends `SIGTERM` to the process group, or to the child alone when it
+    /// leads no group, and waits up to `grace` for the leader. The group is
+    /// sent `SIGKILL` only if the leader is still running when the grace
+    /// period ends, so a descendant that ignores `SIGTERM` outlives a leader
+    /// that exits within it.
     pub fn cancelGroup(self: *Status, io: std.Io, grace: std.Io.Duration) WaitError!?Term {
-        const pgid = self.pgid orelse self.pid;
+        const pgid = self.pgid orelse return self.cancel(io, grace);
         const term_signal: posix.SIG = @fromBackingInt(@as(u32, @intFromEnum(posix.SIG.TERM)));
         const kill_signal: posix.SIG = @fromBackingInt(@as(u32, @intFromEnum(posix.SIG.KILL)));
         _ = c.kill(-pgid, term_signal);
-        const term = try self.wait(io, .{ .duration = .{ .raw = grace, .clock = .awake } });
+        if (try self.wait(io, .{ .duration = .{ .raw = grace, .clock = .awake } })) |term| return term;
         _ = c.kill(-pgid, kill_signal);
-        return term orelse try self.wait(io, .none);
+        const term = try self.wait(io, .none);
+        _ = c.kill(-pgid, kill_signal);
+        return term;
     }
 };

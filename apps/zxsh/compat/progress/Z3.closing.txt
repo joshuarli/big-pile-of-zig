@@ -1,5 +1,6 @@
 # Proposed Z3 closing set at XSH 2c92eebef. See docs/roadmap.md.
-# 31 files, 315 macOS-reference IDs, 175 matching at proposal.
+# 30 files, 304 macOS-reference IDs. tests/xsh/par-map-result.xsh (11 IDs) moved to
+# Z5 at the Z3 gate: its tracing test needs traced execution through `xsht trace`.
 core/tests/test-bb-cat.xsh
 core/tests/test-bb-head.xsh
 core/tests/test-echo.xsh
@@ -21,7 +22,6 @@ tests/xsh/guarded-control.xsh
 tests/xsh/guarded-row-null-input.xsh
 tests/xsh/operand-order-collections.xsh
 tests/xsh/optional-access-diagnostics.xsh
-tests/xsh/par-map-result.xsh
 tests/xsh/par-map-stop.xsh
 tests/xsh/process-stream-proof.xsh
 tests/xsh/resource-scope-failure-tail.xsh

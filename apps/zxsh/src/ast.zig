@@ -1,6 +1,7 @@
 //! The arena program the parser builds. Every expression carries a dense
 //! `id` so the checker can publish facts in tables keyed by it.
 
+const std = @import("std");
 const Span = @import("source.zig").Span;
 
 pub const TypeExpr = struct {
@@ -74,6 +75,8 @@ pub const NamedArg = struct {
 
 pub const UnaryOp = enum { neg, not };
 
+pub const Comprehension = enum { list, map };
+
 pub fn literalBool(expr: *const Expr) ?bool {
     return switch (expr.kind) {
         .boolean => |value| value,
@@ -81,6 +84,13 @@ pub fn literalBool(expr: *const Expr) ?bool {
         .unary => |unary| if (unary.op == .not) if (literalBool(unary.operand)) |value| !value else null else null,
         else => null,
     };
+}
+
+pub fn negativeLiteralIndex(expr: *const Expr) ?u32 {
+    if (expr.kind != .unary or expr.kind.unary.op != .neg) return null;
+    const operand = expr.kind.unary.operand;
+    if (operand.kind != .int or operand.kind.int <= 0) return null;
+    return std.math.cast(u32, operand.kind.int);
 }
 
 pub const BinaryOp = enum {
@@ -176,6 +186,13 @@ pub const FPart = union(enum) {
     text: []const u8,
     expr: *Expr,
     dollar_name: struct { name: []const u8, span: Span },
+    /// The `:>N`, `:<N` or `:0N` width spec of the `expr` part before it.
+    pad: Pad,
+};
+
+pub const Pad = struct {
+    kind: enum(u32) { right, left, zero },
+    width: u32,
 };
 
 pub const PipelineStage = enum {
@@ -269,6 +286,11 @@ pub const Expr = struct {
     id: u32,
     span: Span,
     kind: Kind,
+    propagation_span: ?Span = null,
+
+    pub fn materializedSource(self: *const Expr) *const Expr {
+        return if (self.kind == .collect_stream) self.kind.collect_stream else self;
+    }
 
     pub fn isEmptyListMembership(self: *const Expr) bool {
         if (self.kind != .binary) return false;
@@ -292,6 +314,7 @@ pub const Expr = struct {
         string: []const u8,
         env_string: []const u8,
         path: []const u8,
+        glob_literal: []const u8,
         bytes: []const u8,
         null,
         boolean: bool,
@@ -305,6 +328,7 @@ pub const Expr = struct {
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         if_let_expr: *Stmt,
+        scope: *Stmt,
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr },
         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
         scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm, pattern_condition: bool = false, pattern_test: bool = false },
@@ -347,6 +371,7 @@ pub const Expr = struct {
             invalid_arity: bool = false,
         },
         recovery: *Block,
+        within_scope: struct { limit: *Expr, body: *Block },
         retry_delays: struct { delays: *Expr, selector: ?Span = null, body: *Block },
         pipeline: struct {
             stage: PipelineStage,
@@ -367,10 +392,13 @@ pub const Expr = struct {
         method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false },
         /// Postfix `?`.
         @"try": *Expr,
-        /// `run.bytes WORDS`: the child's stdout.
-        run_capture: Command,
+        /// `run.FORM WORDS`, or `run WORDS` in value position.
+        run_capture: RunCapture,
         /// `run.stream --text WORDS`: the child's stdout lines.
         run_stream: Command,
+        /// `spawn run WORDS` or `spawn PLAN`: a started child's handle.
+        spawn: Spawn,
+        wait: *Expr,
         index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
         slice: struct { target: *Expr, start: ?*Expr, end: ?*Expr, access: SelectorAccess },
         record: []const RecordField,
@@ -387,6 +415,7 @@ pub const Expr = struct {
             payload: union(enum) { ok: ?Span, err: ?Span, err_facet: Span },
             pattern: Span,
             literal: ?*Expr = null,
+            nested_ok: ?bool = null,
         },
     };
 };
@@ -440,6 +469,7 @@ pub const ScalarMatchArm = struct {
     binding: ?ErrorBinding = null,
     alias: ?ErrorBinding = null,
     facet: ?Span = null,
+    type_pattern: ?*TypeExpr = null,
     error_fields: ?[]const BindingField = null,
     error_literals: []const ErrorFieldLiteral = &.{},
     guard: ?*Expr = null,
@@ -475,6 +505,8 @@ pub const ErrorFieldPattern = struct {
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
+    excess_parameter: ?Span = null,
+    parameters: []const Span = &.{},
     comprehension: bool = false,
     excluded_effects: []const Effect = &.{},
     exclusion_head: ?Span = null,
@@ -501,13 +533,46 @@ pub const BareWord = enum { other, ident, hyphenated, dotted };
 
 pub const CommandKind = enum { print, eprint, run };
 
+pub const Spawn = union(enum) {
+    run: []const RunSegment,
+    plan: *Expr,
+
+    pub const RunSegment = struct {
+        command: Command,
+        span: Span,
+        kind: enum { plain_or_status, other },
+    };
+};
+
 pub const Command = struct {
     kind: CommandKind,
     words: []const Word,
     flush: bool = false,
     /// `run --timeout=EXPR`: evaluated before the words.
     timeout: ?*Expr = null,
+    /// `run --accept=EXPR`: the exit codes that complete the run.
+    accept: ?*Expr = null,
+    /// `run --cpumax=EXPR`: a positive CPU percentage.
+    cpumax: ?*Expr = null,
+    /// `run NAME=WORD ...`: environment entries for the child only.
+    overlays: []const Overlay = &.{},
+    redirects: []const Redirect = &.{},
 };
+
+pub const Overlay = struct { name: []const u8, value: Word };
+
+pub const Redirect = struct {
+    stream: Stream,
+    append: bool = false,
+    target: Word,
+
+    pub const Stream = enum { stdin, stdout, stderr };
+};
+
+/// What a value-position run produces.
+pub const RunForm = enum { status, text, bytes, capture_text, capture_bytes };
+
+pub const RunCapture = struct { form: RunForm, command: Command };
 
 pub const Param = struct {
     name: []const u8,
@@ -534,6 +599,7 @@ pub const Effect = enum {
 
 pub const Func = struct {
     kind: FuncKind,
+    signal: ?@import("ir.zig").HookSignal = null,
     cli: bool = false,
     cli_path: []const []const u8 = &.{},
     cli_metadata: ?*Expr = null,
@@ -584,9 +650,21 @@ pub const While = struct {
     }
 };
 
+pub const ContextScope = enum { env, cwd, tempdir };
+
+pub const ResourceBinding = struct {
+    name: []const u8,
+    name_span: Span,
+    value: *Expr,
+};
+
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
+    spelling: Spelling = .plain,
+    command_head: ?Span = null,
+
+    pub const Spelling = enum { plain, postfix_guard };
 
     pub const Kind = union(enum) {
         let: struct {
@@ -602,10 +680,11 @@ pub const Stmt = struct {
             value: *Expr,
         },
         assign: struct { name: []const u8, name_span: Span, target: ?*Expr = null, op: AssignOp, value: *Expr },
+        env_assign: struct { name: []const u8, op: AssignOp, value: *Expr },
         expr: *Expr,
         command: Command,
         deferred: struct { body: *Block, on_error: bool },
-        @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else, comprehension_filter: bool = false },
+        @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else, comprehension_filter: ?Comprehension = null },
         if_let: struct {
             pattern: IfPattern,
             name: ?[]const u8,
@@ -615,12 +694,12 @@ pub const Stmt = struct {
             then: *Block,
             otherwise: ?*Block,
             continuation: bool = false,
-            failure_binding: ?ErrorBinding = null,
+            list_match: bool = false,
         },
         @"while": While,
-        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: bool = false },
-        @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
-        env_scope: struct { overlay: *Expr, body: *Block, propagated: bool },
+        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: ?Comprehension = null },
+        @"with": struct { bindings: []const ResourceBinding, body: *Block },
+        env_scope: struct { overlay: ?*Expr, body: *Block, propagated: bool, kind: ContextScope = .env, name: []const u8 = "" },
         @"return": ?*Expr,
         @"fail": *Expr,
         yield: struct { value: *Expr, splice: bool },
