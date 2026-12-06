@@ -72,6 +72,7 @@ pub const Call = enum(u32) {
     archive_compress,
     archive_decompress,
     archive_decompress_bytes,
+    net_validate_root_bundle,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -428,6 +429,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "format", .arg = .archive_compression, .optional = true },
         .{ .name = "max_bytes", .arg = .optional_uint, .optional = true },
     } },
+    .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
