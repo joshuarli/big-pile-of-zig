@@ -542,6 +542,7 @@ const RecordObj = struct {
     names: []const ir.types.Field,
     owned_names: ?*RecordNames = null,
     without_metadata: bool = false,
+    lowered_stats: bool = false,
     values: []Slot,
 };
 
@@ -2659,6 +2660,7 @@ const Machine = struct {
     fn cloneRecord(self: *Machine, record: *const RecordObj) Error!*RecordObj {
         const copy = try self.newRecord(record.names, record.values);
         copy.without_metadata = record.without_metadata;
+        copy.lowered_stats = record.lowered_stats;
         if (record.owned_names) |names| {
             names.refs += 1;
             copy.owned_names = names;
@@ -10719,7 +10721,17 @@ const Machine = struct {
                     const message = if (inst.a != ir.none) try self.arena.dupe(u8, s[inst.a].str.bytes) else "";
                     return self.fail(.{ .test_stop = .{ .skip = inst.b == 0, .message = message } });
                 },
-                .is_type => s[inst.a] = .{ .boolean = self.holds(s[inst.b], @enumFromInt(inst.c)) },
+                .is_type => {
+                    const tested: ir.Type = @enumFromInt(inst.c);
+                    const contract = if (tested == .any) null else switch (self.p.types[@intFromEnum(tested)]) {
+                        .module_handle => |index| index,
+                        else => null,
+                    };
+                    s[inst.a] = .{ .boolean = if (contract) |index|
+                        s[inst.b] == .module_handle and try self.checkChildContract(s[inst.b].module_handle, index, inst.span) == null
+                    else
+                        self.holds(s[inst.b], tested) };
+                },
                 .test_timeout => if (self.host.scripts) |scripts| if (scripts.clock) |clock| {
                     if (clock.enabled and !clock.expired.load(.acquire)) clock.limit_ms.store(s[inst.b].duration, .release);
                 },
@@ -10954,6 +10966,7 @@ const Machine = struct {
                         // propagate at this site or attach its context labels.
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(s[inst.a].result_fail, inst.span, call) } };
                     }
+                    if (inst.a != ir.none and s[inst.a] == .record and self.frames.items.len >= 2 and self.frames.items[self.frames.items.len - 2].func == 0) s[inst.a].record.lowered_stats = false;
                     return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else if (frame.boxes_unit) .unit else .none };
                 },
                 .print => {
@@ -11285,6 +11298,7 @@ const Machine = struct {
                     errdefer self.heap.destroy(r);
                     r.* = .{ .refs = 1, .names = fields.desc(t).record, .values = try self.heap.alloc(Slot, values.len) };
                     for (values, r.values) |op, *v| v.* = share(s[op]);
+                    r.lowered_stats = self.inFunction() and statsShaped(r);
                     self.store(&s[inst.a], .{ .record = r });
                 },
                 .record_get, .record_read, .field_get_result, .field_get => {
@@ -11783,6 +11797,24 @@ const Machine = struct {
         for (args, to[0..args.len]) |arg, *slot| slot.* = share(from[arg]);
     }
 
+    // Rust XSH's lowered evaluator stores a {blanks, blobs, code, comments}
+    // record built inside a function as a stats value, which its erased
+    // Record and Map checks reject; the top level keeps plain records.
+    fn statsShaped(record: *const RecordObj) bool {
+        const names = [_][]const u8{ "blanks", "blobs", "code", "comments" };
+        if (record.names.len != names.len) return false;
+        for (record.names, names) |field, name| if (!std.mem.eql(u8, field.name, name)) return false;
+        return record.values[0] == .int and record.values[1] == .map and record.values[2] == .int and record.values[3] == .int;
+    }
+
+    fn inFunction(self: *const Machine) bool {
+        return self.frames.items.len != 0 and self.frames.items[self.frames.items.len - 1].func != 0;
+    }
+
+    fn erasedStats(self: *const Machine, v: Slot) bool {
+        return v == .record and v.record.lowered_stats and self.inFunction();
+    }
+
     fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
         return switch (t) {
@@ -11802,7 +11834,7 @@ const Machine = struct {
             .pure_handle => v == .pure_handle,
             .proc_handle => v == .proc_handle,
             .env_path_list => v == .list,
-            .erased_record => v == .record,
+            .erased_record => v == .record and !self.erasedStats(v),
             .poison => false,
             .sqlite_db => v == .database,
             .ssh_session => v == .ssh_session,
@@ -11992,7 +12024,7 @@ const Machine = struct {
                 const entries = switch (value) {
                     .map => |items| items.items.items,
                     .record => |record| entries: {
-                        if (replacement == null or map.key != .str) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+                        if (replacement == null or map.key != .str or record.without_metadata or self.erasedStats(value)) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
                         const items = try self.newList(&.{}, record.names.len * 2);
                         replacement.?.* = .{ .map = items };
                         for (record.names, record.values) |field, slot| {

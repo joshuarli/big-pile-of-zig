@@ -12049,6 +12049,14 @@ const Checker = struct {
                         return .bool;
                     }
                 }
+                if (value == .any and x.error_variant == null and x.ty.module == null and x.ty.args.len == 0 and !x.ty.optional) if (self.module_types[self.module].get(x.ty.name)) |index| {
+                    const declaration = self.type_decls.items[index].stmt.kind.type_decl;
+                    if (declaration.value.module_contract != null and declaration.parameters.len == 0) {
+                        const contract = try self.runtimeModuleContract(index, x.ty.span) orelse return .bool;
+                        self.facts.tested[e.id] = try self.facts.table.moduleHandle(self.arena, contract);
+                        return .bool;
+                    }
+                };
                 const bare_variant = if (x.error_variant == null and self.facts.table.desc(value) == .failure and x.ty.module != null)
                     x.ty.name
                 else
