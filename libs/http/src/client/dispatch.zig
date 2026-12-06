@@ -64,6 +64,8 @@ pub const RequestOptions = struct {
     /// The request method.
     method: Method,
     headers: []const Header = &.{},
+    /// See `Request.caller_host`.
+    caller_host: bool = false,
     /// The whole body, sent in one call. Empty when `body_reader` is used.
     body: []const u8 = "",
     /// The body is read from here until end of stream. On h1 the request is
@@ -258,6 +260,7 @@ pub const Client = struct {
             .authority = url.authority,
             .target = url.target,
             .headers = options.headers,
+            .caller_host = options.caller_host,
             .body = options.body,
         };
         if (options.body_reader) |reader| return self.requestStream(value, reader);

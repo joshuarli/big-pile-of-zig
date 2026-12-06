@@ -65,11 +65,14 @@ pub const Request = struct {
     authority: []const u8,
     /// The origin-form path and query. h2 sends it as `:path`.
     target: []const u8,
-    /// Regular fields only, in wire order. Never include Host or an h2
-    /// pseudo-field. A caller targeting both protocols must send lowercase
-    /// names: h1 forwards them as-is, while h2 rejects uppercase as
-    /// `InvalidHeader`.
+    /// Regular fields only, in wire order. Never include Host, unless
+    /// `caller_host` allows it, or an h2 pseudo-field. A caller targeting both
+    /// protocols must send lowercase names: h1 forwards them as-is, while h2
+    /// rejects uppercase as `InvalidHeader`.
     headers: []const Header = &.{},
+    /// h1 sends a Host field among `headers` where it stands, in place of
+    /// the one derived from `authority`. h2 still refuses a Host field.
+    caller_host: bool = false,
     /// The whole request body, sent in one call. h1 sends it with
     /// Content-Length; h2 sends DATA inside the request stream. Empty is the
     /// common case. Use `Client.begin` and its `BodyWriter` when the body does
