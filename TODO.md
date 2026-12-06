@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 254
+Next: 255
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -702,6 +702,15 @@ Next: 254
 - **Where:** apps/zxsh/src/check.zig, lower.zig, eval.zig
 - **Problem:** On b5a77b70 the frontier records for tests/xsh/resource-ownership.xsh: "`?` after a command", "assignment whose target type could not be checked" and "this `if let` pattern"; for tests/xsh/duration-arithmetic.xsh: `time.measure` and `time.seconds` beside `net.request`; for tests/xsh/lexical-effect-bounds.xsh: ERR check.local-inference, "a var store involving an inferred type", "calling a stream before stream execution is supported" and "this type" beside the net and mock calls; showcase/tests/test-wait-for.xsh checks clean and fails a test without a diagnostic.
 - **Recommendation:** Pair each form against Rust and implement it; find why the wait-for test fails (the applet it launches) and fix or assign it. net.request, net.start, test.mock and test.calls stay with BPOZ-246, BPOZ-247 and BPOZ-248; record what each file refuses next.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-254 · P2 · Constructs the second Z4 wave found unowned in the closing and witness files
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/parser.zig, check.zig, lower.zig, eval.zig
+- **Problem:** After BPOZ-251 and BPOZ-253 the Z4 files still stop at constructs no ticket owns. core/lib/monotonic.xsh uses `export nominal`, which alone keeps zxsh from checking core/curl.xsh and core/wget.xsh (test-curl.xsh and test-wget.xsh, 60+ IDs). tests/xsh/runtime-type-contracts.xsh: `is` tests against module-contract types (lines 123-126) and `EnvPathList` (133), a `List[UInt?]` literal type mismatch (32), `|>` (68), `process_error.require(Str)` (102), a `module.load` type mismatch (121). tests/xsh/resource-ownership.xsh: non-scalar stream items, `|>`, Result propagation from a worker, calls through a type alias. SSH witnesses: `match` with `as`, a `??` handler block on an SSH error, `ssh.Certainty.X` as a plain value, `connect_all` given records of different shapes. `Err(.Variant {field})` with a binding in an `is` test is refused where Rust reports check.pattern-test-binding.
+- **Recommendation:** Take `export nominal` first: it unblocks two applets. Then the forms file by file, each paired against Rust before it is implemented; record what each file refuses next and its owner.
 - **Fix with:** reference-parity
 - **Effort:** L
 
