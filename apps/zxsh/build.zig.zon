@@ -5,6 +5,7 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .compress = .{ .path = "../../libs/compress" },
+        .archive = .{ .path = "../../libs/archive" },
         .datetime = .{ .path = "../../libs/datetime" },
         .json = .{ .path = "../../libs/json" },
         .net = .{ .path = "../../libs/net" },

@@ -14269,6 +14269,13 @@ const Checker = struct {
         return self.unsupportedTypeExpr(e, "the `as` operator");
     }
 
+    fn archiveListing(self: *Checker, operand: *const ast.Expr) bool {
+        const call = unparen(operand);
+        if (call.kind != .method or call.kind.method.receiver.kind != .name) return false;
+        const module = call.kind.method.receiver.kind.name;
+        return self.lookup(module) == null and host.find(.module, module, call.kind.method.name) == .archive_list;
+    }
+
     fn plainMethodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
         if (std.mem.eql(u8, m.name, "collect") and m.args.len == 0 and m.named.len == 0) {
             const receiver = unparen(m.receiver);
@@ -14276,6 +14283,12 @@ const Checker = struct {
                 try self.redundantParens(m.receiver, .postfix);
                 if (try self.checkRangeBounds(receiver, receiver.kind.call)) |bounds| try self.facts.range_collections.put(self.arena, e.id, bounds);
                 return (try self.listOf(.int)) orelse .poison;
+            }
+            if (receiver.kind == .@"try" and self.archiveListing(receiver.kind.@"try")) {
+                const item = try self.forItemType(null, e.id, m.receiver);
+                if (item == .poison) return .poison;
+                if (!self.facts.value_collections.contains(e.id)) return self.unsupportedTypeExpr(e, "this method");
+                return (try self.listOf(item)) orelse .poison;
             }
         }
         try self.provideReceiverContext(m.receiver, m.name, m.args);
@@ -16505,8 +16518,7 @@ const Checker = struct {
 
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
-        const payload = try host.outputType(signature.output, &self.facts.table, self.arena);
-        const result = if (signature.fallible) try signature.failure.resultType(payload, &self.facts.table, self.arena) else payload;
+        const result = try host.resultType(signature, &self.facts.table, self.arena);
         const written = @min(args.len, signature.params.len);
         for (signature.params[0..written], args[0..written]) |param, argument| {
             if (!param.labeled) continue;
@@ -16534,6 +16546,8 @@ const Checker = struct {
                 .optional_path => try self.facts.table.optional(self.arena, .path),
                 .str_list => try self.facts.table.list(self.arena, .str),
                 .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
+                .archive_source => try self.facts.table.@"union"(self.arena, &.{ .path, .bytes }),
+                .path_list => try self.facts.table.list(self.arena, .path),
                 else => try param.arg.wanted(&self.facts.table, self.arena),
             };
         }
@@ -18092,6 +18106,8 @@ const Checker = struct {
             return ty;
         }
         if (self.facts.builtins[inner.id] == .host_call and self.facts.table.desc(ty) == .typed_result) return self.checkPropagationType(ty, e.span);
+        if (self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.failure == try @import("archive_list.zig").errorType(&self.facts.table, self.arena))
+            return self.checkPropagationType(ty, e.span);
         try self.requirePropagation(e.span);
         if (self.facts.table.desc(ty) == .result) return self.facts.table.desc(ty).result;
         return ty;

@@ -48,10 +48,14 @@ pub fn formatType(table: *types.Table, arena: Allocator) error{OutOfMemory}!Type
     return table.enumeration(arena, enum_module, format_name, &format_variants, null);
 }
 
-/// ArchiveError with its message field only: XSH's optional entry, format
-/// and offset fields are not error field types zxsh represents yet.
+/// ArchiveError: every variant carries message, format, entry and offset.
 pub fn errorType(table: *types.Table, arena: Allocator) error{OutOfMemory}!Type {
-    const fields: []const types.Field = &.{.{ .name = "message", .ty = .str }};
+    const fields = try arena.dupe(types.Field, &.{
+        .{ .name = "message", .ty = .str },
+        .{ .name = "format", .ty = try table.optional(arena, try formatType(table, arena)) },
+        .{ .name = "entry", .ty = try table.optional(arena, .path) },
+        .{ .name = "offset", .ty = try table.optional(arena, .uint) },
+    });
     const kinds = comptime std.enums.values(ErrorKind);
     const variants = try arena.alloc(types.ErrorVariant, kinds.len);
     for (variants, kinds) |*variant, kind| variant.* = .{ .name = @tagName(kind), .fields = fields, .facets = kindFacets(kind) };
