@@ -300,15 +300,6 @@ Next: 305
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-304 · P2 · A native test's outcome depends on the length of the runner's scratch path
-
-- **Area:** XSH campaign tooling
-- **Where:** scripts/zxsh-parity.py (SCRATCH), core/tests/test-uu-chmod.xsh
-- **Problem:** Found by the BPOZ-294 lane: core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_hyper_recursive_directory_tree_does_not_fail builds a 400-deep directory under the test root. The runner puts test roots under ROOT/.work/tmp/zxsh-parity/run.*, so the path is 1016 bytes in the integration checkout and 1034 in a lane worktree (.work/wt/NAME adds its own length); past the macOS path limit the mkdir fails in zxsht and in Rust xsht alike, and the test scores a difference against its recorded outcome. Today the test is refused in the integration checkout (core/chmod.xsh `match`), so the difference shows only in worktrees, including the gate worktree .work/wt/gate once the refusal is gone.
-- **Recommendation:** Give native runs a scratch root whose length does not depend on the checkout: for a linked worktree use the main checkout's .work/tmp/zxsh-parity (git rev-parse --git-common-dir) for run directories while receipts stay per checkout, or fail fast when the root is longer than the integration checkout's. Add a self-test control.
-- **Fix with:** root-cause
-- **Effort:** S
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
