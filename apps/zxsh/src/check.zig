@@ -2145,7 +2145,7 @@ const Checker = struct {
                 info.stream_item = if (info.decl.ret) |r| try self.resolveStreamItem(r) else null;
                 info.ret = .unit;
             } else {
-                info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if (containsFail(info.decl.body) or (info.decl.kind == .proc and info.signature != .pending and returnsErrorValueIn(info.decl.body))) try self.facts.table.result(self.arena, .unit) else .unit;
+                info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if ((if (info.decl.kind == .@"test") containsStatement(info.decl.body, scopesEnv) else containsFail(info.decl.body)) or (info.decl.kind == .proc and info.signature != .pending and returnsErrorValueIn(info.decl.body))) try self.facts.table.result(self.arena, .unit) else .unit;
             }
             info.stream_signature = self.signature_stream_span;
             self.resolving_stream_signature = false;
@@ -7825,7 +7825,8 @@ const Checker = struct {
                 if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "`fail` in a typed Result callable");
                 try self.noteInferredFailure(.ordinary, stmt.span);
                 try self.mismatch(value.span, .str, try self.checkExpr(value));
-                if (self.facts.table.desc(self.ctx.ret) != .result and self.ctx.ret != .poison) {
+                if (self.ctx.in_test and self.facts.outward_unit_result == null) self.facts.outward_unit_result = try self.facts.table.result(self.arena, .unit);
+                if (!self.ctx.in_test and self.facts.table.desc(self.ctx.ret) != .result and self.ctx.ret != .poison) {
                     const keyword: Span = .{ .start = stmt.span.start, .end = stmt.span.start + 4 };
                     const label = try self.diags.fmt("expected {s}, found Result[<unknown>, Error]", .{try self.typeName(self.ctx.ret)});
                     try self.err("check.type-mismatch", "type mismatch", keyword, label);
@@ -17982,10 +17983,7 @@ const Checker = struct {
                     self.scoped_copied_store = .{ .function = current.function, .block = block, .subject = current.source, .comparison = current };
                 }
             }
-            if (diverges(block)) {
-                try self.checkBlock(block);
-                break :scope .poison;
-            }
+            if (diverges(block)) break :scope try self.divergingBlockValue(block, position, expected);
             break :scope try self.blockValueExpected(block, position, expected);
         };
         try self.guardEffects(guard, function, start, outcome);
@@ -18070,9 +18068,20 @@ const Checker = struct {
     fn blockValueExpected(self: *Checker, block: *const ast.Block, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
         const scope_body = position == .scope_body;
         if (!scope_body and (expected != null or self.ctx.in_default or self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
-            try self.checkBlock(block);
-            return .poison;
+            return self.divergingBlockValue(block, position, expected);
         }
+        return self.blockTailValue(block, position, expected);
+    }
+
+    fn divergingBlockValue(self: *Checker, block: *const ast.Block, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
+        if (endsInValue(block)) {
+            _ = try self.blockTailValue(block, position, expected);
+        } else try self.checkBlock(block);
+        return .poison;
+    }
+
+    fn blockTailValue(self: *Checker, block: *const ast.Block, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
+        const scope_body = position == .scope_body;
         try self.recordDeadCode(block);
         try self.rejectBlockParameters(block);
         const saved_bounds = try self.enterEffectBounds(block);
@@ -18093,7 +18102,7 @@ const Checker = struct {
         try self.hoistConstants(block.stmts);
         for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkListedStmt(stmt, .command);
         const tail = block.stmts[block.stmts.len - 1];
-        if (isValueIf(tail)) return self.ifValueExpected(tail, position, expected);
+        if (isValueIf(tail) or mixedValueIf(tail)) return self.ifValueExpected(tail, position, expected);
         if (scopeAtTail(tail) != null) return self.checkScopeTail(tail, expected);
         if (tail.kind == .result_match) if (tail.kind.result_match.value_form) |expression|
             return self.checkResultMatchValueForm(tail, expression, position, expected);
@@ -18165,6 +18174,10 @@ const Checker = struct {
                 return result;
             }
             if (view.assignable(converted, item)) return result;
+            if (item == .unit and result == self.ctx.ret) if (self.ctx.func) |function| if (self.facts.funcs[function].decl.ret == null) {
+                try self.unsupported(expression.span, "an inferred non-Unit Result return type");
+                return .poison;
+            };
         }
         try self.mismatch(expression.span, if (item == .unit and !actual_result) item else result, actual);
         return result;
@@ -18604,10 +18617,7 @@ const Checker = struct {
             break :blk .{ matched, alternative };
         };
         try self.recordGuardValue(i.cond, then, otherwise);
-        if (then == .poison and otherwise == .poison) {
-            try self.unsupported(stmt.span, "a value conditional with no completing branch");
-            return .poison;
-        }
+        if (then == .poison and otherwise == .poison) return .poison;
         if (contextual == null) if (try self.guardOptionalResult(i.cond, then, otherwise, stmt.span)) |guarded_result| {
             try self.facts.value_ifs.put(self.arena, stmt, guarded_result);
             return guarded_result;
@@ -25456,7 +25466,7 @@ fn scopeAtTail(stmt: *const ast.Stmt) ?*const ast.Stmt {
 pub fn endsInValue(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
-    return tail.kind == .expr or (tail.kind == .result_match and tail.kind.result_match.value_form != null) or isValueIf(tail) or
+    return tail.kind == .expr or (tail.kind == .result_match and tail.kind.result_match.value_form != null) or isValueIf(tail) or mixedValueIf(tail) or
         (tail.kind == .env_scope and endsInValue(tail.kind.env_scope.body)) or tail.kind == .@"with";
 }
 
@@ -25520,6 +25530,10 @@ fn failsOrScopesEnv(stmt: *const ast.Stmt) bool {
     return stmt.kind == .@"fail" or stmt.kind == .env_scope;
 }
 
+fn scopesEnv(stmt: *const ast.Stmt) bool {
+    return stmt.kind == .env_scope;
+}
+
 fn returnsErrorValue(stmt: *const ast.Stmt) bool {
     if (stmt.kind != .@"return") return false;
     const value = stmt.kind.@"return" orelse return false;
@@ -25551,6 +25565,21 @@ fn statementContains(stmt: *const ast.Stmt, comptime matches: fn (*const ast.Stm
         .@"for" => |loop| containsStatement(loop.body, matches),
         .@"with" => |scope| containsStatement(scope.body, matches),
         .guard => |guard| containsStatement(guard.otherwise, matches),
+        .expr => |expression| armsContain(expression, matches),
+        .result_match => |match| statementContains(match.success, matches) or statementContains(match.failure, matches),
+        else => false,
+    };
+}
+
+fn armsContain(expression: *const ast.Expr, comptime matches: fn (*const ast.Stmt) bool) bool {
+    return switch (unparen(expression).kind) {
+        .block => |body| containsStatement(body, matches),
+        .scalar_match => |match| for (match.arms) |arm| {
+            if (armsContain(arm.value, matches)) break true;
+        } else false,
+        .result_match_values => |match| for (match.arms) |arm| {
+            if (armsContain(arm.value, matches)) break true;
+        } else false,
         else => false,
     };
 }

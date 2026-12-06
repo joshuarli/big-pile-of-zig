@@ -8445,19 +8445,44 @@ test "a value branch paired with an early return completes its function" {
     try testing.expectEqualStrings("8 9 8 7 9\n", ran.stdout);
 }
 
-test "a value conditional with no completing branch is named as unsupported" {
+test "a fail statement or fail match arm in a test body fails that test" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source = "pure branch(flag: Bool) -> Int { if flag { return 1; 5 } else { return 2; 6 } }\n";
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |r| {
-            const refused = for (r.diagnostics) |diagnostic| {
-                if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported") and std.mem.indexOf(u8, diagnostic.message, "a value conditional with no completing branch") != null) break true;
-            } else false;
-            try testing.expect(refused);
-        },
-    }
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test test_fail_arms {
+        \\  let r: Result[Int] = Ok(1)
+        \\  match r { Ok(c) => fail "code"; Err(e) => fail "y" }
+        \\}
+        \\test test_mixed_arms {
+        \\  let r: Result[Int] = Ok(1)
+        \\  match r { Ok(c) => print "ok"; Err(e) => fail "y" }
+        \\}
+        \\test test_fail {
+        \\  fail "boom"
+        \\}
+        \\
+    , root, .fromSeconds(60));
+    try testing.expectEqual(@as(usize, 3), outcomes.len);
+    try testing.expectEqual(zxsh.eval.TestOutcome.failed, outcomes[0]);
+    try testing.expectEqual(zxsh.eval.TestOutcome.passed, outcomes[1]);
+    try testing.expectEqual(zxsh.eval.TestOutcome.failed, outcomes[2]);
+}
+
+test "a value conditional whose branches both return early completes its function" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\pure branch(flag: Bool) -> Int { if flag { return 1; 5 } else { return 2; 6 } }
+        \\print ${branch(true)} ${branch(false)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("1 2\n", ran.stdout);
 }
 
 test "return inference refuses an unanchored result and named recursion" {
