@@ -6,6 +6,7 @@
     .dependencies = .{
         .datetime = .{ .path = "../../libs/datetime" },
         .json = .{ .path = "../../libs/json" },
+        .net = .{ .path = "../../libs/net" },
         .posix_regex = .{ .path = "../../libs/posix-regex" },
         .process = .{ .path = "../../libs/process" },
         .regex = .{ .path = "../../libs/regex" },

@@ -96,6 +96,7 @@ pub const ParseError = error{
     ShortRecordData,
     AddressFormatFailed,
     TooManyRecords,
+    QuestionMismatch,
 };
 
 pub const LookupError = BuildError || ParseError || error{
@@ -268,7 +269,7 @@ pub fn parseResponse(
     if (response.len < 12) return error.ShortResponse;
     if (try readU16(response, 0) != id) return error.IdMismatch;
     const flags = try readU16(response, 2);
-    if (flags & 0x8000 == 0) return error.NotAResponse;
+    if (flags & 0x8000 == 0 or flags & 0x7800 != 0) return error.NotAResponse;
     if (flags & 0x0200 != 0) return error.Truncated;
     switch (flags & 0x000f) {
         0 => {},
@@ -277,16 +278,18 @@ pub fn parseResponse(
         else => return error.ResponseCode,
     }
 
-    const questions: usize = try readU16(response, 4);
+    if (try readU16(response, 4) != 1) return error.QuestionMismatch;
     const answers: usize = try readU16(response, 6);
-    var at: usize = 12;
     var question_storage: [256]u8 = undefined;
-    for (0..questions) |_| {
-        const question = try decodeName(response, at, &question_storage);
-        at = question.next;
-        if (at + 4 > response.len) return error.ShortQuestion;
-        at += 4;
-    }
+    const question = try decodeName(response, 12, &question_storage);
+    var at = question.next;
+    if (at + 4 > response.len) return error.ShortQuestion;
+    var asked = requested_name;
+    while (asked.len != 0 and asked[asked.len - 1] == '.') asked = asked[0 .. asked.len - 1];
+    if (!std.ascii.eqlIgnoreCase(question.name, asked) or
+        try readU16(response, at) != @intFromEnum(kind) or
+        try readU16(response, at + 2) != 1) return error.QuestionMismatch;
+    at += 4;
 
     var records: std.ArrayList(Record) = .empty;
     errdefer {
