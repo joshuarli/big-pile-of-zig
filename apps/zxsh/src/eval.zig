@@ -4660,7 +4660,9 @@ const Machine = struct {
                     .refused => |refused| results[next] = try self.netFailure(refused, span),
                     .request => |request| {
                         try active.ensureUnusedCapacity(scratch, 1);
-                        const operation = try transport.submit(agent, request, span) orelse {
+                        var offered = request;
+                        offered.protocol = .auto;
+                        const operation = try transport.submit(agent, offered, span) orelse {
                             if (active.items.len != 0) break;
                             return self.failureValue(net_transport.overload_message, net_transport.overload_kind, span);
                         };
@@ -4792,10 +4794,11 @@ const Machine = struct {
     /// background and its outcome waits until the job is consumed.
     fn netStart(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
         const record = args.get(0).?.record;
-        const request = switch (try self.netRequest(scratch, .net_request, record, span)) {
+        var request = switch (try self.netRequest(scratch, .net_request, record, span)) {
             .request => |request| request,
             .refused => |refused| return self.netFailure(refused, span),
         };
+        request.protocol = .auto;
         const reserved = request.max_body_bytes;
         var outcome: NetJobs.Outcome = undefined;
         if (try self.mockedReply("net.start", args.get(0).?, span)) |reply| {

@@ -58,7 +58,13 @@ pub const Request = struct {
     fail_status: bool = false,
     max_body_bytes: u64 = default_max_body_bytes,
     transfer: Transfer = .request,
+    protocol: Protocol = .http1,
 };
+
+/// The protocols a transfer offers through ALPN. XSH's single calls offer
+/// only http/1.1; `net.start` and the batches offer h2 too and share one h2
+/// connection per origin of their pool.
+pub const Protocol = enum { http1, auto };
 
 pub const Transfer = union(enum) {
     /// The response body goes into the record.
@@ -511,6 +517,7 @@ pub const Client = struct {
 
     fn destroyAgent(self: *Client, agent: *Agent) void {
         agent.pool.deinit();
+        agent.auto_pool.deinit();
         agent.roots.deinit(self.gpa);
         if (agent.pem) |pem| self.gpa.free(pem);
         if (agent.trust_failure) |message| self.gpa.free(message);
@@ -561,7 +568,7 @@ pub const Client = struct {
         };
         const agent = try self.gpa.create(Agent);
         errdefer self.gpa.destroy(agent);
-        agent.* = .{ .key = key, .pool = undefined, .connector = undefined };
+        agent.* = .{ .key = key, .pool = undefined, .connector = undefined, .auto_pool = undefined, .auto_connector = undefined };
         errdefer {
             agent.roots.deinit(self.gpa);
             if (agent.pem) |pem| self.gpa.free(pem);
@@ -587,13 +594,12 @@ pub const Client = struct {
             config.trust = .{ .bundle = &agent.roots };
         }
         agent.connector = .init(config);
+        config.alpn = &http.tls.client.automatic_alpn;
+        agent.auto_connector = .init(config);
         const limits = self.limitsOf(options.pool);
-        agent.pool.init(.{
-            .allocator = self.gpa,
-            .io = self.threaded.io(),
-            .tls = agent.connector.handle(),
-            .limits = .{ .max_idle_per_origin = limits.max_idle_per_host, .idle_timeout_ns = limits.idle_timeout_ms *| std.time.ns_per_ms },
-        }) catch return error.OutOfMemory;
+        const pool_limits: http.client.pool.Limits = .{ .max_idle_per_origin = limits.max_idle_per_host, .idle_timeout_ns = limits.idle_timeout_ms *| std.time.ns_per_ms };
+        agent.pool.init(.{ .allocator = self.gpa, .io = self.threaded.io(), .tls = agent.connector.handle(), .limits = pool_limits }) catch return error.OutOfMemory;
+        agent.auto_pool.init(.{ .allocator = self.gpa, .io = self.threaded.io(), .tls = agent.auto_connector.handle(), .limits = pool_limits }) catch return error.OutOfMemory;
         try self.agents.append(self.gpa, agent);
         return agent;
     }
@@ -613,6 +619,9 @@ pub const Agent = struct {
     key: []u8,
     pool: Pool,
     connector: http.tls.client.Connector,
+    /// The pool and connector of transfers that also offer h2.
+    auto_pool: Pool,
+    auto_connector: http.tls.client.Connector,
     roots: http.tls.Bundle = .empty,
     pem: ?[]u8 = null,
     /// Why system trust is unusable; an https request fails with it.
@@ -912,7 +921,10 @@ pub fn admittedNow() u64 {
 /// Run a request admitted at `accepted` to completion over `agent`,
 /// following redirects. Everything returned is allocated in `arena`.
 pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Request, accepted: u64, progress: ?Progress) Error!Outcome {
-    const pool = &agent.pool;
+    const pool = switch (request.protocol) {
+        .http1 => &agent.pool,
+        .auto => &agent.auto_pool,
+    };
     var exchange: Exchange = .{
         .arena = arena,
         .timeouts = request.timeouts,

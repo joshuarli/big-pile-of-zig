@@ -3,9 +3,10 @@
 # `xsht test --exact-id`, and matches only when both pass it. A line may name,
 # after a tab, the fixture variables the test reads; the runner passes them
 # through from its own environment and fails the id when one is unset.
-# 49 ids: the non-trace ids of the SQLite, DNS, net and SSH files that
-# passed in the macOS reference, and twelve SSH ids that need the loopback
-# servers of scripts/zxsh-ssh-fixture.sh.
+# 52 ids: the non-trace ids of the SQLite, DNS, net and SSH files that
+# passed in the macOS reference, twelve SSH ids that need the loopback
+# servers of scripts/zxsh-ssh-fixture.sh, and three net ids that need the
+# HTTPS h2 servers of scripts/zxsh-h2-fixture.sh.
 tests/xsh/ssh-argv.xsh::ssh_command_strings_with_nul_are_refused_before_submission	XINFRA_FIXTURE_A_HOST XINFRA_FIXTURE_A_PORT XINFRA_FIXTURE_USER XINFRA_FIXTURE_KEY XINFRA_FIXTURE_A_HOST_KEY
 tests/xsh/ssh-connect.xsh::ssh_certainty_displays_as_its_wire_string
 tests/xsh/ssh-connect.xsh::ssh_certainty_field_and_accessor_agree
@@ -27,6 +28,7 @@ tests/xsh/ssh-session.xsh::ssh_session_cannot_be_shown_or_read_as_a_record
 tests/xsh/stdlib/dns.xsh::test_dns_module_rejects_invalid_arguments
 tests/xsh/stdlib/dns.xsh::test_dns_module_with_mocks
 tests/xsh/stdlib/dns.xsh::test_dns_resolves_localhost_through_the_host_resolver
+tests/xsh/stdlib/net.xsh::test_net_job_cancel_keeps_h2_siblings_and_pool_healthy	XSH_NET_TEST_H2_CANCEL_URL XSH_NET_TEST_CA
 tests/xsh/stdlib/net.xsh::test_net_mock_empty_headers_require_a_material_response_schema
 tests/xsh/stdlib/net.xsh::test_net_module_with_mocks
 tests/xsh/stdlib/net.xsh::test_net_start_aliases_share_one_consumption
@@ -35,7 +37,9 @@ tests/xsh/stdlib/net.xsh::test_net_start_loop_control_cleans_lexical_job_scopes
 tests/xsh/stdlib/net.xsh::test_net_start_mock_job_is_single_consumption
 tests/xsh/stdlib/net.xsh::test_net_start_scope_cleanup_releases_admission
 tests/xsh/stdlib/net.xsh::test_net_start_transfers_returned_job_ownership
+tests/xsh/stdlib/net.xsh::test_net_transport_download_many_https_h2_contract	XSH_NET_TEST_H2_URL XSH_NET_TEST_CA
 tests/xsh/stdlib/net.xsh::test_net_transport_rejects_invalid_shapes
+tests/xsh/stdlib/net.xsh::test_net_transport_request_many_https_h2_contract	XSH_NET_TEST_H2_URL XSH_NET_TEST_CA
 tests/xsh/stdlib/sqlite.xsh::test_sqlite_binds_values_without_interpreting_text
 tests/xsh/stdlib/sqlite.xsh::test_sqlite_caught_error_does_not_abort_transaction
 tests/xsh/stdlib/sqlite.xsh::test_sqlite_cleanup_failure_preserves_primary_error

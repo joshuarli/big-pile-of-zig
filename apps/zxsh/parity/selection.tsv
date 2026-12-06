@@ -4444,3 +4444,4 @@ local/bpoz255/selected-cli-help	local:cases/bpoz255/selected-cli/tool.xsh	["--he
 local/bpoz255/eager-cli-imports	local:cases/bpoz255/selected-cli/eager.xsh	["selected"]
 local/bpoz255/cli-entry-beside-main	local:cases/bpoz255/cli-entry-beside-main.xsh	[]
 local/bpoz255/run-script-separator	local:cases/bpoz255/run-script-separator.xsh	["tests/run-script-separator.xsh"]	{}	xsht-test
+local/bpoz259/h2-transfers	local:cases/bpoz259/h2-transfers.xsh	[]
