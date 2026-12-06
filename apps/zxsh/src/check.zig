@@ -7191,7 +7191,7 @@ const Checker = struct {
                     const wanted = try self.resolveType(annotation);
                     resolved_annotation = wanted;
                     const present = self.facts.table.view().present(wanted);
-                    break :blk present == .pure_handle or self.facts.table.desc(present) == .callable;
+                    break :blk present == .pure_handle or present == .proc_handle or self.facts.table.desc(present) == .callable;
                 } else false;
                 const result_context = switch (initializer.kind) {
                     .method => |method| std.mem.eql(u8, method.name, "context") or std.mem.eql(u8, method.name, "get"),

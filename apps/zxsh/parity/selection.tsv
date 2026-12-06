@@ -4461,3 +4461,5 @@ local/bpoz261-env-typed-effect-contract	local:cases/bpoz261/env-typed-effect-con
 local/bpoz261-env-typed-inferred-contract	local:cases/bpoz261/env-typed-inferred-contract.xsh	[]
 local/bpoz261-env-typed-let-member	local:cases/bpoz261/env-typed-let-member.xsh	[]
 local/bpoz261-env-typed-io-effect	local:cases/bpoz261/env-typed-io-effect.xsh	[]
+local/bpoz261-proc-value	local:cases/bpoz261/proc-value.xsh	[]
+local/bpoz261-proc-value-pure-mismatch	local:cases/bpoz261/proc-value-pure-mismatch.xsh	[]
