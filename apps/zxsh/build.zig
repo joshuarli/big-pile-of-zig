@@ -16,10 +16,17 @@ pub fn build(b: *std.Build) void {
     const posix_regex = b.dependency("posix_regex", args).module("posix-regex");
     const walk = b.dependency("walk", args).module("walk");
     const net = b.dependency("net", args).module("net");
+    const compress = b.dependency("compress", args).module("compress");
+    const archive = b.dependency("archive", args).module("archive");
+    const cpio = b.dependency("cpio", args).module("cpio");
+    const ssh = b.dependency("ssh", args).module("ssh");
     const http = b.dependency("http", args).module("http");
     const stdx = b.dependency("stdx", args).module("stdx");
     const tls = b.dependency("tls", args).module("tls");
     const imports: []const std.Build.Module.Import = &.{
+        .{ .name = "compress", .module = compress },
+        .{ .name = "archive", .module = archive },
+        .{ .name = "cpio", .module = cpio },
         .{ .name = "datetime", .module = datetime },
         .{ .name = "json", .module = json },
         .{ .name = "net", .module = net },
@@ -32,6 +39,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "rootfs", .module = rootfs },
         .{ .name = "zio", .module = zio },
         .{ .name = "sqlite", .module = sqlite },
+        .{ .name = "ssh", .module = ssh },
         .{ .name = "text", .module = text },
         .{ .name = "trust", .module = trust },
         .{ .name = "walk", .module = walk },

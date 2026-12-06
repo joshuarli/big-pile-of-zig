@@ -2341,6 +2341,16 @@ const Lowerer = struct {
         return slot;
     }
 
+    fn staticErrorTypeTest(self: *Lowerer, tested: ir.Type, value: ir.Type) bool {
+        const value_desc = self.facts.table.desc(value);
+        if (value_desc != .failure and value_desc != .error_family) return false;
+        return switch (self.facts.table.desc(tested)) {
+            .failure => true,
+            .error_family => tested == value,
+            else => false,
+        };
+    }
+
     fn typeOf(self: *Lowerer, e: *const ast.Expr) ir.Type {
         const ty = if (self.instance) |instance| instance.types.get(e.id) orelse self.facts.types[e.id] else self.facts.types[e.id];
         std.debug.assert(!self.facts.table.isOpen(ty));
@@ -3359,7 +3369,14 @@ const Lowerer = struct {
         const accept = if (cmd.accept) |codes| try self.expr(codes) else null;
         const cpumax = if (cmd.cpumax) |limit| try self.expr(limit) else null;
         var args: std.ArrayList(u32) = .empty;
-        for (cmd.words) |word| try args.append(self.arena, try self.wordText(word));
+        for (cmd.words, 0..) |word, index| {
+            if (word.splice) {
+                const items = try self.expr(word.parts[0].value);
+                const validation: ir.SpawnOperandCheck = if (index == 0) .command_splice else .argv_splice;
+                try self.emit(.{ .op = .spawn_operand_check, .a = items, .b = @intFromEnum(validation), .span = try self.span(word.span) });
+                try args.append(self.arena, items);
+            } else try args.append(self.arena, try self.wordText(word));
+        }
         if (timeout) |slot| try args.append(self.arena, slot);
         if (accept) |slot| try args.append(self.arena, slot);
         if (cpumax) |slot| try args.append(self.arena, slot);
@@ -4238,7 +4255,12 @@ const Lowerer = struct {
             .is_type => |x| {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
-                if (self.facts.table.desc(self.typeOf(x.value)) == .failure and x.ty.module == null and ir.ErrorFacet.fromName(x.ty.name) != null) {
+                if (self.facts.schema_type_tests.get(e.id)) |checked_type| {
+                    const checked = try self.requireSchema(value, checked_type, x.ty.span, e.span);
+                    const failed = try self.temp(.bool);
+                    try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
+                    try self.emit(.{ .op = .not, .a = dst, .b = failed });
+                } else if (self.facts.table.desc(self.typeOf(x.value)) == .failure and x.ty.module == null and ir.ErrorFacet.fromName(x.ty.name) != null) {
                     try self.emit(.{ .op = .is_result_error_facet, .a = dst, .b = value, .c = @intFromEnum(ir.ErrorFacet.fromName(x.ty.name).?) });
                 } else if (self.facts.scalar_pattern_variants.get(e)) |variant| {
                     try self.emit(.{ .op = .enum_is, .a = dst, .b = value, .c = variant });
@@ -4254,6 +4276,8 @@ const Lowerer = struct {
                     }
                 } else if (self.facts.tested_error_variants.get(e.id)) |variant| {
                     try self.emit(.{ .op = .is_result_error_variant, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]), .d = variant });
+                } else if (self.staticErrorTypeTest(self.facts.tested[e.id], self.typeOf(x.value))) {
+                    try self.emit(.{ .op = .const_bool, .a = dst, .b = 1 });
                 } else try self.emit(.{ .op = .is_type, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]) });
                 return dst;
             },
@@ -4432,6 +4456,7 @@ const Lowerer = struct {
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
+                if (self.facts.value_collections.contains(e.id) and std.mem.eql(u8, m.name, "collect")) return self.collectValue(e, m.receiver);
                 if (self.facts.empty_map_calls.contains(e.id)) {
                     if (self.typeOf(e) == .unit) return ir.none;
                     const dst = try self.temp(self.typeOf(e));
@@ -4794,9 +4819,10 @@ const Lowerer = struct {
                 if (self.facts.builtins[e.id] == .module_call or self.facts.generic_module_calls.contains(e.id)) return self.callFunc(e, m.args, m.named);
                 if (self.facts.builtins[e.id] == .construct) return self.construct(e, m.args, m.named);
                 if (self.facts.builtins[e.id] == .sqlite_open or self.facts.builtins[e.id] == .sqlite_memory) {
+                    const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
                     const dst = try self.temp(self.typeOf(e));
-                    const path = if (m.args.len == 0) ir.none else try self.expr(m.args[0]);
-                    try self.emit(.{ .op = .sqlite_open, .a = dst, .b = path });
+                    const open = self.facts.builtins[e.id] == .sqlite_open;
+                    try self.emit(.{ .op = .sqlite_open, .a = dst, .b = if (open) args[0] else ir.none, .c = if (open) args[1] else ir.none, .d = args[args.len - 1] });
                     return dst;
                 }
                 const record_get = self.facts.record_gets.get(e.id);
@@ -5059,10 +5085,10 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[e.id] == .sqlite_query) .sqlite_query else .sqlite_execute, .a = dst, .b = receiver, .c = try self.list(&.{ sql, params }) });
                     return dst;
                 }
-                if (self.facts.builtins[e.id] == .sqlite_begin or self.facts.builtins[e.id] == .sqlite_commit or self.facts.builtins[e.id] == .sqlite_rollback) {
+                if (self.facts.builtins[e.id] == .sqlite_begin or self.facts.builtins[e.id] == .sqlite_commit or self.facts.builtins[e.id] == .sqlite_rollback or self.facts.builtins[e.id] == .sqlite_in_transaction) {
                     const mode = if (m.named.len == 0) ir.none else try self.expr(m.named[0].value);
                     const dst = try self.temp(self.typeOf(e));
-                    const op: ir.Op = switch (self.facts.builtins[e.id]) { .sqlite_begin => .sqlite_begin, .sqlite_commit => .sqlite_commit, .sqlite_rollback => .sqlite_rollback, else => unreachable };
+                    const op: ir.Op = switch (self.facts.builtins[e.id]) { .sqlite_begin => .sqlite_begin, .sqlite_commit => .sqlite_commit, .sqlite_rollback => .sqlite_rollback, .sqlite_in_transaction => .sqlite_in_transaction, else => unreachable };
                     try self.emit(.{ .op = op, .a = dst, .b = receiver, .c = mode });
                     return dst;
                 }
@@ -5179,7 +5205,7 @@ const Lowerer = struct {
             .run_capture => |capture| return self.runCapture(e, capture),
             .run_stream => |cmd| {
                 const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .span = try self.span(e.span) });
+                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .span = try self.span(e.span) });
                 return dst;
             },
             .spawn => |spawned| {
@@ -5232,7 +5258,7 @@ const Lowerer = struct {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
-                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_list, .host_call, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
+                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_list, .host_call, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => true, else => false })) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, propagation_span);
                     return self.propagateResult(value, self.typeOf(e), origin, propagation_span);
@@ -5343,7 +5369,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_list => unreachable,
+                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_list => unreachable,
                 }
                 return dst;
             },
@@ -6286,7 +6312,10 @@ const Lowerer = struct {
         const condition = try self.temp(.bool);
         switch (kind) {
             .list => |items| try self.listPatternCondition(value, items, condition),
-            .error_variant => try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(subject.typed_result.failure), .d = self.facts.if_error_variants.get(stmt_node).?.variant }),
+            .error_variant => {
+                const plan = self.facts.if_error_variants.get(stmt_node).?;
+                try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(plan.family), .d = plan.variant });
+            },
             .ok, .err => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
             .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
             .text => if (self.typeOf(pattern.value) == .str) {
@@ -6316,7 +6345,7 @@ const Lowerer = struct {
         }
         if (kind == .error_variant) {
             const plan = self.facts.if_error_variants.get(stmt_node).?;
-            const failure = try self.temp(subject.typed_result.failure);
+            const failure = try self.temp(plan.family);
             try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(pattern.value.span) });
             try self.bindErrorFields(plan.fields, failure, plan.variant);
         }
@@ -6521,6 +6550,13 @@ const Lowerer = struct {
                     const ordinal = variant orelse (if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null) orelse error_variant;
                     var shape = pattern;
                     while (shape != null and shape.?.kind == .paren) shape = shape.?.kind.paren;
+                    if (pattern) |value| if (self.facts.scalar_failure_variants.get(value)) |tag| {
+                        const matches = try self.temp(.bool);
+                        try self.emit(.{ .op = .is_result_error_variant, .a = matches, .b = subject, .c = @intFromEnum(tag.family), .d = tag.variant });
+                        test_at.* = self.here();
+                        try self.emit(.{ .op = .branch, .a = matches, .c = test_at.* + 1 });
+                        continue;
+                    };
                     if (self.facts.scalar_error_fields.get(arm)) |fields| if (fields.literals.len != 0) {
                         const failures = try self.arena.alloc(u32, fields.literals.len + 1);
                         var count: usize = 0;
@@ -6626,7 +6662,11 @@ const Lowerer = struct {
             }
             if (self.facts.scalar_match_aliases.get(arm)) |ref| try self.write(ref, subject);
             if (self.facts.scalar_error_fields.get(arm)) |fields| {
-                if (arm.alternatives.len == 0) {
+                if (self.facts.scalar_failure_variants.get(arm.pattern.?)) |tag| {
+                    const typed = try self.temp(tag.family);
+                    try self.emit(.{ .op = .result_error_value, .a = typed, .b = subject, .span = try self.span(match.subject.span) });
+                    try self.bindErrorFields(fields.bindings, typed, fields.variant);
+                } else if (arm.alternatives.len == 0) {
                     try self.bindErrorFields(fields.bindings, subject, fields.variant);
                 } else {
                     const exits = try self.arena.alloc(u32, arm.alternatives.len);
@@ -6901,6 +6941,14 @@ const Lowerer = struct {
                 const failure = try self.temp(ty);
                 try self.emit(.{ .op = .result_error_value, .a = failure, .b = lhs, .span = try self.span(lhs_expr.span) });
                 try self.write(ref, failure);
+            }
+            if (self.facts.exiting_fallbacks.contains(rhs_expr.id)) {
+                try self.block(rhs_expr.kind.block);
+                break :blk null;
+            }
+            if (self.facts.types[rhs_expr.id] == .poison) {
+                try self.block(rhs_expr.kind.block);
+                break :blk null;
             }
             const fallback = try self.expr(rhs_expr);
             if (self.slots.items[dst] == .uint and self.slots.items[fallback] == .int) {

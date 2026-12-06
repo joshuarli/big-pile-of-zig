@@ -125,7 +125,8 @@ pub fn variantName(kind: []const u8) []const u8 {
 
 const header_fields = [_][]const u8{ "name", "value" };
 
-fn headerType(table: *types.Table, arena: Allocator) Error!types.Type {
+/// `NetHeader`.
+pub fn headerType(table: *types.Table, arena: Allocator) Error!types.Type {
     return (try table.record(arena, &.{ .{ .name = "name", .ty = .str }, .{ .name = "value", .ty = .str } })).?;
 }
 

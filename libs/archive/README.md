@@ -17,7 +17,11 @@ whatever the caller left unread. GNU and PAX sparse members are reported as
 
 `archive.tar.Writer` writes ustar, PAX or GNU archives to a `std.Io.Writer`.
 An entry is `begin()` or `add()` followed by exactly its declared contents;
-`finish()` writes the trailer and pads to the blocking factor.
+`finish()` writes the trailer and pads to the blocking factor. With
+`blank_devices`, a GNU header that is not a device's leaves devmajor and
+devminor NUL; with `.checksum = .nul` and `.blocking_factor = 1` it writes
+the bytes of the Rust `tar` crate's GNU headers, as XSH's `archive.create`
+does.
 
 `archive.zip.Archive` opens seekable input (`memory` or a file reader) through
 its central directory, including ZIP64, checks bounds and refuses overlapping

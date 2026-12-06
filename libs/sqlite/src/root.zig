@@ -117,6 +117,9 @@ pub const OpenOptions = struct {
     /// wait.
     busy_timeout_ms: u31 = 0,
     journal: Journal = .default,
+    /// Accept double-quoted string literals in DML and DDL, as SQLite's
+    /// default build does. The engine refuses them otherwise.
+    double_quoted_strings: bool = false,
     limits: Limits = .{},
     /// Receives the failure of an open that returns an error.
     diagnostic: ?*Diagnostic = null,
@@ -196,6 +199,10 @@ pub const Connection = struct {
             const busy = c.sqlite3_busy_timeout(db, options.busy_timeout_ms);
             if (busy != c.OK) return connection.fail(busy, options.diagnostic);
         }
+        if (options.double_quoted_strings) for ([_]c_int{ c.DBCONFIG_DQS_DML, c.DBCONFIG_DQS_DDL }) |op| {
+            const rc_config = c.sqlite3_db_config(db, op, @as(c_int, 1), @as(?*c_int, null));
+            if (rc_config != c.OK) return connection.fail(rc_config, options.diagnostic);
+        };
         applyLimits(db, options.limits);
         if (options.journal == .wal) connection.enableWal() catch |err| {
             if (options.diagnostic) |out| out.* = connection.diagnostic;

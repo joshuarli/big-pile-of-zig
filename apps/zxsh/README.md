@@ -5,7 +5,8 @@ compatibility target in `compat/pins.json`. The campaign, its milestones and
 its completion claims are in `docs/roadmap.md`.
 
 `zxsh` is an application. It depends on public BPOZ libraries (`json`,
-`process`, `regex`, `sqlite`, `text`, `trust`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
+`process`, `regex`, `sqlite`, `text`, `trust`, `zio`, `archive`, `cpio`, `compress`,
+`net`) and no library depends on it. It owns syntax, checking, indexed IR,
 verification, evaluation, values and XSH diagnostics.
 
 ## Commands
@@ -207,6 +208,16 @@ and 8,192 items) and nothing is live at the end.
   back when the handle closes. The vendored SQLite build lacks Rust XSH's FTS3,
   FTS5, RTree, `dbstat`, `soundex` and `sqlite_stat4`; it rejects double-quoted
   string literals and treats blobs differently under `LIKE`.
+- Archive creation: `archive.create(dest, root, entries, format, compression:,
+  level:, collision:)` writes the named entries under `root` (`p"."` is
+  every child) as a TAR with the Rust `tar` crate's GNU headers (zero times
+  and owners) or a newc CPIO with the host's owners and times. It walks
+  without following symlinks, orders directory children by bytes, refuses a
+  symlink in a file's path, leaves the destination out of its own archive,
+  and publishes a temporary file beside `dest` by rename; `.Refuse` fails
+  with `Collision` when `dest` exists. Failures are `ArchiveError` variants
+  with Rust's messages. A compressed destination (an explicit codec, or
+  `.Auto` with a compression suffix) is not supported yet.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `loop`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an

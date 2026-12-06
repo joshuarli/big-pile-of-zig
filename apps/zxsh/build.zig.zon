@@ -4,6 +4,9 @@
     .fingerprint = 0x385f65535c67ecd6,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .compress = .{ .path = "../../libs/compress" },
+        .archive = .{ .path = "../../libs/archive" },
+        .cpio = .{ .path = "../../libs/cpio" },
         .datetime = .{ .path = "../../libs/datetime" },
         .http = .{ .path = "../../libs/http" },
         .json = .{ .path = "../../libs/json" },
@@ -13,6 +16,7 @@
         .regex = .{ .path = "../../libs/regex" },
         .rootfs = .{ .path = "../../libs/rootfs" },
         .sqlite = .{ .path = "../../libs/sqlite" },
+        .ssh = .{ .path = "../../libs/ssh" },
         .stdx = .{ .path = "../../libs/stdx" },
         .text = .{ .path = "../../libs/text" },
         .tls = .{ .path = "../../libs/tls" },

@@ -573,11 +573,17 @@ test "filesystem adapters preserve host cancellation" {
 }
 
 test {
+    _ = @import("archive_list.zig");
+    _ = @import("archive_create.zig");
     _ = @import("cli_main.zig");
     _ = @import("handler_format.zig");
+    _ = @import("sqlite_adapter.zig");
     _ = @import("host_dns.zig");
+    _ = @import("host_ssh.zig");
+    _ = @import("test_mock.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
+    _ = @import("compression.zig");
 }
 
 test "CLI stdout discards broken pipes but preserves other write failures" {
@@ -1304,6 +1310,35 @@ test "a child process sees the scoped PATH" {
         \\  }?
         \\  assert out.read_text()? == "/scoped:/bin"
         \\  assert env.get("PATH")? != "/scoped:/bin"
+        \\}
+        \\
+    , root, .zero);
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
+test "a test body binds a stream producer whose effects run when it is pulled" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\stream delayed_file_marker(marker: Path) [fs, error] -> Stream[Int] {
+        \\  marker.write("pulled")
+        \\  yield 7
+        \\}
+        \\test producer_runs_when_pulled { |ctx|
+        \\  let marker = test.temp_path(ctx, name: "marker")
+        \\  let rows = delayed_file_marker(marker)
+        \\  assert ! marker.exists()?
+        \\  var values = []
+        \\  without fs {
+        \\    values = rows |> collect()
+        \\  }
+        \\  assert values == [7]
+        \\  assert marker.read_text()? == "pulled"
         \\}
         \\
     , root, .zero);
@@ -2843,7 +2878,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "run printf @g\"*.txt\"\n",
         "type Plugin = module {\n  proc run()\n}\n",
         "run.stream --text ls\n",
-        "print @args\n",
         "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
     };
@@ -3077,6 +3111,27 @@ test "compound assignment through an inferred field receiver is refused" {
     }
 }
 
+test "a print splice reports the list display conversion" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "print @args\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("check.display-conversion", r.diagnostics[0].code),
+    }
+}
+
+test "a refused module call does not check its target-typed variant arguments" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "archive.extract(p\"a.tar\", p\"out\", .Tar)\narchive.compress(p\"a\", p\"b.gz\", collision: .Replace)\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => |rejected| for (rejected.diagnostics) |d| {
+            try testing.expect(!std.mem.eql(u8, d.code, "check.inferred-variant"));
+        },
+    }
+}
+
 test "an assignment retains its refusal when its root type was refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -3225,10 +3280,17 @@ test "map schema requirements are named as unsupported" {
     }
 }
 
-test "record type patterns on Any are named as unsupported" {
+test "record type patterns on Any check the value's fields" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type R = {a: Int}\nlet x: Any = {a: 1}\nassert x is R\n", .run)) {
+    const ran = try runCounted(arena_state.allocator(), "type R = {a: Int}\nlet x: Any = {a: 1}\nlet y: Any = {a: \"one\"}\nassert x is R\nlet refused = y is R\nassert !refused\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Result type patterns on Any are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let x: Any = 1\nlet b = x is Result[Int]\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
@@ -3574,13 +3636,13 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         "let out = run.bytes FOO=bar printenv FOO\n",
         "let out = run.bytes FOO= printenv FOO\n",
         "run PATH=bin LC_ALL=C true\n",
+        "let argv = [\"echo\"]\nlet out = run.bytes @argv\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     };
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
         .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let argv = [\"echo\"]\nlet out = run.bytes @argv\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
         .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`run` is not supported by zxsh yet" },
@@ -3608,6 +3670,7 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         "let rows = run.stream --text printf hi ?\nfor row in rows { print $row }\n",
         "let rows = run.stream --text printf hi\nfor row in rows { print $row }\n",
         "proc count() -> Result[Int] {\n  let rows = run.stream --text printf hi\n  var n = 0\n  for row in rows { n = n + 1 }\n  return Ok(n)\n}\n",
+        "let rows = run.stream --bytes printf hi\nfor chunk in rows { print ${chunk.len()} }\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
@@ -3617,7 +3680,7 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         code: []const u8 = "zxsh.unsupported",
         message: []const u8 = "`run` is not supported by zxsh yet",
     }{
-        .{ .source = "let rows = run.stream --bytes printf hi\n" },
+        .{ .source = "let rows = run.stream --bytes --timeout=1s printf hi\n" },
         .{ .source = "let rows = run.stream --text --timeout=1s printf hi\n" },
         .{ .source = "let rows = run.stream --text FOO=bar printenv FOO\n" },
         .{ .source = "let rows = run.stream --text\n", .code = "parse.expected-command-arg", .message = "expected command argument" },
@@ -7036,6 +7099,22 @@ test "a type view stays valid while later types are interned" {
     try testing.expect(!view.containsTypedError(open));
 }
 
+test "every archive call fails with the one ArchiveError family" {
+    const host = @import("host.zig");
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var table = try types.Table.init(arena);
+    const family = try @import("archive_codec.zig").errorType(&table, arena);
+    for ([_]host.Call{ .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list }) |call| {
+        const result = try host.resultType(call.signature(), &table, arena);
+        try testing.expectEqual(family, table.view().desc(result).typed_result.failure);
+    }
+    const fields = table.view().desc(family).error_family.variants[0].fields;
+    try testing.expectEqual(@as(usize, 4), fields.len);
+    for (fields, [_][]const u8{ "message", "format", "entry", "offset" }) |field, name| try testing.expectEqualStrings(name, field.name);
+}
+
 test "an exported value built from an unresolved generic call is rejected in its module" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -8718,13 +8797,26 @@ test "a test iterating a typed Result map source propagates its failure" {
 }
 
 
-test "an Err pattern test with an unqualified record variant is named as unsupported" {
+test "an Err pattern test with an unqualified record variant takes the family from the value" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\error E = Missing(message: Str)
+        \\let failure: Result[Int, E] = Err(.Missing(message: "missing"))
+        \\assert failure is Err(.Missing {message: "missing"})
+        \\let other = failure is Err(.Missing {message: "other"})
+        \\assert !other
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "a literal pattern test is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
-        \\error E = Missing(message: Str)
-        \\let failure: Result[Int, E] = Err(.Missing(message: "missing"))
-        \\let matched = failure is Err(.Missing {message: "missing"})
+        \\let n = 3
+        \\let matched = n is 3
         \\
     ;
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
@@ -8736,6 +8828,19 @@ test "an Err pattern test with an unqualified record variant is named as unsuppo
     }
 }
 
+
+test "try before a run.stream form is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "let lines = try run.stream --text sh -c \"echo one\"\nprint (lines is Ok(_))\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "`try` before `run.stream`") != null);
+        },
+    }
+}
 
 test "operators on inferred types are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
