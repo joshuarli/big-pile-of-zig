@@ -57,15 +57,6 @@ Next: 306
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-156 · P2 · macOS Path.read_text hangs after a FIFO writer closes
-
-- **Area:** zxsh filesystem I/O
-- **Where:** apps/zxsh/src/eval.zig path_read_text and vendor/zio/src/io.zig fileReadStreamingImpl
-- **Problem:** On macOS arm64 at bed4c30b, create a fresh FIFO named input and run a script containing let text = p"input".read_text()? followed by print $text. From a second process open input for writing, write the six bytes sample, and close it. XSH at 3b22d0a44 prints sample and exits 0. zxsh remains blocked past a two-second watchdog. A process sample shows the evaluator waiting in fileReadStreamingImpl and kqueue.poll. This also prevents a native test from completing normally when its FIFO writer closes.
-- **Recommendation:** Trace data and EOF delivery for the named FIFO in the streaming reader. Add a bounded macOS regression that checks the bytes and normal process exit after the writer closes, and retains the no-writer timeout test.
-- **Fix with:** root-cause
-- **Effort:** M
-
 ### BPOZ-184 · P2 · A typed error constructor is refused as the failure of an [error] proc
 
 - **Area:** XSH campaign Z5
