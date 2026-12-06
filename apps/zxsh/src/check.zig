@@ -12156,7 +12156,13 @@ const Checker = struct {
                     family_type.name = x.ty.module.?;
                     family_type.module = null;
                 }
+                const stream_test = family_type.module == null and family_type.args.len == 1 and !family_type.optional and std.mem.eql(u8, family_type.name, "Stream");
+                const saved_stream_annotation = self.stream_annotation;
+                const saved_stream_span = self.signature_stream_span;
+                self.stream_annotation = saved_stream_annotation or stream_test;
                 const tested = try self.resolveType(&family_type);
+                self.stream_annotation = saved_stream_annotation;
+                self.signature_stream_span = saved_stream_span;
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
                 if (heldNominal(view, tested, 0)) |nominal| {
@@ -12198,6 +12204,10 @@ const Checker = struct {
                         try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
                         return .bool;
                     }
+                    self.facts.tested[e.id] = tested;
+                    return .bool;
+                }
+                if (value == .any and view.desc(tested) == .stream) {
                     self.facts.tested[e.id] = tested;
                     return .bool;
                 }
