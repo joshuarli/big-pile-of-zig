@@ -121,6 +121,31 @@ fn monotonicNs(io: std.Io) ?i64 {
     return std.math.sub(i64, now, origin) catch null;
 }
 
+/// XSH's process start_time: `YYYY-MM-DDTHH:MM:SSZ`, whole seconds.
+fn formatEpochMsUtc(allocator: std.mem.Allocator, epoch_ms: i64) error{OutOfMemory}![]u8 {
+    const seconds = @divFloor(epoch_ms, 1000);
+    const seconds_of_day = @mod(seconds, 86_400);
+    const z = @divFloor(seconds, 86_400) + 719_468;
+    const era = @divTrunc(if (z >= 0) z else z - 146_096, 146_097);
+    const day_of_era = z - era * 146_097;
+    const year_of_era = @divTrunc(day_of_era - @divTrunc(day_of_era, 1_460) + @divTrunc(day_of_era, 36_524) - @divTrunc(day_of_era, 146_096), 365);
+    const day_of_year = day_of_era - (365 * year_of_era + @divTrunc(year_of_era, 4) - @divTrunc(year_of_era, 100));
+    const month_prime = @divTrunc(5 * day_of_year + 2, 153);
+    const day = day_of_year - @divTrunc(153 * month_prime + 2, 5) + 1;
+    const month = month_prime + @as(i64, if (month_prime < 10) 3 else -9);
+    const year = year_of_era + era * 400 + @as(i64, if (month <= 2) 1 else 0);
+    return std.fmt.allocPrint(allocator, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{ @as(u64, @intCast(@max(year, 0))), @as(u64, @intCast(month)), @as(u64, @intCast(day)), @as(u64, @intCast(@divTrunc(seconds_of_day, 3_600))), @as(u64, @intCast(@divTrunc(@mod(seconds_of_day, 3_600), 60))), @as(u64, @intCast(@mod(seconds_of_day, 60))) });
+}
+
+test "process start times format as UTC seconds" {
+    const cases = [_]struct { i64, []const u8 }{ .{ 0, "1970-01-01T00:00:00Z" }, .{ 951_782_400_000, "2000-02-29T00:00:00Z" }, .{ -1, "1969-12-31T23:59:59Z" } };
+    for (cases) |case| {
+        const text = try formatEpochMsUtc(std.testing.allocator, case[0]);
+        defer std.testing.allocator.free(text);
+        try std.testing.expectEqualStrings(case[1], text);
+    }
+}
+
 fn epochMillis(nanos: i96) i64 {
     const millis = @divTrunc(nanos, std.time.ns_per_ms);
     return @intCast(std.math.clamp(millis, -@as(i96, std.math.maxInt(i64)), std.math.maxInt(i64)));
@@ -587,6 +612,9 @@ const ProcessHandle = struct {
     owner: ?*Machine = null,
     hook_owned: bool = false,
     observation: ?SpawnObservation = null,
+    /// A copy that crossed a multi-worker par-map stage: it names the child
+    /// but cannot act on it.
+    foreign: bool = false,
     node: std.DoublyLinkedList.Node = .{},
 
     fn unlink(self: *ProcessHandle) void {
@@ -1047,6 +1075,9 @@ const StreamCursor = struct {
         directory: *DirectoryEntries,
         directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
         archive: *ArchiveEntries,
+        /// A stream that crossed into a multi-worker par-map stage; pulling
+        /// it fails, as the stream belongs to another evaluator.
+        foreign,
     },
 };
 
@@ -1061,7 +1092,7 @@ const ArchiveEntries = struct {
 const DirectoryEntries = struct {
     source: union(enum) {
         children: *std.c.DIR,
-        walk: struct { root: Root, walker: file_walk.Walker },
+        walk: struct { root: Root, walker: file_walk.Walker, pending_root: ?Machine.HostStat = null },
         single: Machine.HostStat,
         closed,
     },
@@ -1069,6 +1100,7 @@ const DirectoryEntries = struct {
     fields: []const ir.types.Field,
     stat: bool,
     extensions: ?*ListObj = null,
+    every_kind: bool = false,
 };
 
 /// The child of a `run.stream --text` and the stdout it has not yet split
@@ -1596,7 +1628,9 @@ const WorkerFault = struct {
                 break :blk .{ .command = .{ .argv = argv, .kind = command.kind, .span = command.span } };
             },
             .stream_exit => |failure_exit| .{ .stream_exit = .{ .name = try arena.dupe(u8, failure_exit.name), .code = failure_exit.code, .span = failure_exit.span } },
-            .test_stop, .expectation, .nested_refusal, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
+            .expectation => |expectation| .{ .expectation = .{ .message = try arena.dupe(u8, expectation.message), .span = expectation.span } },
+            .nested_refusal => |stderr| .{ .nested_refusal = try arena.dupe(u8, stderr) },
+            .test_stop, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
@@ -1809,6 +1843,12 @@ const ChildModule = struct {
 
 const module_cache_limit = 16;
 
+/// Nested-script records outlive a worker's arena, so a par-map worker adds
+/// them in the arena of the machine that started its stage, one worker at
+/// a time; a worker also runs its nested scripts one at a time, since the
+/// test clock tracks a single child.
+var worker_records_lock: std.Io.Mutex = .init;
+
 const ParallelAllocator = struct {
     child: std.mem.Allocator,
     mutex: std.Io.Mutex = .init,
@@ -2020,6 +2060,10 @@ const Machine = struct {
     /// Rust XSH runs a par-map with one worker in the caller's evaluator, so
     /// resource handles cross that stage without changing owner.
     shares_resources: bool = false,
+    /// Set while a caller takes its workers' results: a worker's own
+    /// resource is closed first, as worker teardown does. Either way the
+    /// receiver gets a foreign copy that cannot act on the resource.
+    exporting: bool = false,
     deadlines: std.ArrayList(Deadline) = .empty,
     inherited_deadline: ?std.Io.Clock.Timestamp = null,
     test_cancel_delivered: bool = false,
@@ -2200,6 +2244,12 @@ const Machine = struct {
         return null;
     }
 
+    fn recordArena(self: *const Machine) std.mem.Allocator {
+        var machine = self;
+        while (machine.parallel_worker) |worker| machine = worker.stage.parent;
+        return machine.arena;
+    }
+
     fn forgetResource(self: *Machine, value: Slot) void {
         if (takeOwnedResource(self.cleanups.items, value)) |node| self.discardHost(node);
     }
@@ -2343,6 +2393,7 @@ const Machine = struct {
                     entries.listing.deinit();
                     self.heap.destroy(entries);
                 },
+                .foreign => {},
             }
             self.heap.destroy(stream);
         }
@@ -2870,7 +2921,43 @@ const Machine = struct {
                 }
                 break :blk share(value);
             },
-            .stream, .net_job, .fs_root, .module_handle, .module_callable, .process_handle => self.fail(.{ .dynamic_unsupported = .{
+            .process_handle => |handle| blk: {
+                if (self.shares_resources) break :blk share(value);
+                if (self.exporting) self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), 150);
+                const copy = try self.heap.create(ProcessHandle);
+                copy.* = .{
+                    .id = handle.id, .pid = handle.pid, .child = null, .clock = null,
+                    .group = .{ .pid = handle.pid, .group = false, .next = null },
+                    .relay = .{ .io = self.host.io }, .deadline = null, .foreign = true,
+                };
+                break :blk .{ .process_handle = copy };
+            },
+            .fs_root => |root| blk: {
+                if (self.shares_resources) break :blk share(value);
+                if (self.exporting) self.release(try self.closeFsRoot(root, true, span));
+                const copy = try self.heap.create(FsRoot);
+                copy.* = .{ .root = null, .temporary_path = null };
+                break :blk .{ .fs_root = copy };
+            },
+            .net_job => |job| blk: {
+                if (self.shares_resources) break :blk share(value);
+                if (self.exporting) return self.fail(.{ .dynamic_unsupported = .{
+                    .message = "returning a NetJob from a multi-worker par-map callback is not supported by zxsh yet", .span = span,
+                } });
+                const copy = try self.heap.create(NetJobs.Job);
+                copy.* = .{ .id = job.id, .reserved = 0, .outcome = null };
+                break :blk .{ .net_job = copy };
+            },
+            .stream => |stream| blk: {
+                if (self.shares_resources) break :blk share(value);
+                if (self.exporting) return self.fail(.{ .dynamic_unsupported = .{
+                    .message = "returning a stream from a multi-worker par-map callback is not supported by zxsh yet", .span = span,
+                } });
+                const copy = try self.heap.create(StreamCursor);
+                copy.* = .{ .refs = 1, .origin = stream.origin, .source = .foreign };
+                break :blk .{ .stream = copy };
+            },
+            .module_handle, .module_callable => self.fail(.{ .dynamic_unsupported = .{
                 .message = "sharing a resource with a multi-worker par-map callback is not supported by zxsh yet", .span = span,
             } }),
         };
@@ -2999,6 +3086,8 @@ const Machine = struct {
         const shared_resources = self.shares_resources;
         self.shares_resources = count == 1;
         defer self.shares_resources = shared_resources;
+        self.exporting = true;
+        defer self.exporting = false;
         const cutoff = stage.stop.cutoff.load(.acquire);
         for (workers) |*worker| {
             if (worker.index != cutoff) continue;
@@ -5725,6 +5814,7 @@ const Machine = struct {
                 return self.successValue(try self.metadataEntry(fields, path, stat, hostKind(stat.mode, false)));
             },
             .fs_children => return self.openDirectory(scratch, args, result_type, span),
+            .fs_walk => return self.openWalk(scratch, args, result_type, span),
             .archive_list => return self.archiveList(scratch, args, result_type, span),
             .archive_extract => return self.archiveExtract(scratch, args, result_type, null),
             .root_extract => return self.archiveExtract(scratch, args, result_type, args.get(0).?.fs_root.root orelse return self.inactiveRoot(span)),
@@ -8788,6 +8878,46 @@ const Machine = struct {
         return share(value);
     }
 
+    fn openWalk(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const path = try self.hostPath(scratch, args.path(0));
+        const stat = switch (hostStat(-1, path, false)) {
+            .stat => |value| value,
+            .errno => |code| return self.hostFailure("fs-walk", null, code, span),
+        };
+        const format = stat.mode & std.posix.S.IFMT;
+        const directory = format == std.posix.S.IFDIR or (format == std.posix.S.IFLNK and switch (hostStat(-1, path, true)) {
+            .stat => |target| target.mode & std.posix.S.IFMT == std.posix.S.IFDIR,
+            .errno => false,
+        });
+        const value: Slot = directory: {
+            const entries = try self.heap.create(DirectoryEntries);
+            errdefer self.heap.destroy(entries);
+            const cursor = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(cursor);
+            const copied = try self.heap.dupe(u8, path);
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const fields = view.desc(view.desc(view.desc(result_type).result).stream).record;
+            entries.* = .{ .source = .closed, .path = copied, .fields = fields, .stat = args.flag(2, true), .every_kind = true };
+            cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory = entries } };
+            break :directory .{ .stream = cursor };
+        };
+        defer self.release(value);
+        value.stream.source.directory.source = if (directory) walk: {
+            var root = Root.open(path) catch |err| return self.rootFileFailure("fs-walk", err, span);
+            const ignore = args.flag(1, true);
+            const walker = file_walk.Walker.init(self.heap, self.host.io, root, path, .{
+                .sources = .{ .gitignore = ignore, .fdignore = ignore, .dot_ignore = ignore },
+                .hidden = args.flag(3, false),
+                .emit = .all,
+            }) catch |err| {
+                root.close();
+                return self.rootFileFailure("fs-walk", err, span);
+            };
+            break :walk .{ .walk = .{ .root = root, .walker = walker, .pending_root = stat } };
+        } else .{ .single = stat };
+        return self.successValue(share(value));
+    }
+
     fn closeDirectory(self: *Machine, cursor: *StreamCursor) void {
         const entries = cursor.source.directory;
         switch (entries.source) {
@@ -8821,11 +8951,15 @@ const Machine = struct {
             .single => |stat| {
                 self.closeDirectory(cursor);
                 return if (matchesFileExtension(entries, entries.path))
-                    self.metadataEntry(entries.fields, entries.path, if (entries.stat) stat else null, "file")
+                    self.metadataEntry(entries.fields, entries.path, if (entries.stat) stat else null, hostKind(stat.mode, false))
                 else
                     .none;
             },
             .walk => |*tree| {
+                if (tree.pending_root) |stat| {
+                    tree.pending_root = null;
+                    return self.metadataEntry(entries.fields, entries.path, if (entries.stat) stat else null, hostKind(stat.mode, false));
+                }
                 while (true) {
                     try self.checkInputWait();
                     const entry = (tree.walker.next(self.heap, self.host.io) catch |err| {
@@ -8835,13 +8969,19 @@ const Machine = struct {
                         self.closeDirectory(cursor);
                         return .none;
                     };
-                    if (entry.kind != .file or !matchesFileExtension(entries, entry.name)) continue;
+                    if (!entries.every_kind and (entry.kind != .file or !matchesFileExtension(entries, entry.name))) continue;
                     const path = try std.fs.path.joinZ(scratch, &.{ entries.path, entry.path });
                     const stat = if (entries.stat) switch (hostStat(-1, path, false)) {
                         .stat => |value| value,
                         .errno => |code| return self.hostFailure("fs-walk", null, code, cursor.origin),
                     } else null;
-                    return self.metadataEntry(entries.fields, path, stat, "file");
+                    const kind = if (stat) |info| hostKind(info.mode, false) else switch (entry.kind) {
+                        .directory => "dir",
+                        .file => "file",
+                        .sym_link => "symlink",
+                        else => "other",
+                    };
+                    return self.metadataEntry(entries.fields, path, stat, kind);
                 }
             },
             .closed, .children => unreachable,
@@ -9367,7 +9507,7 @@ const Machine = struct {
                             if (stream.source == .file_lines) self.closeFileLines(stream);
                             if (stream.source == .process_lines) self.closeProcessLines(stream);
                             if (stream.source == .directory) self.closeDirectory(stream);
-                            if (stream.source == .directory_snapshot or stream.source == .archive) stream.finished = true;
+                            if (stream.source == .directory_snapshot or stream.source == .archive or stream.source == .foreign) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
                                 owned = false;
@@ -11426,6 +11566,7 @@ const Machine = struct {
                     frame.pc = if (args[inst.a] != ir.none) inst.b else inst.c;
                 },
                 .stream_own => {
+                    if (s[inst.a].stream.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
                     const stream = share(s[inst.a]);
                     errdefer self.release(stream);
                     try self.cleanups.append(self.heap, .{ .stream = stream.stream });
@@ -11434,6 +11575,7 @@ const Machine = struct {
                 .path_lines_open => self.store(&s[inst.a], try self.openFileLines(s[inst.b].path.bytes, inst.span)),
                 .stream_next => {
                     const cursor = s[inst.b].stream;
+                    if (cursor.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
                     if (cursor.source != .producer) if (cursor.remaining) |*remaining| {
                         if (remaining.* == 0) {
                             self.store(&s[inst.a], .none);
@@ -13010,8 +13152,12 @@ const Machine = struct {
         var marker: [refusal_marker.len]u8 = undefined;
         const size = observed.file.readPositionalAll(self.host.io, &marker, 0) catch return;
         if (size != marker.len or !std.mem.eql(u8, &marker, refusal_marker)) return;
-        self.host.scripts.?.records.?.append(self.arena, .{
-            .source = observed.source, .argv = &.{},
+        const serialized = self.parallel_worker != null;
+        if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
+        defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
+        const arena = self.recordArena();
+        self.host.scripts.?.records.?.append(arena, .{
+            .source = arena.dupe(u8, observed.source) catch return, .argv = &.{},
             .termination = "exit", .status = 2, .stderr_hex = "", .expected_status = null,
             .expected_stderr = &.{}, .preparation_refused = true,
         }) catch return;
@@ -13106,6 +13252,8 @@ const Machine = struct {
             const entry = seen.getOrPutAssumeCapacity(handle);
             const result = if (entry.found_existing)
                 try self.failureValue("process handle was already requested", "unknown", span)
+            else if (handle.foreign)
+                try self.failureValue(try std.fmt.allocPrint(self.arena, "process handle {d} is no longer live", .{handle.id}), "unknown", span)
             else if (handle.owner != self)
                 try self.failureValue("process handle is no longer live", "unknown", span)
             else
@@ -13167,6 +13315,10 @@ const Machine = struct {
             .pid => self.store(&s[inst.a], .{ .int = s[args[0]].process_handle.pid }),
             .cancel => {
                 const handle = s[args[0]].process_handle;
+                if (handle.foreign) {
+                    self.store(&s[inst.a], try self.failureValue("process handle is no longer live", "unknown", inst.span));
+                    return;
+                }
                 var next: usize = 1;
                 var signal: u8 = @intFromEnum(std.posix.SIG.TERM);
                 var grace_ms: u64 = cancel_grace_ms;
@@ -13267,6 +13419,7 @@ const Machine = struct {
                 const fields = view.desc(view.desc(list_type).list).record;
                 const values = try self.newList(&.{}, rows.len);
                 errdefer self.release(.{ .list = values });
+                const now_ms = epochMillis(std.Io.Timestamp.now(io, .real).toNanoseconds());
                 for (rows) |row| {
                     const argv = try self.ownStr(try self.heap.dupe(u8, row.argv));
                     defer self.release(argv);
@@ -13274,7 +13427,25 @@ const Machine = struct {
                     defer self.release(argv0);
                     const command = try self.ownStr(try self.heap.dupe(u8, row.command));
                     defer self.release(command);
-                    const record = try self.newRecord(fields, &.{ argv, argv0, command, .{ .int = row.parent_pid }, .{ .int = row.pid }, .{ .int = row.uid } });
+                    const user = try self.ownStr(try self.heap.dupe(u8, row.user));
+                    defer self.release(user);
+                    const status = try self.ownStr(try self.heap.dupe(u8, row.status));
+                    defer self.release(status);
+                    const start_time = try self.ownStr(if (row.start_time_ms > 0) try formatEpochMsUtc(self.heap, row.start_time_ms) else try self.heap.dupe(u8, ""));
+                    defer self.release(start_time);
+                    const tty: Slot = if (row.sampling) |sampling| try self.ownStr(try self.heap.dupe(u8, sampling.tty)) else .none;
+                    defer self.release(tty);
+                    var counters: [14]Slot = @splat(.none);
+                    if (row.sampling) |sampling| for (sampling.counters, &counters) |counter, *slot| {
+                        slot.* = .{ .int = counter };
+                    };
+                    const runtime_seconds: i64 = if (row.start_time_ms > 0) @max(@divTrunc(now_ms -| row.start_time_ms, 1000), 0) else 0;
+                    const record = try self.newRecord(fields, &.{
+                        argv,                    argv0,       command,                        counters[2],  counters[10],     .{ .int = row.parent_pid }, counters[7],
+                        .{ .int = row.pid },     counters[11], counters[13],                  counters[5],  .{ .int = runtime_seconds }, counters[8], counters[3],
+                        start_time,              .{ .int = row.start_time_ms }, status,       counters[1],  counters[12],     counters[4],  tty,
+                        counters[9],             .{ .int = row.uid }, user,                    counters[0],  counters[6],
+                    });
                     values.items.appendAssumeCapacity(.{ .record = record });
                 }
                 self.store(&s[inst.a], try self.successValue(.{ .list = values }));
@@ -13540,6 +13711,10 @@ const Machine = struct {
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
         const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
+        const serialized = self.parallel_worker != null;
+        if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
+        defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
+        const record_arena = self.recordArena();
         var overrides: std.ArrayList(InvocationEnvironment) = .empty;
         var environment: ?std.process.Environ.Map = if ((inst.op == .test_script_io and ops[7] != ir.none) or host.module_path != null) try self.activeEnv().clone(self.heap) else null;
         defer if (environment) |*env| env.deinit();
@@ -13563,7 +13738,7 @@ const Machine = struct {
                     else => return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ if (inst.c == 1) "expect" else if (inst.c == 2) "run_xsh" else "run_script", field.name, slotTypeName(value) }), .span = inst.span } }),
                 };
                 try environment.?.put(field.name, text);
-                if (host.records != null) try overrides.append(self.arena, .{ .name = try self.arena.dupe(u8, field.name), .value = try self.arena.dupe(u8, text) });
+                if (host.records != null) try overrides.append(record_arena, .{ .name = try record_arena.dupe(u8, field.name), .value = try record_arena.dupe(u8, text) });
             }
         }
         const written = if (ops[6] != ir.none) s[ops[6]].str.bytes else "";
@@ -13616,9 +13791,9 @@ const Machine = struct {
             .signal, .stopped => |signal| 128 + @as(i64, signal),
         };
         if (host.records) |records| {
-            const args = try self.arena.alloc([]const u8, argv.items.len - 2);
-            for (argv.items[2..], 0..) |arg, i| args[i] = try self.arena.dupe(u8, arg);
-            const hex = try self.arena.alloc(u8, output.stderr.len * 2);
+            const args = try record_arena.alloc([]const u8, argv.items.len - 2);
+            for (argv.items[2..], 0..) |arg, i| args[i] = try record_arena.dupe(u8, arg);
+            const hex = try record_arena.alloc(u8, output.stderr.len * 2);
             const digits = "0123456789abcdef";
             for (output.stderr, 0..) |byte, i| {
                 hex[i * 2] = digits[byte >> 4];
@@ -13626,17 +13801,17 @@ const Machine = struct {
             }
             var expected: std.ArrayList([]const u8) = .empty;
             if (inst.c == 1 and ops[4] != ir.none) {
-                for (s[ops[4]].list.items.items) |fragment| try expected.append(self.arena, try self.arena.dupe(u8, fragment.str.bytes));
+                for (s[ops[4]].list.items.items) |fragment| try expected.append(record_arena, try record_arena.dupe(u8, fragment.str.bytes));
             }
-            try records.append(self.arena, .{
-                .source = path,
+            try records.append(record_arena, .{
+                .source = try record_arena.dupe(u8, path),
                 .argv = args,
                 .termination = switch (output.term) { .exited => "exit", .signal => "signal", .stopped => "stopped" },
                 .status = switch (output.term) { .exited => |code| code, .signal, .stopped => |signal| signal },
                 .stderr_hex = hex,
                 .expected_status = if (inst.c == 1) s[ops[2]].int else null,
-                .expected_stderr = try expected.toOwnedSlice(self.arena),
-                .environment = try overrides.toOwnedSlice(self.arena),
+                .expected_stderr = try expected.toOwnedSlice(record_arena),
+                .environment = try overrides.toOwnedSlice(record_arena),
                 .inherited_environment_changed = if (self.host.environment) |state| state.current != null else false,
             });
         }

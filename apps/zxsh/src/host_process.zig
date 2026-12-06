@@ -96,7 +96,39 @@ pub const Row = struct {
     argv0: []const u8,
     /// Each argument preceded by a space, as XSH joins them.
     argv: []const u8,
+    /// The owner's login name, or the uid's digits when it has none.
+    user: []const u8,
+    /// One letter: "R", "S", "Z" and so on.
+    status: []const u8,
+    /// Zero when the host does not report a start time.
+    start_time_ms: i64,
+    /// Present only where the host samples counters (Linux).
+    sampling: ?Sampling,
 };
+
+/// In XSH's order: user_ticks, system_ticks, cpu_ticks, start_ticks,
+/// ticks_per_second, rss_bytes, vsize_bytes, pgrp, session, tty_number,
+/// nice, priority, thread_count, processor.
+pub const Sampling = struct { counters: [14]i64, tty: []const u8 };
+
+fn userName(arena: std.mem.Allocator, uid: u32) error{OutOfMemory}![]const u8 {
+    var entry: std.c.passwd = undefined;
+    var buffer: [4096]u8 = undefined;
+    var found: ?*std.c.passwd = null;
+    if (std.c.getpwuid_r(uid, &entry, &buffer, buffer.len, &found) == 0) if (found) |record| if (record.name) |name| return arena.dupe(u8, std.mem.span(name));
+    return std.fmt.allocPrint(arena, "{d}", .{uid});
+}
+
+fn darwinStatus(status: u32) []const u8 {
+    return switch (status) {
+        1 => "I",
+        2 => "R",
+        3 => "S",
+        4 => "T",
+        5 => "Z",
+        else => "?",
+    };
+}
 
 /// Every process the host reports, including zombies, which have no
 /// arguments. Strings are allocated in `arena`.
@@ -154,7 +186,8 @@ fn darwinList(arena: std.mem.Allocator) error{ OutOfMemory, Unexpected }![]Row {
         var info: BsdInfo = undefined;
         if (proc_pidinfo(pid, proc_pidtbsdinfo, 0, &info, @sizeOf(BsdInfo)) != @sizeOf(BsdInfo)) continue;
         const command = try arena.dupe(u8, std.mem.sliceTo(&info.comm, 0));
-        var row: Row = .{ .pid = pid, .parent_pid = info.ppid, .uid = info.uid, .command = command, .argv0 = "", .argv = "" };
+        const start_time_ms = std.math.mul(i64, @intCast(info.start_tvsec), 1000) catch std.math.maxInt(i64);
+        var row: Row = .{ .pid = pid, .parent_pid = info.ppid, .uid = info.uid, .command = command, .argv0 = "", .argv = "", .user = try userName(arena, info.uid), .status = darwinStatus(info.status), .start_time_ms = start_time_ms +| @as(i64, @intCast(info.start_tvusec / 1000)), .sampling = null };
         var mib = [_]c_int{ std.c.CTL.KERN, kern_procargs2, pid };
         var size: usize = 0;
         if (std.c.sysctl(&mib, mib.len, null, &size, null, 0) == 0 and size != 0) {
@@ -194,9 +227,70 @@ fn darwinArguments(arena: std.mem.Allocator, raw: []const u8) error{OutOfMemory}
     return .{ .argv0 = argv0, .argv = joined.items };
 }
 
+/// USER_HZ, which Linux fixes at 100 for every stat field it reports in ticks.
+const linux_ticks_per_second = 100;
+
+fn linuxBootTimeMs(arena: std.mem.Allocator, io: std.Io, proc: std.Io.Dir) error{ OutOfMemory, Unexpected }!i64 {
+    const text = proc.readFileAlloc(io, "stat", arena, .limited(1 << 20)) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.Unexpected,
+    };
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| if (std.mem.startsWith(u8, line, "btime ")) {
+        const seconds = std.fmt.parseInt(i64, std.mem.trim(u8, line[6..], " \t"), 10) catch return error.Unexpected;
+        return seconds *| 1000;
+    };
+    return error.Unexpected;
+}
+
+const LinuxStat = struct { status: []const u8, counters: [14]i64 };
+
+/// Null for an exited ("X") or malformed record, which XSH skips.
+fn parseLinuxStat(stat: []const u8, page_size: i64) ?LinuxStat {
+    if (std.mem.indexOfScalar(u8, stat, '(') == null) return null;
+    const close = std.mem.lastIndexOf(u8, stat, ") ") orelse return null;
+    var words = std.mem.tokenizeAny(u8, stat[close + 2 ..], " \t\n");
+    var fields: [37][]const u8 = undefined;
+    var count: usize = 0;
+    while (words.next()) |word| {
+        if (count == fields.len) break;
+        fields[count] = word;
+        count += 1;
+    }
+    if (count == 0 or std.mem.eql(u8, fields[0], "X") or count < fields.len) return null;
+    const integer = struct {
+        fn at(all: []const []const u8, index: usize) ?i64 {
+            return std.fmt.parseInt(i64, all[index], 10) catch null;
+        }
+    }.at;
+    if (integer(&fields, 1) == null) return null;
+    const user_ticks = integer(&fields, 11) orelse return null;
+    const system_ticks = integer(&fields, 12) orelse return null;
+    const start_ticks = integer(&fields, 19) orelse return null;
+    const rss_bytes = std.math.mul(i64, integer(&fields, 21) orelse return null, page_size) catch return null;
+    const cpu_ticks = std.math.add(i64, user_ticks, system_ticks) catch return null;
+    var counters: [14]i64 = .{ user_ticks, system_ticks, cpu_ticks, start_ticks, linux_ticks_per_second, rss_bytes, 0, 0, 0, 0, 0, 0, 0, 0 };
+    for ([_]usize{ 20, 2, 3, 4, 16, 15, 17, 36 }, 6..) |source, target| counters[target] = integer(&fields, source) orelse return null;
+    for ([_]usize{ 0, 1, 2, 3, 5, 6, 7, 8, 12, 13 }) |index| if (counters[index] < 0) return null;
+    return .{ .status = fields[0], .counters = counters };
+}
+
+fn linuxTtyName(arena: std.mem.Allocator, number: i64) error{OutOfMemory}![]const u8 {
+    if (number == 0) return "?";
+    const device: u32 = @truncate(@as(u64, @bitCast(number)));
+    const major = (device >> 8) & 0xfff;
+    const minor = (device & 0xff) | ((device >> 12) & 0xfff00);
+    if (major == 4) return if (minor < 64) std.fmt.allocPrint(arena, "tty{d}", .{minor}) else std.fmt.allocPrint(arena, "ttyS{d}", .{minor - 64});
+    if (major >= 136 and major <= 143) return std.fmt.allocPrint(arena, "pts/{d}", .{(major - 136) * 256 + minor});
+    if (major == 5 and minor <= 2) return ([_][]const u8{ "tty", "console", "ptmx" })[minor];
+    return std.fmt.allocPrint(arena, "{d}:{d}", .{ major, minor });
+}
+
 fn linuxList(arena: std.mem.Allocator, io: std.Io) error{ OutOfMemory, Unexpected }![]Row {
     var dir = std.Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true }) catch return error.Unexpected;
     defer dir.close(io);
+    const boot_time_ms = try linuxBootTimeMs(arena, io, dir);
+    const page_size: i64 = @intCast(std.heap.pageSize());
     var rows: std.ArrayList(Row) = .empty;
     var entries = dir.iterate();
     while (entries.next(io) catch return error.Unexpected) |entry| {
@@ -204,7 +298,10 @@ fn linuxList(arena: std.mem.Allocator, io: std.Io) error{ OutOfMemory, Unexpecte
         var buffer: [64]u8 = undefined;
         const status_path = std.fmt.bufPrint(&buffer, "{s}/status", .{entry.name}) catch continue;
         const status = dir.readFileAlloc(io, status_path, arena, .limited(1 << 20)) catch continue;
-        var row: Row = .{ .pid = pid, .parent_pid = 0, .uid = 0, .command = "", .argv0 = "", .argv = "" };
+        const stat_path = std.fmt.bufPrint(&buffer, "{s}/stat", .{entry.name}) catch continue;
+        const stat_text = dir.readFileAlloc(io, stat_path, arena, .limited(1 << 16)) catch continue;
+        const stat = parseLinuxStat(stat_text, page_size) orelse continue;
+        var row: Row = .{ .pid = pid, .parent_pid = 0, .uid = 0, .command = "", .argv0 = "", .argv = "", .user = "", .status = stat.status, .start_time_ms = boot_time_ms +| @divTrunc(stat.counters[3] *| 1000, linux_ticks_per_second), .sampling = .{ .counters = stat.counters, .tty = try linuxTtyName(arena, stat.counters[9]) } };
         var lines = std.mem.splitScalar(u8, status, '\n');
         while (lines.next()) |line| {
             if (std.mem.startsWith(u8, line, "Name:")) row.command = std.mem.trim(u8, line[5..], " \t");
@@ -228,6 +325,7 @@ fn linuxList(arena: std.mem.Allocator, io: std.Io) error{ OutOfMemory, Unexpecte
             }
         }
         row.argv = joined.items;
+        row.user = try userName(arena, @intCast(std.math.clamp(row.uid, 0, std.math.maxInt(u32))));
         try rows.append(arena, row);
     }
     return rows.items;

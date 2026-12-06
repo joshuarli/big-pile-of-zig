@@ -1334,6 +1334,9 @@ const Lowerer = struct {
         self.parallel_captures = &captures;
         defer self.parallel_captures = null;
         const value = try self.blockValue(callback.body);
+        for (self.body.items) |inst| {
+            if (inst.op == .stream_own and inst.a < captures.item) try ParallelCaptures.append(&captures.locals, self.arena, inst.a);
+        }
         for (self.body.items) |*inst| {
             if (inst.op == .ret) {
                 if (callback.recovery != null) {
@@ -3072,7 +3075,7 @@ const Lowerer = struct {
                                 break :bind .{ .slot = try self.openStream(source, where), .cursor = source.cursor, .next = source.next };
                             },
                             .bound => |bound| bind: {
-                                try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = where });
+                                try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = try self.span(s.span) });
                                 break :bind bound;
                             },
                             .file_lines => |file| open: {
@@ -6583,7 +6586,7 @@ const Lowerer = struct {
             .next = direct.next,
         } else bound: {
             const bound = self.facts.bound_stream_collections.get(e.id).?;
-            try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = where });
+            try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = try self.span(e.span) });
             break :bound bound;
         };
         const rows = try self.collectStream(stream.slot, stream.next, self.typeOf(e), where);

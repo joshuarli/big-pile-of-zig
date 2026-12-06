@@ -1598,6 +1598,9 @@ const Checker = struct {
     deferred_copied_oks: std.AutoHashMapUnmanaged(u32, struct { result: Type, item: ?Type = null }) = .empty,
     equality_result_holes: std.AutoHashMapUnmanaged(Type, void) = .empty,
     entry_empty_fold_seeds: std.ArrayList(EmptyInitializer) = .empty,
+    /// `==` or `!=` between a local inference variable and a known type,
+    /// checked once the variable is solved.
+    deferred_equalities: std.ArrayList(struct { left: Type, right: Type, span: Span, op: []const u8 }) = .empty,
     narrowing_marks: std.ArrayList(usize) = .empty,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
@@ -1808,6 +1811,15 @@ const Checker = struct {
             var remaining: std.ArrayList(Type) = .empty;
             try self.solver.collect(seed.item, &remaining);
             if (remaining.items.len != 0) try self.materialTypeAnnotation(seed.annotation_site orelse seed.span, remaining.items[0]);
+        }
+        for (self.deferred_equalities.items) |equality| {
+            const left = try self.solver.substitute(equality.left, &.{}, &.{});
+            const right = try self.solver.substitute(equality.right, &.{}, &.{});
+            const open = self.facts.table.isOpen(left) or self.facts.table.isOpen(right);
+            if (open and self.diags.has()) continue;
+            if (open or !(self.facts.table.assignable(left, right) or self.facts.table.assignable(right, left))) {
+                try self.unsupported(equality.span, try self.diags.fmt("`{s}` on an inferred type", .{equality.op}));
+            }
         }
         if (!self.diags.has()) try self.checkPureHandleContracts();
         try self.settleFunctionHandles();
@@ -2067,7 +2079,7 @@ const Checker = struct {
                 try self.facts.entry_poly_targets.put(self.arena, entry.key_ptr.*, targets);
             }
         }
-        if ((closes_entry_literals or self.equality_result_holes.count() != 0 or self.entry_empty_fold_seeds.items.len != 0) and !self.diags.has()) {
+        if ((closes_entry_literals or self.equality_result_holes.count() != 0 or self.entry_empty_fold_seeds.items.len != 0 or self.deferred_equalities.items.len != 0) and !self.diags.has()) {
             // A later use can ground a literal stored by an earlier call.
             for ([_][]Type{ self.facts.types, self.facts.globals.items, self.facts.entry_locals.items }) |slots| {
                 for (slots) |*slot| slot.* = try self.solver.substitute(slot.*, &.{}, &.{});
@@ -3579,7 +3591,7 @@ const Checker = struct {
             try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label, .note = note });
             return;
         };
-        if (view.isRecord(expected) and view.isRecord(found) and containsAny(self.facts.table, found, 0)) {
+        if (view.isRecord(expected) and (found == .erased_record or (view.isRecord(found) and containsAny(self.facts.table, found, 0)))) {
             const message = "unchecked Record cannot establish Record; validate with `.require(Type)` or use a checked type pattern";
             return self.err("check.dynamic-boundary", message, span, message);
         }
@@ -12417,6 +12429,7 @@ const Checker = struct {
                 if (target == .fs_lock) {
                     if (std.mem.eql(u8, f.name, "path")) return .path;
                     if (std.mem.eql(u8, f.name, "shared")) return .bool;
+                    return self.unknownFixedField(e.span, "FsLock", f.name);
                 }
                 if (self.facts.table.isOpen(target) and !self.facts.table.view().isRecord(target)) {
                     if (try self.inferredPresence(f.target)) {
@@ -12509,7 +12522,12 @@ const Checker = struct {
                 }
                 if (target == .erased_record) return .any;
                 if (target == .process_handle) {
-                    if (!std.mem.eql(u8, f.name, "pid")) return self.unsupportedTypeExpr(e, "this ProcessHandle field");
+                    if (!std.mem.eql(u8, f.name, "pid")) {
+                        for ([_][]const u8{ "command", "argv", "detached" }) |known| {
+                            if (std.mem.eql(u8, f.name, known)) return self.unsupportedTypeExpr(e, "this ProcessHandle field");
+                        }
+                        return self.unknownFixedField(e.span, "ProcessHandle", f.name);
+                    }
                     self.facts.builtins[e.id] = .process_handle_pid;
                     return .int;
                 }
@@ -17005,14 +17023,46 @@ const Checker = struct {
         return self.facts.table.result(self.arena, .unit);
     }
 
+    /// Rust's check.unknown-field for a value whose field set is fixed.
+    fn unknownFixedField(self: *Checker, span: Span, receiver: []const u8, name: []const u8) error{OutOfMemory}!Type {
+        try self.diags.add(.{
+            .code = "check.unknown-field",
+            .message = try self.diags.fmt("unknown field `{s}` on {s}", .{ name, receiver }),
+            .span = span,
+            .label = try self.diags.fmt("{s} has no field `{s}`", .{ receiver, name }),
+        });
+        return .poison;
+    }
+
     fn processRowType(self: *Checker) error{OutOfMemory}!Type {
+        const count = try self.facts.table.optional(self.arena, .int);
         return (try self.facts.table.record(self.arena, &.{
             .{ .name = "argv", .ty = .str },
             .{ .name = "argv0", .ty = .str },
             .{ .name = "command", .ty = .str },
+            .{ .name = "cpu_ticks", .ty = count },
+            .{ .name = "nice", .ty = count },
             .{ .name = "parent_pid", .ty = .int },
+            .{ .name = "pgrp", .ty = count },
             .{ .name = "pid", .ty = .int },
+            .{ .name = "priority", .ty = count },
+            .{ .name = "processor", .ty = count },
+            .{ .name = "rss_bytes", .ty = count },
+            .{ .name = "runtime_seconds", .ty = .int },
+            .{ .name = "session", .ty = count },
+            .{ .name = "start_ticks", .ty = count },
+            .{ .name = "start_time", .ty = .str },
+            .{ .name = "start_time_ms", .ty = .int },
+            .{ .name = "status", .ty = .str },
+            .{ .name = "system_ticks", .ty = count },
+            .{ .name = "thread_count", .ty = count },
+            .{ .name = "ticks_per_second", .ty = count },
+            .{ .name = "tty", .ty = try self.facts.table.optional(self.arena, .str) },
+            .{ .name = "tty_number", .ty = count },
             .{ .name = "uid", .ty = .int },
+            .{ .name = "user", .ty = .str },
+            .{ .name = "user_ticks", .ty = count },
+            .{ .name = "vsize_bytes", .ty = count },
         })).?;
     }
 
@@ -19975,6 +20025,11 @@ const Checker = struct {
                     return if (integer_add) .int else subtraction_result orelse .bool;
                 }
             };
+            const left_variable = self.facts.table.desc(lhs) == .variable;
+            if (b.op.isEquality() and left_variable != (self.facts.table.desc(rhs) == .variable) and !self.facts.table.isOpen(if (left_variable) rhs else lhs)) {
+                try self.deferred_equalities.append(self.arena, .{ .left = lhs, .right = rhs, .span = e.span, .op = b.op.text() });
+                return .bool;
+            }
             try self.unsupported(e.span, try self.diags.fmt("`{s}` on an inferred type", .{b.op.text()}));
             return .poison;
         }
@@ -25899,7 +25954,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
         else => return false,
     }
     for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
-        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .@"return" => {},
+        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .@"return", .assert => {},
         else => return false,
     };
     return true;
