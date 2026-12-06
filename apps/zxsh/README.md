@@ -5,7 +5,8 @@ compatibility target in `compat/pins.json`. The campaign, its milestones and
 its completion claims are in `docs/roadmap.md`.
 
 `zxsh` is an application. It depends on public BPOZ libraries (`json`,
-`process`, `regex`, `sqlite`, `text`, `trust`, `zio`, `archive`, `cpio`) and no library depends on it. It owns syntax, checking, indexed IR,
+`process`, `regex`, `sqlite`, `text`, `trust`, `zio`, `archive`, `cpio`, `compress`,
+`net`) and no library depends on it. It owns syntax, checking, indexed IR,
 verification, evaluation, values and XSH diagnostics.
 
 ## Commands
@@ -216,9 +217,7 @@ and 8,192 items) and nothing is live at the end.
   and publishes a temporary file beside `dest` by rename; `.Refuse` fails
   with `Collision` when `dest` exists. Failures are `ArchiveError` variants
   with Rust's messages. A compressed destination (an explicit codec, or
-  `.Auto` with a compression suffix) is not supported yet, and the
-  `archive.Format`, `archive.Compression` and `archive.Collision` type names
-  are the only archive types.
+  `.Auto` with a compression suffix) is not supported yet.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `loop`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an
