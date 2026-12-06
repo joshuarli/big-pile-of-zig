@@ -3125,6 +3125,24 @@ const Parser = struct {
         });
     }
 
+    fn parseCapturedRun(self: *Parser, keyword: Span, head: Span, form: RunValueForm) Error!*ast.Expr {
+        self.advance();
+        const text_all = self.source.text[0..self.lex.limit];
+        var run = try self.parseRunValue(head, form);
+        var after = run.span.end;
+        while (after < text_all.len and (text_all[after] == ' ' or text_all[after] == '\t')) after += 1;
+        const stream_question = run.kind == .run_stream and after < text_all.len and text_all[after] == '?';
+        if (stream_question or self.tok.tag == .question) {
+            const at: Span = if (stream_question) .{ .start = after, .end = after + 1 } else self.tok.span;
+            const message = "`try` keeps the run form's failure as a value, and `?` would propagate it; write one of them";
+            return self.fail("parse.expected-token", message, at, message);
+        }
+        if (run.kind == .run_stream) return self.unsupported(keyword.join(run.span), "`try` before `run.stream`");
+        run.kind.run_capture.captured = true;
+        const stmt = try self.newStmt(run.span, .{ .expr = run });
+        return self.newExpr(keyword.join(run.span), .{ .recovery = try self.singleStatementBlock(stmt) });
+    }
+
     const ScannedCommand = struct { command: ast.Command, end: Span };
     const CommandScan = enum { ordinary, spawn };
 
@@ -5707,11 +5725,15 @@ const Parser = struct {
                 if (std.mem.eql(u8, word, "match")) return self.parseBoundedResultValue();
                 if (std.mem.eql(u8, word, "try")) {
                     var probe = self.lex;
-                    if (probe.next().tag == .lbrace) {
+                    const next = probe.next();
+                    if (next.tag == .lbrace) {
                         self.advance();
                         const block = try self.parseBlock();
                         return self.newExpr(t.span.join(block.span), .{ .recovery = block });
                     }
+                    if (next.tag == .ident and std.mem.eql(u8, self.text(next.span), "run")) if (runValueForm(self.source.text[0..self.lex.limit], next.span.end)) |form| {
+                        return self.parseCapturedRun(t.span, next.span, form);
+                    };
                 }
                 if (std.mem.eql(u8, word, "within")) {
                     self.advance();

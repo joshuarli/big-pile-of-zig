@@ -11706,10 +11706,20 @@ const Checker = struct {
             .method => |m| return self.methodType(e, m, false, result_expected),
             .@"try" => |inner| return self.tryType(e, inner, result_expected),
             .run_capture => |run_form| {
+                if (run_form.captured and self.ctx.kind == .pure) {
+                    const message = "`run` forms are not allowed in pure functions";
+                    try self.err("check.pure-run", message, e.span, message);
+                    return .poison;
+                }
                 try self.checkCommand(e.span, run_form.command, switch (run_form.form) {
                     .status => .status,
                     .text, .bytes, .capture_text, .capture_bytes => .capture,
                 });
+                if (run_form.captured and run_form.form == .status) {
+                    const message = "`try` captures a run form that can fail, and this one yields `Status`";
+                    try self.err("check.try-result", message, e.span, message);
+                    return .poison;
+                }
                 return switch (run_form.form) {
                     .status => .process_status,
                     .text => .str,
