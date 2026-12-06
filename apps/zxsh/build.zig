@@ -14,7 +14,11 @@ pub fn build(b: *std.Build) void {
     const datetime = b.dependency("datetime", args).module("datetime");
     const posix_regex = b.dependency("posix_regex", args).module("posix-regex");
     const walk = b.dependency("walk", args).module("walk");
+    const archive = b.dependency("archive", args).module("archive");
+    const cpio = b.dependency("cpio", args).module("cpio");
     const imports: []const std.Build.Module.Import = &.{
+        .{ .name = "archive", .module = archive },
+        .{ .name = "cpio", .module = cpio },
         .{ .name = "datetime", .module = datetime },
         .{ .name = "json", .module = json },
         .{ .name = "posix-regex", .module = posix_regex },

@@ -36,6 +36,8 @@ pub const Entry = struct {
     /// Whole seconds since the epoch, as stored in the header.
     mtime: u32 = 0,
     device: Device = .{},
+    /// A character or block device's own numbers (rdevmajor, rdevminor).
+    rdev: Device = .{},
     /// A symlink's target, read and checked with the header.
     link: []const u8 = "",
     /// The payload's length. On a reader, use `Reader.contents` to read it;

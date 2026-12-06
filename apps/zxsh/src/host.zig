@@ -68,6 +68,7 @@ pub const Call = enum(u32) {
     path_ext,
     fs_files,
     status_signal_number,
+    archive_create,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -91,6 +92,20 @@ pub const Arg = enum {
     fs_root,
     fs_lock,
     text_or_bytes,
+    path_list,
+    optional_int,
+    archive_format,
+    archive_compression,
+    archive_collision,
+
+    pub fn enumeration(arg: Arg) ?Enumeration {
+        return switch (arg) {
+            .archive_format => archive_format,
+            .archive_compression => archive_compression,
+            .archive_collision => archive_collision,
+            else => null,
+        };
+    }
 
     pub fn scalar(arg: Arg) ?types.Type {
         return switch (arg) {
@@ -105,7 +120,7 @@ pub const Arg = enum {
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
             .process_status => .process_status,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word => null,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .path_list, .optional_int, .archive_format, .archive_compression, .archive_collision => null,
         };
     }
 
@@ -117,10 +132,30 @@ pub const Arg = enum {
             .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
             .optional_str => ty == .null or view.present(ty) == .str,
             .text_or_bytes => ty == .str or ty == .bytes,
+            .path_list => view.isList(ty) and view.item(ty) == .path,
+            .optional_int => ty == .null or view.present(ty) == .int,
+            .archive_format, .archive_compression, .archive_collision => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, arg.enumeration().?.name),
             else => ty == arg.scalar().?,
         };
     }
 };
+
+/// A standard-library enum: its qualified name and variants in declaration
+/// order, which is the order of their runtime ordinals.
+pub const Enumeration = struct { name: []const u8, variants: []const []const u8 };
+
+pub const archive_format: Enumeration = .{ .name = "archive.Format", .variants = &.{ "Tar", "Zip", "Cpio" } };
+pub const archive_compression: Enumeration = .{ .name = "archive.Compression", .variants = &.{ "Auto", "Plain", "Gzip", "Bzip2", "Xz", "Lzma", "Zstd" } };
+pub const archive_collision: Enumeration = .{ .name = "archive.Collision", .variants = &.{ "Refuse", "Replace" } };
+
+/// The enum a type annotation `module.Name` names.
+pub fn namedEnumeration(module: []const u8, name: []const u8) ?Enumeration {
+    for ([_]Enumeration{ archive_format, archive_compression, archive_collision }) |candidate| {
+        const dot = std.mem.indexOfScalar(u8, candidate.name, '.').?;
+        if (std.mem.eql(u8, candidate.name[0..dot], module) and std.mem.eql(u8, candidate.name[dot + 1 ..], name)) return candidate;
+    }
+    return null;
+}
 
 pub const Param = struct {
     name: []const u8,
@@ -366,6 +401,15 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
     .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
+    .archive_create = .{ .owner = .module, .module = "archive", .name = "create", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "root", .arg = .path },
+        .{ .name = "entries", .arg = .path_list },
+        .{ .name = "format", .arg = .archive_format },
+        .{ .name = "compression", .arg = .archive_compression, .optional = true },
+        .{ .name = "level", .arg = .optional_int, .optional = true },
+        .{ .name = "collision", .arg = .archive_collision, .optional = true },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {

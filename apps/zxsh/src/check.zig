@@ -5187,6 +5187,7 @@ const Checker = struct {
                 break :blk null;
             };
             const module = if (binding != null and binding.?.ref == .module) binding.?.ref.module else {
+                if (binding == null and t.args.len == 0) if (host.namedEnumeration(alias, t.name)) |found| return self.hostEnumeration(found);
                 try self.err("check.unknown-type", "unknown type namespace", t.span, "unknown type namespace");
                 return .poison;
             };
@@ -16526,6 +16527,9 @@ const Checker = struct {
                 .optional_str => try self.facts.table.optional(self.arena, .str),
                 .str_list => try self.facts.table.list(self.arena, .str),
                 .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
+                .path_list => try self.facts.table.list(self.arena, .path),
+                .optional_int => try self.facts.table.optional(self.arena, .int),
+                .archive_format, .archive_compression, .archive_collision => try self.hostEnumeration(param.arg.enumeration().?),
                 else => param.arg.scalar().?,
             };
         }
@@ -16557,6 +16561,10 @@ const Checker = struct {
         self.facts.builtins[e.id] = .host_call;
         try self.facts.host_calls.put(self.arena, e.id, call);
         return result;
+    }
+
+    fn hostEnumeration(self: *Checker, found: host.Enumeration) error{OutOfMemory}!Type {
+        return self.facts.table.enumeration(self.arena, std.math.maxInt(u32), found.name, found.variants, null);
     }
 
     fn checkHostOverload(self: *Checker, e: *const ast.Expr, signature: []const host.Param, params: []const ast.Param, wanted: []const Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
