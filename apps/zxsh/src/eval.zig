@@ -6747,6 +6747,28 @@ const CopyMethod = enum { clone, copy_file_range, read_write };
             .fs_mknod => return self.makeNode(scratch, args, span),
             .fs_copy_tree => return self.copyTree(scratch, args, result_type, span),
             .fs_copy_file => return self.copyFile(scratch, args, result_type, span),
+            .fs_temp_sibling => {
+                const kind = "fs-temp-sibling";
+                const spelled = args.path(0);
+                const host = try self.hostPath(scratch, spelled);
+                const shown = try lossyUtf8(scratch, host);
+                const leaf = rootLeaf(host) orelse return self.hostRefusal(kind, shown, "path has no final component", span);
+                const spelled_leaf = rootLeaf(spelled);
+                const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+                while (true) {
+                    var random: [6]u8 = undefined;
+                    self.host.io.random(&random);
+                    for (&random) |*byte| byte.* = alphabet[byte.* % alphabet.len];
+                    const name = try std.fmt.allocPrint(scratch, ".{s}.{s}.tmp", .{ leaf.name, &random });
+                    const candidate = try std.mem.concatWithSentinel(scratch, u8, &.{ leaf.parent, name }, 0);
+                    switch (hostStat(-1, candidate, false)) {
+                        .stat => continue,
+                        .errno => |code| if (code != .NOENT) return self.hostFailure(kind, shown, code, span),
+                    }
+                    const prefix = if (spelled_leaf) |found| (if (std.mem.eql(u8, found.parent, ".")) "" else found.parent) else "";
+                    return self.successValue(try self.ownPath(try std.mem.concat(self.heap, u8, &.{ prefix, name })));
+                }
+            },
             .fs_tempfile => {
                 const made = try self.temporaryRoot(span, null);
                 if (made != .result_ok) return made;

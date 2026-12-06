@@ -49,6 +49,7 @@ pub const Call = enum(u32) {
     fs_chgrp,
     fs_copy_file,
     fs_tempfile,
+    fs_temp_sibling,
     path_parse_bytes,
     path_metadata,
     path_is_file,
@@ -520,6 +521,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "path", .arg = .path },
     } },
     .fs_sync = .{ .owner = .module, .module = "fs", .name = "sync", .output = .unit, .effects = fs, .params = &.{} },
+    .fs_temp_sibling = .{ .owner = .module, .module = "fs", .name = "temp_sibling", .output = .path, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
     .fs_tempfile = .{ .owner = .module, .module = "fs", .name = "tempfile", .output = .temp_file, .effects = fs, .params = &.{} },
     .fs_copy_file = .{ .owner = .module, .module = "fs", .name = "copy_file", .output = .copy_file, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
