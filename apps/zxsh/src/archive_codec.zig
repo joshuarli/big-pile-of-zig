@@ -256,13 +256,48 @@ fn resolveRead(compression: Compression, input: []const u8, source: []const u8) 
     return Codec.detect(input[0..@min(input.len, 13)]) orelse Codec.fromSuffix(source);
 }
 
+/// Reads with blocking reads: the source may be a FIFO, which std.Io's
+/// readiness wait does not see reach end of file.
 fn readSource(io: std.Io, gpa: Allocator, path: []const u8) error{OutOfMemory}!Outcome([]u8) {
-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.IsDir => return .{ .failed = .{ .kind = .Io, .os = err } },
-        else => return .{ .failed = .{ .kind = .Open, .os = err } },
+    _ = io;
+    const path_z = try gpa.dupeSentinel(u8, path, 0);
+    defer gpa.free(path_z);
+    const fd = while (true) {
+        const rc = std.c.open(path_z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+        if (rc >= 0) break rc;
+        const code = std.posix.errno(rc);
+        if (code != .INTR) return .{ .failed = .{ .kind = .Open, .os = errnoError(code) } };
     };
-    return .{ .ok = bytes };
+    defer _ = std.c.close(fd);
+    var bytes: std.ArrayList(u8) = .empty;
+    errdefer bytes.deinit(gpa);
+    while (true) {
+        try bytes.ensureUnusedCapacity(gpa, 64 * 1024);
+        const spare = bytes.unusedCapacitySlice();
+        const rc = std.c.read(fd, spare.ptr, spare.len);
+        const code = std.posix.errno(rc);
+        if (code == .INTR) continue;
+        if (code != .SUCCESS) {
+            bytes.deinit(gpa);
+            return .{ .failed = .{ .kind = .Io, .os = errnoError(code) } };
+        }
+        if (rc == 0) break;
+        bytes.items.len += @intCast(rc);
+    }
+    return .{ .ok = try bytes.toOwnedSlice(gpa) };
+}
+
+fn errnoError(code: std.posix.E) anyerror {
+    return switch (code) {
+        .NOENT => error.FileNotFound,
+        .ACCES, .PERM => error.AccessDenied,
+        .ISDIR => error.IsDir,
+        .NOTDIR => error.NotDir,
+        .LOOP => error.SymLinkLoop,
+        .NAMETOOLONG => error.NameTooLong,
+        .IO => error.InputOutput,
+        else => error.Unexpected,
+    };
 }
 
 var temp_counter: std.atomic.Value(u64) = .init(0);
