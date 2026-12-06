@@ -237,6 +237,20 @@ pub const Call = enum(u32) {
     hash_verify_sha1,
     hash_verify_sha256,
     hash_verify_sha512,
+    unix_cpu_features,
+    unix_fadvise,
+    unix_load_average,
+    unix_uptime_seconds,
+    unix_read_utmp,
+    unix_set_hostname,
+    unix_set_uid,
+    unix_set_gid,
+    unix_set_groups,
+    unix_set_resuid,
+    unix_set_resgid,
+    unix_set_credentials,
+    unix_duplicate_fd,
+    unix_set_fd_flags,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -286,6 +300,7 @@ pub const Arg = enum {
     user_record,
     group_record,
     digest,
+    int_list,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
@@ -321,6 +336,7 @@ pub const Arg = enum {
             .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record => null,
             .uint => .uint,
             .digest => .digest,
+            .int_list => null,
         };
     }
 
@@ -340,6 +356,7 @@ pub const Arg = enum {
             .socket_address, .optional_socket_address => .any,
             .user_record => shapeType(&user_record_fields, table, arena),
             .group_record => shapeType(&group_record_fields, table, arena),
+            .int_list => table.list(arena, .int),
             else => arg.scalar().?,
         };
     }
@@ -367,6 +384,7 @@ pub const Arg = enum {
             .optional_socket_address => ty == .any or ty == .null or ty == .bytes or ty == .erased_record or view.isRecord(ty) or (view.isOptional(ty) and (view.present(ty) == .bytes or view.present(ty) == .erased_record or view.isRecord(view.present(ty)))),
             .user_record => matchesShape(&user_record_fields, view, ty),
             .group_record => matchesShape(&group_record_fields, view, ty),
+            .int_list => view.isList(ty) and view.item(ty) == .int,
             .any => true,
             else => ty == arg.scalar().?,
         };
@@ -402,7 +420,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, unix_load_average, unix_utmp_records };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -836,6 +854,53 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .unix_tty = .{ .owner = .module, .module = "unix", .name = "tty", .output = .str, .effects = process, .params = &.{} },
     .unix_tty_attrs = .{ .owner = .module, .module = "unix", .name = "tty_attrs", .output = .tty_attrs, .effects = process, .params = &.{
         .{ .name = "fd", .arg = .int, .optional = true },
+    } },
+    .unix_cpu_features = .{ .owner = .module, .module = "unix", .name = "cpu_features", .output = .str_list, .fallible = false, .effects = process, .params = &.{} },
+    .unix_fadvise = .{ .owner = .module, .module = "unix", .name = "fadvise", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "offset", .arg = .int },
+        .{ .name = "length", .arg = .int },
+        .{ .name = "advice", .arg = .str },
+    } },
+    .unix_load_average = .{ .owner = .module, .module = "unix", .name = "load_average", .output = .unix_load_average, .effects = process, .params = &.{} },
+    .unix_uptime_seconds = .{ .owner = .module, .module = "unix", .name = "uptime_seconds", .output = .int, .effects = process, .params = &.{} },
+    .unix_read_utmp = .{ .owner = .module, .module = "unix", .name = "read_utmp", .output = .unix_utmp_records, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path, .optional = true },
+    } },
+    .unix_set_hostname = .{ .owner = .module, .module = "unix", .name = "set_hostname", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "hostname", .arg = .str },
+    } },
+    .unix_set_uid = .{ .owner = .module, .module = "unix", .name = "set_uid", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "uid", .arg = .int },
+    } },
+    .unix_set_gid = .{ .owner = .module, .module = "unix", .name = "set_gid", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "gid", .arg = .int },
+    } },
+    .unix_set_groups = .{ .owner = .module, .module = "unix", .name = "set_groups", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "groups", .arg = .int_list },
+    } },
+    .unix_set_resuid = .{ .owner = .module, .module = "unix", .name = "set_resuid", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "real", .arg = .optional_int, .labeled = true },
+        .{ .name = "effective", .arg = .optional_int, .labeled = true },
+        .{ .name = "saved", .arg = .optional_int, .labeled = true },
+    } },
+    .unix_set_resgid = .{ .owner = .module, .module = "unix", .name = "set_resgid", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "real", .arg = .optional_int, .labeled = true },
+        .{ .name = "effective", .arg = .optional_int, .labeled = true },
+        .{ .name = "saved", .arg = .optional_int, .labeled = true },
+    } },
+    .unix_set_credentials = .{ .owner = .module, .module = "unix", .name = "set_credentials", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "uid", .arg = .int, .labeled = true },
+        .{ .name = "gid", .arg = .int, .labeled = true },
+        .{ .name = "groups", .arg = .int_list, .labeled = true },
+    } },
+    .unix_duplicate_fd = .{ .owner = .module, .module = "unix", .name = "duplicate_fd", .output = .int, .effects = process, .params = &.{
+        .{ .name = "source", .arg = .int },
+        .{ .name = "min_fd", .arg = .int, .optional = true },
+    } },
+    .unix_set_fd_flags = .{ .owner = .module, .module = "unix", .name = "set_fd_flags", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "flags", .arg = .str_list },
     } },
     .io_flush_stderr = .{ .owner = .module, .module = "io", .name = "flush_stderr", .output = .unit, .effects = &.{.io}, .params = &.{} },
     .regex_replace = .{ .owner = .regex_method, .module = "Regex", .name = "replace", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
@@ -1513,6 +1578,28 @@ const linux_socket_address_fields = [_]ShapeField{
 };
 
 /// `LinuxAcceptedSocket`, with its fields in record order.
+const unix_load_average_fields = [_]ShapeField{
+    .{ .name = "fifteen", .item = .float },
+    .{ .name = "five", .item = .float },
+    .{ .name = "one", .item = .float },
+};
+
+const unix_utmp_fields = [_]ShapeField{
+    .{ .name = "addr", .item = .str },
+    .{ .name = "exit_status", .item = .int },
+    .{ .name = "host", .item = .str },
+    .{ .name = "id", .item = .str },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "line", .item = .str },
+    .{ .name = "pid", .item = .int },
+    .{ .name = "session", .item = .int },
+    .{ .name = "termination", .item = .int },
+    .{ .name = "time_sec", .item = .int },
+    .{ .name = "time_usec", .item = .int },
+    .{ .name = "type", .item = .int },
+    .{ .name = "user", .item = .str },
+};
+
 const linux_accepted_socket_fields = [_]ShapeField{
     .{ .name = "fd", .item = .int },
     .{ .name = "peer", .shape = &linux_socket_address_fields },
@@ -1872,6 +1959,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .linux_net_constants => shapeType(&linux_net_constant_fields, table, arena),
         .linux_socket_address => shapeType(&linux_socket_address_fields, table, arena),
         .linux_accepted_socket => shapeType(&linux_accepted_socket_fields, table, arena),
+        .unix_load_average => shapeType(&unix_load_average_fields, table, arena),
+        .unix_utmp_records => table.list(arena, try shapeType(&unix_utmp_fields, table, arena)),
     };
 }
 
@@ -1938,6 +2027,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .linux_net_constants => matchesShape(&linux_net_constant_fields, view, ty),
         .linux_socket_address => matchesShape(&linux_socket_address_fields, view, ty),
         .linux_accepted_socket => matchesShape(&linux_accepted_socket_fields, view, ty),
+        .unix_load_average => matchesShape(&unix_load_average_fields, view, ty),
+        .unix_utmp_records => view.desc(ty) == .list and matchesShape(&unix_utmp_fields, view, view.desc(ty).list),
     };
 }
 

@@ -6680,6 +6680,7 @@ const Machine = struct {
     fn hostDescriptor(self: *Machine, fd: i64, range_kind: []const u8, range_message: []const u8, startup_kind: []const u8, span: u32) Error!union(enum) { fd: std.posix.fd_t, failure: Slot } {
         if (fd < 0 or fd > std.math.maxInt(c_int)) return .{ .failure = try self.failureValue(range_message, range_kind, span) };
         if (fd == 0 and self.host.stdin_closed) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
+        if (fd == 1) if (self.host.checked_stdout) |output| if (output.absent) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
         return .{ .fd = @intCast(fd) };
     }
 
@@ -6792,6 +6793,124 @@ const Machine = struct {
             .{ .boolean = !(local.ICANON or local.ECHO or local.ISIG) and !(input.ICRNL or input.IXON) },
         };
         return self.rootObservationRecord(result_type, &values);
+    }
+
+    fn unixUnimplemented(self: *Machine, call: host_api.Call, span: u32) (Error || error{Failed})!Slot {
+        const message = try std.fmt.allocPrint(self.arena, "`unix.{s}` on {s} {s} is not supported by zxsh yet", .{ call.signature().name, @tagName(builtin.os.tag), @tagName(builtin.cpu.arch) });
+        return self.fail(.{ .dynamic_unsupported = .{ .message = message, .span = span } });
+    }
+
+    /// XSH refuses the all-ones ID, which credential syscalls read as "leave unchanged".
+    fn credentialId(value: i64) ?std.c.uid_t {
+        const id = std.math.cast(u32, value) orelse return null;
+        return if (id == std.math.maxInt(u32)) null else id;
+    }
+
+    fn unixHostState(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const identity_message = "identity must be between 0 and 4294967294";
+        switch (call) {
+            .unix_cpu_features => {
+                if (builtin.cpu.arch == .aarch64 and builtin.cpu.arch.endian() == .little) {
+                    const list = try self.newList(&.{}, 2);
+                    list.items.appendAssumeCapacity(staticText("asimd"));
+                    list.items.appendAssumeCapacity(staticText("vmull"));
+                    return .{ .list = list };
+                }
+                return self.unixUnimplemented(call, span);
+            },
+            .unix_fadvise => {
+                if (builtin.os.tag == .linux) return self.unixUnimplemented(call, span);
+                return self.hostFailure("unix-fadvise", null, .NOSYS, span);
+            },
+            .unix_load_average => {
+                var load: [3]f64 = undefined;
+                if (getloadavg(&load, load.len) != load.len) return self.hostFailure("unix-load-average", null, .NOSYS, span);
+                return self.rootObservationRecord(result_type, &.{ .{ .float = load[2] }, .{ .float = load[1] }, .{ .float = load[0] } });
+            },
+            .unix_uptime_seconds => {
+                if (builtin.os.tag == .macos) {
+                    var boot: std.c.timeval = undefined;
+                    var size: usize = @sizeOf(std.c.timeval);
+                    var mib = [_]c_int{ std.c.CTL.KERN, std.c.KERN.BOOTTIME };
+                    const code = std.c.errno(std.c.sysctl(&mib, mib.len, &boot, &size, null, 0));
+                    if (code != .SUCCESS) return self.hostFailure("unix-uptime", null, code, span);
+                    var now: std.c.timeval = undefined;
+                    _ = std.c.gettimeofday(&now, null);
+                    return self.successValue(.{ .int = @as(i64, now.sec) -| @as(i64, boot.sec) });
+                }
+                return self.unixUnimplemented(call, span);
+            },
+            .unix_read_utmp => {
+                if (builtin.os.tag == .linux) return self.unixUnimplemented(call, span);
+                return self.failureValue("utmp records are only readable on Linux", "unsupported", span);
+            },
+            .unix_set_hostname => {
+                const name = args.get(0).?.str.bytes;
+                const code = std.c.errno(sethostname(name.ptr, @intCast(name.len)));
+                if (code != .SUCCESS) return self.hostFailure("unix-set-hostname", null, code, span);
+                return self.successValue(.unit);
+            },
+            .unix_set_uid, .unix_set_gid => {
+                const kind = if (call == .unix_set_uid) "unix-set-uid" else "unix-set-gid";
+                const id = credentialId(args.int(0)) orelse return self.failureValue(identity_message, kind, span);
+                const code = std.c.errno(if (call == .unix_set_uid) std.c.setuid(id) else std.c.setgid(id));
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                return self.successValue(.unit);
+            },
+            .unix_set_resuid, .unix_set_resgid => {
+                const kind = if (call == .unix_set_resuid) "unix-set-resuid" else "unix-set-resgid";
+                for (0..3) |index| if (args.optionalInt(index)) |value| {
+                    if (credentialId(value) == null) return self.failureValue(identity_message, kind, span);
+                };
+                if (builtin.os.tag == .linux) return self.unixUnimplemented(call, span);
+                return self.failureValue("unix.set_resuid and unix.set_resgid are implemented on Linux", "unsupported-platform", span);
+            },
+            .unix_set_groups, .unix_set_credentials => {
+                const kind = if (call == .unix_set_groups) "unix-set-groups" else "unix-set-credentials";
+                const credentials = call == .unix_set_credentials;
+                const uid = if (credentials) credentialId(args.int(0)) orelse return self.failureValue(identity_message, kind, span) else 0;
+                const gid = if (credentials) credentialId(args.int(1)) orelse return self.failureValue(identity_message, kind, span) else 0;
+                const items = args.get(if (credentials) 2 else 0).?.list.items.items;
+                const groups = try scratch.alloc(std.c.gid_t, @max(items.len, 1));
+                for (items, groups[0..items.len]) |item, *group| group.* = credentialId(item.int) orelse return self.failureValue(identity_message, kind, span);
+                var code = std.c.errno(setgroups(@intCast(items.len), groups.ptr));
+                if (code == .SUCCESS and credentials) code = std.c.errno(std.c.setgid(gid));
+                if (code == .SUCCESS and credentials) code = std.c.errno(std.c.setuid(uid));
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                return self.successValue(.unit);
+            },
+            .unix_duplicate_fd => {
+                const kind = "unix-duplicate-fd";
+                const range_message = "fd must be between 0 and 2147483647";
+                const min = std.math.cast(c_int, if (args.get(1)) |value| value.int else 3) orelse return self.failureValue(range_message, kind, span);
+                const source_number = args.int(0);
+                if (source_number < 0 or source_number > std.math.maxInt(c_int) or min < 0) return self.failureValue(range_message, kind, span);
+                const source = switch (try self.hostDescriptor(source_number, kind, range_message, kind, span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                const open = std.c.errno(std.c.fcntl(source, std.c.F.GETFD));
+                if (open != .SUCCESS) return self.hostFailure(kind, null, open, span);
+                const saved = std.c.fcntl(source, std.c.F.DUPFD_CLOEXEC, min);
+                const code = std.c.errno(saved);
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                return self.successValue(.{ .int = saved });
+            },
+            .unix_set_fd_flags => {
+                const fd = switch (try self.hostDescriptor(args.int(0), "invalid-argument", "fd must be a non-negative descriptor number", "unix-fd", span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                var flags: u32 = 0;
+                for (args.get(1).?.list.items.items) |item| {
+                    flags |= openFlagBits(item.str.bytes) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "open flag must be one of direct, noatime, nofollow, directory, dsync, sync, append, nonblock or noctty on this platform, found `{s}`", .{item.str.bytes}), "invalid-argument", span);
+                }
+                const code = std.c.errno(std.c.fcntl(fd, std.c.F.SETFL, flags));
+                if (code != .SUCCESS) return self.hostFailure("unix-set-fd-flags", null, code, span);
+                return self.successValue(.unit);
+            },
+            else => unreachable,
+        }
     }
 
     fn identityCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
@@ -7965,6 +8084,7 @@ const Machine = struct {
                 return self.successValue(.unit);
             },
             .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
+            .unix_cpu_features, .unix_fadvise, .unix_load_average, .unix_uptime_seconds, .unix_read_utmp, .unix_set_hostname, .unix_set_uid, .unix_set_gid, .unix_set_groups, .unix_set_resuid, .unix_set_resgid, .unix_set_credentials, .unix_duplicate_fd, .unix_set_fd_flags => return self.unixHostState(scratch, call, args, result_type, span),
             .unix_isatty => {
                 const number = if (args.get(0)) |value| value.int else 0;
                 const fd = std.math.cast(std.posix.fd_t, number) orelse return .{ .boolean = false };
@@ -18112,6 +18232,10 @@ const SpeedCode = @typeInfo(std.c.speed_t).@"enum".tag_type;
 extern "c" fn cfgetispeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn cfgetospeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
+extern "c" fn getloadavg(load: [*]f64, count: c_int) c_int;
+const HostCount = if (builtin.os.tag == .linux) usize else c_int;
+extern "c" fn sethostname(name: [*]const u8, len: HostCount) c_int;
+extern "c" fn setgroups(count: HostCount, groups: [*]const std.c.gid_t) c_int;
 
 extern "c" fn pathconf(path: [*:0]const u8, name: c_int) c_long;
 
