@@ -1066,6 +1066,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             switch (desc) {
                 .result => if (s.table().desc(output) != .failure and s.table().desc(output) != .error_family) return "bad Error projection",
                 .typed_result => |result| if (output != result.failure and (s.table().desc(output) != .failure or s.table().desc(result.failure) != .error_family)) return "bad typed error projection",
+                .failure => if (s.table().desc(output) != .error_family) return "bad typed error projection",
                 else => return "bad typed error projection",
             }
         },
@@ -1714,7 +1715,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const target = s.typeOf(inst.a) orelse return "bad run_stream result";
             const descriptor = s.table().desc(target);
-            if (descriptor != .stream or descriptor.stream != .str or inst.span == ir.none) return "bad run_stream result";
+            if (inst.c > 1) return "bad run_stream form";
+            const item: ir.Type = if (inst.c == 1) .bytes else .str;
+            if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len == 0) return "run has no argv";
             for (args) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
@@ -1989,6 +1992,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 },
                 .cpumax => if (!s.is(inst.a, .int)) return "run cpumax is not Int",
                 .word, .argv_item => if (!s.is(inst.a, .str)) return "run word is not Str",
+                .argv_splice, .command_splice => if (!isArgvSplice(s, inst.a)) return "run splice is not a List of argv items",
             }
         },
         .spawn_env_paths => {
@@ -2323,11 +2327,20 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
     return null;
 }
 
+fn isArgvSplice(s: Slots, slot: u32) bool {
+    const descriptor = s.table().desc(s.typeOf(slot) orelse return false);
+    if (descriptor != .list) return false;
+    return switch (descriptor.list) {
+        .str, .path, .int, .bool, .duration => true,
+        else => false,
+    };
+}
+
 fn verifyRunOperands(s: Slots, args: []const u32, flags: ir.RunFlags) ?[]const u8 {
     const trailing = flags.trailing();
     if (args.len <= trailing) return "run has no argv";
     const argv = args[0 .. args.len - trailing];
-    for (argv) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
+    for (argv) |arg| if (!s.is(arg, .str) and !isArgvSplice(s, arg)) return "run argument is not Str";
     var next = argv.len;
     if (flags.timeout) {
         if (!s.is(args[next], .duration)) return "run timeout is not Duration";

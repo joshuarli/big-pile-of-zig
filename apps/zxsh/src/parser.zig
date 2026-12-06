@@ -1708,7 +1708,7 @@ const Parser = struct {
                     self.advance();
                 }
             }
-            if (self.tok.tag == .lbrace and patterns.items.len == 1 and (patterns.items[0].kind == .field or inferred_head)) {
+            if (self.tok.tag == .lbrace and patterns.items.len == 1 and (patterns.items[0].kind == .field or inferred_head or (side != null and patterns.items[0].kind == .variant))) {
                 error_fields = (try self.parseBindingFields(&error_literals)).fields;
             }
             if (self.isIdent("as")) {
@@ -2369,7 +2369,8 @@ const Parser = struct {
         self.advance();
         if (kind != .guard and (self.isIdent("is") or self.tok.tag == .lparen or (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
             var probe = self.lex;
-            break :blk probe.next().tag == .lparen;
+            const after = probe.next();
+            break :blk after.tag == .lparen or (after.tag == .dot and probe.next().tag == .ident);
         }))) return self.parseScalarPatternBranch(start, kind);
         var name_span: Span = undefined;
         var binding_fields: ?[]const ast.BindingField = null;
@@ -3143,7 +3144,11 @@ const Parser = struct {
         const scanned = try self.scanCommand(.run, head, form.end, .ordinary);
         return self.newExpr(head.join(scanned.end), switch (form.kind) {
             .capture => |capture| .{ .run_capture = .{ .form = capture, .command = scanned.command } },
-            .stream => .{ .run_stream = scanned.command },
+            .stream => |mode| blk: {
+                var command = scanned.command;
+                command.stream_bytes = mode == .bytes;
+                break :blk .{ .run_stream = command };
+            },
         });
     }
 
@@ -3283,6 +3288,7 @@ const Parser = struct {
                 }
                 if (grouped and text_all[pos] == ')') return self.unsupported(at, "redirections and pipelines");
                 const target = try self.parseWord(&pos, grouped, mode);
+                if (target.splice) return self.unsupported(target.span, "splices");
                 end = target.span;
                 try redirects.append(self.arena, .{ .stream = operator.stream, .append = operator.append, .target = target });
                 continue;
@@ -3297,6 +3303,7 @@ const Parser = struct {
                     break;
                 }
                 const value = try self.parseWord(&pos, false, mode);
+                if (value.splice) return self.unsupported(value.span, "splices");
                 end = value.span;
                 try overlays.append(self.arena, .{ .name = self.text(name), .value = value });
                 continue;
@@ -3467,7 +3474,10 @@ const Parser = struct {
                     const e = try self.parseDollar(pos, false);
                     try parts.append(self.arena, .{ .value = e });
                 },
-                '@' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "splices"),
+                '@' => {
+                    if (pos.* != start) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "splices");
+                    return self.parseSplice(pos, mode);
+                },
                 '?' => {
                     if (self.spawn_command) break;
                     if (self.run_capture_head != null and (pos.* + 1 >= t.len or isWordEnd(t[pos.* + 1]) or
@@ -3524,6 +3534,30 @@ const Parser = struct {
             .parts = try parts.toOwnedSlice(self.arena),
             .bare = if (only_bare) bareWord(word_text) else .other,
         };
+    }
+
+    fn parseSplice(self: *Parser, pos: *u32, mode: CommandScan) Error!ast.Word {
+        const t = self.source.text[0..self.lex.limit];
+        const start = pos.*;
+        const after = start + 1;
+        const value = if (after < t.len and t[after] == '(') blk: {
+            const grouped = try self.parseEmbedded(after, @intCast(t.len), .prefix);
+            pos.* = grouped.span.end;
+            break :blk switch (grouped.kind) {
+                .paren => |inner| inner,
+                else => grouped,
+            };
+        } else blk: {
+            var end = after;
+            while (end < t.len and (std.ascii.isAlphanumeric(t[end]) or t[end] == '_')) end += 1;
+            if (end == after or !isIdentText(t[after..end]) or (end < t.len and t[end] == '"')) return self.unsupported(.{ .start = start, .end = after }, "splices");
+            pos.* = end;
+            break :blk try self.newExpr(.{ .start = start, .end = end }, .{ .name = t[after..end] });
+        };
+        if (pos.* < t.len and !commandWordEnd(t[pos.*], mode)) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
+        const parts = try self.arena.alloc(ast.WordPart, 1);
+        parts[0] = .{ .value = value };
+        return .{ .span = .{ .start = start, .end = pos.* }, .parts = parts, .bare = .other, .splice = true };
     }
 
     fn parseDollar(self: *Parser, pos: *u32, quoted: bool) Error!*ast.Expr {
@@ -6490,7 +6524,7 @@ const RunValueForm = struct {
     kind: Kind,
     end: u32,
 
-    const Kind = union(enum) { capture: ast.RunForm, stream };
+    const Kind = union(enum) { capture: ast.RunForm, stream: enum { text, bytes } };
 };
 
 fn runValueForm(t: []const u8, at: u32) ?RunValueForm {
@@ -6501,7 +6535,8 @@ fn runValueForm(t: []const u8, at: u32) ?RunValueForm {
         .{ ".bytes", .{ .capture = .bytes } },
         .{ ".capture --text", .{ .capture = .capture_text } },
         .{ ".capture --bytes", .{ .capture = .capture_bytes } },
-        .{ ".stream --text", .stream },
+        .{ ".stream --text", .{ .stream = .text } },
+        .{ ".stream --bytes", .{ .stream = .bytes } },
     };
     for (forms) |entry| {
         if (!std.mem.startsWith(u8, t[at..], entry[0])) continue;

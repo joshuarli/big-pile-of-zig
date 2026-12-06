@@ -3369,7 +3369,14 @@ const Lowerer = struct {
         const accept = if (cmd.accept) |codes| try self.expr(codes) else null;
         const cpumax = if (cmd.cpumax) |limit| try self.expr(limit) else null;
         var args: std.ArrayList(u32) = .empty;
-        for (cmd.words) |word| try args.append(self.arena, try self.wordText(word));
+        for (cmd.words, 0..) |word, index| {
+            if (word.splice) {
+                const items = try self.expr(word.parts[0].value);
+                const validation: ir.SpawnOperandCheck = if (index == 0) .command_splice else .argv_splice;
+                try self.emit(.{ .op = .spawn_operand_check, .a = items, .b = @intFromEnum(validation), .span = try self.span(word.span) });
+                try args.append(self.arena, items);
+            } else try args.append(self.arena, try self.wordText(word));
+        }
         if (timeout) |slot| try args.append(self.arena, slot);
         if (accept) |slot| try args.append(self.arena, slot);
         if (cpumax) |slot| try args.append(self.arena, slot);
@@ -5198,7 +5205,7 @@ const Lowerer = struct {
             .run_capture => |capture| return self.runCapture(e, capture),
             .run_stream => |cmd| {
                 const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .span = try self.span(e.span) });
+                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .span = try self.span(e.span) });
                 return dst;
             },
             .spawn => |spawned| {
@@ -6543,6 +6550,13 @@ const Lowerer = struct {
                     const ordinal = variant orelse (if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null) orelse error_variant;
                     var shape = pattern;
                     while (shape != null and shape.?.kind == .paren) shape = shape.?.kind.paren;
+                    if (pattern) |value| if (self.facts.scalar_failure_variants.get(value)) |tag| {
+                        const matches = try self.temp(.bool);
+                        try self.emit(.{ .op = .is_result_error_variant, .a = matches, .b = subject, .c = @intFromEnum(tag.family), .d = tag.variant });
+                        test_at.* = self.here();
+                        try self.emit(.{ .op = .branch, .a = matches, .c = test_at.* + 1 });
+                        continue;
+                    };
                     if (self.facts.scalar_error_fields.get(arm)) |fields| if (fields.literals.len != 0) {
                         const failures = try self.arena.alloc(u32, fields.literals.len + 1);
                         var count: usize = 0;
@@ -6648,7 +6662,11 @@ const Lowerer = struct {
             }
             if (self.facts.scalar_match_aliases.get(arm)) |ref| try self.write(ref, subject);
             if (self.facts.scalar_error_fields.get(arm)) |fields| {
-                if (arm.alternatives.len == 0) {
+                if (self.facts.scalar_failure_variants.get(arm.pattern.?)) |tag| {
+                    const typed = try self.temp(tag.family);
+                    try self.emit(.{ .op = .result_error_value, .a = typed, .b = subject, .span = try self.span(match.subject.span) });
+                    try self.bindErrorFields(fields.bindings, typed, fields.variant);
+                } else if (arm.alternatives.len == 0) {
                     try self.bindErrorFields(fields.bindings, subject, fields.variant);
                 } else {
                     const exits = try self.arena.alloc(u32, arm.alternatives.len);
@@ -6923,6 +6941,10 @@ const Lowerer = struct {
                 const failure = try self.temp(ty);
                 try self.emit(.{ .op = .result_error_value, .a = failure, .b = lhs, .span = try self.span(lhs_expr.span) });
                 try self.write(ref, failure);
+            }
+            if (self.facts.exiting_fallbacks.contains(rhs_expr.id)) {
+                try self.block(rhs_expr.kind.block);
+                break :blk null;
             }
             if (self.facts.types[rhs_expr.id] == .poison) {
                 try self.block(rhs_expr.kind.block);

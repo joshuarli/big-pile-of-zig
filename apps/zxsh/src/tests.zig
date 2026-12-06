@@ -2877,7 +2877,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "run printf @g\"*.txt\"\n",
         "type Plugin = module {\n  proc run()\n}\n",
         "run.stream --text ls\n",
-        "print @args\n",
         "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
     };
@@ -3107,6 +3106,27 @@ test "compound assignment through an inferred field receiver is refused" {
             try testing.expectEqual(@as(usize, 1), rejected.diagnostics.len);
             try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code);
             try testing.expect(std.mem.indexOf(u8, rejected.diagnostics[0].message, "assignment through this field receiver") != null);
+        },
+    }
+}
+
+test "a print splice reports the list display conversion" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "print @args\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("check.display-conversion", r.diagnostics[0].code),
+    }
+}
+
+test "a refused module call does not check its target-typed variant arguments" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "archive.extract(p\"a.tar\", p\"out\", .Tar)\narchive.compress(p\"a\", p\"b.gz\", collision: .Replace)\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => |rejected| for (rejected.diagnostics) |d| {
+            try testing.expect(!std.mem.eql(u8, d.code, "check.inferred-variant"));
         },
     }
 }
@@ -3615,13 +3635,13 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         "let out = run.bytes FOO=bar printenv FOO\n",
         "let out = run.bytes FOO= printenv FOO\n",
         "run PATH=bin LC_ALL=C true\n",
+        "let argv = [\"echo\"]\nlet out = run.bytes @argv\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     };
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
         .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let argv = [\"echo\"]\nlet out = run.bytes @argv\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
         .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`run` is not supported by zxsh yet" },
@@ -3649,6 +3669,7 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         "let rows = run.stream --text printf hi ?\nfor row in rows { print $row }\n",
         "let rows = run.stream --text printf hi\nfor row in rows { print $row }\n",
         "proc count() -> Result[Int] {\n  let rows = run.stream --text printf hi\n  var n = 0\n  for row in rows { n = n + 1 }\n  return Ok(n)\n}\n",
+        "let rows = run.stream --bytes printf hi\nfor chunk in rows { print ${chunk.len()} }\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
@@ -3658,7 +3679,7 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         code: []const u8 = "zxsh.unsupported",
         message: []const u8 = "`run` is not supported by zxsh yet",
     }{
-        .{ .source = "let rows = run.stream --bytes printf hi\n" },
+        .{ .source = "let rows = run.stream --bytes --timeout=1s printf hi\n" },
         .{ .source = "let rows = run.stream --text --timeout=1s printf hi\n" },
         .{ .source = "let rows = run.stream --text FOO=bar printenv FOO\n" },
         .{ .source = "let rows = run.stream --text\n", .code = "parse.expected-command-arg", .message = "expected command argument" },

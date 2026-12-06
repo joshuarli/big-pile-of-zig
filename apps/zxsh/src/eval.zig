@@ -446,6 +446,8 @@ const Relay = struct {
 /// What XSH lets one captured stream hold: each stream of a nested script,
 /// and the stdout of `run.bytes`.
 const capture_limit = 16 * 1024 * 1024;
+/// The most stdout one `run.stream --bytes` chunk holds, as in XSH.
+const process_chunk = 8192;
 
 /// What the evaluator allocated through the host allocator: values, frames,
 /// globals and temporaries. A child process's own spawn allocations are not
@@ -1043,6 +1045,8 @@ const ProcessLines = struct {
     pending: std.ArrayList(u8) = .empty,
     start: usize = 0,
     captured: usize = 0,
+    /// `run.stream --bytes`: each pull yields the next stdout chunk.
+    bytes: bool = false,
     /// A failed exit XSH reports on the pull after the final unterminated line.
     deferred: ?process.Term = null,
 };
@@ -11600,6 +11604,20 @@ const Machine = struct {
                 if (check == .word) return self.fail(.{ .nul_path = .{ .span = span } });
                 return self.fail(.{ .runtime_error = .{ .kind = "nul-argv", .message = "argv items cannot contain NUL bytes", .span = span } });
             },
+            .argv_splice, .command_splice => {
+                const items = value.list.items.items;
+                if (check == .command_splice and items.len == 0) {
+                    return self.fail(.{ .runtime_error = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = span } });
+                }
+                for (items) |item| {
+                    const bytes = switch (item) {
+                        .str => |text| text.bytes,
+                        .path => |path| path.bytes,
+                        else => continue,
+                    };
+                    if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.fail(.{ .runtime_error = .{ .kind = "nul-argv", .message = "argv items cannot contain NUL bytes", .span = span } });
+                }
+            },
         }
     }
 
@@ -12594,9 +12612,15 @@ const Machine = struct {
         const limit: ?u64 = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
         const accept: ?std.StaticBitSet(256) = if (flags.accept) try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span) else null;
         if (flags.cpumax and s[takeOperand(&trailing)].int <= 0) return self.fail(.{ .runtime_error = .{ .kind = "cpu-max", .message = "cpu_max must be positive", .span = inst.span } });
-        const argv = try self.heap.alloc([]const u8, args.len);
-        defer self.heap.free(argv);
-        for (args, argv) |slot, *arg| arg.* = s[slot].str.bytes;
+        var spliced = std.heap.ArenaAllocator.init(self.heap);
+        defer spliced.deinit();
+        var argv_items: std.ArrayList([]const u8) = .empty;
+        defer argv_items.deinit(self.heap);
+        for (args) |slot| switch (s[slot]) {
+            .list => |list| for (list.items.items) |item| try argv_items.append(self.heap, try argvItemBytes(spliced.allocator(), item)),
+            else => try argv_items.append(self.heap, s[slot].str.bytes),
+        };
+        const argv = argv_items.items;
         try self.host.out.flush();
         try self.host.err.flush();
         const unchecked_status = form == .status and accept == null;
@@ -13028,6 +13052,7 @@ const Machine = struct {
             .stdout = stdout,
             .foreground = foreground,
             .name = name,
+            .bytes = inst.c == 1,
         };
         self.live_process_lines.append(&lines.node);
         owned = false;
@@ -13117,10 +13142,16 @@ const Machine = struct {
         }
         while (true) {
             const unread = lines.pending.items[lines.start..];
-            if (std.mem.indexOfScalar(u8, unread, '\n')) |end| {
+            if (lines.bytes and unread.len != 0) {
+                const chunk = unread[0..@min(unread.len, process_chunk)];
+                lines.start += chunk.len;
+                if (cursor.remaining) |*remaining| remaining.* -= 1;
+                return .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, chunk))).str };
+            }
+            if (!lines.bytes) if (std.mem.indexOfScalar(u8, unread, '\n')) |end| {
                 lines.start += end + 1;
                 return self.processLine(cursor, if (std.mem.endsWith(u8, unread[0..end], "\r")) unread[0 .. end - 1] else unread[0..end]);
-            }
+            };
             const stdout = lines.stdout orelse break;
             if (lines.start != 0) {
                 std.mem.copyForwards(u8, lines.pending.items, unread);
@@ -14044,6 +14075,17 @@ fn annotationsEqual(left: ?*const FailureAnnotations, right: ?*const FailureAnno
         } else if (y.message != null) return false;
     }
     return true;
+}
+
+fn argvItemBytes(allocator: std.mem.Allocator, item: Slot) error{OutOfMemory}![]const u8 {
+    return switch (item) {
+        .str => |text| text.bytes,
+        .path => |path| path.bytes,
+        .int => |value| std.fmt.allocPrint(allocator, "{d}", .{value}),
+        .boolean => |value| if (value) "true" else "false",
+        .duration => |value| durationText(allocator, value),
+        else => unreachable,
+    };
 }
 
 fn commandWordBytes(word: Slot) []const u8 {

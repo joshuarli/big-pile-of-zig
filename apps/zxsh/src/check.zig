@@ -949,6 +949,7 @@ pub const Facts = struct {
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     guard_failure_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     fallback_bindings: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
+    exiting_fallbacks: std.AutoHashMapUnmanaged(u32, void) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     binding_record_types: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
@@ -987,6 +988,7 @@ pub const Facts = struct {
     constructor_arms: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ConstructorPayload) = .empty,
     scalar_nonerror_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, void) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
+    scalar_failure_variants: std.AutoHashMapUnmanaged(*const ast.Expr, struct { family: Type, variant: u32 }) = .empty,
     scalar_error_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const u32) = .empty,
     scalar_error_fields: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ScalarErrorFields) = .empty,
     scalar_error_alternative_fields: std.AutoHashMapUnmanaged(*const ast.Expr, ScalarErrorFields) = .empty,
@@ -8974,13 +8976,31 @@ const Checker = struct {
     fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool, pattern_condition: bool) error{OutOfMemory}!void {
         const pattern = unparen(original);
         const descriptor = self.facts.table.desc(subject.*);
-        if (descriptor == .error_family) {
-            const family = (try self.errorPatternFamily(pattern)) orelse return self.unsupported(pattern.span, "this error match pattern");
-            if (family != subject.*) {
-                const message = "error variant pattern does not match value type";
-                return self.err("check.pattern-type", message, pattern.span, message);
+        if (descriptor == .failure) if (try self.errorPatternFamily(pattern)) |family| {
+            const declared = self.facts.table.desc(family).error_family;
+            const ordinal = errorVariantIndex(declared, pattern.kind.field.name) orelse {
+                const message = "unknown error variant pattern";
+                return self.err("check.pattern-constructor", message, pattern.span, message);
+            };
+            try self.facts.scalar_failure_variants.put(self.arena, original, .{ .family = family, .variant = @intCast(ordinal) });
+            if (arm.error_fields) |fields| {
+                if (arm.alternatives.len != 0 or arm.error_literals.len != 0) return self.unsupported(pattern.span, "this error field pattern on an `Error` value");
+                var bindings: std.ArrayList(BindingField) = .empty;
+                if (!try self.bindVariantFields(pattern, declared.variants[ordinal], fields, &bindings)) return;
+                try self.facts.scalar_error_fields.put(self.arena, arm, .{ .variant = @intCast(ordinal), .bindings = try bindings.toOwnedSlice(self.arena), .literals = &.{} });
             }
-            const ordinal = errorVariantIndex(descriptor.error_family, pattern.kind.field.name) orelse return self.unsupported(pattern.span, "this error match pattern");
+            return;
+        };
+        if (descriptor == .error_family) {
+            const name = if (pattern.kind == .variant) pattern.kind.variant else name: {
+                const family = (try self.errorPatternFamily(pattern)) orelse return self.unsupported(pattern.span, "this error match pattern");
+                if (family != subject.*) {
+                    const message = "error variant pattern does not match value type";
+                    return self.err("check.pattern-type", message, pattern.span, message);
+                }
+                break :name pattern.kind.field.name;
+            };
+            const ordinal = errorVariantIndex(descriptor.error_family, name) orelse return self.unsupported(pattern.span, "this error match pattern");
             try self.facts.scalar_error_variants.put(self.arena, original, @intCast(ordinal));
             if (arm.error_fields) |fields| {
                 const variant = descriptor.error_family.variants[ordinal];
@@ -9191,7 +9211,7 @@ const Checker = struct {
             const position = for (variant.fields, 0..) |entry, i| {
                 if (std.mem.eql(u8, entry.name, field.name)) break i;
             } else {
-                try self.unsupported(expression.span, "this error field pattern");
+                try self.err("check.pattern-field", "unknown error payload field", field.span, "unknown error payload field");
                 return false;
             };
             const name = switch (field.target) {
@@ -9629,6 +9649,10 @@ const Checker = struct {
             }
         }
         for (cmd.words) |word| {
+            if (word.splice) {
+                try self.checkSplice(word, cmd.kind);
+                continue;
+            }
             if (cmd.kind != .run) {
                 const text = self.source.slice(word.span);
                 switch (word.bare) {
@@ -9692,6 +9716,33 @@ const Checker = struct {
                 },
             };
         }
+    }
+
+    fn checkSplice(self: *Checker, word: ast.Word, kind: ast.CommandKind) error{OutOfMemory}!void {
+        const value = word.parts[0].value;
+        const ty = try self.checkExpr(value);
+        if (ty == .poison) return;
+        if (self.facts.table.isOpen(ty)) return self.unsupported(word.span, "a splice of an inferred type");
+        if (!self.isList(ty)) {
+            const message = "`@` splices require List values";
+            return self.err("check.splice-target", message, word.span, message);
+        }
+        if (kind != .run) return self.displayConversion(word.span, ty, "print");
+        switch (self.itemOf(ty)) {
+            .str, .path, .int, .bool, .duration => {},
+            else => {
+                const message = "splice item cannot convert to argv";
+                try self.err("check.argv-conversion", message, word.span, message);
+            },
+        }
+    }
+
+    fn refuseSplices(self: *Checker, cmd: ast.Command) error{OutOfMemory}!bool {
+        for (cmd.words) |word| if (word.splice) {
+            try self.unsupported(word.span, "splices");
+            return true;
+        };
+        return false;
     }
 
     // Constants --------------------------------------------------------------
@@ -11752,8 +11803,9 @@ const Checker = struct {
                 };
             },
             .run_stream => |command| {
+                if (try self.refuseSplices(command)) return .poison;
                 try self.checkCommand(e.span, command, .statement);
-                return self.facts.table.stream(self.arena, .str);
+                return self.facts.table.stream(self.arena, if (command.stream_bytes) .bytes else .str);
             },
             .spawn => |spawned| {
                 if (self.ctx.kind == .pure) {
@@ -11765,6 +11817,7 @@ const Checker = struct {
                         const saved = self.command_spawned;
                         self.command_spawned = true;
                         defer self.command_spawned = saved;
+                        for (segments) |segment| if (try self.refuseSplices(segment.command)) return .poison;
                         for (segments) |segment| try self.checkCommand(e.span, segment.command, .statement);
                         const first = segments[0];
                         if (segments.len != 1) {
@@ -17251,8 +17304,8 @@ const Checker = struct {
             return self.testTempType(e, m, propagated);
         }
         if (m.named.len != 0 and isStandardModule(module)) {
-            for (m.args) |arg| _ = try self.checkExpr(arg);
-            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            for (m.args) |arg| try self.checkUnsupportedApiArg(arg);
+            for (m.named) |arg| try self.checkUnsupportedApiArg(arg.value);
             if (std.mem.eql(u8, module, "fs") and try self.rejectUnknownFsApi(e.span, m.name)) return .poison;
             const what = try self.diags.fmt("`{s}.{s}` with named arguments", .{ module, m.name });
             try self.unsupported(e.span, what);
@@ -17311,11 +17364,23 @@ const Checker = struct {
             self.facts.builtins[e.id] = .env_int;
             return .int;
         }
-        for (m.args) |arg| _ = try self.checkExpr(arg);
+        for (m.args) |arg| try self.checkUnsupportedApiArg(arg);
         if (std.mem.eql(u8, module, "fs") and try self.rejectUnknownFsApi(e.span, m.name)) return .poison;
         const what = try self.diags.fmt("`{s}.{s}`", .{ module, m.name });
         try self.unsupported(e.span, what);
         return .poison;
+    }
+
+    fn checkUnsupportedApiArg(self: *Checker, arg: *const ast.Expr) error{OutOfMemory}!void {
+        switch (arg.kind) {
+            .variant => self.facts.types[arg.id] = .poison,
+            .variant_payload => |payload| {
+                for (payload.args) |value| _ = try self.checkExpr(value);
+                for (payload.named) |named| _ = try self.checkExpr(named.value);
+                self.facts.types[arg.id] = .poison;
+            },
+            else => _ = try self.checkExpr(arg),
+        }
     }
 
     fn rejectConversion(self: *Checker, from: Type, to: Type, span: Span) error{OutOfMemory}!void {
@@ -19204,7 +19269,12 @@ const Checker = struct {
                     try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
                 }
                 const handler = b.rhs.kind.block;
-                const value = if (diverges(handler)) try self.divergingBlockValue(handler, .expression, null) else try self.blockValue(handler, .expression);
+                const exits_payload: ?Type = if (!inferred and failure != null and diverges(handler)) self.facts.table.view().fallbackPayload(lhs) else null;
+                const value = if (exits_payload) |payload| blk: {
+                    _ = try self.divergingBlockValue(handler, .expression, payload);
+                    try self.facts.exiting_fallbacks.put(self.arena, b.rhs.id, {});
+                    break :blk payload;
+                } else if (diverges(handler)) try self.divergingBlockValue(handler, .expression, null) else try self.blockValue(handler, .expression);
                 self.facts.types[b.rhs.id] = value;
                 if (inferred) {
                     if (value == .poison) return .poison;
