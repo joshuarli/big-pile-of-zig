@@ -1130,6 +1130,7 @@ fn ViewFor(comptime Descriptor: type) type {
             return true;
         }
         if (self.desc(from) == .error_family and self.desc(to) == .failure) return true;
+        if (source == .failure and target == .optional and wanted == .failure) return true;
         if (to == .any and self.desc(from) == .loaded_module) return true;
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
         if (self.desc(from) == .module_callable or self.desc(to) == .module_callable) return false;

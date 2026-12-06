@@ -32,6 +32,9 @@ const archive_create = @import("archive_create.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
 const host_identity = @import("host_identity.zig");
+const host_system = @import("host_system.zig");
+const host_tui = @import("host_tui.zig");
+const host_process_control = @import("host_process_control.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const digest_lib = @import("digest");
@@ -7276,6 +7279,141 @@ const Machine = struct {
         return .{ .list = list };
     }
 
+    fn cliTokens(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const Token = struct { kind: []const u8, name: []const u8, value: []const u8 };
+        const argv = args.get(0).?.list.items.items;
+        const value_flags: []const Slot = if (args.get(1)) |flags| flags.list.items.items else &.{};
+        const isValueFlag = struct {
+            fn check(flags: []const Slot, name: []const u8) bool {
+                for (flags) |flag| if (std.mem.eql(u8, flag.str.bytes, name)) return true;
+                return false;
+            }
+        }.check;
+        var tokens: std.ArrayList(Token) = .empty;
+        var operands_only = false;
+        var index: usize = 0;
+        while (index < argv.len) : (index += 1) {
+            const arg = argv[index].str.bytes;
+            const negative_number = arg.len > 1 and arg[0] == '-' and std.ascii.isDigit(arg[1]);
+            if (operands_only or std.mem.eql(u8, arg, "-") or !std.mem.startsWith(u8, arg, "-") or negative_number) {
+                try tokens.append(scratch, .{ .kind = "operand", .name = arg, .value = "" });
+                continue;
+            }
+            if (std.mem.eql(u8, arg, "--")) {
+                operands_only = true;
+                continue;
+            }
+            if (std.mem.startsWith(u8, arg, "--")) {
+                const long = arg[2..];
+                const equals = std.mem.indexOfScalar(u8, long, '=');
+                const name = if (equals) |at| long[0..at] else long;
+                if (name.len == 0) {
+                    try tokens.append(scratch, .{ .kind = "operand", .name = arg, .value = "" });
+                } else if (equals) |at| {
+                    try tokens.append(scratch, .{ .kind = "long", .name = name, .value = long[at + 1 ..] });
+                } else if (isValueFlag(value_flags, name)) {
+                    index += 1;
+                    if (index == argv.len) {
+                        const message = try std.fmt.allocPrint(scratch, "option `--{s}` expects a value", .{name});
+                        return self.failureValue(message, "cli-parse", span);
+                    }
+                    try tokens.append(scratch, .{ .kind = "long", .name = name, .value = argv[index].str.bytes });
+                } else {
+                    try tokens.append(scratch, .{ .kind = "long", .name = name, .value = "" });
+                }
+                continue;
+            }
+            const short = std.mem.trimStart(u8, arg, "-");
+            var at: usize = 0;
+            while (at < short.len) {
+                const width = std.unicode.utf8ByteSequenceLength(short[at]) catch 1;
+                const name = short[at..@min(short.len, at + width)];
+                at += name.len;
+                if (isValueFlag(value_flags, name)) {
+                    if (at < short.len) {
+                        try tokens.append(scratch, .{ .kind = "short", .name = name, .value = short[at..] });
+                    } else {
+                        index += 1;
+                        if (index == argv.len) {
+                            const message = try std.fmt.allocPrint(scratch, "option `-{s}` expects a value", .{name});
+                            return self.failureValue(message, "cli-parse", span);
+                        }
+                        try tokens.append(scratch, .{ .kind = "short", .name = name, .value = argv[index].str.bytes });
+                    }
+                    break;
+                }
+                try tokens.append(scratch, .{ .kind = "short", .name = name, .value = "" });
+            }
+        }
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const entries = try self.newList(&.{}, tokens.items.len);
+        errdefer self.release(.{ .list = entries });
+        for (tokens.items) |token| {
+            const name = try self.ownStr(try self.heap.dupe(u8, token.name));
+            defer self.release(name);
+            const value = try self.ownStr(try self.heap.dupe(u8, token.value));
+            defer self.release(value);
+            entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &[_]Slot{ staticText(token.kind), name, value }) });
+        }
+        return self.successValue(.{ .list = entries });
+    }
+
+    fn envListingCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const env = self.activeEnv();
+        if (call == .env_list) {
+            const keys = env.keys();
+            const sorted = try scratch.alloc(usize, keys.len);
+            for (sorted, 0..) |*slot, index| slot.* = index;
+            std.mem.sortUnstable(usize, sorted, keys, struct {
+                fn lessThan(names: [][]const u8, a: usize, b: usize) bool {
+                    return std.mem.lessThan(u8, names[a], names[b]);
+                }
+            }.lessThan);
+            for (sorted) |index| {
+                if (!std.unicode.utf8ValidateSlice(keys[index])) return self.failureValue("environment name is not valid UTF-8", "invalid-utf8", span);
+                if (!std.unicode.utf8ValidateSlice(env.values()[index])) return self.failureValue("environment value is not valid UTF-8", "invalid-utf8", span);
+            }
+            const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+            const entries = try self.newList(&.{}, sorted.len);
+            errdefer self.release(.{ .list = entries });
+            for (sorted) |index| {
+                const name = try self.ownStr(try self.heap.dupe(u8, keys[index]));
+                defer self.release(name);
+                const value = try self.ownStr(try self.heap.dupe(u8, env.values()[index]));
+                defer self.release(value);
+                entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &[_]Slot{ name, value }) });
+            }
+            return self.successValue(.{ .list = entries });
+        }
+        const name = args.get(0).?.str.bytes;
+        if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
+            return self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", span);
+        if (call == .env_path) {
+            const value = env.get(name) orelse {
+                const fallback = if (args.get(1)) |given| given.path.bytes else "";
+                return self.successValue(try self.ownPath(try self.heap.dupe(u8, fallback)));
+            };
+            return self.successValue(try self.ownPath(try self.heap.dupe(u8, value)));
+        }
+        const value = env.get(name) orelse return self.failureValue("environment value is unset", "env-missing", span);
+        if (!std.unicode.utf8ValidateSlice(value)) return self.failureValue("environment value is not valid UTF-8", "invalid-utf8", span);
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const entries = try self.newList(&.{}, std.mem.count(u8, value, ":") + 1);
+        errdefer self.release(.{ .list = entries });
+        var parts = std.mem.splitScalar(u8, value, ':');
+        var index: i64 = 0;
+        while (parts.next()) |raw| : (index += 1) {
+            const path = try self.ownPath(try self.heap.dupe(u8, if (raw.len == 0) "." else raw));
+            defer self.release(path);
+            const text = try self.ownStr(try self.heap.dupe(u8, raw));
+            defer self.release(text);
+            entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &[_]Slot{ .{ .boolean = raw.len == 0 }, .{ .int = index }, path, text }) });
+        }
+        return self.successValue(.{ .list = entries });
+    }
+
     fn envBool(self: *Machine, args: HostOperands, span: u32) Error!Slot {
         const name = args.get(0).?.str.bytes;
         if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
@@ -8055,6 +8193,8 @@ const Machine = struct {
             .dns_lookup, .dns_resolve_host, .dns_reverse, .dns_nameservers => return self.dnsCall(scratch, call, args, result_type, span),
             .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec => return self.sshCall(scratch, call, args, result_type, span),
             .env_bool => return self.envBool(args, span),
+            .env_list, .env_path, .env_path_entries => return self.envListingCall(scratch, call, args, result_type, span),
+            .cli_tokens => return self.cliTokens(scratch, args, result_type, span),
             .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
             .compression_transform => return self.compressionTransform(scratch, args, span),
             .compression_gzip_name => return self.compressionGzipName(scratch, args, span),
@@ -8214,7 +8354,7 @@ const Machine = struct {
                 const kind = "io.stdin_read";
                 const limit = args.int(0);
                 if (limit <= 0) return self.failureValue("max_bytes must be positive", "io-stdin-read", span);
-                const data = try scratch.alloc(u8, @intCast(limit));
+                const data = scratch.alloc(u8, @intCast(limit)) catch return self.failureValue("memory allocation failed because the memory allocator returned an error", "io-stdin-read", span);
                 if (self.host.stdin_closed) return self.hostFailure(kind, null, .BADF, span);
                 const stdin: std.posix.fd_t = 0;
                 var fds = [_]std.posix.pollfd{.{ .fd = stdin, .events = std.posix.POLL.IN, .revents = 0 }};
@@ -8281,6 +8421,17 @@ const Machine = struct {
                 }
                 return self.rootObservationRecord(result_type, &values);
             },
+            .system_hostname, .system_memory, .system_os_release, .system_execution_units, .cpu_count, .time_boottime, .time_clock_resolution, .time_duration_compact => return self.systemCall(scratch, call, args, result_type, span),
+            .tui_reset, .tui_bold, .tui_dim, .tui_red, .tui_green, .tui_yellow, .tui_blue, .tui_magenta, .tui_cyan, .tui_white, .tui_gray, .tui_clear, .tui_home, .tui_erase_line, .tui_hide_cursor, .tui_show_cursor => return staticText(host_tui.escape(call.signature().name)),
+            .system_locale_numeric_info, .system_locale_time_info, .system_parse_long_double, .system_format_long_double => return self.localeNumericCall(scratch, call, args, result_type, span),
+            .process_signals, .process_group_id, .process_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
+            .process_rlimit, .process_rlimits, .process_set_rlimit => return self.resourceLimitCall(scratch, call, args, result_type, span),
+            .process_affinity, .process_set_affinity, .process_scheduler, .process_set_scheduler, .process_scheduler_priorities, .process_io_priority, .process_set_io_priority => return self.schedulingCall(scratch, call, args, result_type, span),
+            .io_write_stderr_bytes => {
+                try self.host.err.writeAll(args.get(0).?.bytes.bytes);
+                return self.successValue(.unit);
+            },
+            .tui_left_pad, .tui_right_pad => return self.ownStr(try host_tui.pad(self.heap, args.get(0).?.str.bytes, args.int(1), call == .tui_left_pad)),
             .applet_current_exe => {
                 if (builtin.os.tag.isDarwin()) {
                     var size: u32 = 1024;
@@ -8295,6 +8446,463 @@ const Machine = struct {
                 };
             },
         }
+    }
+
+    fn systemCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        switch (call) {
+            .cpu_count => return .{ .int = host_system.cpuCount() },
+            .time_duration_compact => return self.ownStr(try host_system.durationCompact(self.heap, args.int(0))),
+            .system_hostname => {
+                const uts = std.posix.uname();
+                const text = try lossyUtf8(scratch, std.mem.sliceTo(&uts.nodename, 0));
+                return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
+            },
+            .time_boottime => return self.systemObservation(i64, host_system.boottimeNs(), result_type, span),
+            .time_clock_resolution => return self.systemObservation(i64, host_system.clockResolution(), result_type, span),
+            .system_memory => return self.systemObservation(host_system.Memory, try host_system.memory(scratch), result_type, span),
+            .system_os_release => return self.systemObservation(host_system.OsRelease, try host_system.osRelease(scratch), result_type, span),
+            .system_execution_units => return self.systemObservation(host_system.ExecutionUnits, host_system.executionUnits(), result_type, span),
+            else => unreachable,
+        }
+    }
+
+    fn processControl(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const outcome: host_process_control.Outcome, const kind: []const u8 = switch (call) {
+            .process_signals => {
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(result_type).list).record;
+                const signals = try host_process_control.signalTable(scratch);
+                const entries = try self.newList(&.{}, signals.len);
+                errdefer self.release(.{ .list = entries });
+                for (signals) |signal| {
+                    entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &[_]Slot{ staticText(signal.name), .{ .int = signal.number } }) });
+                }
+                return .{ .list = entries };
+            },
+            .process_group_id => blk: {
+                const pid = switch (try self.pidOperand(args.optionalInt(0) orelse 0, "process.group_id", span)) {
+                    .pid => |pid| pid,
+                    .failure => |failure| return failure,
+                };
+                break :blk .{ host_process_control.groupId(pid), "process-group-id" };
+            },
+            .process_priority => blk: {
+                const id = args.optionalInt(0) orelse 0;
+                const which_text = if (args.get(1)) |value| value.str.bytes else "process";
+                const which = host_process_control.parseWhich(which_text) orelse {
+                    const message = try std.fmt.allocPrint(scratch, "which must be `process`, `group`, or `user`, found `{s}`", .{which_text});
+                    return self.failureValue(message, "invalid-argument", span);
+                };
+                const who: u32 = switch (which) {
+                    .process, .group => switch (try self.pidOperand(id, "process.priority", span)) {
+                        .pid => |pid| @intCast(pid),
+                        .failure => |failure| return failure,
+                    },
+                    .user => if (id == 0) std.c.getuid() else std.math.cast(u32, id) orelse return self.failureValue("uid is out of range", "invalid-argument", span),
+                };
+                if (which == .user and who == std.math.maxInt(u32)) return self.failureValue("uid is out of range", "invalid-argument", span);
+                break :blk .{ host_process_control.priority(which, who), "process-priority" };
+            },
+            .process_nice => blk: {
+                const increment = std.math.cast(i32, args.int(0)) orelse return self.failureValue("priority is out of range", "invalid-argument", span);
+                break :blk .{ host_process_control.niceBy(increment), "process-nice" };
+            },
+            else => unreachable,
+        };
+        return switch (outcome) {
+            .value => |value| self.successValue(.{ .int = value }),
+            .errno => |code| self.hostFailure(kind, null, code, span),
+        };
+    }
+
+    fn localeNumericCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const text = args.get(0).?.str.bytes;
+        switch (call) {
+            .system_locale_numeric_info, .system_locale_time_info => {
+                if (call == .system_locale_numeric_info) {
+                    const info = datetime.locale.numericInfo(scratch, text) catch |err| return self.localeFailure(scratch, err, text, span);
+                    const decimal = try self.ownStr(try self.heap.dupe(u8, info.decimal_point));
+                    defer self.release(decimal);
+                    const thousands = try self.ownStr(try self.heap.dupe(u8, info.thousands_separator));
+                    defer self.release(thousands);
+                    return self.rootObservationRecord(result_type, &.{ .{ .bytes = decimal.str }, .{ .bytes = thousands.str } });
+                }
+                const info = datetime.locale.timeInfo(scratch, text) catch |err| return self.localeFailure(scratch, err, text, span);
+                const months = try self.newList(&.{}, info.abbreviated_months.len);
+                const list: Slot = .{ .list = months };
+                defer self.release(list);
+                for (info.abbreviated_months) |month| months.items.appendAssumeCapacity(.{ .bytes = (try self.ownStr(try self.heap.dupe(u8, month))).str });
+                return self.rootObservationRecord(result_type, &.{list});
+            },
+            .system_parse_long_double => {
+                const parsed = datetime.numeric.parse(scratch, text) catch |err| return self.numericFailure(err, false, span);
+                const key = try self.ownStr(try self.heap.dupe(u8, parsed.order_key));
+                defer self.release(key);
+                const consumed = std.math.cast(i64, parsed.consumed) orelse return self.failureValue("consumed input exceeds Int", "numeric-long-double", span);
+                return self.rootObservationRecord(result_type, &.{ .{ .int = consumed }, key, .{ .boolean = parsed.range_error } });
+            },
+            .system_format_long_double => {
+                const conversion = args.get(1).?.str.bytes;
+                if (conversion.len != 1) return self.numericFailure(error.InvalidConversion, false, span);
+                const precision = args.optionalInt(2);
+                const formatted = datetime.numeric.format(scratch, text, conversion[0], precision, args.flag(3, false)) catch |err| return self.numericFailure(err, precision != null and precision.? >= 0, span);
+                const output = try self.ownStr(try self.heap.dupe(u8, formatted.text));
+                defer self.release(output);
+                const consumed = std.math.cast(i64, formatted.consumed) orelse return self.failureValue("consumed input exceeds Int", "numeric-long-double", span);
+                return self.rootObservationRecord(result_type, &.{ .{ .int = consumed }, .{ .boolean = formatted.range_error }, output });
+            },
+            else => unreachable,
+        }
+    }
+
+    fn localeFailure(self: *Machine, scratch: std.mem.Allocator, err: datetime.locale.LocaleError, name: []const u8, span: u32) Error!Slot {
+        const code = std.posix.errno(@as(c_int, -1));
+        switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.InvalidName => return self.failureValue("locale name must be explicit and contain no NUL", "locale-name", span),
+            error.Unavailable => {
+                var message: std.Io.Writer.Allocating = .init(scratch);
+                message.writer.writeAll("cannot load locale ") catch return error.OutOfMemory;
+                writeDebugString(&message.writer, name) catch return error.OutOfMemory;
+                message.writer.print(": {s}", .{try osErrorMessage(scratch, code)}) catch return error.OutOfMemory;
+                return self.failureValue(message.written(), "locale-unavailable", span);
+            },
+        }
+    }
+
+    fn numericFailure(self: *Machine, err: datetime.numeric.NumericError, precision_too_large: bool, span: u32) Error!Slot {
+        const kind = "numeric-long-double";
+        return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.InvalidConversion => self.failureValue("conversion must be f, F, e, E, g, G, a, or A", kind, span),
+            error.InvalidPrecision => self.failureValue(if (precision_too_large) "precision exceeds C int" else "precision must be nonnegative", kind, span),
+            error.OutputUnstable => self.failureValue("numeric formatting length changed", kind, span),
+            error.KeyTooLong => self.failureValue("numeric order key exceeds capacity", kind, span),
+            error.HostFailure => {
+                const message = try osErrorMessage(self.heap, std.posix.errno(@as(c_int, -1)));
+                defer self.heap.free(message);
+                return self.failureValue(message, kind, span);
+            },
+        };
+    }
+
+    const PidOperand = union(enum) { pid: std.posix.pid_t, failure: Slot };
+
+    fn resourceLimitCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const limits = host_process_control;
+        const resource_index: ?usize = if (call == .process_rlimits) null else 0;
+        const resource = if (resource_index) |index| blk: {
+            const name = args.get(index).?.str.bytes;
+            break :blk limits.resourceNamed(name) orelse {
+                var expected: std.ArrayList(u8) = .empty;
+                for (limits.resources, 0..) |entry, at| {
+                    if (at != 0) try expected.appendSlice(scratch, ", ");
+                    try expected.appendSlice(scratch, entry[0]);
+                }
+                const message = try std.fmt.allocPrint(scratch, "unknown resource `{s}`; expected one of {s}", .{ name, expected.items });
+                return self.failureValue(message, "invalid-argument", span);
+            };
+        } else null;
+        const pid_index: usize, const operation: []const u8 = switch (call) {
+            .process_rlimit => .{ 1, "process.rlimit" },
+            .process_rlimits => .{ 0, "process.rlimits" },
+            else => .{ 3, "process.set_rlimit" },
+        };
+        const pid = switch (try self.pidOperand(args.optionalInt(pid_index) orelse 0, operation, span)) {
+            .pid => |pid| pid,
+            .failure => |failure| return failure,
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        switch (call) {
+            .process_rlimit => {
+                const limit = switch (limits.prlimit(pid, resource.?, null)) {
+                    .limit => |limit| limit,
+                    .errno => |code| return self.hostFailure("process-rlimit", null, code, span),
+                };
+                const record = try self.limitRecord(view.desc(view.desc(result_type).result).record, args.get(0).?.str.bytes, limit);
+                return self.successValue(.{ .record = record });
+            },
+            .process_rlimits => {
+                const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+                const entries = try self.newList(&.{}, limits.resources.len);
+                errdefer self.release(.{ .list = entries });
+                for (limits.resources) |entry| {
+                    const limit = switch (limits.prlimit(pid, entry[1], null)) {
+                        .limit => |limit| limit,
+                        .errno => |code| {
+                            self.release(.{ .list = entries });
+                            return self.hostFailure("process-rlimit", null, code, span);
+                        },
+                    };
+                    entries.items.appendAssumeCapacity(.{ .record = try self.limitRecord(fields, entry[0], limit) });
+                }
+                return self.successValue(.{ .list = entries });
+            },
+            else => {
+                var limit = switch (limits.prlimit(pid, resource.?, null)) {
+                    .limit => |limit| limit,
+                    .errno => |code| return self.hostFailure("process-set-rlimit", null, code, span),
+                };
+                const soft = args.get(1);
+                const hard = args.get(2);
+                for ([_]?Slot{ soft, hard }, [_]*?u64{ &limit.soft, &limit.hard }) |operand, bound| {
+                    const value = operand orelse continue;
+                    if (value != .int) {
+                        bound.* = null;
+                        continue;
+                    }
+                    bound.* = std.math.cast(u64, value.int) orelse return self.failureValue("limit cannot be negative", "invalid-argument", span);
+                }
+                if (soft == null) if (limit.hard) |maximum| {
+                    if (limit.soft == null or limit.soft.? > maximum) limit.soft = maximum;
+                };
+                return switch (limits.prlimit(pid, resource.?, limit)) {
+                    .limit => self.successValue(.unit),
+                    .errno => |code| self.hostFailure("process-set-rlimit", null, code, span),
+                };
+            },
+        }
+    }
+
+    fn schedulingCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const sched = host_process_control;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const Target = union(enum) { pid: i32, failure: Slot };
+        const target = struct {
+            fn get(machine: *Machine, host_args: HostOperands, index: usize, operation: []const u8, at: u32) Error!Target {
+                const pid = host_args.optionalInt(index) orelse 0;
+                if (std.math.cast(i32, pid)) |value| return .{ .pid = value };
+                var message: [64]u8 = undefined;
+                const text = std.fmt.bufPrint(&message, "{s}: pid is out of range", .{operation}) catch unreachable;
+                return .{ .failure = try machine.failureValue(text, "pid-range", at) };
+            }
+        };
+        const policyArg = struct {
+            fn get(machine: *Machine, allocator: std.mem.Allocator, name: []const u8, at: u32) Error!union(enum) { policy: i32, failure: Slot } {
+                if (sched.policyNumber(name)) |number| return .{ .policy = number };
+                var expected: std.ArrayList(u8) = .empty;
+                for (sched.policies, 0..) |entry, index| {
+                    if (index != 0) try expected.appendSlice(allocator, ", ");
+                    try expected.appendSlice(allocator, entry[0]);
+                }
+                const message = try std.fmt.allocPrint(allocator, "policy must be one of {s}, found `{s}`", .{ expected.items, name });
+                return .{ .failure = try machine.failureValue(message, "invalid-argument", at) };
+            }
+        };
+        const ioTarget = struct {
+            fn get(machine: *Machine, allocator: std.mem.Allocator, host_args: HostOperands, which_index: usize, operation: []const u8, at: u32) Error!union(enum) { target: struct { i32, i32 }, failure: Slot } {
+                const which_text = if (host_args.get(which_index)) |value| value.str.bytes else "process";
+                const which = sched.parseWhich(which_text) orelse {
+                    const message = try std.fmt.allocPrint(allocator, "which must be `process`, `group`, or `user`, found `{s}`", .{which_text});
+                    return .{ .failure = try machine.failureValue(message, "invalid-argument", at) };
+                };
+                switch (which) {
+                    .process, .group => return switch (try target.get(machine, host_args, 0, operation, at)) {
+                        .pid => |pid| .{ .target = .{ if (which == .process) 1 else 2, pid } },
+                        .failure => |failure| .{ .failure = failure },
+                    },
+                    .user => {
+                        const id = host_args.optionalInt(0) orelse 0;
+                        if (id == 0) return .{ .target = .{ 3, @bitCast(std.c.getuid()) } };
+                        const uid = std.math.cast(u32, id) orelse std.math.maxInt(u32);
+                        if (uid == std.math.maxInt(u32)) return .{ .failure = try machine.failureValue("uid is out of range", "invalid-argument", at) };
+                        return .{ .target = .{ 3, @bitCast(uid) } };
+                    },
+                }
+            }
+        };
+        switch (call) {
+            .process_affinity => {
+                const pid = switch (try target.get(self, args, 0, "process.affinity", span)) {
+                    .pid => |pid| pid,
+                    .failure => |failure| return failure,
+                };
+                const cpus = switch (try sched.affinity(scratch, pid)) {
+                    .cpus => |cpus| cpus,
+                    .errno => |code| return self.hostFailure("process-affinity", null, code, span),
+                };
+                const entries = try self.newList(&.{}, cpus.len);
+                for (cpus) |cpu| entries.items.appendAssumeCapacity(.{ .int = cpu });
+                return self.successValue(.{ .list = entries });
+            },
+            .process_set_affinity => {
+                const pid = switch (try target.get(self, args, 0, "process.set_affinity", span)) {
+                    .pid => |pid| pid,
+                    .failure => |failure| return failure,
+                };
+                const bits = @bitSizeOf(c_ulong);
+                var words: std.ArrayList(c_ulong) = .empty;
+                try words.append(scratch, 0);
+                for (args.get(1).?.list.items.items) |item| {
+                    const cpu = item.int;
+                    if (cpu < 0 or cpu >= sched.affinity_cpu_limit) {
+                        const message = try std.fmt.allocPrint(scratch, "cpu {d} is outside 0..{d}", .{ cpu, sched.affinity_cpu_limit });
+                        return self.failureValue(message, "invalid-argument", span);
+                    }
+                    const index: usize = @intCast(@divTrunc(cpu, bits));
+                    if (index >= words.items.len) try words.appendNTimes(scratch, 0, index + 1 - words.items.len);
+                    words.items[index] |= @as(c_ulong, 1) << @intCast(@mod(cpu, bits));
+                }
+                return switch (sched.setAffinity(pid, words.items)) {
+                    .value => self.successValue(.unit),
+                    .errno => |code| self.hostFailure("process-set-affinity", null, code, span),
+                };
+            },
+            .process_scheduler => {
+                const pid = switch (try target.get(self, args, 0, "process.scheduler", span)) {
+                    .pid => |pid| pid,
+                    .failure => |failure| return failure,
+                };
+                var attr: sched.SchedAttr = .{};
+                switch (sched.getAttr(pid, &attr)) {
+                    .value => {},
+                    .errno => |code| return self.hostFailure("process-scheduler", null, code, span),
+                }
+                const nanos = struct {
+                    fn slot(value: u64) Slot {
+                        return .{ .int = std.math.cast(i64, value) orelse std.math.maxInt(i64) };
+                    }
+                };
+                const fields = view.desc(view.desc(result_type).result).record;
+                const record = try self.newRecord(fields, &[_]Slot{
+                    nanos.slot(attr.deadline),
+                    nanos.slot(attr.period),
+                    staticText(sched.policyName(@bitCast(attr.policy))),
+                    .{ .int = attr.priority },
+                    .{ .boolean = attr.flags & sched.flag_reset_on_fork != 0 },
+                    nanos.slot(attr.runtime),
+                });
+                return self.successValue(.{ .record = record });
+            },
+            .process_set_scheduler => {
+                const pid = switch (try target.get(self, args, 0, "process.set_scheduler", span)) {
+                    .pid => |pid| pid,
+                    .failure => |failure| return failure,
+                };
+                const policy = switch (try policyArg.get(self, scratch, args.get(1).?.str.bytes, span)) {
+                    .policy => |policy| policy,
+                    .failure => |failure| return failure,
+                };
+                const priority = std.math.cast(i32, args.optionalInt(2) orelse 0) orelse return self.failureValue("priority is out of range", "invalid-argument", span);
+                const reset_on_fork = args.flag(3, false);
+                var times: [3]?u64 = undefined;
+                for (&times, 4..) |*time, index| {
+                    const value = args.optionalInt(index) orelse {
+                        time.* = null;
+                        continue;
+                    };
+                    time.* = std.math.cast(u64, value) orelse return self.failureValue("a time parameter cannot be negative", "invalid-argument", span);
+                }
+                const timed = times[0] != null or times[1] != null or times[2] != null;
+                const status = if (timed or policy == sched.policy_deadline) blk: {
+                    const nice = switch (sched.priority(.process, @bitCast(pid))) {
+                        .value => |value| value,
+                        .errno => |code| return self.hostFailure("process-set-scheduler", null, code, span),
+                    };
+                    break :blk sched.setAttr(pid, &.{
+                        .policy = @bitCast(policy),
+                        .flags = if (reset_on_fork) sched.flag_reset_on_fork else 0,
+                        .nice = @intCast(nice),
+                        .priority = @bitCast(priority),
+                        .runtime = times[0] orelse 0,
+                        .deadline = times[1] orelse 0,
+                        .period = times[2] orelse 0,
+                    });
+                } else sched.setScheduler(pid, policy | if (reset_on_fork) sched.policy_reset_on_fork else 0, &priority);
+                return switch (status) {
+                    .value => self.successValue(.unit),
+                    .errno => |code| self.hostFailure("process-set-scheduler", null, code, span),
+                };
+            },
+            .process_scheduler_priorities => {
+                const policy = switch (try policyArg.get(self, scratch, args.get(0).?.str.bytes, span)) {
+                    .policy => |policy| policy,
+                    .failure => |failure| return failure,
+                };
+                const range = switch (sched.priorityRange(policy)) {
+                    .range => |range| range,
+                    .errno => |code| return self.hostFailure("process-scheduler-priorities", null, code, span),
+                };
+                const fields = view.desc(view.desc(result_type).result).record;
+                return self.successValue(.{ .record = try self.newRecord(fields, &[_]Slot{ .{ .int = range.max }, .{ .int = range.min } }) });
+            },
+            .process_io_priority => {
+                const which, const who = switch (try ioTarget.get(self, scratch, args, 1, "process.io_priority", span)) {
+                    .target => |pair| pair,
+                    .failure => |failure| return failure,
+                };
+                const value: i32 = switch (sched.ioprioGet(which, who)) {
+                    .value => |value| @truncate(@as(isize, @bitCast(value))),
+                    .errno => |code| return self.hostFailure("process-io-priority", null, code, span),
+                };
+                const class: usize = @intCast(value >> sched.ioprio_class_shift);
+                const class_name = if (class < sched.ioprio_classes.len) sched.ioprio_classes[class] else "unknown";
+                const fields = view.desc(view.desc(result_type).result).record;
+                return self.successValue(.{ .record = try self.newRecord(fields, &[_]Slot{ staticText(class_name), .{ .int = value & (sched.ioprio_level_limit - 1) } }) });
+            },
+            else => {
+                const which, const who = switch (try ioTarget.get(self, scratch, args, 3, "process.set_io_priority", span)) {
+                    .target => |pair| pair,
+                    .failure => |failure| return failure,
+                };
+                const class_name = args.get(1).?.str.bytes;
+                const class = for (sched.ioprio_classes, 0..) |name, index| {
+                    if (std.mem.eql(u8, name, class_name)) break index;
+                } else {
+                    const message = try std.fmt.allocPrint(scratch, "class must be one of none, realtime, best-effort, idle, found `{s}`", .{class_name});
+                    return self.failureValue(message, "invalid-argument", span);
+                };
+                const level = args.optionalInt(2) orelse 0;
+                if (level < 0 or level >= sched.ioprio_level_limit) return self.hostFailure("process-set-io-priority", null, .INVAL, span);
+                const value: i32 = @intCast((@as(i64, @intCast(class)) << sched.ioprio_class_shift) | level);
+                return switch (sched.ioprioSet(which, who, value)) {
+                    .value => self.successValue(.unit),
+                    .errno => |code| self.hostFailure("process-set-io-priority", null, code, span),
+                };
+            },
+        }
+    }
+
+    fn limitRecord(self: *Machine, fields: []const ir.types.Field, name: []const u8, limit: host_process_control.Limit) Error!*RecordObj {
+        const bound = struct {
+            fn slot(value: ?u64) Slot {
+                const finite = value orelse return .none;
+                return .{ .int = std.math.cast(i64, finite) orelse std.math.maxInt(i64) };
+            }
+        };
+        return self.newRecord(fields, &[_]Slot{ bound.slot(limit.hard), staticText(name), bound.slot(limit.soft) });
+    }
+
+    fn pidOperand(self: *Machine, pid: i64, operation: []const u8, span: u32) Error!PidOperand {
+        if (pid == 0) return .{ .pid = 0 };
+        const value = std.math.cast(std.posix.pid_t, pid) orelse 0;
+        if (value > 0) return .{ .pid = value };
+        var message: [64]u8 = undefined;
+        const text = std.fmt.bufPrint(&message, "{s}: pid is out of range", .{operation}) catch unreachable;
+        return .{ .failure = try self.failureValue(text, "pid-range", span) };
+    }
+
+    fn systemObservation(self: *Machine, comptime T: type, observation: host_system.Observation(T), result_type: ir.Type, span: u32) Error!Slot {
+        const value = switch (observation) {
+            .value => |value| value,
+            .failure => |failure| {
+                if (failure.code) |code| {
+                    const message = try osErrorMessage(self.heap, code);
+                    defer self.heap.free(message);
+                    return self.failureValue(message, failure.kind, span);
+                }
+                return self.failureValue(failure.message, failure.kind, span);
+            },
+        };
+        if (T == i64) return self.successValue(.{ .int = value });
+        const names = comptime std.meta.fieldNames(T);
+        var values: [names.len]Slot = @splat(.none);
+        defer for (values) |slot| self.release(slot);
+        inline for (names, 0..) |name, i| {
+            const field = @field(value, name);
+            values[i] = if (@TypeOf(field) == i64) .{ .int = field } else try self.ownStr(try self.heap.dupe(u8, field));
+        }
+        return self.rootObservationRecord(result_type, &values);
     }
 
     fn argvWords(self: *Machine, text: []const u8, span: u32) Error!Slot {
