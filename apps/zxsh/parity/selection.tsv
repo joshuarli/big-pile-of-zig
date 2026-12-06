@@ -4819,3 +4819,7 @@ local/bpoz288-map-is-empty-arity	local:cases/bpoz288/map-is-empty-arity.xsh	[]
 local/bpoz288-constructor-literal-overlap	local:cases/bpoz288/constructor-literal-overlap.xsh	[]
 local/bpoz288-constructor-positional-after-named	local:cases/bpoz288/constructor-positional-after-named.xsh	[]
 local/bpoz288-constructor-positional-after-duplicate	local:cases/bpoz288/constructor-positional-after-duplicate.xsh	[]
+local/bpoz183-test-ordering	local:cases/bpoz183/test-ordering.xsh	["tests/test-ordering.xsh"]	{}	xsht-test
+local/bpoz183-test-ordering-one-job	local:cases/bpoz183/test-ordering.xsh	["--jobs", "1", "tests/test-ordering.xsh"]	{}	xsht-test
+local/bpoz183-test-jobs-zero	local:cases/bpoz183/test-ordering.xsh	["--jobs", "0", "tests/test-ordering.xsh"]	{}	xsht-test
+local/bpoz183-test-timeout	local:cases/bpoz183/test-timeout.xsh	["tests/test-timeout.xsh"]	{}	xsht-test
