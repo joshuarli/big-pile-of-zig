@@ -1534,6 +1534,7 @@ const Checker = struct {
     command_spawned: bool = false,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
+    mock_result: bool = false,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     entry_operands: std.ArrayList(u32) = .empty,
     collection_method_without_contract: bool = false,
@@ -3512,6 +3513,7 @@ const Checker = struct {
             return self.err("check.callable-mismatch", message, span, message);
         }
         if (expected == .any and view.containsTypedError(found)) {
+            if (self.mock_result) return;
             return self.unsupported(span, "erasing a typed error or Result");
         }
         if (found == .any) {
@@ -16675,6 +16677,9 @@ const Checker = struct {
         }
         const method = signature.owner.receiver() != null;
         const before = self.diags.items.items.len;
+        const mock_result = self.mock_result;
+        self.mock_result = call == .test_mock;
+        defer self.mock_result = mock_result;
         if (call == .unix_exec_env) {
             try self.checkHostOverload(e, signature.params, params, wanted, args, named);
         } else {

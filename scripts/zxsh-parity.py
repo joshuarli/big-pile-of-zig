@@ -873,7 +873,39 @@ def diagnostic_skeleton(stderr: bytes) -> tuple[bytes, list[tuple]]:
     return b'\n'.join(lines[:start]), skeleton
 
 
-def differences(reference: Observation, candidate: Observation, *, trace: bool = False) -> list[str]:
+TEST_HEADER = re.compile(rb'^running (\d+) tests?$')
+TEST_RESULT = re.compile(rb'^(\S+ \.\.\. (?:ok|FAILED|skipped: .*?))(?: \d+(?:\.\d+)?(?:ns|\xc2\xb5s|us|ms|s))?$')
+
+
+def test_report(stdout: bytes) -> bytes:
+    """`xsht test` stdout without what only describes the run: the
+    `running N tests` line, each result's wall time and the order in which
+    concurrent tests finished. Each run of result lines is sorted; every
+    other line is kept in place. A header whose count disagrees with the
+    result lines leaves the report unchanged, so it still differs."""
+    lines = stdout.split(b'\n')
+    header = TEST_HEADER.match(lines[0]) if lines else None
+    if header:
+        lines = lines[1:]
+    kept: list[bytes] = []
+    results: list[bytes] = []
+    count = 0
+    for line in lines:
+        if m := TEST_RESULT.match(line):
+            results.append(m.group(1))
+            count += 1
+            continue
+        kept.extend(sorted(results))
+        results = []
+        kept.append(line)
+    kept.extend(sorted(results))
+    if header and int(header.group(1)) != count:
+        return stdout
+    return b'\n'.join(kept)
+
+
+def differences(reference: Observation, candidate: Observation, *, trace: bool = False,
+                tests: bool = False) -> list[str]:
     found = [f'candidate {problem}' for problem in candidate.problems]
     if reference.termination != candidate.termination:
         found.append(f'termination {reference.termination} != {candidate.termination}')
@@ -881,6 +913,8 @@ def differences(reference: Observation, candidate: Observation, *, trace: bool =
         want = getattr(reference, name)
         got = getattr(candidate, name)
         if want == got:
+            continue
+        if name == 'stdout' and tests and test_report(want) == test_report(got):
             continue
         if name == 'stderr' and DIAGNOSTICS == 'structure' and diagnostic_skeleton(want) == diagnostic_skeleton(got):
             if not trace or want.partition(b'\ntrace summary\n')[1:] == got.partition(b'\ntrace summary\n')[1:]:
@@ -908,14 +942,14 @@ def module_searches(stderr: bytes) -> list[bytes]:
 
 
 def judge(reference: Observation, candidate: Observation, allow_unsupported: bool, missing_module: bool = False,
-          *, trace: bool = False) -> Outcome:
+          *, trace: bool = False, tests: bool = False) -> Outcome:
     invalid = reference_invalid(reference, missing_module)
     if missing_module and (not reference.exited(2) or b'err[check.unknown-module]' not in reference.stderr
                            or not module_searches(reference.stderr)):
         invalid.append('reference did not report the expected missing module and search paths')
     if invalid:
         return Outcome('invalid', invalid, reference, candidate)
-    found = differences(reference, candidate, trace=trace)
+    found = differences(reference, candidate, trace=trace, tests=tests)
     if missing_module and module_searches(reference.stderr) != module_searches(candidate.stderr):
         found.append(f'module search differs: {module_searches(reference.stderr)!r} != {module_searches(candidate.stderr)!r}')
     if not found:
@@ -937,7 +971,8 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
         files = {operand: script}
     ref = observe(reference, case, operand, files, base / 'reference', timeout)
     cand = observe(candidate, case, operand, files, base / 'candidate', timeout)
-    return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace')
+    return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
+                 tests=case.mode == 'xsht-test')
 
 
 @dataclass(frozen=True)
@@ -2329,6 +2364,9 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     refusal = 'echo "err[zxsh.unsupported]: refused" >&2; exit 2\n'
     trace_tool = reference.with_name('xsht')
     traced = Case('control/trace', 'local:cases/bpoz219/trace-check-error.xsh', [], mode='xsht-trace')
+    tested = Case('control/test-report', 'local:cases/bpoz247/mock-scope.xsh', ['tests/mock-scope.xsh'], mode='xsht-test')
+    retested = lambda name, filter: fake(controls, name,
+                                         f'out=$("{trace_tool}" "$@")\nstatus=$?\nprintf "%s\\n" "$out" | {filter}\nexit $status\n')
     retraced = fake(controls, 'retraced', f'"{trace_tool}" "$@" 2>&1 >/dev/null | sed -E \'s/(timed events[^0-9]*)0/\\11/\' >&2\nexit 2\n')
     exited_143 = fake(controls, 'exit143', 'exit 143\n')
     crash = fake(controls, 'crash', 'kill -SEGV $$\n')
@@ -2384,6 +2422,17 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
                          '--- candidate\nset\n'),
         'trace-identical': (trace_tool, trace_tool, traced, False, 'match', None),
         'trace-summary': (trace_tool, retraced, traced, False, 'differ', 'stderr differs'),
+        'test-report-identical': (trace_tool, trace_tool, tested, False, 'match', None),
+        'test-report-run-details': (trace_tool, retested('test-run-details',
+                                    "sed -E -e '/^running [0-9]+ tests?$/d' -e 's/ [0-9]+ms$//' | "
+                                    "awk '/ [.][.][.] /{r[n++]=$0; next} {while (n) print r[--n]; print}'"),
+                                    tested, False, 'match', None),
+        'test-report-verdict': (trace_tool, retested('test-verdict', "awk '!d && / [.][.][.] ok/ {sub(/ [.][.][.] ok/, \" ... FAILED\"); d = 1} {print}'"),
+                                tested, False, 'differ', 'stdout differs'),
+        'test-report-dropped-result': (trace_tool, retested('test-dropped', "sed -E '2d'"), tested, False, 'differ',
+                                       'stdout differs'),
+        'test-report-header-count': (trace_tool, retested('test-header', "sed -E 's/^running [0-9]+ /running 9 /'"), tested,
+                                     False, 'differ', 'stdout differs'),
     }
     failures = 0
     timeout = 3.0
