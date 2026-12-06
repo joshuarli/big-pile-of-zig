@@ -6927,17 +6927,6 @@ const Lowerer = struct {
         return slot;
     }
 
-    fn writeFallbackBinding(self: *Lowerer, ref: check.Ref, lhs: u32, lhs_expr: *const ast.Expr) Error!void {
-        const ty = switch (ref) {
-            .local => |slot| self.slots.items[slot],
-            .global => |index| self.facts.globals.items[index],
-            else => unreachable,
-        };
-        const failure = try self.temp(ty);
-        try self.emit(.{ .op = .result_error_value, .a = failure, .b = lhs, .span = try self.span(lhs_expr.span) });
-        try self.write(ref, failure);
-    }
-
     fn lowerFallback(self: *Lowerer, e: *const ast.Expr, lhs_expr: *const ast.Expr, rhs_expr: *const ast.Expr) Error!u32 {
         const source_type = self.typeOf(lhs_expr);
         if (source_type == self.typeOf(e) or (source_type == .uint and self.typeOf(e) == .int)) return self.expr(lhs_expr);
@@ -6956,11 +6945,19 @@ const Lowerer = struct {
         try self.emit(.{ .op = .branch, .a = missing });
         self.body.items[branch].b = self.here();
         const skip = if (transfer) blk: {
-            if (self.facts.fallback_bindings.get(rhs_expr.id)) |ref| try self.writeFallbackBinding(ref, lhs, lhs_expr);
             try self.block(rhs_expr.kind.block);
             break :blk null;
         } else blk: {
-            if (self.facts.fallback_bindings.get(rhs_expr.id)) |ref| try self.writeFallbackBinding(ref, lhs, lhs_expr);
+            if (self.facts.fallback_bindings.get(rhs_expr.id)) |ref| {
+                const ty = switch (ref) {
+                    .local => |slot| self.slots.items[slot],
+                    .global => |index| self.facts.globals.items[index],
+                    else => unreachable,
+                };
+                const failure = try self.temp(ty);
+                try self.emit(.{ .op = .result_error_value, .a = failure, .b = lhs, .span = try self.span(lhs_expr.span) });
+                try self.write(ref, failure);
+            }
             if (self.facts.exiting_fallbacks.contains(rhs_expr.id)) {
                 try self.block(rhs_expr.kind.block);
                 break :blk null;

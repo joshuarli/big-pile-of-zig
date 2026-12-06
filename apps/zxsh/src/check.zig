@@ -19054,7 +19054,7 @@ const Checker = struct {
         const source = try self.checkOperand(lhs);
         const block = rhs.kind.block;
         const transfer = block.stmts[block.stmts.len - 1];
-        if ((transfer.kind == .@"break" or transfer.kind == .@"continue") and self.ctx.loops == 0 and !self.ctx.in_defer) {
+        if (self.ctx.loops == 0 and !self.ctx.in_defer) {
             const message = if (transfer.kind == .@"break")
                 "`break` is valid only inside while or for loops"
             else
@@ -19063,19 +19063,7 @@ const Checker = struct {
             return .poison;
         }
         const success_proofs = try self.saveProofState();
-        {
-            try self.pushScope();
-            defer self.popScope();
-            if (block.fallback_binding) |binding| {
-                const failure: ?Type = switch (self.facts.table.desc(source)) {
-                    .result => try self.facts.table.errorValue(self.arena),
-                    .typed_result => |result| result.failure,
-                    else => null,
-                };
-                if (failure) |ty| try self.facts.fallback_bindings.put(self.arena, rhs.id, try self.declare(binding.name, ty, false, binding.span));
-            }
-            try self.checkBlock(block);
-        }
+        try self.checkBlock(block);
         self.restoreProofState(success_proofs);
         self.facts.types[rhs.id] = .unit;
         if (source == .poison) return .poison;

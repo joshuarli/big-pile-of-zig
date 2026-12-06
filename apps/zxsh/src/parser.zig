@@ -2062,12 +2062,11 @@ const Parser = struct {
             self.fold_item = saved_fold;
         }
         const block = try self.parseBlock();
-        const discarded = parameter != null and std.mem.eql(u8, self.text(parameter.?), "_");
-        if (block.stmts.len != 0 and parameter != null) switch (block.stmts[block.stmts.len - 1].kind) {
-            .@"break", .@"continue", .@"return", .exit => block.fallback_handler = true,
+        if (block.stmts.len != 0 and parameter != null and std.mem.eql(u8, self.text(parameter.?), "_")) switch (block.stmts[block.stmts.len - 1].kind) {
+            .@"break", .@"continue" => block.fallback_handler = true,
             else => {},
         };
-        if (!block.fallback_handler or !discarded) block.fallback_binding = .{
+        if (!block.fallback_handler) block.fallback_binding = .{
             .name = if (parameter) |name| self.text(name) else "\x00fallback-item",
             .span = parameter orelse block.span,
             .used = parameter != null or used,
