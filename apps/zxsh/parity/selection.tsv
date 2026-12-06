@@ -4579,3 +4579,4 @@ local/bpoz258/par-map-worker-streams	local:cases/bpoz258/par-map-worker-streams.
 local/bpoz258/par-map-foreign-stream	local:cases/bpoz258/par-map-foreign-stream.xsh	[]
 local/bpoz258/par-map-foreign-relay	local:cases/bpoz258/par-map-foreign-relay.xsh	[]
 local/bpoz258/par-map-foreign-children	local:cases/bpoz258/par-map-foreign-children.xsh	[]
+local/bpoz258/handle-unknown-field	local:cases/bpoz258/handle-unknown-field.xsh	[]

@@ -12429,6 +12429,7 @@ const Checker = struct {
                 if (target == .fs_lock) {
                     if (std.mem.eql(u8, f.name, "path")) return .path;
                     if (std.mem.eql(u8, f.name, "shared")) return .bool;
+                    return self.unknownFixedField(e.span, "FsLock", f.name);
                 }
                 if (self.facts.table.isOpen(target) and !self.facts.table.view().isRecord(target)) {
                     if (try self.inferredPresence(f.target)) {
@@ -12521,7 +12522,12 @@ const Checker = struct {
                 }
                 if (target == .erased_record) return .any;
                 if (target == .process_handle) {
-                    if (!std.mem.eql(u8, f.name, "pid")) return self.unsupportedTypeExpr(e, "this ProcessHandle field");
+                    if (!std.mem.eql(u8, f.name, "pid")) {
+                        for ([_][]const u8{ "command", "argv", "detached" }) |known| {
+                            if (std.mem.eql(u8, f.name, known)) return self.unsupportedTypeExpr(e, "this ProcessHandle field");
+                        }
+                        return self.unknownFixedField(e.span, "ProcessHandle", f.name);
+                    }
                     self.facts.builtins[e.id] = .process_handle_pid;
                     return .int;
                 }
@@ -17006,6 +17012,17 @@ const Checker = struct {
         try self.requireEffect(.process, e.span, "`cancel` requires the `process` effect");
         self.facts.builtins[e.id] = .process_handle_cancel;
         return self.facts.table.result(self.arena, .unit);
+    }
+
+    /// Rust's check.unknown-field for a value whose field set is fixed.
+    fn unknownFixedField(self: *Checker, span: Span, receiver: []const u8, name: []const u8) error{OutOfMemory}!Type {
+        try self.diags.add(.{
+            .code = "check.unknown-field",
+            .message = try self.diags.fmt("unknown field `{s}` on {s}", .{ name, receiver }),
+            .span = span,
+            .label = try self.diags.fmt("{s} has no field `{s}`", .{ receiver, name }),
+        });
+        return .poison;
     }
 
     fn processRowType(self: *Checker) error{OutOfMemory}!Type {
