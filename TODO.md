@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 261
+Next: 262
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -767,6 +767,15 @@ Next: 261
 - **Recommendation:** Find why the DNS ids are extra (exact-id selection or the recorded inventory) and fix the cause. Match the Rust diagnostic for the mock schema case with a paired case under --diagnostics exact.
 - **Fix with:** root-cause
 - **Effort:** M
+
+### BPOZ-261 · P2 · Typed environment reads, functions as Proc values and Stream type tests are refused
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src checker, lowering, evaluator; tests/xsh/runtime-type-contracts.xsh
+- **Problem:** tests/xsh/runtime-type-contracts.xsh::test_runtime_stream_type_tests_and_dynamic_arguments_do_not_pull is the last of the file's 8 Z4 closing IDs. Its nested script is refused for `held is Stream[Int]` ("this type"), a function used as a value (`let callable: Proc = hold`, then `callable.call(held)?`), a stream called before stream execution, and `env.Path.NAME?`, where zxsh reports check.unresolved-name `env` and Rust accepts. tests/xsh/stdlib/env.xsh and core/ls.xsh also use typed environment reads.
+- **Recommendation:** Implement each rule from the Rust source with paired cases; end with the file at 8 of 8. The stream call before execution is shared with BPOZ-258.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
