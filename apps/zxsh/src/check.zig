@@ -16048,9 +16048,16 @@ const Checker = struct {
             return self.facts.table.result(self.arena, .path);
         }
         if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
-        if (receiver == .path and m.args.len == 1 and m.named.len == 0 and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
+        if (receiver == .path and m.named.len == 0 and (m.args.len == 1 or (m.args.len == 2 and std.mem.eql(u8, m.name, "write"))) and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
             const data = try self.checkExpr(m.args[0]);
             if (data != .str and data != .bytes and data != .poison) try self.mismatch(m.args[0].span, .str, data);
+            if (m.args.len == 2) {
+                const mode = try self.checkExpr(m.args[1]);
+                if ((data != .str and data != .bytes) or mode != .int) {
+                    try self.unsupported(e.span, "this method");
+                    return .poison;
+                }
+            }
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
             try self.requirePathFailureEffect(e);
@@ -18110,7 +18117,10 @@ const Checker = struct {
                     _ = try self.checkExprExpected(arg, try self.facts.table.result(self.arena, .unit));
                 } else if (index == 0 and builtin == .test_ok) {
                     try self.checkArgAs(arg, .bool);
-                } else if (builtin != .test_ok and builtin != .test_fail and (index == 0 or (index == 1 and builtin != .test_error_kind))) _ = try self.checkExpr(arg) else try self.checkArgAs(arg, .str);
+                } else if (builtin != .test_ok and builtin != .test_fail and (index == 0 or (index == 1 and builtin != .test_error_kind))) {
+                    const ty = try self.checkExpr(arg);
+                    if (index == 0 and builtin == .test_error_kind and ty == .unit) _ = try self.liftFsUnitResult(arg);
+                } else try self.checkArgAs(arg, .str);
             }
             if (positional) pi += 1 else ni += 1;
         }

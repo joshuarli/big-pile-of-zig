@@ -5171,8 +5171,8 @@ const Lowerer = struct {
                 }
                 if (self.facts.builtins[e.id] == .path_write or self.facts.builtins[e.id] == .path_write_atomic) {
                     const data_expr = if (m.args.len != 0) m.args[0] else if (std.mem.eql(u8, m.named[0].name, "data")) m.named[0].value else m.named[1].value;
-                    const has_mode = self.facts.builtins[e.id] == .path_write and m.named.len != 0 and (m.args.len != 0 or m.named.len == 2);
-                    const mode_expr = if (!has_mode) null else if (m.args.len != 0) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
+                    const has_mode = self.facts.builtins[e.id] == .path_write and (m.args.len == 2 or (m.named.len != 0 and (m.args.len != 0 or m.named.len == 2)));
+                    const mode_expr = if (!has_mode) null else if (m.args.len == 2) m.args[1] else if (m.args.len != 0) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
                     var data: u32 = undefined;
                     var mode: u32 = ir.none;
                     if (mode_expr) |mode_arg| {
@@ -5374,8 +5374,8 @@ const Lowerer = struct {
                 if (self.facts.builtins[inner.id] == .path_write or self.facts.builtins[inner.id] == .path_write_atomic) {
                     const receiver = try self.expr(m.receiver);
                     const data_expr = if (m.args.len != 0) m.args[0] else if (std.mem.eql(u8, m.named[0].name, "data")) m.named[0].value else m.named[1].value;
-                    const has_mode = self.facts.builtins[inner.id] == .path_write and m.named.len != 0 and (m.args.len != 0 or m.named.len == 2);
-                    const mode_expr = if (!has_mode) null else if (m.args.len != 0) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
+                    const has_mode = self.facts.builtins[inner.id] == .path_write and (m.args.len == 2 or (m.named.len != 0 and (m.args.len != 0 or m.named.len == 2)));
+                    const mode_expr = if (!has_mode) null else if (m.args.len == 2) m.args[1] else if (m.args.len != 0) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
                     var data: u32 = undefined;
                     var mode: u32 = ir.none;
                     if (mode_expr) |mode_arg| {
