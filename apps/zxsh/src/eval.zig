@@ -6908,6 +6908,86 @@ const Machine = struct {
         return .{ .list = list };
     }
 
+    fn cliTokens(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const Token = struct { kind: []const u8, name: []const u8, value: []const u8 };
+        const argv = args.get(0).?.list.items.items;
+        const value_flags: []const Slot = if (args.get(1)) |flags| flags.list.items.items else &.{};
+        const isValueFlag = struct {
+            fn check(flags: []const Slot, name: []const u8) bool {
+                for (flags) |flag| if (std.mem.eql(u8, flag.str.bytes, name)) return true;
+                return false;
+            }
+        }.check;
+        var tokens: std.ArrayList(Token) = .empty;
+        var operands_only = false;
+        var index: usize = 0;
+        while (index < argv.len) : (index += 1) {
+            const arg = argv[index].str.bytes;
+            const negative_number = arg.len > 1 and arg[0] == '-' and std.ascii.isDigit(arg[1]);
+            if (operands_only or std.mem.eql(u8, arg, "-") or !std.mem.startsWith(u8, arg, "-") or negative_number) {
+                try tokens.append(scratch, .{ .kind = "operand", .name = arg, .value = "" });
+                continue;
+            }
+            if (std.mem.eql(u8, arg, "--")) {
+                operands_only = true;
+                continue;
+            }
+            if (std.mem.startsWith(u8, arg, "--")) {
+                const long = arg[2..];
+                const equals = std.mem.indexOfScalar(u8, long, '=');
+                const name = if (equals) |at| long[0..at] else long;
+                if (name.len == 0) {
+                    try tokens.append(scratch, .{ .kind = "operand", .name = arg, .value = "" });
+                } else if (equals) |at| {
+                    try tokens.append(scratch, .{ .kind = "long", .name = name, .value = long[at + 1 ..] });
+                } else if (isValueFlag(value_flags, name)) {
+                    index += 1;
+                    if (index == argv.len) {
+                        const message = try std.fmt.allocPrint(scratch, "option `--{s}` expects a value", .{name});
+                        return self.failureValue(message, "cli-parse", span);
+                    }
+                    try tokens.append(scratch, .{ .kind = "long", .name = name, .value = argv[index].str.bytes });
+                } else {
+                    try tokens.append(scratch, .{ .kind = "long", .name = name, .value = "" });
+                }
+                continue;
+            }
+            const short = std.mem.trimStart(u8, arg, "-");
+            var at: usize = 0;
+            while (at < short.len) {
+                const width = std.unicode.utf8ByteSequenceLength(short[at]) catch 1;
+                const name = short[at..@min(short.len, at + width)];
+                at += name.len;
+                if (isValueFlag(value_flags, name)) {
+                    if (at < short.len) {
+                        try tokens.append(scratch, .{ .kind = "short", .name = name, .value = short[at..] });
+                    } else {
+                        index += 1;
+                        if (index == argv.len) {
+                            const message = try std.fmt.allocPrint(scratch, "option `-{s}` expects a value", .{name});
+                            return self.failureValue(message, "cli-parse", span);
+                        }
+                        try tokens.append(scratch, .{ .kind = "short", .name = name, .value = argv[index].str.bytes });
+                    }
+                    break;
+                }
+                try tokens.append(scratch, .{ .kind = "short", .name = name, .value = "" });
+            }
+        }
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const entries = try self.newList(&.{}, tokens.items.len);
+        errdefer self.release(.{ .list = entries });
+        for (tokens.items) |token| {
+            const name = try self.ownStr(try self.heap.dupe(u8, token.name));
+            defer self.release(name);
+            const value = try self.ownStr(try self.heap.dupe(u8, token.value));
+            defer self.release(value);
+            entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &[_]Slot{ staticText(token.kind), name, value }) });
+        }
+        return self.successValue(.{ .list = entries });
+    }
+
     fn envListingCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
         const env = self.activeEnv();
@@ -7682,6 +7762,7 @@ const Machine = struct {
             .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec => return self.sshCall(scratch, call, args, result_type, span),
             .env_bool => return self.envBool(args, span),
             .env_list, .env_path, .env_path_entries => return self.envListingCall(scratch, call, args, result_type, span),
+            .cli_tokens => return self.cliTokens(scratch, args, result_type, span),
             .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
             .compression_transform => return self.compressionTransform(scratch, args, span),
             .compression_gzip_name => return self.compressionGzipName(scratch, args, span),
