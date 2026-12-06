@@ -1180,7 +1180,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 } else false;
                 if (!in_action) return "untyped error cannot propagate to a typed return";
             }
-            if (f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
+            if (f.worker_slots != null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result or entry";
             if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
         .enum_new => {

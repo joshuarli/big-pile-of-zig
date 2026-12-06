@@ -8957,7 +8957,7 @@ const Machine = struct {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
                         const signed = trimmed.len != 0 and (trimmed[0] == '+' or trimmed[0] == '-');
                         const specific: ?[]const u8 = if (err == error.ExpectedDigits) "expected integer" else if (kind == .parse_uint and signed) "expected unsigned integer" else null;
-                        if (inst.span != ir.none) {
+                        if (inst.span != ir.none and (f.worker_slots == null or frame.recovery != null)) {
                             const message = specific orelse try allocNumberError(self.arena, kind, text);
                             return self.propagateOrdinary(kind, message, inst.span);
                         }
@@ -8965,6 +8965,13 @@ const Machine = struct {
                         errdefer self.release(message);
                         const failure = try self.heap.create(ResultFailure);
                         failure.* = .{ .kind = kind, .detail = .{ .text = message.str }, .refs = 1 };
+                        if (inst.span != ir.none) {
+                            defer self.release(.{ .result_fail = failure });
+                            const propagated = try self.propagatedFailure(failure, inst.span, null);
+                            self.parallel_worker.?.transferred = true;
+                            self.parallel_worker.?.propagated = true;
+                            return self.returnPropagatedResult(propagated, frame.cleanup_base);
+                        }
                         self.store(&s[inst.a], .{ .result_fail = failure });
                         continue;
                     };
@@ -10389,8 +10396,7 @@ const Machine = struct {
                             std.debug.assert(frame.recovery != null);
                             return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, call) });
                         }
-                        const return_kind = self.p.types[@intFromEnum(f.ret)];
-                        if (return_kind != .result and return_kind != .typed_result) return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, call) });
+                        if (!self.returnsResult(frame.*)) return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, null) });
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(value.result_fail, inst.span, call) } };
                     },
                 },
