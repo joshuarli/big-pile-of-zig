@@ -3200,6 +3200,8 @@ const Parser = struct {
         var redirects: std.ArrayList(ast.Redirect) = .empty;
         var grouped = false;
         var closed = false;
+        var stream_option = false;
+        const reported = self.diags.items.items.len;
         while (true) {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
             if (pos >= text_all.len) break;
@@ -3257,37 +3259,73 @@ const Parser = struct {
                 pos = try self.reportUnexpectedCharacter(pos, "not valid in source");
                 continue;
             }
-            if (kind == .run and !grouped and words.items.len == 0 and overlays.items.len == 0) if (runOption(text_all[pos..])) |option_kind| {
-                if (self.run_stream_form) return self.unsupported(head, "`run`");
-                const name = switch (option_kind) {
-                    .timeout => timeout_option,
-                    .accept => accept_option,
-                    .cpumax => cpumax_option,
-                };
+            if (kind == .run and !grouped and words.items.len == 0 and overlays.items.len == 0 and std.mem.startsWith(u8, text_all[pos..], "--")) option: {
+                const name = self.commandTokenAt(pos + 2);
+                const expected = "expected run option name after `--`";
+                if (name.tag != .ident or (name.span.end < text_all.len and text_all[name.span.end] == '-')) {
+                    var span = name.span;
+                    if (name.tag == .ident) {
+                        while (span.end < text_all.len and (std.ascii.isAlphanumeric(text_all[span.end]) or text_all[span.end] == '_' or text_all[span.end] == '-')) span.end += 1;
+                    }
+                    try self.diags.add(.{ .code = "parse.expected-ident", .message = expected, .span = span, .label = expected });
+                    break :option;
+                }
+                const word = self.text(name.span);
+                if (isKeyword(word)) {
+                    try self.reportReservedName(name.span, expected);
+                    break :option;
+                }
+                const option_kind = std.meta.stringToEnum(RunOption, word) orelse break :option;
                 const slot = switch (option_kind) {
                     .timeout => &timeout,
                     .accept => &accept,
                     .cpumax => &cpumax,
                 };
-                const option: Span = .{ .start = pos, .end = pos + @as(u32, @intCast(name.len)) };
-                if (slot.* != null) return self.unsupported(option, "a repeated `run` option");
+                const equals = self.commandTokenAt(name.span.end);
+                var previous = name.span;
+                var value_at = equals.span.start;
+                if (equals.tag == .eq) {
+                    previous = equals.span;
+                    value_at = equals.span.end;
+                } else {
+                    const message = try self.diags.fmt("expected `=` after `--{s}`", .{word});
+                    try self.diags.add(.{ .code = "parse.expected-token", .message = message, .span = equals.span, .label = message });
+                }
+                const duplicate = slot.* != null;
+                if (duplicate) {
+                    const message = try self.diags.fmt("duplicate `--{s}` option", .{word});
+                    try self.diags.add(.{ .code = "parse.run-option", .message = message, .span = previous, .label = message });
+                }
+                if (self.run_stream_form) stream_option = true;
+                while (value_at < text_all.len and (text_all[value_at] == ' ' or text_all[value_at] == '\t')) value_at += 1;
+                const option: Span = .{ .start = pos, .end = value_at };
                 const what = switch (option_kind) {
                     .timeout => "this `--timeout` value",
                     .accept => "this `--accept` value",
                     .cpumax => "this `--cpumax` value",
                 };
-                if (option.end >= text_all.len or isWordEnd(text_all[option.end]) or text_all[option.end] == '$' or
-                    (mode != .spawn and text_all[option.end] == '('))
+                if (value_at >= text_all.len or isWordEnd(text_all[value_at]) or text_all[value_at] == '$' or
+                    (mode != .spawn and text_all[value_at] == '('))
                 {
                     return self.unsupported(option, what);
                 }
-                const value = try self.parseEmbedded(option.end, @intCast(text_all.len), if (mode == .spawn) .unary_prefix else .prefix);
+                var limit: u32 = @intCast(text_all.len);
+                if (mode == .spawn or (self.run_capture_head != null and !self.run_stream_form)) {
+                    var q = value_at + 1;
+                    while (q < text_all.len and text_all[q] != '\n') : (q += 1) {
+                        if (text_all[q] == '?' and (text_all[q - 1] == ' ' or text_all[q - 1] == '\t') and (q + 1 >= text_all.len or isWordEnd(text_all[q + 1]))) {
+                            limit = q;
+                            break;
+                        }
+                    }
+                }
+                const value = try self.parseEmbedded(value_at, limit, if (mode == .spawn) .unary_prefix else .prefix);
                 if (value.span.end < text_all.len and !isWordEnd(text_all[value.span.end])) return self.unsupported(option.join(value.span), what);
-                slot.* = value;
+                if (!duplicate) slot.* = value;
                 pos = value.span.end;
                 end = value.span;
                 continue;
-            };
+            }
             if (kind == .run and words.items.len != 0) if (redirectOperator(text_all[pos..])) |operator| {
                 const at: Span = .{ .start = pos, .end = pos + operator.len };
                 if (self.run_stream_form) return self.unsupported(at, "redirections and pipelines");
@@ -3343,6 +3381,7 @@ const Parser = struct {
             const message = "expected command argument";
             return self.fail("parse.expected-command-arg", message, self.commandTokenAt(pos).span, message);
         }
+        if (stream_option and self.diags.items.items.len == reported) return self.unsupported(head, "`run`");
         self.lex = .init(text_all, pos, @intCast(text_all.len));
         self.advance();
         return .{ .command = .{
@@ -6510,18 +6549,7 @@ fn bareWord(word: []const u8) ast.BareWord {
     return .hyphenated;
 }
 
-const timeout_option = "--timeout=";
-const accept_option = "--accept=";
-const cpumax_option = "--cpumax=";
-
 const RunOption = enum { timeout, accept, cpumax };
-
-fn runOption(t: []const u8) ?RunOption {
-    if (std.mem.startsWith(u8, t, timeout_option)) return .timeout;
-    if (std.mem.startsWith(u8, t, accept_option)) return .accept;
-    if (std.mem.startsWith(u8, t, cpumax_option)) return .cpumax;
-    return null;
-}
 
 const RedirectOperator = struct { stream: ast.Redirect.Stream, append: bool, len: u32 };
 
