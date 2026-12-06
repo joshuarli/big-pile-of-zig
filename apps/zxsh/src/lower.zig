@@ -4152,8 +4152,8 @@ const Lowerer = struct {
                     const descriptor = self.facts.table.view().desc(result_type);
                     const payload = switch (descriptor) { .typed_result => |result| result.item, .result => |result| result, else => .unit };
                     var item = if (call.args.len == 0) ir.none else if (payload == .unit) try self.expr(call.args[0]) else try self.dataExpr(call.args[0]);
-                    if (item != ir.none and descriptor == .typed_result and descriptor.typed_result.failure == .str) {
-                        item = try self.convertRecordUint(item, descriptor.typed_result.item, call.args[0].span);
+                    if (item != ir.none and (descriptor == .result or (descriptor == .typed_result and descriptor.typed_result.failure == .str))) {
+                        item = try self.convertRecordUint(item, payload, call.args[0].span);
                     }
                     const where = if (self.facts.table.desc(payload) == .stream) try self.span(e.span) else ir.none;
                     try self.emit(.{ .op = .result_ok, .a = dst, .b = item, .span = where });
@@ -4372,6 +4372,11 @@ const Lowerer = struct {
                 return dst;
             },
             .field => |f| {
+                if (self.facts.builtins[e.id] == .host_call) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .host_call, .a = dst, .b = try self.list(&.{try self.expr(f.target)}), .c = @intFromEnum(self.facts.host_calls.get(e.id).?), .span = try self.spanPair(e.span, e.span) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .path_name) {
                     const dst = try self.temp(.str);
                     try self.emit(.{ .op = .path_name, .a = dst, .b = try self.expr(f.target) });
@@ -5371,7 +5376,7 @@ const Lowerer = struct {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
-                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_skip_result, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list, .host_call, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => true, else => false })) {
+                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_skip_result, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list, .host_call, .time_sleep, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => true, else => false })) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, propagation_span);
                     return self.propagateResult(value, self.typeOf(e), origin, propagation_span);

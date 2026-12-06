@@ -145,6 +145,7 @@ const Parser = struct {
     /// are insignificant.
     bracket_depth: u32 = 0,
     parenthesized_expr_depth: u32 = 0,
+    typed_argument_group: bool = false,
     field_before_block: bool = false,
     /// Where the expression statement being parsed starts: a spaced `(`
     /// after a dotted name there is a command argument, not a call.
@@ -3332,7 +3333,8 @@ const Parser = struct {
             self.run_stream_form = outer_stream;
         }
         const scanned = try self.scanCommand(.run, head, form.end, .ordinary);
-        return self.newExpr(head.join(scanned.end), switch (form.kind) {
+        const end = if (self.bracket_depth > 0 and self.tok.tag == .question and self.tok.span.start == scanned.end.end) self.tok.span else scanned.end;
+        return self.newExpr(head.join(end), switch (form.kind) {
             .capture => |capture| .{ .run_capture = .{ .form = capture, .command = scanned.command } },
             .stream => |mode| blk: {
                 var command = scanned.command;
@@ -3580,6 +3582,27 @@ const Parser = struct {
         }, .end = end };
     }
 
+    fn reportCommandCallExpr(self: *Parser, start: u32, open: u32) Error!u32 {
+        const t = self.source.text[0..self.lex.limit];
+        const bare = t[start..open];
+        var close = open + 1;
+        var depth: u32 = 1;
+        while (close < t.len and depth > 0) : (close += 1) {
+            switch (t[close]) {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                else => {},
+            }
+        }
+        const message = if (std.mem.indexOfScalar(u8, bare, '.') != null)
+            try self.diags.fmt("command args cannot contain call expressions; try `${s}()` or bind to a let first", .{bare})
+        else
+            try self.diags.fmt("command args cannot contain call expressions; try `${s}()` or wrap in `({s} ...)`", .{ bare, bare });
+        const help = try self.diags.fmt("use `$` shorthand -> ${s}{s}", .{ bare, t[open..close] });
+        try self.diags.add(.{ .code = "parse.command-call-expr", .message = message, .span = .{ .start = start, .end = open }, .label = message, .help = help });
+        return close;
+    }
+
     fn rejectCommandCall(self: *Parser, typed: *const ast.Expr) Error!void {
         var e = typed;
         while (e.kind == .method and !e.kind.method.conversion) {
@@ -3633,6 +3656,8 @@ const Parser = struct {
             if (literal.tag == .invalid) return self.unterminatedLiteral(literal.span);
         }
         if (startsTypedArgument(t, start)) {
+            self.typed_argument_group = t[start] == '(';
+            defer self.typed_argument_group = false;
             const typed = try self.parseEmbedded(start, @intCast(t.len), .prefix);
             try self.rejectCommandCall(typed);
             pos.* = typed.span.end;
@@ -3719,7 +3744,11 @@ const Parser = struct {
                     return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "`?` after a command");
                 },
                 '>', '<', '|', '&' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "redirections and pipelines"),
-                '(' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument"),
+                '(' => {
+                    if (pos.* == start) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument");
+                    pos.* = try self.reportCommandCallExpr(start, pos.*);
+                    break;
+                },
                 '\\' => {
                     try self.reportCommandBackslash(pos.*);
                     pos.* += 1;
@@ -6303,17 +6332,26 @@ const Parser = struct {
                 return self.expectedExpression();
             },
             .lparen => {
+                const typed_argument = self.typed_argument_group;
+                self.typed_argument_group = false;
                 try self.enter(t.span);
                 defer self.leave();
                 self.advance();
                 self.bracket_depth += 1;
                 self.skipNewlines();
                 const inner = expr: {
-                    self.parenthesized_expr_depth += 1;
-                    defer self.parenthesized_expr_depth -= 1;
+                    const depth: u32 = if (typed_argument) 0 else 1;
+                    self.parenthesized_expr_depth += depth;
+                    defer self.parenthesized_expr_depth -= depth;
                     break :expr try self.parseExpr();
                 };
                 self.bracket_depth -= 1;
+                if (self.tok.tag != .rparen and typed_argument) {
+                    const message = "expected `)` after typed command argument";
+                    const line_ends = std.mem.indexOfScalar(u8, self.source.text[inner.span.end..self.tok.span.start], '\n') != null;
+                    const at: Span = if (line_ends) .{ .start = inner.span.end, .end = inner.span.end } else self.tok.span;
+                    return self.fail("parse.expected-token", message, at, message);
+                }
                 if (self.tok.tag != .rparen) {
                     return self.fail("parse.expected-token", "expected `)`", self.tok.span, "expected `)`");
                 }

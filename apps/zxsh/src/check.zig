@@ -1559,6 +1559,7 @@ const Checker = struct {
     integer_accumulator_operand: ?u32 = null,
     empty_map_types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     command_spawned: bool = false,
+    grouped_command_target: ?u32 = null,
     run_try: ?u32 = null,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
@@ -8332,7 +8333,7 @@ const Checker = struct {
         self.ctx.result_match_subject = unparen(expression).id;
         defer self.ctx.result_match_subject = saved;
         const ty = try self.checkExpr(expression);
-        if (ty == .unit) if (try self.liftFsUnitResult(expression)) |result| return result;
+        if (ty == .unit) if (try self.liftUnitResult(expression)) |result| return result;
         return ty;
     }
 
@@ -8707,13 +8708,13 @@ const Checker = struct {
         if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
         if (kind == .tempdir) {
             const at = overlay orelse return true;
-            const ty = try self.checkExpr(at);
+            const ty = try self.pathLiteralAs(at, try self.checkExpr(at), .path);
             if (ty == .poison) return false;
             if (self.facts.table.isOpen(ty)) {
                 try self.unsupported(at.span, "this `tempdir` path");
                 return false;
             }
-            if (ty != .path and ty != .rel_path and ty != .str) {
+            if (ty != .path and ty != .rel_path) {
                 try self.mismatch(at.span, .path, ty);
                 return false;
             }
@@ -9467,7 +9468,7 @@ const Checker = struct {
             }
             return self.unsupported(pattern.span, "this match pattern");
         }
-        const ty = try self.checkExpr(pattern);
+        const ty = try self.pathLiteralAs(pattern, try self.checkExpr(pattern), subject.*);
         if (self.facts.table.desc(subject.*) == .variable) {
             if (ty != .null) {
                 try self.unifyTypes(subject.*, ty, pattern.span);
@@ -12193,6 +12194,9 @@ const Checker = struct {
                         }
                     },
                     .plan => |plan| {
+                        const saved_target = self.grouped_command_target;
+                        self.grouped_command_target = if (commandTargetNeedsParens(plan)) plan.id else null;
+                        defer self.grouped_command_target = saved_target;
                         try self.checkArgAs(plan, .command);
                     },
                 }
@@ -12212,7 +12216,10 @@ const Checker = struct {
                     try self.recordEffect(.{ .effect = .process, .span = e.span, .message = message, .reported = denied });
                 }
                 if (unparen(target).kind == .list) self.list_expected = try self.listOf(.process_handle);
+                const saved_target = self.grouped_command_target;
+                self.grouped_command_target = if (commandTargetNeedsParens(target)) target.id else null;
                 const ty = try self.checkExpr(target);
+                self.grouped_command_target = saved_target;
                 if (self.isList(ty)) {
                     try self.mismatch(target.span, .process_handle, self.itemOf(ty));
                     if (denied) return .poison;
@@ -12318,8 +12325,11 @@ const Checker = struct {
             },
             .is_result => |x| {
                 try self.redundantParens(x.value, .{ .lhs = .eq });
+                const saved_subject = self.ctx.result_match_subject;
+                self.ctx.result_match_subject = unparen(x.value).id;
                 const observed = try self.checkOperand(unparen(x.value));
-                const value = if (observed == .unit) (try self.liftImplicitUnitResult(x.value)) orelse observed else observed;
+                self.ctx.result_match_subject = saved_subject;
+                const value = if (observed == .unit) (try self.liftUnitResult(x.value)) orelse observed else observed;
                 if (value == .poison) return .bool;
                 const binding = switch (x.payload) {
                     .ok, .err => |name| name,
@@ -12495,6 +12505,11 @@ const Checker = struct {
                 if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
                 if (self.envTypedNamespace(e)) |namespace| return self.checkEnvTypedRead(e, namespace);
                 if (f.target.kind == .name) {
+                    if (self.lookup(f.target.kind.name) == null and isStandardModule(f.target.kind.name) and !std.mem.eql(u8, f.target.kind.name, "env") and std.ascii.isUpper(f.name[0])) {
+                        const message = try self.diags.fmt("standard module `{s}` has no function `{s}`", .{ f.target.kind.name, f.name });
+                        try self.err("check.module-member", message, e.span, "standard module members are functions, not values");
+                        return .poison;
+                    }
                     if (self.lookup(f.target.kind.name)) |binding| {
                         if (self.dynamicContractOf(binding)) |contract| {
                             return self.dynamicValueRead(e, binding, contract, f.name, false);
@@ -12539,6 +12554,11 @@ const Checker = struct {
                 if (target == .path and std.mem.eql(u8, f.name, "parent")) {
                     self.facts.builtins[e.id] = .path_parent;
                     return .path;
+                }
+                if (target == .path and std.mem.eql(u8, f.name, "ext")) {
+                    self.facts.builtins[e.id] = .host_call;
+                    try self.facts.host_calls.put(self.arena, e.id, .path_ext);
+                    return .str;
                 }
                 if (target == .fs_lock) {
                     if (std.mem.eql(u8, f.name, "path")) return .path;
@@ -20018,7 +20038,10 @@ const Checker = struct {
             const info = self.facts.funcs[self.ctx.func.?];
             break :blk .{ .effects = info.effects, .sites = info.sites.items.len };
         } else null;
-        if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = if (self.facts.table.desc(lhs) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(lhs)) else lhs;
+        if (b.rhs.kind == .list and self.isList(lhs)) {
+            const shape = if (self.facts.table.desc(lhs) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(lhs)) else lhs;
+            self.list_expected = if (b.op.isMembership()) try self.facts.table.list(self.arena, shape) else shape;
+        }
         if (equality and b.rhs.kind == .variant_payload and right_first == null) self.variant_expected = lhs;
         // The right operand of `and` runs only where the left held, and of
         // `or` only where it failed, so it sees those facts.
@@ -20492,7 +20515,7 @@ const Checker = struct {
                 const collection = view.desc(rhs);
                 if (collection == .list or collection == .set) {
                     const item = if (collection == .list) collection.list else collection.set;
-                    const fits = view.setMembershipFits(lhs, item);
+                    const fits = view.setMembershipFits(try self.pathLiteralAs(b.lhs, lhs, item), item);
                     if (!fits) try self.mismatch(lhs_span, item, lhs);
                     return .bool;
                 }
@@ -21886,6 +21909,10 @@ const Checker = struct {
 
     /// A path write or mkdir is `Result[Unit]`: as a statement its failure
     /// propagates, and as an `if let` or `match` subject the Result is the value.
+    fn liftUnitResult(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!?Type {
+        return (try self.liftImplicitUnitResult(e)) orelse try self.liftFsUnitResult(e);
+    }
+
     fn liftFsUnitResult(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!?Type {
         const call = unparen(e);
         if (call.kind != .method) return null;
@@ -26264,6 +26291,7 @@ const Checker = struct {
             else => return self.ambiguousGrouping(e, position),
         };
         if (position == .none and self.ctx.statement_root == e.id and (inner.kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
+        if (self.grouped_command_target == e.id) return;
         if (parensRequired(inner, position)) return;
         if (inner.kind == .take_stream and position == .postfix and self.followsOperator(e.span.start)) return;
         if (inner.kind == .@"try") {
@@ -26605,6 +26633,17 @@ fn isValueCallPipeline(expr: *const ast.Expr) bool {
     if (expr.kind != .block or expr.kind.block.stmts.len != 2) return false;
     const binding = expr.kind.block.stmts[0];
     return binding.kind == .let and binding.kind.let.pipeline_input;
+}
+
+fn commandTargetNeedsParens(target: *const ast.Expr) bool {
+    if (target.kind != .paren) return false;
+    return switch (target.kind.paren.kind) {
+        .@"try" => true,
+        .index => |index| index.access == .guarded,
+        .slice => |slice| slice.access == .guarded,
+        .field => |field| field.access == .guarded,
+        else => false,
+    };
 }
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {

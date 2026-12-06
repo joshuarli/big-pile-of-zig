@@ -431,22 +431,26 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:
         }
         i += 1;
     }
+    var missing: ?ir.CliParam = null;
     for (params, values) |param, *value| {
         if (param.rest and value.* == .missing) value.* = .{ .list = &.{} };
         if (param.default_text == null and value.* == .missing) {
-            var label = param.name;
-            if (param.form.text()) |form| {
-                var words = std.mem.tokenizeAny(u8, form, " \t\r\n");
-                label = words.next() orelse form;
-                if (isOption(param)) while (words.next()) |word| {
-                    if (std.mem.startsWith(u8, word, "--")) {
-                        label = word;
-                        break;
-                    }
-                };
-            }
-            return errorResult(err, try std.fmt.allocPrint(arena, "missing required argument {s}", .{label}), help);
+            if (missing == null or std.mem.order(u8, param.name, missing.?.name) == .lt) missing = param;
         }
+    }
+    if (missing) |param| {
+        var label = param.name;
+        if (param.form.text()) |form| {
+            var words = std.mem.tokenizeAny(u8, form, " \t\r\n");
+            label = words.next() orelse form;
+            if (isOption(param)) while (words.next()) |word| {
+                if (std.mem.startsWith(u8, word, "--")) {
+                    label = word;
+                    break;
+                }
+            };
+        }
+        return errorResult(err, try std.fmt.allocPrint(arena, "missing required argument {s}", .{label}), help);
     }
     return .{ .values = values };
 }
