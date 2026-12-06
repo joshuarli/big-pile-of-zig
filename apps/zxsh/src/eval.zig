@@ -3324,9 +3324,11 @@ const Machine = struct {
         return self.ownStr(try output.toOwnedSlice());
     }
 
-    fn regexCompile(self: *Machine, pattern: []const u8, span: u32) Error!Slot {
+    fn regexCompile(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!Slot {
         if (try @import("regex_literal.zig").validate(self.heap, pattern) != .valid) {
-            const message = (try regex.refusal(self.heap, pattern)) orelse "could not compile regular expression";
+            const message = (try regex.refusal(self.heap, pattern)) orelse return self.fail(.{ .dynamic_unsupported = .{
+                .message = "this regex pattern is not supported by zxsh yet", .span = span,
+            } });
             return self.failureValue(message, "regex-compile", span);
         }
         const owned = try self.ownStr(try self.heap.dupe(u8, pattern));

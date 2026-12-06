@@ -3630,8 +3630,8 @@ test "a rejected literal, sigil or operator is named by its form" {
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
         .{ .source = "run printf g\"*.txt\"\n", .code = "check.argv-conversion", .message = "value of type `List[Path]` cannot be a command argument" },
         .{ .source = "pure expand() -> List[Path] { g\"*.zig\" }\n", .code = "check.pure-effect", .message = "glob expansion is not allowed in pure functions" },
-        .{ .source = "let s = rx\"\"\"(?i)a{1001}\"\"\"\n", .message = "this regex pattern is not supported by zxsh yet" },
-        .{ .source = "let r = rx\"(?i)a{1001}\"\n", .message = "this regex pattern is not supported by zxsh yet" },
+        .{ .source = "let s = rx\"\"\"(?i)a{100001}\"\"\"\n", .message = "this regex pattern is not supported by zxsh yet" },
+        .{ .source = "let r = rx\"(?i)a{100001}\"\n", .message = "this regex pattern is not supported by zxsh yet" },
         .{ .source = "cli main(delay: List[Duration] = [1s]) {}\n", .message = "this cli parameter type is not supported by zxsh yet" },
         .{ .source = "let equal = rx\"a\" == rx\"b\"\n", .message = "regex equality is not supported by zxsh yet" },
         .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },
@@ -5275,6 +5275,18 @@ test "callback loop control reports only the originating diagnostic" {
     };
 }
 
+
+test "regex.compile aborts as unsupported on a pattern only over the engine's limits" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_][]const u8{ "a{100001}", "(a{1000}){1000}" }) |pattern| {
+        const ran = try runCounted(arena, try std.fmt.allocPrint(arena, "let r = regex.compile(\"{s}\")\nprint \"reached\"\n", .{pattern}), &.{});
+        try testing.expectEqual(@as(u8, 2), ran.status);
+        try testing.expectEqualStrings("", ran.stdout);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet") != null);
+    }
+}
 
 /// Prepares and runs `text` with `env` as its whole environment, counting
 /// what the run allocates. The test allocator also fails the test on a leak.

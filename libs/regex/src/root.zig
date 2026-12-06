@@ -15,11 +15,16 @@ pub const Limits = spectra.Limits;
 pub const CompileError = spectra.Regex.CompileError;
 pub const SearchError = spectra.Regex.SearchError;
 
+/// regex-lite bounds a counted repetition only by the compiled program's
+/// size, so the count bound is the engine's largest; the automaton and cache
+/// limits still bound memory, and matching stays linear.
+pub const regex_lite_limits: Limits = .{ .repetition = .literal(100_000) };
+
 pub const Options = struct {
     case_insensitive: bool = false,
     multi_line: bool = false,
     dot_matches_new_line: bool = false,
-    limits: Limits = .{},
+    limits: Limits = regex_lite_limits,
 };
 
 pub const Regex = struct {
@@ -94,6 +99,7 @@ pub fn refusal(gpa: std.mem.Allocator, pattern: []const u8) std.mem.Allocator.Er
     var diagnostic: spectra.Regex.Diagnostic = .{};
     var compiled = spectra.Regex.compile(gpa, .init(pattern), .{
         .syntax = .{ .dialect = .rust, .regex_lite = true, .utf8 = true },
+        .limits = regex_lite_limits,
         .diagnostic = &diagnostic,
     }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,

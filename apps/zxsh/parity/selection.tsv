@@ -4718,6 +4718,7 @@ local/bpoz302/imported-errors-once	local:cases/bpoz302/imported-errors-once/main
 local/bpoz302/bool-statement	local:cases/bpoz302/bool-statement.xsh	[]	{}	xsht-check
 local/bpoz302/lint-bool-statement	local:cases/bpoz302/lint-bool-statement.xsh	[]	{}	xsht-lint
 local/bpoz302/lint-imported-errors-once	local:cases/bpoz302/imported-errors-once/main.xsh	["cases/bpoz302/imported-errors-once/other.xsh"]	{}	xsht-lint
+local/bpoz302/regex-large-count	local:cases/bpoz302/regex-large-count.xsh	[]
 local/bpoz302/spaced-call	local:cases/bpoz302/spaced-call.xsh	[]
 local/bpoz302/pipeline-first-field	local:cases/bpoz302/pipeline-first-field.xsh	[]
 local/bpoz302/run-option-grouped	local:cases/bpoz302/run-option-grouped.xsh	[]

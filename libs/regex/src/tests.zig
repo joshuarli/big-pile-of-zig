@@ -298,7 +298,10 @@ test "resource limits reject pathological patterns within a bound" {
     const a = arena.allocator();
     const started = std.Io.Timestamp.now(testing.io, .awake);
 
-    try testing.expectError(error.TooLarge, regex.Regex.compile(a, "a{1001}", .{}));
+    var counted = try regex.Regex.compile(a, "a{1001}", .{});
+    counted.deinit();
+    try testing.expectError(error.TooLarge, regex.Regex.compile(a, "a{100001}", .{}));
+    try testing.expectError(error.TooLarge, regex.Regex.compile(a, "(a{1000}){1000}", .{}));
     var nested: [600]u8 = undefined;
     @memset(nested[0..300], '(');
     @memset(nested[300..], ')');
