@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 257
+Next: 258
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -729,6 +729,15 @@ Next: 257
 - **Where:** apps/zxsh/src checker, lowering and host tables; core/curl.xsh, core/wget.xsh, core/lib/monotonic.xsh, core/lib/http_transfer.xsh
 - **Problem:** core/tests/test-curl.xsh (39 IDs) and core/tests/test-wget.xsh (21 IDs) are in the Z4 closing set. With net.* bound (BPOZ-246) they match 6 of 60. After `export nominal` (BPOZ-254), core/curl.xsh and core/wget.xsh still refuse: time.monotonic, Float.round, Float.format, Str.words, time.from_calendar, io.stdin_line, io.stdin_text, `if let Err(_) = path.mkdir()` and `path.write()` subjects, and a constructor match on an fs write result ("constructor patterns require a Result value").
 - **Recommendation:** Implement each rule from the Rust source with paired cases, then drive both test files to 60 of 60 with the TLS fixture tools the runner now names. Record TLS 1.2, h2 or trust-policy needs only if a test measures them.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-257 · P2 · Type-alias calls, module-contract is tests and optional scalar annotations are refused
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src checker and lowering; tests/xsh/runtime-type-contracts.xsh, core/curl.xsh
+- **Problem:** tests/xsh/runtime-type-contracts.xsh (Z4 closing set) still refuses `loaded is <module contract type>` (lines 123-126, "a module type in this position") and test.mock with a typed failure (line 94, "erasing a typed error or Result"). Calling a type alias as a constructor (curl.xsh:895 `Request(...)`, resource-ownership `ResourceJobHolder(null)`) and `let b: UInt? = 2` are refused too. In Rust test mode `stats is Record` is false where zxsh says true.
+- **Recommendation:** Implement each rule from the Rust source with paired cases and drive runtime-type-contracts.xsh to all IDs matching. Decide the `is Record` case from the Rust source: match what Rust does, and write the reproduction down if it is a Rust defect.
 - **Fix with:** reference-parity
 - **Effort:** L
 
