@@ -4528,3 +4528,5 @@ local/bpoz258/inferred-handle-tail	local:cases/bpoz258/inferred-handle-tail.xsh	
 local/bpoz258/try-collect-stream	local:cases/bpoz258/try-collect-stream.xsh	[]
 local/bpoz258/try-collect-stream-type	local:cases/bpoz258/try-collect-stream-type.xsh	[]
 local/bpoz268-illegal-byte-sequence	local:cases/bpoz268/illegal-byte-sequence.xsh	[]
+local/bpoz268-splice-union-argv	local:cases/bpoz268/splice-union-argv.xsh	[]
+local/bpoz268-splice-union-argv-refused	local:cases/bpoz268/splice-union-argv-refused.xsh	[]

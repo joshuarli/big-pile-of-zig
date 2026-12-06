@@ -2351,11 +2351,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
 
 fn isArgvSplice(s: Slots, slot: u32) bool {
     const descriptor = s.table().desc(s.typeOf(slot) orelse return false);
-    if (descriptor != .list) return false;
-    return switch (descriptor.list) {
-        .str, .path, .int, .bool, .duration => true,
-        else => false,
-    };
+    return descriptor == .list and s.table().isArgvItem(descriptor.list);
 }
 
 fn verifyRunOperands(s: Slots, args: []const u32, flags: ir.RunFlags) ?[]const u8 {
