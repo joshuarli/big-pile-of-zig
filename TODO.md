@@ -12,24 +12,6 @@ Next: 302
 - **Fix with:** make-it-fast
 - **Effort:** L
 
-### BPOZ-278 · P1 · Unwrapping the result of a Proc value that wraps a Unit-returning function panics zxsh
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/eval.zig:11356 (result_unwrap of a Proc.call result)
-- **Problem:** Z4 gate review finding 1 (front-end review of 29819665..32ef6027 against Rust XSH 2c92eebef, 2026-12-06; report .work/tmp/codex/z4-review-frontend.last). `proc hold(v: Int) [] { }`, `let c: Proc = hold`, `let r = c.call(1)?`, `print "done"`: zxsh exits 134 with "attempt to use null value" at eval.zig:11356 (undefined behaviour in a release build); Rust prints "done" and exits 0. Ok(Unit) is stored with a null success slot and the unwrap of the Result[Any] dereferences it. The same happens for a proc returning Result[Unit] and for one with [io] that prints. `let r = c.call(1)` followed by `r is Ok(_)` works. The reviewer did not check sibling unwrap sites such as a module call on a Unit export.
-- **Recommendation:** Materialize Unit where a Proc.call result is unwrapped as Any, pair the three witnesses and audit every result_ok.? dereference for a Unit success.
-- **Fix with:** reference-parity
-- **Effort:** S
-
-### BPOZ-279 · P1 · The type-size limit is not applied to inferred types, and counts enum payloads Rust does not
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig:5036, 12144; apps/zxsh/src/types.zig:336
-- **Problem:** Z4 gate review findings 2 and 3 (report .work/tmp/codex/z4-review-frontend.last). (a) zxsh measures a type only at written annotations (resolveType) and plain record literals. Rust runs check_type_size on every resolved binding and instantiation (src/sema/constraints.rs:51-54 and the calls at 2131, 4441, 4604, 4612). With R the 65,536-node record of apps/zxsh/parity/cases/bpoz262/type-size-at-limit.xsh and L5 = {a0..a3: L4}: `let xs = [v]` and `let r = Ok(v)` for v: R, a record spread of four L5 fields, and `let f = wide` for a proc with four L5 parameters are accepted by zxsh (exit 0) and rejected by Rust (exit 2, check.local-inference or check.type-size). (b) descriptorSize adds the payload sizes of an enumeration; in Rust an enum (Type::Tag) and an error family are leaves of size 1 (src/sema/types.rs:801-829). `enum E { A(L5), B(L5), C(L5), D(L5) }` used as a parameter and in List[E] is rejected by zxsh with two check.type-size errors and accepted by Rust. BPOZ-271 item 2 (nested constants) is the same rule at another site.
-- **Recommendation:** Port for_each_child exactly for the size walk, then call the size check at each site Rust does, pairing every witness under --diagnostics exact. Close BPOZ-271 item 2 with it if the same call covers it.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-284 · P1 · `test.skip` is refused in the forms 112 native files use
 
 - **Area:** XSH campaign Z5
@@ -169,7 +151,7 @@ Next: 302
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/eval.zig
-- **Problem:** Recorded by Z4 lanes and left; each accepts what Rust XSH 2c92eebef refuses, which the roadmap treats as a difference that must be removed. (1) Entries from `fs.walk(..., stat: false)` are accepted as `List[FsEntry]` where Rust fails at run time. (2) A nested constant whose type exceeds the type size limit is accepted where Rust reports `check.const`. (3) An error family or enum whose constructor reuses a built-in name is accepted where Rust rejects the declaration.
+- **Problem:** Recorded by Z4 lanes and left; each accepts what Rust XSH 2c92eebef refuses, which the roadmap treats as a difference that must be removed. (1) Entries from `fs.walk(..., stat: false)` are accepted as `List[FsEntry]` where Rust fails at run time. (2) Rust bounds constant data in preparation (`check.const`, "constant data exceeds the preparation limit", constants.rs constant_size_within_limit) and zxsh does not: a 20-level nest of record constants prints check.const and check.field-access in Rust. BPOZ-279 ported the type-size part, so zxsh now rejects the same program with check.local-inference only. (3) An error family or enum whose constructor reuses a built-in name is accepted where Rust rejects the declaration.
 - **Recommendation:** Reduce each to a script, record Rust's exit status and diagnostic, pair it with `--diagnostics exact`, then add the rule.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -466,7 +448,7 @@ Next: 302
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/eval.zig, apps/zxsh/src/main_xsht.zig
-- **Problem:** Found while closing the Z4 gate at 32ef6027 and by its lanes; no closing test measures them. (1) The `test.expect` failure message differs from Rust's. (2) Rust reports the `print` errors that follow a duplicate record field; zxsh stops at the duplicate. (3) `check.ignored-result` prints the structural type of an archive listing (`Stream[{device_major: UInt?, ...}]`) where Rust prints `Stream[Record]`. (4) `archive.Format.Tar` used as a value reports `check.unresolved-name` where Rust reports `check.module-member` (the same form as sqlite.OpenMode in BPOZ-263). (5) A variant pattern such as `Err(.Open {message})` on the result of `archive.create` is refused as unsupported while the same pattern on `archive.list` and `archive.extract` works. (6) `Path.touch()` is refused. (7) The spawn path passes a refusal up only from a zxsh child. (8) Some failure messages carry raw non-UTF-8 bytes where Rust escapes them.
+- **Problem:** Found while closing the Z4 gate at 32ef6027 and by its lanes; no closing test measures them. (1) The `test.expect` failure message differs from Rust's. (2) Rust reports the `print` errors that follow a duplicate record field; zxsh stops at the duplicate. (3) `check.ignored-result` prints the structural type of an archive listing (`Stream[{device_major: UInt?, ...}]`) where Rust prints `Stream[Record]`. (4) `archive.Format.Tar` used as a value reports `check.unresolved-name` where Rust reports `check.module-member` (the same form as sqlite.OpenMode in BPOZ-263). (5) A variant pattern such as `Err(.Open {message})` on the result of `archive.create` is refused as unsupported while the same pattern on `archive.list` and `archive.extract` works. (6) `Path.touch()` is refused. (7) The spawn path passes a refusal up only from a zxsh child. (8) Some failure messages carry raw non-UTF-8 bytes where Rust escapes them. Recorded by the BPOZ-279 lane: (9) `let o = if true { v } else { null }` for a record v reports check.type-mismatch "expected Record, found Null" where Rust infers an optional. (10) `Ok(v).is_ok()` is refused as an unsupported method. (11) check.argv-conversion prints the full record type where Rust prints `List[Record]`. (12) `module.load(...)?.require(C)` with a Result[Unit, Error] export is refused as "this dynamic module signature", `let c: Proc = api.settle` on a contract binding is refused, and `let c: Proc = loaded.idle` on an Any module reports check.field-access where Rust reports check.dynamic-boundary. (13) Two bpoz261 env cases differ under --diagnostics exact in the text of an internal compact.indexed-build message.
 - **Recommendation:** One paired case per item, proven against Rust first; (3) and (4) under `--diagnostics exact`.
 - **Fix with:** reference-parity
 - **Effort:** M
