@@ -206,6 +206,10 @@ pub const Call = enum(u32) {
     bytes_unpack_le,
     bytes_repeat_prefix_count,
     bytes_human,
+    bytes_zero_at,
+    bytes_resize,
+    bytes_copy,
+    bytes_copy_file,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -369,7 +373,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -1079,6 +1083,38 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .bytes_human = .{ .owner = .module, .module = "bytes", .name = "human", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "size", .arg = .int },
     } },
+    .bytes_zero_at = .{ .owner = .module, .module = "bytes", .name = "zero_at", .output = .int, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "offset", .arg = .uint },
+        .{ .name = "length", .arg = .int },
+        .{ .name = "create", .arg = .bool, .optional = true },
+        .{ .name = "regular", .arg = .bool, .optional = true },
+    } },
+    .bytes_resize = .{ .owner = .module, .module = "bytes", .name = "resize", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "size", .arg = .int },
+        .{ .name = "create", .arg = .bool, .optional = true },
+        .{ .name = "exclusive", .arg = .bool, .optional = true },
+        .{ .name = "regular", .arg = .bool, .optional = true },
+    } },
+    .bytes_copy = .{ .owner = .module, .module = "bytes", .name = "copy", .output = .bytes_copy, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "block_size", .arg = .int, .optional = true },
+        .{ .name = "count", .arg = .int, .optional = true },
+        .{ .name = "skip", .arg = .int, .optional = true },
+        .{ .name = "seek", .arg = .int, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .bytes_copy_file = .{ .owner = .module, .module = "bytes", .name = "copy_file", .output = .bytes_copy, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "source_offset", .arg = .int, .optional = true },
+        .{ .name = "dest_offset", .arg = .int, .optional = true },
+        .{ .name = "length", .arg = .int, .optional = true },
+        .{ .name = "create", .arg = .bool, .optional = true },
+        .{ .name = "truncate", .arg = .bool, .optional = true },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -1120,6 +1156,11 @@ pub const bytes_comparison_fields = [_]ShapeField{
     .{ .name = "left", .item = .int },
     .{ .name = "line", .item = .int },
     .{ .name = "right", .item = .int },
+};
+
+const bytes_copy_fields = [_]ShapeField{
+    .{ .name = "blocks", .item = .int },
+    .{ .name = "bytes", .item = .int },
 };
 
 pub const calendar_fields = [_]ShapeField{
@@ -1660,6 +1701,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .data_ranges => table.list(arena, try shapeType(&data_range_fields, table, arena)),
         .calendar => shapeType(&calendar_fields, table, arena),
         .bytes_comparison => shapeType(&bytes_comparison_fields, table, arena),
+        .bytes_copy => shapeType(&bytes_copy_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
@@ -1723,6 +1765,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .data_ranges => view.desc(ty) == .list and matchesShape(&data_range_fields, view, view.desc(ty).list),
         .calendar => matchesShape(&calendar_fields, view, ty),
         .bytes_comparison => matchesShape(&bytes_comparison_fields, view, ty),
+        .bytes_copy => matchesShape(&bytes_copy_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),

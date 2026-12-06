@@ -105,6 +105,8 @@ fn scalarSlice(bytes: []const u8, position: usize) ?[]const u8 {
     return null;
 }
 
+const zero_block: [64 * 1024]u8 = @splat(0);
+
 fn humanSize(buffer: *[host_scalar.max_format_len + 1]u8, size: i64) []const u8 {
     if (size < 0) return "-";
     const units = [_][]const u8{ "", "K", "M", "G", "T", "P", "E" };
@@ -7308,6 +7310,10 @@ const Machine = struct {
             .archive_extract => return self.archiveExtract(scratch, args, result_type, null, span),
             .root_extract => return self.archiveExtract(scratch, args, result_type, args.get(0).?.fs_root.root orelse return self.inactiveRoot(span), span),
             .bytes_write_at => return self.bytesWriteAt(scratch, args, span),
+            .bytes_zero_at => return self.bytesZeroAt(scratch, args, span),
+            .bytes_resize => return self.bytesResize(scratch, args, span),
+            .bytes_copy => return self.bytesCopy(scratch, args, result_type, span),
+            .bytes_copy_file => return self.bytesCopyFile(scratch, args, result_type, span),
             .fs_files => {
                 const view: ir.types.View = .{ .descs = self.p.types };
                 const result = view.desc(result_type);
@@ -10953,33 +10959,227 @@ const Machine = struct {
         return .{ .record = record };
     }
 
-    fn bytesWriteAt(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
-        const kind = "bytes-write-at";
-        const offset = args.int(1);
-        if (offset < 0) return self.failureValue("offset cannot be negative", kind, span);
-        const regular = args.flag(4, false);
-        const fd = switch (hostOpen(try self.hostPath(scratch, args.path(0)), .{ .ACCMODE = .WRONLY, .CREAT = args.flag(3, false), .NOFOLLOW = true, .NONBLOCK = regular, .CLOEXEC = true }, 0o666)) {
+    const ByteFile = union(enum) { fd: std.posix.fd_t, failure: Slot };
+
+    /// Rust's byte-file open: `regular` opens without blocking and refuses a
+    /// descriptor that is not a regular file before any I/O.
+    fn openByteFile(self: *Machine, scratch: std.mem.Allocator, path: []const u8, flags: std.c.O, regular: bool, kind: []const u8, span: u32) Error!ByteFile {
+        var open_flags = flags;
+        open_flags.NONBLOCK = regular;
+        open_flags.CLOEXEC = true;
+        const fd = switch (hostOpen(try self.hostPath(scratch, path), open_flags, 0o666)) {
             .fd => |fd| fd,
-            .errno => |code| return self.hostFailure(kind, null, code, span),
+            .errno => |code| return .{ .failure = try self.hostFailure(kind, null, code, span) },
         };
-        defer _ = std.c.close(fd);
-        if (regular) switch (hostStat(fd, null, false)) {
-            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return self.hostFailure(kind, null, host_unsupported, span),
-            .errno => |code| return self.hostFailure(kind, null, code, span),
-        };
-        const sought = std.posix.errno(std.c.lseek(fd, offset, std.c.SEEK.SET));
-        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
-        const data = args.get(2).?.bytes.bytes;
+        if (regular) {
+            const refused: ?std.posix.E = switch (hostStat(fd, null, false)) {
+                .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) host_unsupported else null,
+                .errno => |code| code,
+            };
+            if (refused) |code| {
+                _ = std.c.close(fd);
+                return .{ .failure = try self.hostFailure(kind, null, code, span) };
+            }
+        }
+        return .{ .fd = fd };
+    }
+
+    const WriteFailure = union(enum) { errno: std.posix.E, zero };
+
+    fn writeAllFd(fd: std.posix.fd_t, data: []const u8) ?WriteFailure {
         var written: usize = 0;
         while (written < data.len) {
             const count = std.c.write(fd, data[written..].ptr, data.len - written);
             const code = std.posix.errno(count);
             if (code == .INTR) continue;
-            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
-            if (count == 0) return self.failureValue("failed to write whole buffer", kind, span);
+            if (code != .SUCCESS) return .{ .errno = code };
+            if (count == 0) return .zero;
             written += @intCast(count);
         }
+        return null;
+    }
+
+    fn writeFailure(self: *Machine, failure: WriteFailure, kind: []const u8, span: u32) Error!Slot {
+        return switch (failure) {
+            .errno => |code| self.hostFailure(kind, null, code, span),
+            .zero => self.failureValue("failed to write whole buffer", kind, span),
+        };
+    }
+
+    fn seekFd(fd: std.posix.fd_t, offset: u64) std.posix.E {
+        return std.posix.errno(std.c.lseek(fd, @bitCast(offset), std.c.SEEK.SET));
+    }
+
+    fn bytesWriteAt(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-write-at";
+        const offset = args.int(1);
+        if (offset < 0) return self.failureValue("offset cannot be negative", kind, span);
+        const fd = switch (try self.openByteFile(scratch, args.path(0), .{ .ACCMODE = .WRONLY, .CREAT = args.flag(3, false), .NOFOLLOW = true }, args.flag(4, false), kind, span)) {
+            .fd => |fd| fd,
+            .failure => |failure| return failure,
+        };
+        defer _ = std.c.close(fd);
+        const sought = seekFd(fd, @intCast(offset));
+        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
+        const data = args.get(2).?.bytes.bytes;
+        if (writeAllFd(fd, data)) |failure| return self.writeFailure(failure, kind, span);
         return self.successValue(.{ .int = @intCast(data.len) });
+    }
+
+    fn bytesZeroAt(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-zero-at";
+        const offset = args.int(1);
+        const length = args.int(2);
+        if (offset < 0 or length < 0) return self.failureValue("offset and length cannot be negative", kind, span);
+        const fd = switch (try self.openByteFile(scratch, args.path(0), .{ .ACCMODE = .WRONLY, .CREAT = args.flag(3, false), .NOFOLLOW = true }, args.flag(4, false), kind, span)) {
+            .fd => |fd| fd,
+            .failure => |failure| return failure,
+        };
+        defer _ = std.c.close(fd);
+        const sought = seekFd(fd, @intCast(offset));
+        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
+        var remaining: u64 = @intCast(length);
+        while (remaining > 0) {
+            const count: usize = @intCast(@min(remaining, zero_block.len));
+            if (writeAllFd(fd, zero_block[0..count])) |failure| return self.writeFailure(failure, kind, span);
+            remaining -= count;
+        }
+        return self.successValue(.{ .int = length });
+    }
+
+    fn bytesResize(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-resize";
+        const size = args.int(1);
+        if (size < 0) return self.failureValue("size cannot be negative", kind, span);
+        const create = args.flag(2, false);
+        const exclusive = args.flag(3, false);
+        if (exclusive and !create) return self.failureValue("exclusive requires create: true", kind, span);
+        const fd = switch (try self.openByteFile(scratch, args.path(0), .{ .ACCMODE = .RDWR, .CREAT = create, .EXCL = exclusive, .NOFOLLOW = true }, args.flag(4, false), kind, span)) {
+            .fd => |fd| fd,
+            .failure => |failure| return failure,
+        };
+        defer _ = std.c.close(fd);
+        while (true) {
+            const code = std.posix.errno(std.c.ftruncate(fd, size));
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            return self.successValue(.unit);
+        }
+    }
+
+    /// The checks Rust's byte copies make on both paths before opening
+    /// either: a regular, unlinked source and a destination that is not a
+    /// symlink, and for `bytes.copy` without `overwrite`, absent.
+    fn copyRefusal(self: *Machine, source: [*:0]const u8, dest: [*:0]const u8, refuse_existing: bool, kind: []const u8, span: u32) Error!?Slot {
+        switch (hostStat(-1, source, false)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return try self.failureValue("source is not a regular file", kind, span),
+            .errno => |code| return try self.hostFailure(kind, null, code, span),
+        }
+        switch (hostStat(-1, dest, false)) {
+            .stat => |stat| {
+                if (stat.mode & std.posix.S.IFMT == std.posix.S.IFLNK) return try self.failureValue("destination is a symlink", kind, span);
+                if (refuse_existing) return try self.failureValue("destination exists", kind, span);
+            },
+            .errno => {},
+        }
+        return null;
+    }
+
+    fn copiedRecord(self: *Machine, result_type: ir.Type, blocks: i64, bytes: i64) Error!Slot {
+        const values = [_]Slot{ .{ .int = blocks }, .{ .int = bytes } };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    fn bytesCopy(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "bytes-copy";
+        const block_size = args.optionalInt(2) orelse 512;
+        const count = args.optionalInt(3);
+        const skip = args.optionalInt(4) orelse 0;
+        const seek = args.optionalInt(5) orelse 0;
+        const overwrite = args.flag(6, false);
+        if (block_size <= 0) return self.failureValue("block_size must be positive", kind, span);
+        if (count) |limit| if (limit < 0) return self.failureValue("count cannot be negative", kind, span);
+        if (skip < 0) return self.failureValue("skip cannot be negative", kind, span);
+        if (seek < 0) return self.failureValue("seek cannot be negative", kind, span);
+        const source = try self.hostPath(scratch, args.path(0));
+        const dest = try self.hostPath(scratch, args.path(1));
+        if (try self.copyRefusal(source, dest, !overwrite, kind, span)) |refusal| return refusal;
+        const input = switch (hostOpen(source, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(input);
+        const block: u64 = @intCast(block_size);
+        const skipped = seekFd(input, std.math.mul(u64, @intCast(skip), block) catch std.math.maxInt(u64));
+        if (skipped != .SUCCESS) return self.hostFailure(kind, null, skipped, span);
+        const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = !overwrite, .TRUNC = overwrite, .CLOEXEC = true }, 0o666)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(output);
+        const sought = seekFd(output, std.math.mul(u64, @intCast(seek), block) catch std.math.maxInt(u64));
+        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
+        const size = std.math.cast(usize, block_size) orelse return self.hostFailure(kind, null, .NOMEM, span);
+        const buffer = self.heap.alloc(u8, size) catch return self.hostFailure(kind, null, .NOMEM, span);
+        defer self.heap.free(buffer);
+        var copied: i64 = 0;
+        var blocks: i64 = 0;
+        while (count == null or blocks < count.?) {
+            const read = std.c.read(input, buffer.ptr, buffer.len);
+            const code = std.posix.errno(read);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            if (read == 0) break;
+            const filled: usize = @intCast(read);
+            if (writeAllFd(output, buffer[0..filled])) |failure| return self.writeFailure(failure, kind, span);
+            copied += @intCast(filled);
+            blocks += 1;
+            if (filled < buffer.len) break;
+        }
+        return self.copiedRecord(result_type, blocks, copied);
+    }
+
+    fn bytesCopyFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "bytes-copy-file";
+        const source_offset = args.optionalInt(2) orelse 0;
+        const dest_offset = args.optionalInt(3) orelse 0;
+        const length = args.optionalInt(4);
+        if (source_offset < 0) return self.failureValue("source_offset cannot be negative", kind, span);
+        if (dest_offset < 0) return self.failureValue("dest_offset cannot be negative", kind, span);
+        if (length) |limit| if (limit < 0) return self.failureValue("length cannot be negative", kind, span);
+        const source = try self.hostPath(scratch, args.path(0));
+        const dest = try self.hostPath(scratch, args.path(1));
+        if (try self.copyRefusal(source, dest, false, kind, span)) |refusal| return refusal;
+        const input = switch (hostOpen(source, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(input);
+        const skipped = seekFd(input, @intCast(source_offset));
+        if (skipped != .SUCCESS) return self.hostFailure(kind, null, skipped, span);
+        const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = args.flag(5, true), .TRUNC = args.flag(6, false), .CLOEXEC = true }, 0o666)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(output);
+        const sought = seekFd(output, @intCast(dest_offset));
+        if (sought != .SUCCESS) return self.hostFailure(kind, null, sought, span);
+        var remaining: u64 = if (length) |limit| @intCast(limit) else std.math.maxInt(u64);
+        const buffer = try scratch.alloc(u8, 64 * 1024);
+        var copied: i64 = 0;
+        while (remaining > 0) {
+            const want: usize = @intCast(@min(remaining, buffer.len));
+            const read = std.c.read(input, buffer.ptr, want);
+            const code = std.posix.errno(read);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            if (read == 0) break;
+            const filled: usize = @intCast(read);
+            if (writeAllFd(output, buffer[0..filled])) |failure| return self.writeFailure(failure, kind, span);
+            copied += @intCast(filled);
+            remaining -= filled;
+        }
+        return self.copiedRecord(result_type, @divTrunc(copied +| 511, 512), copied);
     }
 
     fn nextDirectoryEntry(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
