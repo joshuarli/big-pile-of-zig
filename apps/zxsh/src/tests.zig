@@ -581,6 +581,7 @@ test {
     _ = @import("host_dns.zig");
     _ = @import("host_ssh.zig");
     _ = @import("test_mock.zig");
+    _ = @import("net_job.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
     _ = @import("compression.zig");
