@@ -261,6 +261,7 @@ pub const Table = struct {
     open_depths: std.ArrayList(u16) = .empty,
     sizes: std.ArrayList(u32) = .empty,
     open_sizes: std.ArrayList(u32) = .empty,
+    field_comparisons: u64 = 0,
     typed_errors: std.ArrayList(bool) = .empty,
     unit_data: std.ArrayList(bool) = .empty,
     open_typed_errors: std.ArrayList(bool) = .empty,
@@ -576,8 +577,9 @@ pub const Table = struct {
     /// fields share a name.
     pub fn record(self: *Table, arena: std.mem.Allocator, fields: []const Field) error{OutOfMemory}!?Type {
         const sorted = try arena.dupe(Field, fields);
-        std.sort.insertion(Field, sorted, {}, struct {
-            fn lessThan(_: void, a: Field, b: Field) bool {
+        std.mem.sort(Field, sorted, self, struct {
+            fn lessThan(table: *Table, a: Field, b: Field) bool {
+                table.field_comparisons += 1;
                 return std.mem.order(u8, a.name, b.name) == .lt;
             }
         }.lessThan);
