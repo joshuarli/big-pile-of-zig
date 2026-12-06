@@ -6821,8 +6821,19 @@ const Lowerer = struct {
         return .{ .subject = payload, .side_branch = side_branch, .variant_branch = variant_branch };
     }
 
+    fn statusRunTry(e: *const ast.Expr) bool {
+        if (e.kind != .@"try") return false;
+        var inner = e.kind.@"try";
+        while (inner.kind == .paren) inner = inner.kind.paren;
+        return inner.kind == .run_capture and inner.kind.run_capture.form == .status;
+    }
+
     fn statementExpr(self: *Lowerer, e: *const ast.Expr) Error!void {
         if (e.kind == .block) return self.block(e.kind.block);
+        if (statusRunTry(e)) {
+            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "`?` after a statement-position `run.status` is not supported by zxsh yet", .span = e.span, .label = "unsupported" });
+            return error.Reported;
+        }
         if (e.kind == .error_context) {
             const scope = e.kind.error_context;
             return self.blockWithLabel(scope.body, try self.expr(scope.label));

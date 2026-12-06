@@ -1539,6 +1539,7 @@ const Checker = struct {
     integer_accumulator_operand: ?u32 = null,
     empty_map_types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     command_spawned: bool = false,
+    run_try: ?u32 = null,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
     mock_result: bool = false,
@@ -6392,7 +6393,8 @@ const Checker = struct {
                 const module = method.receiver.kind.name;
                 const unit_host_call = if (host.find(.module, module, method.name)) |call| call.signature().fallible and call.signature().output == .unit else false;
                 const returns_result = unit_host_call or (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
-                    (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail"));
+                    (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail")) or
+                    (std.mem.eql(u8, module, "test") and isTestAssertionName(method.name));
                 if (!returns_result or self.bindingInScope(module) != null) break :direct false;
                 for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct false;
                 for ([_][]const *const ast.Stmt{ self.module_statements, stmts }) |scope| {
@@ -6845,6 +6847,10 @@ const Checker = struct {
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
             return;
         }
+        if (propagatingRunValue(e)) {
+            try self.checkRunFailure(e.span, "statement failure propagation requires the `error` effect", null, false);
+            return;
+        }
         if (e.kind == .run_capture) return;
         if (try self.discardedCopyUpdate(e, ty)) return;
         if (self.facts.table.desc(ty) == .result) {
@@ -7062,7 +7068,7 @@ const Checker = struct {
                 if (self.ctx.command_statement == e.id and try self.unitBindingCommand(e, ty)) return;
                 if (unit_tail and e.kind == .name and ty != .unit and ty != .bool and ty != .poison and !self.isResultType(ty)) {
                     try self.ignoredValue(e.span, ty, if (stmt.spelling == .postfix_guard) .postfix_guard else .plain);
-                } else if (unit_tail and ty != .bool and e.kind != .run_capture and !self.isResultType(ty)) {
+                } else if (unit_tail and ty != .bool and e.kind != .run_capture and !propagatingRunValue(e) and !self.isResultType(ty)) {
                     try self.mismatch(unparen(e).span, .unit, ty);
                 } else try self.statementValue(e, ty, stmt.spelling);
             },
@@ -8146,7 +8152,7 @@ const Checker = struct {
         const completion_item = self.matchCompletionItem(expression, expected);
         var bindings: [2]?u32 = @splat(null);
         var arm_types: [2]Type = undefined;
-        for (match.arms, &bindings, &arm_types) |arm, *binding, *arm_type| {
+        for (match.arms, &bindings, &arm_types, 0..) |arm, *binding, *arm_type, index| {
             try self.pushScope();
             defer self.popScope();
             if (arm.binding) |pattern_binding| {
@@ -8156,7 +8162,7 @@ const Checker = struct {
             arm_type.* = if (completion_item == .unit and arm.value.kind == .block)
                 try self.checkMatchArm(arm.value, expected, completion_item, false)
             else
-                try self.checkExprExpected(arm.value, expected);
+                try self.checkExprExpected(arm.value, expected orelse try self.resultArmExpectation(match.arms, arm_types[0..index]));
         }
         try self.facts.result_value_bindings.put(self.arena, expression, bindings);
         const first_diverges = divergingArm(match.arms[0].value);
@@ -8193,6 +8199,25 @@ const Checker = struct {
         if (self.facts.table.assignable(first, second)) return second;
         try self.mismatch(second_span, first, second);
         return first;
+    }
+
+    fn resultArmExpectation(self: *Checker, arms: []const ast.ResultValueArm, prior: []const Type) error{OutOfMemory}!?Type {
+        if (prior.len == 0) {
+            const failure = resultArmValue(arms[0].value, "Err") orelse return null;
+            if (resultArmValue(arms[1].value, "Ok") == null) return null;
+            const item = try self.solver.fresh(failure.span);
+            const result = try self.facts.table.result(self.arena, item);
+            return result;
+        }
+        if (self.facts.table.desc(prior[0]) == .result and resultArmValue(arms[1].value, "Err") != null) return prior[0];
+        return null;
+    }
+
+    fn resultArmValue(value: *const ast.Expr, callee: []const u8) ?*const ast.Expr {
+        if (value.kind == .block) return resultTail(value.kind.block, callee);
+        const call = unparen(value);
+        if (call.kind != .call or call.kind.call.named.len != 0 or !std.mem.eql(u8, call.kind.call.callee, callee)) return null;
+        return call;
     }
 
     fn divergingArm(value: *const ast.Expr) bool {
@@ -8590,7 +8615,8 @@ const Checker = struct {
                 } else inferred_family = family;
             }
             if (inferred_family != null and !mixed_error_families) {
-                try self.unifyTypes(subject, inferred_family.?, match.subject.span);
+                const plain_error = self.facts.table.desc(inferred_family.?) == .error_family and (match.pattern_test or match.pattern_condition or hasCatchAllArm(match.arms));
+                try self.unifyTypes(subject, if (plain_error) try self.facts.table.errorValue(self.arena) else inferred_family.?, match.subject.span);
                 subject = self.solver.resolve(subject);
             }
         }
@@ -8994,6 +9020,13 @@ const Checker = struct {
         };
         const ty = try self.resolveDecl(index, value.span);
         return if (self.facts.table.desc(ty) == .error_family) ty else null;
+    }
+
+    fn inferErrorVariantSubject(self: *Checker, subject: Type, family_name: []const u8, span: Span) error{OutOfMemory}!Type {
+        const index = self.module_types[self.module].get(family_name) orelse return subject;
+        if (self.facts.table.desc(try self.resolveDecl(index, span)) != .error_family) return subject;
+        try self.unifyTypes(subject, try self.facts.table.errorValue(self.arena), span);
+        return self.solver.resolve(subject);
     }
 
     fn errorPatternFamily(self: *Checker, pattern: *const ast.Expr) error{OutOfMemory}!?Type {
@@ -9622,7 +9655,7 @@ const Checker = struct {
         };
     }
 
-    const RunPropagation = enum { statement, status, capture };
+    const RunPropagation = enum { statement, status, capture, status_try, capture_try };
 
     fn checkRunFailure(self: *Checker, span: Span, message: []const u8, note: ?[]const u8, needs_result: bool) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt) |attempt| {
@@ -9640,7 +9673,7 @@ const Checker = struct {
     fn checkCommand(self: *Checker, span: Span, cmd: ast.Command, propagation: RunPropagation) error{OutOfMemory}!void {
         const returned = self.facts.table.desc(self.ctx.ret);
         if (cmd.kind == .run and returned == .typed_result and !self.facts.table.view().isProcessResult(self.ctx.ret)) {
-            if (propagation != .capture or self.ctx.in_recovery or self.ctx.retry_attempt != null) return self.unsupported(span, "a command in a typed Result callable");
+            if ((propagation != .capture and propagation != .capture_try) or self.ctx.in_recovery or self.ctx.retry_attempt != null) return self.unsupported(span, "a command in a typed Result callable");
             const label = try self.diags.fmt("cannot propagate ProcessError from function returning {s}", .{try self.typeName(returned.typed_result.failure)});
             return self.err("check.try-error", "incompatible propagated error", span, label);
         }
@@ -9663,11 +9696,12 @@ const Checker = struct {
             switch (propagation) {
                 .statement => try self.checkRunFailure(span, "statement failure propagation requires the `error` effect", null, false),
                 .status => {},
-                .capture => if (self.ctx.kind == .pure)
+                .capture, .status_try, .capture_try => if (self.ctx.kind == .pure)
                     try self.requireResultPropagation(span, "`?` requires the `error` effect", null)
                 else {
                     const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
-                    try self.checkRunFailure(span, "`?` requires the `error` effect", "a capturing run form propagates a failed command as `?` does; write `try run...` to keep the failure as a value", returned != .result and returned != .typed_result and !inferred_proc_result);
+                    const note: ?[]const u8 = if (propagation == .capture) "a capturing run form propagates a failed command as `?` does; write `try run...` to keep the failure as a value" else null;
+                    try self.checkRunFailure(span, "`?` requires the `error` effect", note, returned != .result and returned != .typed_result and !inferred_proc_result);
                 },
             }
         }
@@ -9677,7 +9711,7 @@ const Checker = struct {
             }
             if (cmd.timeout) |limit| try self.checkArgAs(limit, .duration);
             if (cmd.accept) |accept| {
-                if (propagation == .status or self.command_spawned) {
+                if (propagation == .status or propagation == .status_try or self.command_spawned) {
                     try self.checkRunFailure(accept.span, "explicit process completion validation requires the `error` effect", null, false);
                     if (self.ctx.retry_attempt == null and !self.ctx.in_recovery) try self.requireEffect(.@"error", accept.span, "statement failure propagation requires the `error` effect");
                 }
@@ -11823,9 +11857,10 @@ const Checker = struct {
                     try self.err("check.pure-run", message, e.span, message);
                     return .poison;
                 }
+                const written_try = self.run_try == e.id;
                 try self.checkCommand(e.span, run_form.command, switch (run_form.form) {
-                    .status => .status,
-                    .text, .bytes, .capture_text, .capture_bytes => .capture,
+                    .status => if (written_try) .status_try else .status,
+                    .text, .bytes, .capture_text, .capture_bytes => if (written_try) .capture_try else .capture,
                 });
                 if (run_form.captured and run_form.form == .status) {
                     const message = "`try` captures a run form that can fail, and this one yields `Status`";
@@ -12031,7 +12066,8 @@ const Checker = struct {
                 return .bool;
             },
             .is_type => |x| {
-                const value = try self.checkExpr(x.value);
+                const checked = try self.checkExpr(x.value);
+                const value = if (x.error_variant == null and x.ty.module != null and self.facts.table.desc(checked) == .variable) try self.inferErrorVariantSubject(checked, x.ty.module.?, x.value.span) else checked;
                 const value_desc = self.facts.table.desc(value);
                 if (value_desc == .failure and x.ty.module == null and x.error_variant == null and types.ErrorFacet.fromName(x.ty.name) != null) return .bool;
                 if (value_desc == .enumeration and x.error_variant == null and x.ty.module == null) {
@@ -14999,13 +15035,8 @@ const Checker = struct {
                 return if (transform == .str_count_words) .int else .str;
             }
         }
-        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null) {
-            if (propagated) {
-                const message = "`?` can be applied only to Result values";
-                try self.err("check.try-result", message, e.span, message);
-                return .poison;
-            }
-            try self.checkArgAs(m.receiver, .int);
+        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null and try self.checkOperand(m.receiver) == .int) {
+            try self.redundantParens(m.receiver, .postfix);
             const params = [_]ast.Param{.{ .name = "mask", .span = e.span, .ty = null }};
             const before = self.diags.items.items.len;
             _ = try self.bindNamedArguments(e, &params, &.{.int}, .runtime, m.args, m.named);
@@ -15161,7 +15192,7 @@ const Checker = struct {
                     if (data != .str and data != .bytes and data != .poison) try self.mismatch(data_expr.span, .str, data);
                     if (mode != .int and mode != .poison) try self.mismatch(mode_expr.span, .int, mode);
                     if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                    try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+                    try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                     try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
                     self.facts.builtins[e.id] = .path_write;
                     return .unit;
@@ -15190,7 +15221,7 @@ const Checker = struct {
                 const data = try self.checkExpr(arg.value);
                 if (data != .str and data != .bytes and data != .poison) try self.mismatch(arg.value.span, .str, data);
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
                 self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
                 return .unit;
@@ -15654,7 +15685,7 @@ const Checker = struct {
             if (self.ctx.kind == .pure) {
                 try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             }
-            try self.requireEffect(.fs, e.span, if (std.mem.eql(u8, m.name, "read_lines")) "method `read_lines` requires the `fs` effect" else "path operation requires the `fs` effect");
+            try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
             const read_text = std.mem.eql(u8, m.name, "read_text");
             const read_bytes = std.mem.eql(u8, m.name, "read_bytes");
             const read_lines = std.mem.eql(u8, m.name, "read_lines");
@@ -15682,14 +15713,14 @@ const Checker = struct {
             const data = try self.checkExpr(m.args[0]);
             if (data != .str and data != .bytes and data != .poison) try self.mismatch(m.args[0].span, .str, data);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-            try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+            try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
             try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
             self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
             return .unit;
         }
         if (receiver == .path and m.args.len == 0 and std.mem.eql(u8, m.name, "mkdir")) {
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-            try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+            try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
             try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
             self.facts.builtins[e.id] = .path_mkdir;
             return .unit;
@@ -18099,7 +18130,7 @@ const Checker = struct {
             try self.err("check.dynamic-boundary", label ++ "; validate with `.require(Type)` or use a checked type pattern", at, label);
             return .poison;
         }
-        if (ty != .poison and isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) {
+        if (ty != .poison and ((isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) or self.facts.builtins[inner.id] == .int_bitset)) {
             const message = "`?` can be applied only to Result values";
             try self.err("check.try-result", message, at, message);
             return .poison;
@@ -18134,7 +18165,12 @@ const Checker = struct {
             if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
             return self.checkPropagationType(ty, e.span);
         }
-        if (operand.kind == .run_capture) return self.checkExpr(inner);
+        if (operand.kind == .run_capture) {
+            const saved = self.run_try;
+            self.run_try = operand.id;
+            defer self.run_try = saved;
+            return self.checkExpr(inner);
+        }
         if (self.ctx.in_recovery and self.ctx.parallel_worker) {
             if (!self.ctx.in_defer and self.ctx.in_pipeline and (inner.kind == .call or inner.kind == .name)) {
                 const ty = try self.checkExpr(inner);
@@ -18312,7 +18348,7 @@ const Checker = struct {
             try self.err("check.dynamic-boundary", label ++ "; validate with `.require(Type)` or use a checked type pattern", e.span, label);
             return .poison;
         }
-        if (ty != .poison and isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) {
+        if (ty != .poison and ((isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) or self.facts.builtins[inner.id] == .int_bitset)) {
             const message = "`?` can be applied only to Result values";
             try self.err("check.try-result", message, e.span, message);
             return .poison;
@@ -25444,6 +25480,16 @@ const Checker = struct {
     }
 };
 
+fn isTestAssertionName(name: []const u8) bool {
+    for ([_][]const u8{ "error_kind", "fail", "eq", "ne", "ok" }) |candidate| if (std.mem.eql(u8, name, candidate)) return true;
+    return false;
+}
+
+fn hasCatchAllArm(arms: []const ast.ScalarMatchArm) bool {
+    for (arms) |arm| if (arm.pattern == null and arm.constructor == null and arm.type_pattern == null and arm.guard == null) return true;
+    return false;
+}
+
 fn hasConstructorArm(arms: []const ast.ScalarMatchArm) bool {
     for (arms) |arm| if (arm.constructor != null) return true;
     return false;
@@ -25764,6 +25810,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         (inner.kind == .@"try" and inner.kind.@"try".kind == .method and inner.kind.@"try".kind.method.conversion);
     if (conversion) return position == .unary or position == .postfix;
     if (inner.kind == .@"try" and position == .postfix) return true;
+    if (inner.kind == .unary and position == .postfix) return true;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
     if (inner.kind == .is_type or inner.kind == .is_result) return switch (position) {
@@ -25987,6 +26034,14 @@ fn propagatingRunStatement(stmt: *const ast.Stmt) bool {
         .let => |binding| propagatingRunExpression(binding.value),
         .assign => |assignment| propagatingRunExpression(assignment.value),
         .@"return" => |value| if (value) |expression| propagatingRunExpression(expression) else false,
+        else => false,
+    };
+}
+
+fn propagatingRunValue(expression: *const ast.Expr) bool {
+    return switch (expression.kind) {
+        .run_capture => |run_form| run_form.form != .status and !run_form.captured,
+        .@"try" => |inner| unparen(inner).kind == .run_capture and !unparen(inner).kind.run_capture.captured,
         else => false,
     };
 }

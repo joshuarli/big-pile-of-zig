@@ -10529,7 +10529,10 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .result_error_value => {
-                    if (s[inst.b] == .typed_error and s[inst.b].typed_error.family == self.p.slot_types[f.slots.start + inst.a]) {
+                    if (s[inst.b] == .typed_error) {
+                        const ty = self.p.slot_types[f.slots.start + inst.a];
+                        const view: ir.types.View = .{ .descs = self.p.types };
+                        if (view.desc(ty) != .failure and s[inst.b].typed_error.family != ty) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                         self.store(&s[inst.a], share(s[inst.b]));
                         continue;
                     }

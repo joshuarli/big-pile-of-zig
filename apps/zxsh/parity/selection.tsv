@@ -4381,6 +4381,17 @@ local/bpoz247/mock-argument-types	local:cases/bpoz247/mock-argument-types.xsh	[]
 local/bpoz247/mock-scope	local:cases/bpoz247/mock-scope.xsh	["tests/mock-scope.xsh"]	{}	xsht-test
 local/bpoz247/mock-net-transfers	local:cases/bpoz247/mock-net-transfers.xsh	[]
 local/bpoz247/mock-typed-failure	local:cases/bpoz247/mock-typed-failure.xsh	[]
+local/bpoz255-postfix-operand-parens	local:cases/bpoz255/postfix-operand-parens.xsh	[]
+local/bpoz255-postfix-operand-parens-diagnostics	local:cases/bpoz255/postfix-operand-parens-diagnostics.xsh	[]
+local/bpoz255-result-match-constructor-arms	local:cases/bpoz255/result-match-constructor-arms.xsh	[]
+local/bpoz255-run-try-context-diagnostics	local:cases/bpoz255/run-try-context-diagnostics.xsh	[]
+local/bpoz255-run-try-statements	local:cases/bpoz255/run-try-statements.xsh	[]
+local/bpoz255-error-variant-inferred-subject	local:cases/bpoz255/error-variant-inferred-subject.xsh	[]
+local/bpoz255-error-variant-inferred-subject-diagnostics	local:cases/bpoz255/error-variant-inferred-subject-diagnostics.xsh	[]
+local/bpoz255-without-nested-regions-diagnostics	local:cases/bpoz255/without-nested-regions-diagnostics.xsh	[]
+local/bpoz255-path-method-fs-effect-diagnostics	local:cases/bpoz255/path-method-fs-effect-diagnostics.xsh	[]
+local/bpoz255-test-assertion-tail-result	local:cases/bpoz255/test-assertion-tail-result.xsh	["tests/test-assertion-tail-result.xsh"]	{}	xsht-test
+local/bpoz255-test-assertion-tail-diagnostics	local:cases/bpoz255/test-assertion-tail-diagnostics.xsh	["tests/test-assertion-tail-diagnostics.xsh"]	{}	xsht-test
 local/bpoz248/job-mock	local:cases/bpoz248/job-mock.xsh	[]
 local/bpoz248/job-admission	local:cases/bpoz248/job-admission.xsh	[]
 local/bpoz248/job-transport	local:cases/bpoz248/job-transport.xsh	[]
