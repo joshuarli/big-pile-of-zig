@@ -4355,3 +4355,5 @@ local/bpoz256-time-from-calendar-diagnostics	local:cases/bpoz256/time-from-calen
 local/bpoz256-time-from-calendar	local:cases/bpoz256/time-from-calendar.xsh	[]
 local/bpoz256-time-monotonic-diagnostics	local:cases/bpoz256/time-monotonic-diagnostics.xsh	[]
 local/bpoz256-time-monotonic	local:cases/bpoz256/time-monotonic.xsh	[]
+local/bpoz256-fs-write-result-subjects	local:cases/bpoz256/fs-write-result-subjects.xsh	[]
+local/bpoz256-result-match-err-arm-sibling	local:cases/bpoz256/result-match-err-arm-sibling.xsh	[]
