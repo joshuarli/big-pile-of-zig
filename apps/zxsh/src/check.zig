@@ -21747,8 +21747,8 @@ const Checker = struct {
             }
         }
         if (arg.kind == .variant or arg.kind == .variant_payload) self.variant_expected = view.present(want);
-        if (want == .erased_record) self.erased_record_literal_depth += 1;
-        defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
+        if (want == .erased_record or want == .any) self.erased_record_literal_depth += 1;
+        defer if (want == .erased_record or want == .any) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
         const opaque_record = (child.kind == .record or child.kind == .record_spread) and opaqueRecordLiteralMessage(want) != null;
         const context = opaque_record or contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or

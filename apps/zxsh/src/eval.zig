@@ -30,6 +30,7 @@ const archive_list = @import("archive_list.zig");
 const archive_create = @import("archive_create.zig");
 const host_process = @import("host_process.zig");
 const host_dns = @import("host_dns.zig");
+const test_mock = @import("test_mock.zig");
 const compression = @import("compression.zig");
 const host_ssh = @import("host_ssh.zig");
 const ssh_client = @import("ssh_client.zig");
@@ -1991,6 +1992,7 @@ const Machine = struct {
     spare_success: ?*ResultSuccess = null,
     legacy_matches: std.StringHashMapUnmanaged(?bool) = .empty,
     net_client: ?host_http.Client = null,
+    test_mocks: test_mock.Registry(Slot) = .{},
 
     /// Releases every value still held, by any frame or global.
     fn activeEnv(self: *Machine) *const std.process.Environ.Map {
@@ -2039,6 +2041,7 @@ const Machine = struct {
         while (legacy_keys.next()) |key| self.heap.free(key.*);
         self.legacy_matches.deinit(self.heap);
         if (self.net_client) |*client| client.deinit();
+        self.test_mocks.deinit(self.heap, self, release);
         self.* = undefined;
     }
 
@@ -4828,6 +4831,13 @@ const Machine = struct {
                 return if (arguments.get(index)) |value| value.str.bytes else default;
             }
         }.at;
+        const mocked = switch (call) {
+            .dns_lookup => try self.mockedCall(.dns_lookup, &.{ args.get(0).?, args.get(1) orelse staticText("A"), args.get(2) orelse staticText(""), .{ .int = if (args.get(3)) |value| @intCast(value.duration) else 5000 } }, span),
+            .dns_resolve_host => try self.mockedCall(.dns_resolve_host, &.{ args.get(1) orelse staticText("any"), args.get(0).? }, span),
+            .dns_reverse => try self.mockedCall(.dns_reverse, &.{args.get(0).?}, span),
+            else => try self.mockedCall(.dns_nameservers, &.{}, span),
+        };
+        if (mocked) |reply| return reply;
         const answer = switch (call) {
             .dns_lookup => try host_dns.lookup(scratch, self.host.io, text(args, 0, ""), text(args, 1, "A"), text(args, 2, ""), if (args.get(3)) |value| value.duration else 5000),
             .dns_resolve_host => try host_dns.resolveHost(scratch, self.host.io, text(args, 0, ""), text(args, 1, "any")),
@@ -4976,6 +4986,53 @@ const Machine = struct {
         return .{ .result_fail = result };
     }
 
+    fn mockedCall(self: *Machine, call: test_mock.Args, values: []const Slot, span: u32) Error!?Slot {
+        const op = call.op();
+        if (!self.test_mocks.mocked(op)) return null;
+        const record: Slot = .{ .record = try self.newRecord(call.fields(), values) };
+        const answer = self.test_mocks.answer(self.heap, op, record, valuesEqual) catch |err| {
+            self.release(record);
+            return err;
+        };
+        return switch (answer) {
+            .result => |reply| share(reply),
+            .unmatched => try self.failureValue(try std.fmt.allocPrint(self.arena, "no mock matched host operation `{s}`", .{op}), "test-unmatched-mock", span),
+        };
+    }
+
+    fn installMock(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const op = args.get(1).?.str.bytes;
+        const reply = args.get(3).?;
+        const times = if (args.get(4)) |value| value.int else 1;
+        if (times < 1) return self.failureValue(test_mock.times_message, "test-mock", span);
+        if (test_mock.contract(op)) |contract| if (!test_mock.holds(reply, contract.expect)) {
+            return self.failureValue(try std.fmt.allocPrint(self.arena, "mock result for `{s}` must match {s}", .{ op, contract.shown }), "test-mock", span);
+        };
+        const matcher = share(args.get(2).?);
+        self.test_mocks.install(self.heap, op, matcher, share(reply), times) catch |err| {
+            self.release(matcher);
+            self.release(reply);
+            return err;
+        };
+        return self.successValue(.unit);
+    }
+
+    fn recordedCalls(self: *Machine, op: []const u8, result_type: ir.Type) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).list).record;
+        var count: usize = 0;
+        for (self.test_mocks.calls.items) |call| count += @intFromBool(op.len == 0 or std.mem.eql(u8, call.op, op));
+        const list = try self.newList(&.{}, count);
+        errdefer self.release(.{ .list = list });
+        for (self.test_mocks.calls.items) |call| {
+            if (op.len != 0 and !std.mem.eql(u8, call.op, op)) continue;
+            const name = try self.ownStr(try self.heap.dupe(u8, call.op));
+            defer self.release(name);
+            list.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{ call.args, name }) });
+        }
+        return .{ .list = list };
+    }
+
     fn envBool(self: *Machine, args: HostOperands, span: u32) Error!Slot {
         const name = args.get(0).?.str.bytes;
         if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
@@ -5070,6 +5127,8 @@ const Machine = struct {
         const scratch = buffer.allocator();
         switch (call) {
             .process_argv_words => return self.argvWords(args.get(0).?.str.bytes, span),
+            .test_mock => return self.installMock(args, span),
+            .test_calls => return self.recordedCalls(if (args.get(1)) |op| op.str.bytes else "", result_type),
             .archive_compress, .archive_decompress, .archive_decompress_bytes => return self.archiveCodecCall(call, args, result_type, scratch),
             .path_ext => {
                 const extension = std.fs.path.extension(args.path(0));

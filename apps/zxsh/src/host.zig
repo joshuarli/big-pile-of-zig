@@ -96,6 +96,8 @@ pub const Call = enum(u32) {
     net_request,
     net_download,
     net_upload,
+    test_mock,
+    test_calls,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -131,6 +133,8 @@ pub const Arg = enum {
     record,
     ssh_session,
     ssh_error,
+    test_context,
+    any,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
@@ -156,7 +160,8 @@ pub const Arg = enum {
             .process_status => .process_status,
             .duration => .duration,
             .ssh_session => .ssh_session,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error => null,
+            .any => .any,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context => null,
         };
     }
 
@@ -168,6 +173,7 @@ pub const Arg = enum {
             .archive_compression => archive_codec.compressionType(table, arena),
             .archive_collision => archive_codec.collisionType(table, arena),
             .archive_format => archive_codec.formatType(table, arena),
+            .test_context => shapeType(&test_context_fields, table, arena),
             else => arg.scalar().?,
         };
     }
@@ -188,6 +194,8 @@ pub const Arg = enum {
             .path_list => view.isList(ty) and view.item(ty) == .path,
             .record => ty == .erased_record or view.isRecord(ty),
             .ssh_error => desc == .error_family and host_ssh.isFamily(desc.error_family),
+            .test_context => matchesShape(&test_context_fields, view, ty),
+            .any => true,
             else => ty == arg.scalar().?,
         };
     }
@@ -218,7 +226,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, net_response, net_transfer };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, net_response, net_transfer, test_calls };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -575,6 +583,17 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_download = .{ .owner = .module, .module = "net", .name = "download", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_upload = .{ .owner = .module, .module = "net", .name = "upload", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
+    .test_mock = .{ .owner = .module, .module = "test", .name = "mock", .output = .unit, .effects = &.{}, .params = &.{
+        .{ .name = "ctx", .arg = .test_context },
+        .{ .name = "op", .arg = .str },
+        .{ .name = "matcher", .arg = .record },
+        .{ .name = "result", .arg = .any },
+        .{ .name = "times", .arg = .int, .optional = true },
+    } },
+    .test_calls = .{ .owner = .module, .module = "test", .name = "calls", .output = .test_calls, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "ctx", .arg = .test_context },
+        .{ .name = "op", .arg = .str, .optional = true },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -701,6 +720,21 @@ pub const ssh_info_fields = [_]ShapeField{
     .{ .name = "user", .item = .str },
 };
 
+/// `TestContext`, with its fields in record order.
+const test_context_fields = [_]ShapeField{
+    .{ .name = "core_dir", .item = .path },
+    .{ .name = "file", .item = .path },
+    .{ .name = "name", .item = .str },
+    .{ .name = "temp_root", .item = .path },
+    .{ .name = "xsh_bin", .item = .path },
+};
+
+/// `TestCall`, with its fields in record order.
+const test_call_fields = [_]ShapeField{
+    .{ .name = "args", .item = .erased_record },
+    .{ .name = "op", .item = .str },
+};
+
 const regex_match_fields = [_]ShapeField{
     .{ .name = "end", .item = .int },
     .{ .name = "start", .item = .int },
@@ -716,7 +750,7 @@ fn shapeType(fields: []const ShapeField, table: *types.Table, arena: std.mem.All
     return (try table.record(arena, entries)).?;
 }
 
-fn matchesShape(fields: []const ShapeField, view: types.RuntimeView, ty: types.Type) bool {
+fn matchesShape(fields: []const ShapeField, view: anytype, ty: types.Type) bool {
     const record = view.desc(ty);
     if (record != .record or record.record.len != fields.len) return false;
     for (fields, record.record) |field, entry| {
@@ -766,6 +800,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .archive_entries => table.stream(arena, try archive_list.entryType(table, arena)),
         .net_response => host_http.responseType(table, arena, true),
         .net_transfer => host_http.responseType(table, arena, false),
+        .test_calls => table.list(arena, try shapeType(&test_call_fields, table, arena)),
     };
 }
 
@@ -799,6 +834,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .archive_entries => view.desc(ty) == .stream and archive_list.matchesEntry(view, view.desc(ty).stream),
         .net_response => host_http.matchesResponse(view, ty, true),
         .net_transfer => host_http.matchesResponse(view, ty, false),
+        .test_calls => view.desc(ty) == .list and matchesShape(&test_call_fields, view, view.desc(ty).list),
     };
 }
 

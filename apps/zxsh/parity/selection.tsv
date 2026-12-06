@@ -4300,3 +4300,8 @@ local/bpoz246-upload-method-type	local:cases/bpoz246/upload-method-type.xsh	[]
 local/bpoz246-https-trust	local:cases/bpoz246/https-trust.xsh	[]
 local/bpoz246-https-cert-file	local:cases/bpoz246/https-cert-file.xsh	[]	{"SSL_CERT_FILE": "tls/ca.pem"}
 local/bpoz246-https-empty-store	local:cases/bpoz246/https-empty-store.xsh	[]	{"SSL_CERT_DIR": "store", "SSL_CERT_FILE": "store/absent.pem"}
+local/bpoz247/mock-times-and-calls	local:cases/bpoz247/mock-times-and-calls.xsh	[]
+local/bpoz247/mock-result-contract	local:cases/bpoz247/mock-result-contract.xsh	[]
+local/bpoz247/mock-arguments	local:cases/bpoz247/mock-arguments.xsh	[]
+local/bpoz247/mock-failed-statement	local:cases/bpoz247/mock-failed-statement.xsh	[]
+local/bpoz247/mock-argument-types	local:cases/bpoz247/mock-argument-types.xsh	[]
