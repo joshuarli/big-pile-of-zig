@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 238
+Next: 251
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -560,6 +560,123 @@ Next: 238
 - **Recommendation:** Pair (1) and (2) against Rust with ready files and fix them; add a paired case for (3); for (4) propagate the grandchild refusal through the nested run observation and flip the control.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-238 · P2 · The paired runner cannot select native witness IDs
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/main_xsht.zig, scripts/zxsh-parity.py, pinned XSH xsht test --exact-id
+- **Problem:** The native runner prepares whole files. tests/xsh/stdlib/sqlite.xsh and tests/xsh/stdlib/net.xsh mix Z4 witnesses with raw xsht traces. Their frontier stops at `within` and other earlier forms. Whole-file preparation can reject an unrelated body before a selected witness executes.
+- **Recommendation:** Add opt-in exact-ID pairing for unchanged SQLite, DNS, net and SSH files. Select the Zig test before checking unselected bodies. Compare both reports by pinned ID and require the requested fixture to execute. Keep the default whole-file preparation and closing-set gate.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-239 · P2 · zxsh lacks root-bundle validation
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/trust/src/bundle.zig, libs/trust/README.md, apps/zxsh/src trust binding
+- **Problem:** tests/xsh/stdlib/net_trust.xsh exposes `net.validate_root_bundle` and this match subject. The adapter must return the typed trust error for malformed material.
+- **Recommendation:** Bind strict bundle validation and map acceptance and typed failures to XSH. Run both unchanged net_trust.xsh IDs, including the valid-plus-invalid PEM case.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-240 · P2 · zxsh lacks the DNS adapter
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/net/src/dns.zig, libs/net/README.md, apps/zxsh/src DNS binding
+- **Problem:** tests/xsh/stdlib/dns.xsh exposes `dns.lookup`, `dns.resolve_host`, `dns.reverse` and `dns.nameservers`. core/tests/test-host.xsh and core/tests/test-wget.xsh launch consumers. libs/net has explicit UDP and one-address resolution. The pinned contract also needs the full distinct host list, reverse lookup and resolver configuration.
+- **Recommendation:** Add the missing host mechanisms to libs/net and bind all four XSH calls, results and errors. Run both test-host.xsh IDs plus the unchanged DNS argument, localhost and explicit-server cases with an owned fixture.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-241 · P2 · zxsh lacks the compression transform adapter
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/compress, apps/zxsh/src compression module
+- **Problem:** tests/xsh/stdlib/compression.xsh exposes `compression.transform` and `compression.transform` with named arguments. core/tests/test-curl.xsh launches core/curl.xsh, which uses the transform for gzip responses.
+- **Recommendation:** Bind path and stdin/stdout forms, codec chains, auto-detection, pass-through and typed option failures. Run all five unchanged compression IDs and the gzip response case in test-curl.xsh. Check gzip_name with unchanged IDs in core/tests/test-compress.xsh.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-242 · P2 · zxsh lacks archive file compression
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/compress, libs/rootfs, apps/zxsh/src archive codec adapter
+- **Problem:** core/tests/test-tar.xsh launches core/tar.xsh, which calls archive.compress and archive.decompress_bytes. tests/xsh/stdlib/archive.xsh calls those and archive.decompress. The frontier exposes `run` forms for the applet and `cd`, `match` and `run` in the module file.
+- **Recommendation:** Adapt file and byte decoding, format inference, level validation, bounds and destination collision to the codecs. Run the 10 tar IDs and unchanged archive compression and limit cases.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-243 · P2 · zxsh lacks archive creation
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/archive TAR writer, libs/cpio, libs/compress, libs/rootfs, apps/zxsh/src archive writer
+- **Problem:** tests/xsh/stdlib/archive.xsh and showcase/tests/test-archive-unpack.xsh call archive.create. The frontier reports `cd`, `match`, `run` and interpolation width specs before it reaches the missing archive binding.
+- **Recommendation:** Bind TAR and CPIO creation with named operand order, source paths, metadata and output publication. Run the unchanged operand-order ID and the creation cases in archive.xsh. Count the shared archive IDs at BPOZ-105.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-244 · P2 · zxsh lacks archive listing
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/archive TAR and ZIP readers, libs/cpio, libs/compress, apps/zxsh/src archive reader
+- **Problem:** tests/xsh/stdlib/archive.xsh lists paths, bytes and process streams. `cd`, `match` and `run` appear on the frontier before archive.list. The adapter needs lazy entries, budgets, typed read errors and seekability checks.
+- **Recommendation:** Adapt streaming TAR and CPIO and seekable ZIP. Run the unchanged PAX global-header listing ID first, then the stream, budget and trailer cases in archive.xsh. Count the shared archive IDs at BPOZ-105.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-245 · P2 · zxsh lacks SSH session admission and ownership
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/ssh transport, xsh_trust and userauth, apps/zxsh/src SSH connection adapter
+- **Problem:** tests/xsh/ssh-connect.xsh and tests/xsh/ssh-session.xsh require opaque SshSession, typed certainty and strict host and identity admission. The visible frontier labels are `match` and this `is` pattern.
+- **Recommendation:** Bind ssh.connect, connect_all, info, close and certainty to the library and scope cleanup. Use the unchanged options, opacity, pin, known_hosts and admission witnesses. Enable the owned peer cases that need a session.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-246 · P2 · zxsh lacks HTTP and HTTPS transfers
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/http, libs/tls, libs/trust, libs/net, libs/rootfs, apps/zxsh/src
+- **Problem:** tests/xsh/stdlib/net_redirects.xsh, tests/xsh/duration-arithmetic.xsh, core/tests/test-curl.xsh, core/tests/test-wget.xsh and showcase/tests/test-wait-for.xsh need net.request and net.download. The frontier exposes `net.request`. Process forms and nested script refusals obscure the other calls.
+- **Recommendation:** Map XSH requests, durations and NetError to the pooled client. Bind request, download, upload and named pool lifecycle where tests/xsh/stdlib/net.xsh exercises them. Apply redirect replay and credential rules, wire explicit and platform trust, and stage downloads. Run the five closing files (78 IDs) and the unchanged HTTP and HTTPS transport witnesses.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-247 · P2 · zxsh cannot mock native adapter calls in tests
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src test evaluator and DNS and HTTP dispatch
+- **Problem:** tests/xsh/lexical-effect-bounds.xsh and tests/xsh/runtime-type-contracts.xsh need test-scoped replies and call records. The first file exposes `test.mock` and `test.calls`. The second checks preservation of a typed error returned by a DNS mock.
+- **Recommendation:** Implement evaluator-owned argument matching, usage counts and call recording for the Z4 adapters. Use the 13 closing IDs and the unchanged mock cases in tests/xsh/stdlib/dns.xsh and tests/xsh/stdlib/net.xsh. Keep live transport out of mock handling.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-248 · P2 · zxsh lacks network job ownership
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/net Runtime, libs/http h2.client.tls_mux, apps/zxsh/src
+- **Problem:** tests/xsh/resource-ownership.xsh and tests/xsh/stdlib/net.xsh exercise net.start and NetJob wait, cancel and scope release. The frontier stops at spawn, wait, within and defer before the network job calls.
+- **Recommendation:** Wrap one runtime handle per owned job. Preserve alias identity, single consumption and retirement on abandonment, cancellation and scope exit. Run the 29 closing IDs and the unchanged NetJob ownership and H2 sibling-cancellation witnesses with their fixtures.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-249 · P2 · zxsh lacks bounded network batches
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/net Runtime, libs/http origin pool, apps/zxsh/src batch adapter
+- **Problem:** tests/xsh/stdlib/net.xsh exercises net.request_many and net.download_many. The frontier first reports within and redirections and pipelines. The XSH adapter must preserve ordered per-item results and bound concurrent and queued work.
+- **Recommendation:** Run batches over the shared transfer adapter and one absolute deadline per admitted request. Run the unchanged batch, error and HTTPS H2 cases with their fixtures.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-250 · P2 · zxsh lacks SSH command execution
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/ssh exec, apps/zxsh/src SSH command driver
+- **Problem:** tests/xsh/ssh-argv.xsh and tests/xsh/ssh-exec.xsh exercise ssh.exec. The frontier stops at `match`, `spawn`, `wait` and this `is` pattern. libs/ssh supplies the command state machine, and the caller owns transport I/O, deadlines and file streams.
+- **Recommendation:** Drive the command over an owned session. Preserve capture and file-stream semantics, cancellation, submission certainty and the no-replay rule. Run unchanged argv, status, capture, timeout and transport-loss IDs against the owned peer.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
