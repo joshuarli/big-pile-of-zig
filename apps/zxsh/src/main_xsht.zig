@@ -149,6 +149,10 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         for (argv[2..]) |arg| {
             if (std.mem.startsWith(u8, arg, "-")) return refuse(io, env, &err.interface, "`xsht lint` options are not supported by zxsh yet");
         }
+        for (argv[2..]) |arg| {
+            const stat = std.Io.Dir.cwd().statFile(io, arg, .{}) catch continue;
+            if (stat.kind == .directory) return refuse(io, env, &err.interface, "directory discovery by `xsht lint` is not supported by zxsh yet");
+        }
         return check(arena, io, env, &err.interface, argv[2..], .lint);
     }
     if (argv.len == 3 and std.mem.eql(u8, argv[1], "fmt") and !std.mem.startsWith(u8, argv[2], "-")) {
