@@ -971,7 +971,7 @@ pub const Facts = struct {
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_match_value_forms: std.AutoHashMapUnmanaged(*const ast.Stmt, *const ast.Expr) = .empty,
     list_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, []const Ref) = .empty,
-    if_error_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, struct { variant: u32, fields: []const BindingField }) = .empty,
+    if_error_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, struct { family: Type, variant: u32, fields: []const BindingField }) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
     scalar_match_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Ref) = .empty,
@@ -18429,8 +18429,9 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
                 else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
             },
-            .error_variant => switch (self.facts.table.desc(subject)) {
+            .error_variant => |pattern| switch (self.facts.table.desc(subject)) {
                 .typed_result => |value| value.failure,
+                .result => if (pattern.family != null) try self.facts.table.errorValue(self.arena) else return self.unsupportedTypeExpr(branch.value, "this error variant subject"),
                 else => return self.unsupportedTypeExpr(branch.value, "this error variant subject"),
             },
             .err => switch (self.facts.table.desc(subject)) {
@@ -18562,13 +18563,26 @@ const Checker = struct {
                 try self.facts.list_pattern_bindings.put(self.arena, stmt, try bindings.toOwnedSlice(self.arena));
             }
             if (branch.pattern == .error_variant) {
-                const descriptor = view.desc(item);
-                if (descriptor != .error_family) return self.unsupportedTypeExpr(branch.value, "this error variant subject");
                 const pattern = branch.pattern.error_variant;
+                var family = item;
+                if (pattern.family) |written| {
+                    const named = try self.errorFamilyReceiver(written);
+                    if (named == null or errorVariantIndex(view.desc(named.?).error_family, pattern.name) == null) {
+                        try self.err("check.pattern-constructor", "unknown error variant pattern", pattern.span.?, "unknown error variant pattern");
+                        return .poison;
+                    }
+                    family = named.?;
+                    if (view.desc(item) == .error_family and item != family) {
+                        try self.err("check.pattern-type", "error variant pattern does not match value type", pattern.span.?, "error variant pattern does not match value type");
+                        return .poison;
+                    }
+                }
+                const descriptor = view.desc(family);
+                if (descriptor != .error_family) return self.unsupportedTypeExpr(branch.value, "this error variant subject");
                 const index = errorVariantIndex(descriptor.error_family, pattern.name) orelse return self.unsupportedTypeExpr(branch.value, "this error match pattern");
                 var fields: std.ArrayList(BindingField) = .empty;
                 if (!try self.bindVariantFields(branch.value, descriptor.error_family.variants[index], pattern.fields, &fields)) return .poison;
-                try self.facts.if_error_variants.put(self.arena, stmt, .{ .variant = @intCast(index), .fields = try fields.toOwnedSlice(self.arena) });
+                try self.facts.if_error_variants.put(self.arena, stmt, .{ .family = family, .variant = @intCast(index), .fields = try fields.toOwnedSlice(self.arena) });
             }
             if (branch.name) |name| {
                 const ref = try self.declare(name, item, false, branch.name_span);

@@ -2395,6 +2395,27 @@ const Parser = struct {
                     _ = try self.expect(.rparen, "`)`");
                     break :blk .{ .error_variant = .{ .name = self.text(name_span), .fields = fields.fields } };
                 }
+                if ((kind == .conditional or kind == .value) and open.tag == .lparen and first.tag == .ident and qualifiedVariantFollows(probe)) {
+                    self.advance();
+                    self.advance();
+                    const family_start = self.tok.span;
+                    var family = try self.newExpr(family_start, .{ .name = self.text(family_start) });
+                    self.advance();
+                    self.advance();
+                    name_span = self.tok.span;
+                    self.advance();
+                    while (self.tok.tag == .dot) {
+                        family = try self.newExpr(family.span.join(name_span), .{ .field = .{ .target = family, .name = self.text(name_span), .name_span = name_span } });
+                        self.advance();
+                        name_span = self.tok.span;
+                        self.advance();
+                    }
+                    var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+                    const fields = try self.parseBindingFields(&literals);
+                    if (literals.items.len != 0) return self.unsupported(name_span, "a literal error field in an `if let` pattern");
+                    _ = try self.expect(.rparen, "`)`");
+                    break :blk .{ .error_variant = .{ .name = self.text(name_span), .fields = fields.fields, .family = family, .span = family_start.join(fields.close) } };
+                }
                 if (open.tag != .lparen or first.tag != .ident or probe.next().tag != .rparen) {
                     return self.unsupported(self.tok.span, "this `if let` pattern");
                 }
@@ -6406,6 +6427,18 @@ fn runValueForm(t: []const u8, at: u32) ?RunValueForm {
         return .{ .kind = entry[1], .end = end };
     }
     return null;
+}
+
+/// `Family.Variant {` or `module.Family.Variant {` after `Err(` and its first name.
+fn qualifiedVariantFollows(start: lexer.Lexer) bool {
+    var probe = start;
+    var segments: usize = 0;
+    while (true) {
+        const next = probe.next();
+        if (next.tag == .lbrace) return segments != 0;
+        if (next.tag != .dot or probe.next().tag != .ident) return false;
+        segments += 1;
+    }
 }
 
 fn isWordEnd(c: u8) bool {

@@ -633,7 +633,7 @@ pub const ListPattern = struct {
 
 pub const IfPattern = union(enum) {
     list: ListPattern,
-    error_variant: struct { name: []const u8, fields: []const BindingField },
+    error_variant: struct { name: []const u8, fields: []const BindingField, family: ?*Expr = null, span: ?Span = null },
     ok,
     err,
     present: Span,
