@@ -388,9 +388,11 @@ class TargetTree:
 
     def __init__(self, target: str):
         self.target = target
-        listed = subprocess.run(['git', '-C', str(XSH_REPO), 'ls-tree', '-r', '-z', '--name-only', target],
+        listed = subprocess.run(['git', '-C', str(XSH_REPO), 'ls-tree', '-r', '-z', target],
                                 capture_output=True, text=True, check=True).stdout
-        self.paths = set(path for path in listed.split('\0') if path)
+        entries = [entry.split('\t', 1) for entry in listed.split('\0') if entry]
+        self.paths = set(path for _, path in entries)
+        self.symlinks = set(path for meta, path in entries if meta.startswith('120000 '))
         self.blobs: dict[str, bytes] = {}
         self.objects = self.readers.enter_context(git_objects())
 
@@ -436,10 +438,12 @@ class TargetTree:
             directory = posixpath.dirname(directory)
 
     def staged(self, rel: str) -> Staged:
-        """How `rel`, a path in the tree, is staged. A git tree stages every
-        file as its bytes; only LocalTree preserves links."""
+        """How `rel`, a path in the tree, is staged: a symbolic link as a link
+        to its recorded target, any other file as its bytes."""
         data = self.read(rel)
         assert data is not None, rel
+        if rel in self.symlinks:
+            return Link(os.fsdecode(data))
         return data
 
     def closure(self, entry: str) -> dict[str, Staged]:
