@@ -202,6 +202,55 @@ def die(message: str) -> NoReturn:
     raise SystemExit(2)
 
 
+def remove_tree(path: Path) -> list[str]:
+    """Remove `path` and everything under it, first giving the owner full
+    access to every directory in it, top-down, so a case that sealed a
+    directory cannot keep its run root alive. Symlinks are removed, never
+    followed. Returns what could not be removed."""
+    problems: list[str] = []
+
+    def note(function, name, error) -> None:
+        problems.append(f'cannot remove {name}: {error[1] if isinstance(error, tuple) else error}')
+
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return problems
+    except OSError as error:
+        return [f'cannot remove {path}: {error}']
+    if not stat.S_ISDIR(info.st_mode):
+        try:
+            os.unlink(path)
+        except OSError as error:
+            problems.append(f'cannot remove {path}: {error}')
+        return problems
+    nofollow = os.chmod in os.supports_follow_symlinks
+    pending = [os.fspath(path)]
+    while pending:
+        directory = pending.pop()
+        try:
+            mode = os.lstat(directory).st_mode
+            if not stat.S_ISDIR(mode):
+                continue
+            if mode & stat.S_IRWXU != stat.S_IRWXU:
+                os.chmod(directory, stat.S_IMODE(mode) | stat.S_IRWXU, follow_symlinks=not nofollow)
+            with os.scandir(directory) as entries:
+                pending.extend(entry.path for entry in entries if entry.is_dir(follow_symlinks=False))
+        except OSError as error:
+            problems.append(f'cannot open {directory} for removal: {error}')
+    handler = 'onexc' if sys.version_info >= (3, 12) else 'onerror'
+    shutil.rmtree(path, **{handler: note})
+    return problems
+
+
+def discard(path: Path) -> bool:
+    """Remove a run or work directory, reporting what remains."""
+    problems = remove_tree(path)
+    for problem in problems:
+        print(f'zxsh-parity: {problem}', file=sys.stderr)
+    return not problems
+
+
 def load_pins() -> dict[str, str]:
     pins = json.loads(PINS.read_text(encoding='utf-8'))
     for key in ('foundation', 'target'):
@@ -1421,7 +1470,8 @@ def observe_native_file(reference: Path, path: str, files: dict[str, Staged], ba
     if not xsht.is_file():
         initial.problems.append(f'cannot time the reference without {xsht}')
         return NativeFileRun(initial)
-    shutil.rmtree(base)
+    if problems := remove_tree(base):
+        raise OSError(problems[0])
     observed = observe_tool(xsht, ['test', '--events-jsonl', str(events), path], case, files,
                             base / 'work', reference_timeout, tools={'xsht': xsht, 'xsh': reference, **extra_tools})
     result = NativeFileRun(initial, observed)
@@ -1436,7 +1486,8 @@ def observe_native_file(reference: Path, path: str, files: dict[str, Staged], ba
         elif event['event'] == 'run_finished':
             if event['reason'] is None and result.reference_tests and observed.wall_seconds >= timeout / 2:
                 result.scaled_timeout = 3 * observed.wall_seconds
-                shutil.rmtree(base)
+                if problems := remove_tree(base):
+                    raise OSError(problems[0])
                 result.candidate = run_candidate(result.scaled_timeout)
             return result
     return result
@@ -1531,7 +1582,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                 entry['scaled_limit_seconds'] = run.scaled_timeout
                 print(f'zxsh-parity: {path}: slow in the reference ({run.reference.wall_seconds:.2f}s); '
                       f'candidate {observation.wall_seconds:.2f}s, scaled limit {run.scaled_timeout:.2f}s')
-        shutil.rmtree(base, ignore_errors=True)
+        discard(base)
     print(f'zxsh-parity: native tests at {target}, against recorded macOS outcomes: {counts["tests"]} tests in '
           f'{counts["files"]} files: {counts["passed"]} passed as recorded, {counts["skipped"]} skipped as recorded, '
           f'{counts["unsupported"]} unsupported, {counts["differ"]} differ, {counts["rejected"]} '
@@ -1668,7 +1719,7 @@ def witness_report(tool: Path, target: str, run_dir: Path, receipt: Receipt, mil
         for index, witness in enumerate(listed):
             base = run_dir / f'witness__{file.replace("/", "__")}__{index}'
             verdicts.update(witness_file_verdicts(reference_tool, tools, file, [witness], files, base, dict(os.environ)))
-            shutil.rmtree(base, ignore_errors=True)
+            discard(base)
         matched += sum(1 for w in listed if verdicts.get(w.case_id) == 'match')
         bad = sorted((case_id, verdict) for case_id, verdict in verdicts.items() if verdict != 'match')
         outcome = Outcome('match' if not bad else 'differ', [f'{case_id}: {verdict}' for case_id, verdict in bad])
@@ -1753,7 +1804,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
     A test run that outlives `test_timeout` is rerun under the native gate's
     rule when `reference_tool`, the reference's xsht, is itself slow on the
     file: three times the reference's wall time."""
-    shutil.rmtree(workdir, ignore_errors=True)
+    discard(workdir)
     stage(workdir, tree.native_files(path))
     needed = fixture_tools_needed(tree.native_files(path), fixture_tools())
     missing = missing_fixture_tools(needed, fixture_tools())
@@ -1761,7 +1812,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
 
     def environment(xsht: Path, xsh: Path) -> dict[str, str]:
         tools = workdir.with_name(f'{workdir.name}-path')
-        shutil.rmtree(tools, ignore_errors=True)
+        discard(tools)
         tools.mkdir()
         for name, target in {'xsht': xsht.resolve(), 'xsh': xsh.resolve(), **linked}.items():
             (tools / name).symlink_to(target)
@@ -1796,7 +1847,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
     candidate_options = ['--stop-on-unsupported']
     output, problems = run_tests(tool, test_timeout, candidate_options, env)
     if output.watchdog_only and reference_tool is not None:
-        shutil.rmtree(workdir, ignore_errors=True)
+        discard(workdir)
         stage(workdir, tree.native_files(path))
         timed, timing_problems = run_tests(reference_tool, reference_timeout, [],
                                            environment(reference_tool, reference_tool.with_name('xsh')))
@@ -1804,7 +1855,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
             limit = 3 * timed.wall_seconds
             print(f'zxsh-parity: frontier: {path}: slow in the reference ({timed.wall_seconds:.2f}s); '
                   f'tests rerun with a {limit:.2f}s limit')
-            shutil.rmtree(workdir, ignore_errors=True)
+            discard(workdir)
             stage(workdir, tree.native_files(path))
             output, problems = run_tests(tool, limit, candidate_options, environment(tool, tool.with_name('zxsh')))
     status, stdout = output.status, output.stdout
@@ -2652,8 +2703,10 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += trace_tool_failures
     fixture_tool_count, fixture_tool_failures = fixture_tool_controls(reference, target, run_dir / 'fixture-tools')
     failures += fixture_tool_failures
+    removals, removal_failures = removal_controls(run_dir / 'removal-controls')
+    failures += removal_failures
     count = (len(table) + ratchets + captures + watchdogs + frontier_watchdogs + selections + witnesses + provenances
-             + fixtures + trace_tools + fixture_tool_count)
+             + fixtures + trace_tools + fixture_tool_count + removals)
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations
@@ -2670,6 +2723,46 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         return 1
     print(f'zxsh-parity: all {count} controls produced their expected verdicts')
     return 0
+
+
+def removal_controls(directory: Path) -> tuple[int, int]:
+    """Run directory removal must clear a directory its owner cannot
+    traverse and must not follow a symlink out of the tree."""
+    directory.mkdir(parents=True)
+    sealed_tree = directory / 'sealed-tree'
+    inner = sealed_tree / 'sealed' / 'inner'
+    inner.mkdir(parents=True)
+    (inner / 'held').write_text('held\n', encoding='utf-8')
+    inner.chmod(0)
+    inner.parent.chmod(0)
+    sealed_problems = remove_tree(sealed_tree)
+    sealed = 'removed' if not sealed_problems and not os.path.lexists(sealed_tree) else f'left: {sealed_problems}'
+    outside = directory / 'outside'
+    outside.mkdir()
+    kept = outside / 'kept'
+    kept.write_text('kept\n', encoding='utf-8')
+    kept.chmod(0o400)
+    outside.chmod(0o500)
+    linked_tree = directory / 'linked-tree'
+    hidden = linked_tree / 'sealed'
+    hidden.mkdir(parents=True)
+    (linked_tree / 'out').symlink_to(outside)
+    (hidden / 'out').symlink_to(outside)
+    hidden.chmod(0)
+    linked_problems = remove_tree(linked_tree)
+    intact = (not linked_problems and not os.path.lexists(linked_tree)
+              and stat.S_IMODE(os.lstat(outside).st_mode) == 0o500 and stat.S_IMODE(os.lstat(kept).st_mode) == 0o400
+              and kept.read_text(encoding='utf-8') == 'kept\n')
+    linked = 'removed, outside intact' if intact else f'outside touched or tree left: {linked_problems}'
+    outside.chmod(0o700)
+    table = {'removal-sealed-directory': (sealed, 'removed'),
+             'removal-symlink-not-followed': (linked, 'removed, outside intact')}
+    failures = 0
+    for label, (outcome, expected) in table.items():
+        ok = outcome == expected
+        print(f'{"ok  " if ok else "FAIL"} control {label}: {outcome}')
+        failures += not ok
+    return len(table), failures
 
 
 def missing_trace_tool_controls(reference: Path, target: str, directory: Path, receipt: Receipt,
@@ -2872,7 +2965,7 @@ def main() -> int:
             return frontier(options.frontier.resolve(), target, run_dir, options.update_baseline, native_paths(), allowed_clean_regressions=set(options.allow_check_regression),
                             reference_tool=reference_tool if reference_tool.is_file() else None)
         finally:
-            shutil.rmtree(run_dir, ignore_errors=True)
+            discard(run_dir)
     native_only = options.native is not None and not options.self_test
     cases = [] if native_only else load_selection(options.selection)
     wanted = set(options.case)
@@ -2910,7 +3003,7 @@ def main() -> int:
         except (OSError, ValueError) as error:
             die(f'native: {error}')
         finally:
-            shutil.rmtree(run_dir, ignore_errors=True)
+            discard(run_dir)
     if not options.self_test and candidate is None:
         die('--candidate is required')
     if options.self_test and tool is not None:
@@ -2935,7 +3028,7 @@ def main() -> int:
         trace_tool = options.trace_tool.resolve() if options.trace_tool else None
         return run_selection(reference, candidate, cases, target, run_dir, options.timeout, receipt, trace_tool)
     finally:
-        shutil.rmtree(run_dir, ignore_errors=True)
+        discard(run_dir)
 
 
 class Terminated(BaseException):
