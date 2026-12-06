@@ -38,6 +38,8 @@ pub const Call = enum(u32) {
     path_unlink,
     path_touch,
     path_relative_to,
+    path_components,
+    bytes_compare,
     float_sqrt,
     unix_open_fd,
     unix_close_fd,
@@ -278,7 +280,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, path_list, bytes_comparison, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -428,6 +430,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .path_relative_to = .{ .owner = .path_method, .module = "Path", .name = "relative_to", .output = .path, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "base", .arg = .path },
+    } },
+    .path_components = .{ .owner = .path_method, .module = "Path", .name = "components", .output = .path_list, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_compare = .{ .owner = .bytes_method, .module = "Bytes", .name = "compare", .output = .bytes_comparison, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "other", .arg = .bytes },
     } },
     .float_sqrt = .{ .owner = .float_method, .module = "Float", .name = "sqrt", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
     .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .params = &.{
@@ -779,6 +785,14 @@ const Wrap = enum { plain, optional, list };
 const ShapeField = struct { name: []const u8, item: types.Type, wrap: Wrap = .plain };
 
 /// `time.to_calendar`'s record, with its fields in record order.
+pub const bytes_comparison_fields = [_]ShapeField{
+    .{ .name = "byte", .item = .int },
+    .{ .name = "equal", .item = .bool },
+    .{ .name = "left", .item = .int },
+    .{ .name = "line", .item = .int },
+    .{ .name = "right", .item = .int },
+};
+
 pub const calendar_fields = [_]ShapeField{
     .{ .name = "day", .item = .int },
     .{ .name = "hour", .item = .int },
@@ -989,6 +1003,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .ssh_certainty => host_ssh.certaintyType(table, arena),
         .uname => shapeType(&uname_fields, table, arena),
         .calendar => shapeType(&calendar_fields, table, arena),
+        .bytes_comparison => shapeType(&bytes_comparison_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
@@ -996,6 +1011,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .env_entries => table.list(arena, try shapeType(&env_entry_fields, table, arena)),
         .str_list => table.list(arena, .str),
         .bytes_list => table.list(arena, .bytes),
+        .path_list => table.list(arena, .path),
         .regex_matches => table.list(arena, try shapeType(&regex_match_fields, table, arena)),
         .directory_entries => table.stream(arena, try fs_root_contract.record(fs_root_contract.MetadataField, table, arena)),
         .dns_records => table.list(arena, try shapeType(&dns_record_fields, table, arena)),
@@ -1028,6 +1044,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .ssh_certainty => view.desc(ty) == .enumeration and host_ssh.isCertainty(view.desc(ty).enumeration.module, view.desc(ty).enumeration.name),
         .uname => matchesShape(&uname_fields, view, ty),
         .calendar => matchesShape(&calendar_fields, view, ty),
+        .bytes_comparison => matchesShape(&bytes_comparison_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),
@@ -1035,6 +1052,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .env_entries => view.desc(ty) == .list and matchesShape(&env_entry_fields, view, view.desc(ty).list),
         .str_list => view.desc(ty) == .list and view.desc(ty).list == .str,
         .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
+        .path_list => view.desc(ty) == .list and view.desc(ty).list == .path,
         .regex_matches => view.desc(ty) == .list and matchesShape(&regex_match_fields, view, view.desc(ty).list),
         .directory_entries => view.desc(ty) == .stream and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, view.desc(ty).stream),
         .dns_records => view.desc(ty) == .list and matchesShape(&dns_record_fields, view, view.desc(ty).list),

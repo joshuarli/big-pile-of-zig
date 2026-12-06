@@ -5929,6 +5929,32 @@ const Machine = struct {
                 const relative = relativeTo(path, args.path(1)) orelse path;
                 return self.ownPath(try self.heap.dupe(u8, if (relative.len == 0) "." else relative));
             },
+            .path_components => {
+                const list: Slot = .{ .list = try self.newList(&.{}, 0) };
+                errdefer self.release(list);
+                var components: PathComponents = .{ .path = args.path(0) };
+                while (components.next()) |component| {
+                    const value = try self.ownPath(try self.heap.dupe(u8, component));
+                    errdefer self.release(value);
+                    try list.list.items.append(self.heap, value);
+                }
+                return list;
+            },
+            .bytes_compare => {
+                const left = args.get(0).?.bytes.bytes;
+                const right = args.get(1).?.bytes.bytes;
+                const at = std.mem.indexOfDiff(u8, left, right);
+                const line: i64 = if (at) |index| @intCast(std.mem.countScalar(u8, left[0..index], '\n') + 1) else 0;
+                const values = [host_api.bytes_comparison_fields.len]Slot{
+                    .{ .int = if (at) |index| @intCast(index + 1) else 0 },
+                    .{ .boolean = at == null },
+                    .{ .int = if (at) |index| if (index < left.len) left[index] else -1 else -1 },
+                    .{ .int = line },
+                    .{ .int = if (at) |index| if (index < right.len) right[index] else -1 else -1 },
+                };
+                const view: ir.types.View = .{ .descs = self.p.types };
+                return .{ .record = try self.newRecord(view.desc(result_type).record, &values) };
+            },
             .float_sqrt => return .{ .float = @sqrt(args.get(0).?.float) },
             .path_truncate => {
                 const path = try self.hostPath(scratch, args.path(0));
