@@ -2887,7 +2887,7 @@ const Machine = struct {
         return if ((maximum and ordering == .gt) or (!maximum and ordering == .lt)) item else previous;
     }
 
-    fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!ParallelOutcome {
+    fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired, ShutdownPending})!ParallelOutcome {
         // XSH runs par-map with one worker when the host cannot report its CPU count.
         const jobs: i64 = if (inst.c == ir.none) @intCast(@min(@max(std.Thread.getCpuCount() catch 1, 1), 6)) else slots[inst.c].int;
         if (jobs <= 0) return self.fail(.{ .stream_jobs = inst.span });
@@ -2939,6 +2939,7 @@ const Machine = struct {
             const message = try std.fmt.allocPrint(self.arena, "could not start a par-map worker: {s}", .{@errorName(err)});
             return self.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = message, .span = inst.span } });
         }
+        if (self.shutdownRequested() and self.pendingHook() == null) return error.ShutdownPending;
         try self.checkWithin();
         const cutoff = stage.stop.cutoff.load(.acquire);
         for (workers) |*worker| {

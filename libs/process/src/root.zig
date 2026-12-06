@@ -256,8 +256,9 @@ pub const Child = struct {
 
         var previous_mask: posix.sigset_t = undefined;
         const all_signals = posix.sigfillset();
-        posix.sigprocmask(posix.SIG.BLOCK, &all_signals, &previous_mask);
-        defer posix.sigprocmask(posix.SIG.SETMASK, &previous_mask, null);
+        _ = c.pthread_sigmask(posix.SIG.BLOCK, &all_signals, &previous_mask);
+        var restored_mask: posix.sigset_t = undefined;
+        defer _ = c.pthread_sigmask(posix.SIG.SETMASK, &previous_mask, &restored_mask);
 
         const setup = post_fork.Setup{
             .argv = argv.ptr,
