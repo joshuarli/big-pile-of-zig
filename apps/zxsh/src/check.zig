@@ -9194,6 +9194,10 @@ const Checker = struct {
     fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool, pattern_condition: bool) error{OutOfMemory}!void {
         const pattern = unparen(original);
         const descriptor = self.facts.table.desc(subject.*);
+        if (descriptor == .failure and pattern.kind == .variant) {
+            _ = try self.patternVariantMiss(pattern.kind.variant, subject.*, pattern.span);
+            return;
+        }
         if (descriptor == .failure) if (try self.errorPatternFamily(pattern)) |family| {
             const declared = self.facts.table.desc(family).error_family;
             const ordinal = errorVariantIndex(declared, pattern.kind.field.name) orelse {
@@ -9218,7 +9222,13 @@ const Checker = struct {
                 }
                 break :name pattern.kind.field.name;
             };
-            const ordinal = errorVariantIndex(descriptor.error_family, name) orelse return self.unsupported(pattern.span, "this error match pattern");
+            const ordinal = errorVariantIndex(descriptor.error_family, name) orelse {
+                if (pattern.kind == .variant) {
+                    _ = try self.patternVariantMiss(name, subject.*, pattern.span);
+                    return;
+                }
+                return self.unsupported(pattern.span, "this error match pattern");
+            };
             try self.facts.scalar_error_variants.put(self.arena, original, @intCast(ordinal));
             if (arm.error_fields) |fields| {
                 const variant = descriptor.error_family.variants[ordinal];
@@ -9242,7 +9252,7 @@ const Checker = struct {
                 for (arm.error_literals, literals, 0..) |literal, *field_index, literal_index| {
                     const index = for (variant.fields, 0..) |field, position| {
                         if (std.mem.eql(u8, field.name, literal.name)) break position;
-                    } else return self.unsupported(literal.span, "this error field pattern");
+                    } else return self.err("check.pattern-field", "unknown error payload field", literal.span, "unknown error payload field");
                     for (fields) |field| if (std.mem.eql(u8, field.name, literal.name)) return self.unsupported(literal.span, "duplicate error field patterns");
                     for (arm.error_literals[0..literal_index]) |prior| if (std.mem.eql(u8, prior.name, literal.name)) return self.unsupported(literal.span, "duplicate error field patterns");
                     field_index.* = @intCast(index);
@@ -26243,7 +26253,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .unary and position == .postfix) return true;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
-    if (inner.kind == .is_type or inner.kind == .is_result) return switch (position) {
+    if (inner.kind == .is_type or inner.kind == .is_result or (inner.kind == .scalar_match and inner.kind.scalar_match.pattern_test)) return switch (position) {
         .none, .for_body => false,
         .unary, .postfix => true,
         .lhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() < op.level(),

@@ -4766,6 +4766,11 @@ const Parser = struct {
                     lhs = try self.newExpr(lhs.span.join(pattern.span), .{ .scalar_match = .{ .subject = lhs, .arms = arms, .pattern_condition = true, .pattern_test = true } });
                     continue;
                 }
+                if (try self.parseErrorVariantTest(lhs)) |test_expr| {
+                    try self.rejectPatternAlternation(pattern_start);
+                    lhs = test_expr;
+                    continue;
+                }
                 if (self.tok.tag != .ident or !std.ascii.isUpper(self.text(self.tok.span)[0])) return self.unsupported(self.tok.span, "this `is` pattern");
                 const ty = try self.parseType();
                 if (self.tok.tag == .lparen or self.tok.tag == .pipe) return self.unsupported(self.tok.span, "this `is` pattern");
@@ -5444,6 +5449,55 @@ const Parser = struct {
 
     /// A `|` after a pattern test is not a set operator; alternatives are
     /// grouped as `(P | Q)`. Reports from the first alternative to the last.
+    fn parseErrorVariantTest(self: *Parser, value: *ast.Expr) Error!?*ast.Expr {
+        var probe = self.lex;
+        if (self.tok.tag == .dot) {
+            const variant = probe.next();
+            if (variant.tag != .ident or !std.ascii.isUpper(self.text(variant.span)[0])) return null;
+        } else {
+            if (self.tok.tag != .ident or !std.ascii.isUpper(self.text(self.tok.span)[0])) return null;
+            if (probe.next().tag != .dot or probe.next().tag != .ident) return null;
+            var brace = probe;
+            if (brace.next().tag != .lbrace or !self.patternTestBraceIsPayload(brace)) return null;
+        }
+        const saved = self.field_before_block;
+        self.field_before_block = true;
+        const head = try self.parsePostfix();
+        self.field_before_block = saved;
+        if (head.kind != .variant and head.kind != .field) return self.unsupported(head.span, "this `is` pattern");
+        var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+        var fields: ?[]const ast.BindingField = null;
+        var end = head.span;
+        if (self.tok.tag == .lbrace and (!self.field_before_block or self.patternTestBraceIsPayload(self.lex))) {
+            const parsed = try self.parseBindingFields(&literals);
+            try self.rejectPatternTestBindings(parsed.fields);
+            fields = parsed.fields;
+            end = parsed.close;
+        }
+        const pattern = try self.newExpr(head.span.join(end), head.kind);
+        const arms = try self.arena.alloc(ast.ScalarMatchArm, 2);
+        arms[0] = .{ .pattern = pattern, .error_fields = fields, .error_literals = try literals.toOwnedSlice(self.arena), .value = try self.newExpr(pattern.span, .{ .boolean = true }) };
+        arms[1] = .{ .pattern = null, .wildcard = true, .value = try self.newExpr(pattern.span, .{ .boolean = false }) };
+        const tested = try self.newExpr(value.span.join(pattern.span), .{ .scalar_match = .{ .subject = value, .arms = arms, .pattern_condition = true, .pattern_test = true } });
+        return tested;
+    }
+
+    fn patternTestBraceIsPayload(self: *const Parser, after_brace: lexer.Lexer) bool {
+        if (!self.field_before_block) return true;
+        var probe = after_brace;
+        var field = probe.next();
+        while (field.tag == .newline) field = probe.next();
+        return switch (field.tag) {
+            .ident => probe.next().tag == .colon,
+            .dotdot => true,
+            .rbrace => switch (probe.next().tag) {
+                .lbrace, .comma => true,
+                else => false,
+            },
+            else => false,
+        };
+    }
+
     fn rejectPatternAlternation(self: *Parser, start: Span) Error!void {
         if (self.tok.tag != .pipe) return;
         var end = start;
