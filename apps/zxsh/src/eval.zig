@@ -4206,6 +4206,49 @@ const Machine = struct {
         return null;
     }
 
+    fn ttyAttrs(self: *Machine, number: i64, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "unix-tty-attrs";
+        const fd = switch (try self.hostDescriptor(number, kind, "fd must be non-negative", kind, span)) {
+            .fd => |fd| fd,
+            .failure => |failure| return failure,
+        };
+        var attrs: std.c.termios = undefined;
+        const code = std.c.errno(std.c.tcgetattr(fd, &attrs));
+        if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        const chars = try self.newList(&.{}, attrs.cc.len);
+        defer self.release(.{ .list = chars });
+        for (attrs.cc) |char| chars.items.appendAssumeCapacity(.{ .int = char });
+        const local = attrs.lflag;
+        const input = attrs.iflag;
+        const values = [_]Slot{
+            .{ .int = flagWord(attrs.cflag) },
+            .{ .list = chars },
+            .{ .boolean = input.ICRNL },
+            .{ .boolean = local.ECHO },
+            .{ .int = flagWord(input) },
+            .{ .int = ttySpeed(cfgetispeed(&attrs)) },
+            .{ .int = flagWord(local) },
+            .{ .int = if (@hasField(std.c.termios, "line")) attrs.line else 0 },
+            .{ .int = flagWord(attrs.oflag) },
+            .{ .int = ttySpeed(cfgetospeed(&attrs)) },
+            .{ .boolean = !(local.ICANON or local.ECHO or local.ISIG) and !(input.ICRNL or input.IXON) },
+        };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    fn flagWord(word: anytype) i64 {
+        return @intCast(@as(@Int(.unsigned, @bitSizeOf(@TypeOf(word))), @bitCast(word)));
+    }
+
+    fn ttySpeed(code: SpeedCode) i64 {
+        if (builtin.os.tag != .linux) return @intCast(code);
+        const speeds = @typeInfo(std.c.speed_t).@"enum";
+        inline for (speeds.field_names, speeds.field_values) |name, value| {
+            if (code == value) return std.fmt.parseInt(i64, name[1..], 10) catch @intCast(code);
+        }
+        return @intCast(code);
+    }
+
     fn pollDescriptor(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         const kind = "unix-poll-fd";
         const fd = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
@@ -4572,6 +4615,15 @@ const Machine = struct {
                 const fd = std.math.cast(std.posix.fd_t, number) orelse return .{ .boolean = false };
                 return .{ .boolean = fd >= 0 and std.c.isatty(fd) == 1 };
             },
+            .unix_tty => {
+                var name: [1024]u8 = undefined;
+                const code: std.posix.E = @enumFromInt(ttyname_r(0, &name, name.len));
+                if (code != .SUCCESS) return self.hostFailure("unix-tty", null, code, span);
+                const text = std.mem.sliceTo(&name, 0);
+                if (text.len == 0) return self.failureValue("stdin is not a tty", "unix-tty", span);
+                return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
+            },
+            .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
             .io_flush_stderr => return self.flushStderr(span),
             .regex_replace => return self.regexReplace(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, args.get(2).?.str.bytes, span),
             .regex_find_bytes => return self.regexFindBytes(scratch, args, result_type, span),
@@ -13115,6 +13167,10 @@ fn trimBytes(bytes: []const u8) []const u8 {
 }
 
 extern "c" fn strerror(c_int) [*:0]const u8;
+extern "c" fn ttyname_r(fd: c_int, buf: [*]u8, len: usize) c_int;
+const SpeedCode = @typeInfo(std.c.speed_t).@"enum".tag_type;
+extern "c" fn cfgetispeed(attrs: *const std.c.termios) SpeedCode;
+extern "c" fn cfgetospeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
 extern "c" fn tmpfile() ?*std.c.FILE;
 extern "c" fn fileno(file: *std.c.FILE) std.posix.fd_t;

@@ -851,6 +851,10 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .ret, .a = try self.unitData(slot) });
                 break;
             };
+            if (last and self.current_return == .unit) if (self.facts.result_match_value_forms.get(s)) |expression| {
+                _ = try self.expr(expression);
+                continue;
+            };
             if (last and self.current_return != .unit and s.kind == .expr) {
                 var slot, const completion_span = try self.functionTailExpression(s.kind.expr);
                 if (return_item != null and !self.canReturnAs(slot, ret)) {
