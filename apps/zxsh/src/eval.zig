@@ -595,6 +595,57 @@ const Str = struct {
 const ListObj = struct {
     refs: u32,
     items: std.ArrayList(Slot),
+    index: ?*KeyIndex = null,
+};
+
+const KeyIndex = struct {
+    gpa: std.mem.Allocator,
+    table: []u32,
+    count: usize = 0,
+    covered: usize = 0,
+    disabled: bool = false,
+
+    const min_items = 64;
+
+    fn hash(key: Slot) ?u64 {
+        var hasher = std.hash.Wyhash.init(0);
+        std.hash.autoHash(&hasher, std.meta.activeTag(key));
+        switch (key) {
+            .str => |value| hasher.update(value.bytes),
+            .bytes => |value| hasher.update(value.bytes),
+            .path => |value| hasher.update(value.bytes),
+            .int => |value| std.hash.autoHash(&hasher, value),
+            .boolean => |value| std.hash.autoHash(&hasher, value),
+            else => return null,
+        }
+        return hasher.final();
+    }
+
+    fn find(self: *const KeyIndex, items: []const Slot, key: Slot, key_hash: u64) ?usize {
+        const mask = self.table.len - 1;
+        var at: usize = @intCast(key_hash & mask);
+        while (self.table[at] != 0) : (at = (at + 1) & mask) {
+            const position = @as(usize, self.table[at] - 1) * 2;
+            if (valuesEqual(items[position], key)) return position;
+        }
+        return null;
+    }
+
+    fn place(self: *KeyIndex, items: []const Slot, position: usize) bool {
+        const key_hash = hash(items[position]) orelse return false;
+        if (self.find(items, items[position], key_hash) != null) return false;
+        const mask = self.table.len - 1;
+        var at: usize = @intCast(key_hash & mask);
+        while (self.table[at] != 0) at = (at + 1) & mask;
+        self.table[at] = @intCast(position / 2 + 1);
+        self.count += 1;
+        return true;
+    }
+
+    fn destroy(self: *KeyIndex) void {
+        self.gpa.free(self.table);
+        self.gpa.destroy(self);
+    }
 };
 
 const RecordObj = struct {
@@ -2458,6 +2509,7 @@ const Machine = struct {
                 l.refs -= 1;
                 if (l.refs == 0) {
                     for (l.items.items) |item| self.release(item);
+                    if (l.index) |index| index.destroy();
                     l.items.deinit(self.heap);
                     self.heap.destroy(l);
                 }
@@ -2742,6 +2794,50 @@ const Machine = struct {
             for (part) |v| l.items.appendAssumeCapacity(share(v));
         }
         return l;
+    }
+
+    fn indexedKeyPosition(self: *Machine, map: *ListObj, key: Slot) Error!?(?usize) {
+        const items = map.items.items;
+        if (items.len < KeyIndex.min_items) return null;
+        const key_hash = KeyIndex.hash(key) orelse return null;
+        if (map.index) |index| {
+            if (index.disabled) return null;
+            if (index.covered > items.len) {
+                map.index = null;
+                index.destroy();
+            }
+        }
+        if (map.index == null or map.index.?.covered < items.len) {
+            if (self.parallel_worker != null) return null;
+            if (map.index == null) {
+                const index = try self.heap.create(KeyIndex);
+                errdefer self.heap.destroy(index);
+                index.* = .{ .gpa = self.heap, .table = &.{} };
+                map.index = index;
+            }
+            const index = map.index.?;
+            if ((items.len / 2 + 1) * 2 > index.table.len) {
+                const buckets = try self.heap.alloc(u32, std.math.ceilPowerOfTwoAssert(usize, @max(32, items.len * 2)));
+                @memset(buckets, 0);
+                self.heap.free(index.table);
+                index.table = buckets;
+                index.count = 0;
+                index.covered = 0;
+            }
+            while (index.covered < items.len) : (index.covered += 2) {
+                if (!index.place(items, index.covered)) {
+                    index.disabled = true;
+                    return null;
+                }
+            }
+        }
+        return map.index.?.find(items, key, key_hash);
+    }
+
+    fn dropKeyIndex(map: *ListObj) void {
+        const index = map.index orelse return;
+        map.index = null;
+        index.destroy();
     }
 
     fn expandGlobLiteral(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -14598,6 +14694,7 @@ const Machine = struct {
                         if (valuesEqual(item, s[inst.b])) break true;
                     } else false,
                     .map => |map| blk: {
+                        if (try self.indexedKeyPosition(map, s[inst.b])) |found| break :blk found != null;
                         var i: usize = 0;
                         while (i < map.items.items.len) : (i += 2) {
                             if (valuesEqual(map.items.items[i], s[inst.b])) break :blk true;
@@ -15524,6 +15621,10 @@ const Machine = struct {
                     const items = s[args[0]].list.items.items;
                     const index = s[args[1]].int;
                     if (index < 0 or index >= items.len) return self.fail(.{ .list_index = .{ .span = inst.span } });
+                    if (inst.a == args[0] and s[args[0]].list.refs == 1 and !sameCollection(s[args[2]], s[args[0]])) {
+                        self.store(&items[@intCast(index)], share(s[args[2]]));
+                        continue;
+                    }
                     const copy = try self.newList(&.{items}, 0);
                     self.store(&copy.items.items[@intCast(index)], share(s[args[2]]));
                     self.store(&s[inst.a], .{ .list = copy });
@@ -15532,8 +15633,19 @@ const Machine = struct {
                     const args = self.operands(inst.b);
                     const items = s[args[0]].map.items.items;
                     var position: usize = 0;
-                    while (position < items.len) : (position += 2) {
+                    if (try self.indexedKeyPosition(s[args[0]].map, s[args[1]])) |found| {
+                        position = found orelse items.len;
+                    } else while (position < items.len) : (position += 2) {
                         if (valuesEqual(items[position], s[args[1]])) break;
+                    }
+                    if (inst.op == .map_set and inst.a == args[0] and s[args[0]].map.refs == 1 and !sameCollection(s[args[2]], s[args[0]])) {
+                        const map = s[args[0]].map;
+                        if (position == items.len) {
+                            try map.items.ensureUnusedCapacity(self.heap, 2);
+                            map.items.appendAssumeCapacity(share(s[args[1]]));
+                            map.items.appendAssumeCapacity(share(s[args[2]]));
+                        } else self.store(&map.items.items[position + 1], share(s[args[2]]));
+                        continue;
                     }
                     if (inst.op == .map_remove) {
                         const result: Slot = if (position == items.len) share(s[args[0]]) else
@@ -15747,6 +15859,7 @@ const Machine = struct {
                         } else self.store(previous, share(try self.selectExtrema(previous.*, item, op.isMaximum(), inst.span)));
                     } else {
                         try map.items.ensureUnusedCapacity(self.heap, 2);
+                        Machine.dropKeyIndex(map);
                         map.items.items.len += 2;
                         const updated = map.items.items;
                         std.mem.copyBackwards(Slot, updated[position + 2 ..], updated[position .. updated.len - 2]);
@@ -15774,11 +15887,17 @@ const Machine = struct {
                 .map_get, .map_index => {
                     const items = s[inst.b].map.items.items;
                     var pos = items.len;
-                    while (pos != 0) {
-                        pos -= 2;
-                        if (valuesEqual(items[pos], s[inst.c])) break;
+                    var missing = false;
+                    if (try self.indexedKeyPosition(s[inst.b].map, s[inst.c])) |found| {
+                        if (found) |position| pos = position else missing = true;
+                    } else {
+                        while (pos != 0) {
+                            pos -= 2;
+                            if (valuesEqual(items[pos], s[inst.c])) break;
+                        }
+                        missing = pos == 0 and (items.len == 0 or !valuesEqual(items[0], s[inst.c]));
                     }
-                    if (pos == 0 and (items.len == 0 or !valuesEqual(items[0], s[inst.c]))) {
+                    if (missing) {
                         var output: std.Io.Writer.Allocating = .init(self.arena);
                         try output.writer.print("map has no key {s}(", .{slotTypeName(s[inst.c])});
                         try writeDebug(&output.writer, s[inst.c]);
@@ -15852,6 +15971,13 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .list = l });
                 },
                 .list_concat => {
+                    if (inst.a == inst.b and s[inst.b].list.refs == 1 and s[inst.b].list != s[inst.c].list) {
+                        const target = s[inst.b].list;
+                        const added = s[inst.c].list.items.items;
+                        try target.items.ensureUnusedCapacity(self.heap, added.len);
+                        for (added) |item| target.items.appendAssumeCapacity(share(item));
+                        continue;
+                    }
                     const l = try self.newList(&.{ s[inst.b].list.items.items, s[inst.c].list.items.items }, 0);
                     self.store(&s[inst.a], .{ .list = l });
                 },
@@ -19243,6 +19369,16 @@ fn commandsEqual(left: []const Slot, right: []const Slot) bool {
     const left_same_group = left[15] == .boolean and left[15].boolean;
     const right_same_group = right[15] == .boolean and right[15].boolean;
     return left_same_group == right_same_group and valuesEqual(left[9], right[9]);
+}
+
+fn sameCollection(value: Slot, collection: Slot) bool {
+    return switch (value) {
+        .list, .set, .map, .command => |held| switch (collection) {
+            .list, .set, .map, .command => |other| held == other,
+            else => false,
+        },
+        else => false,
+    };
 }
 
 fn valuesEqual(a: Slot, b: Slot) bool {

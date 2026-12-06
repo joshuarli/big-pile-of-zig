@@ -2607,7 +2607,8 @@ const Lowerer = struct {
             value = converted;
         }
         if (op != .set) {
-            const result = try self.temp(if (wanted == .uint) .int else wanted);
+            const in_place = steps.items.len == 0 and ref == .local and self.facts.table.view().isList(wanted);
+            const result = if (in_place) ref.local else try self.temp(if (wanted == .uint) .int else wanted);
             const operation: ir.Op = if (self.facts.table.view().isList(wanted)) .list_concat else if (wanted == .str) .concat else switch (op) {
                 .add => .add,
                 .sub => .sub,
@@ -2624,9 +2625,10 @@ const Lowerer = struct {
             try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = 1, .span = try self.spanAssignment(statement.span) });
             value = converted;
         }
-        for (steps.items) |step| {
+        for (steps.items, 0..) |step, step_index| {
             const parent_type = self.slots.items[step.parent];
-            const result = try self.temp(parent_type);
+            const in_place = step_index + 1 == steps.items.len and ref == .local and step.expr.kind == .index;
+            const result = if (in_place) ref.local else try self.temp(parent_type);
             switch (step.expr.kind) {
                 .field => |field| {
                     const position = self.facts.table.view().field(parent_type, field.name).?;
