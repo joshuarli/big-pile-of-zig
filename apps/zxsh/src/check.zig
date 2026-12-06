@@ -15955,6 +15955,7 @@ const Checker = struct {
             }
         }
         if (receiver == .regex and !propagated) {
+            if (std.mem.eql(u8, m.name, "find")) return self.checkHostCall(e, .regex_find, m.args, m.named);
             const captures = std.mem.eql(u8, m.name, "captures");
             if (!captures and !std.mem.eql(u8, m.name, "matches")) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);

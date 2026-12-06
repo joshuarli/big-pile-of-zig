@@ -5839,12 +5839,17 @@ const Parser = struct {
                     }
                     return self.newExpr(t.span, .{ .env_string = name });
                 }
-                if (std.mem.startsWith(u8, literal, "rx\"") and !std.mem.startsWith(u8, literal, "rx\"\"\"")) {
-                    const pattern = literal[3 .. literal.len - 1];
+                if (std.mem.startsWith(u8, literal, "rx\"")) {
+                    const triple = std.mem.startsWith(u8, literal, "rx\"\"\"");
+                    const pattern = if (triple) literal[5 .. literal.len - 3] else literal[3 .. literal.len - 1];
                     switch (try @import("regex_literal.zig").validate(self.arena, pattern)) {
                         .valid => {},
-                        .unsupported => return self.unsupported(t.span, "this regex pattern"),
-                        .unclosed_class => return self.fail("check.regex-literal", "invalid regex literal: found unclosed character class", t.span, "invalid regular expression"),
+                        .unsupported, .unclosed_class => {
+                            const reason = (try @import("regex").refusal(self.arena, pattern)) orelse
+                                return self.unsupported(t.span, "this regex pattern");
+                            const message = try std.fmt.allocPrint(self.arena, "invalid regex literal: {s}", .{reason});
+                            return self.fail("check.regex-literal", message, t.span, "invalid regular expression");
+                        },
                         .invalid_hex_scalar => return self.fail("check.regex-literal", "invalid regex literal: got invalid hexadecimal number in braces", t.span, "invalid regular expression"),
                     }
                     self.advance();

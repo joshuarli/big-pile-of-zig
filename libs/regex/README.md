@@ -40,6 +40,9 @@ is no scheduler, clock or I/O in this module.
   250, repetition bound 1000, NFA 10 MiB, per-search cache 32 MiB. Patterns over
   a limit fail with `error.TooLarge`; invalid syntax fails with `error.Invalid`
   or `error.Unsupported`.
+- `refusal(gpa, pattern)` returns regex-lite's message for a pattern it
+  refuses, such as `found open group without closing ')'`, or null when the
+  pattern compiles or the refusal is one of this module's resource limits.
 
 ## Differences from XSH regex-lite
 

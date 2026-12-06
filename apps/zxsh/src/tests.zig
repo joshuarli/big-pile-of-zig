@@ -3612,9 +3612,8 @@ test "a rejected literal, sigil or operator is named by its form" {
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
         .{ .source = "run printf g\"*.txt\"\n", .code = "check.argv-conversion", .message = "value of type `List[Path]` cannot be a command argument" },
         .{ .source = "pure expand() -> List[Path] { g\"*.zig\" }\n", .code = "check.pure-effect", .message = "glob expansion is not allowed in pure functions" },
-        .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
-        .{ .source = "let r = rx\"(?i)a\"\n", .message = "this regex pattern is not supported by zxsh yet" },
-        .{ .source = "let r = rx\"a\".find(\"a\")\n", .message = "`Regex.find` is not supported by zxsh yet" },
+        .{ .source = "let s = rx\"\"\"(?i)a{1001}\"\"\"\n", .message = "this regex pattern is not supported by zxsh yet" },
+        .{ .source = "let r = rx\"(?i)a{1001}\"\n", .message = "this regex pattern is not supported by zxsh yet" },
         .{ .source = "cli main(delay: List[Duration] = [1s]) {}\n", .message = "this cli parameter type is not supported by zxsh yet" },
         .{ .source = "let equal = rx\"a\" == rx\"b\"\n", .message = "regex equality is not supported by zxsh yet" },
         .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },

@@ -169,7 +169,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             },
             .host_call => switch (std.enums.fromInt(host.Call, inst.c) orelse return false) {
                 .fs_lock, .fs_unlock, .bytes_squeeze, .regex_replace, .system_long_double_precision,
-                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .net_validate_root_bundle,
+                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .regex_compile, .regex_find, .regex_captures_bytes, .regex_captures_host_bytes, .net_validate_root_bundle,
                 .fs_stat, .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write, .fs_link, .fs_mkfifo,
                 .path_parse_bytes, .path_metadata, .path_is_file, .path_is_symlink, .path_readlink, .path_symlink, .path_chmod, .path_remove, .path_rename, .path_truncate, .path_copy,
                 .bytes_read_at, .bytes_write_at, .env_entries, .env_bool, .process_which, .system_uname, .io_flush_stderr, .time_format, .time_monotonic, .time_to_calendar, .time_seconds, .time_from_calendar, .float_format,

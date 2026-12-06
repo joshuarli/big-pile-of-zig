@@ -15,6 +15,9 @@ comptime {
 pub const Flags = struct {
     extended: bool = false,
     ignore_case: bool = false,
+    /// Accept the host libc's word-boundary escapes (`\b`, `\B`, `\<`,
+    /// `\>`) and hand them to the engine instead of refusing them.
+    host_dialect: bool = false,
 };
 
 pub const Match = struct {
@@ -57,7 +60,7 @@ pub const Regex = struct {
     pub fn compile(alloc: std.mem.Allocator, pattern: []const u8, flags: Flags) CompileError!Regex {
         if (std.mem.indexOfScalar(u8, pattern, 0) != null) return error.NulInPattern;
         var index: usize = 0;
-        while (index < pattern.len) : (index += 1) {
+        while (!flags.host_dialect and index < pattern.len) : (index += 1) {
             if (pattern[index] != '\\') continue;
             index += 1;
             if (index >= pattern.len) break;
@@ -145,6 +148,40 @@ pub const Regex = struct {
         return alloc.realloc(buffer, @min(written, buffer.len));
     }
 };
+
+/// The engine's own text for why `compile` refuses `pattern`, or null when it
+/// compiles. The returned slice is allocated from `alloc` and owned by the
+/// caller.
+pub fn refusal(alloc: std.mem.Allocator, pattern: []const u8, flags: Flags) std.mem.Allocator.Error!?[]u8 {
+    var regex = Regex.compile(alloc, pattern, flags) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.NulInPattern => try alloc.dupe(u8, "NUL in regular expression"),
+        error.UnsupportedWordBoundary => try alloc.dupe(u8, "GNU word-boundary regex escapes are unsupported by the POSIX byte matcher"),
+        error.BadPattern => try compileMessage(alloc, pattern, flags),
+    };
+    regex.deinit();
+    return null;
+}
+
+fn compileMessage(alloc: std.mem.Allocator, pattern: []const u8, flags: Flags) std.mem.Allocator.Error![]u8 {
+    const terminated = try alloc.dupeSentinel(u8, pattern, 0);
+    defer alloc.free(terminated);
+
+    var raw: c.Regex = std.mem.zeroes(c.Regex);
+    var c_flags: c_int = 0;
+    if (flags.extended) c_flags |= c.REG_EXTENDED;
+    if (flags.ignore_case) c_flags |= c.REG_ICASE;
+    const code = c.compile(&raw, terminated.ptr, c_flags);
+    if (code == 0) {
+        c.free(&raw);
+        return alloc.dupe(u8, "Invalid regexp");
+    }
+    const needed = c.errorText(code, &raw, null, 0);
+    const buffer = try alloc.alloc(u8, needed);
+    errdefer alloc.free(buffer);
+    const written = c.errorText(code, &raw, buffer.ptr, buffer.len);
+    return alloc.realloc(buffer, @min(written, buffer.len) -| 1);
+}
 
 fn compileFailure(code: c_int) CompileError {
     return switch (code) {
@@ -239,6 +276,21 @@ test "offsets, capture count and failure paths match XSH" {
     try std.testing.expectError(error.OffsetOutOfRange, regex.captures(alloc, "ab", 3));
     const with_nul = "a\x00b";
     try std.testing.expectError(error.NulInInput, regex.captures(alloc, with_nul, 0));
+}
+
+test "refusal reports the engine's text and the host dialect keeps word boundaries" {
+    const alloc = std.testing.allocator;
+    const bracket = (try refusal(alloc, "[", .{})).?;
+    defer alloc.free(bracket);
+    try std.testing.expectEqualStrings("Missing ']'", bracket);
+    const braces = (try refusal(alloc, "a\\{", .{})).?;
+    defer alloc.free(braces);
+    try std.testing.expectEqualStrings("Invalid contents of {}", braces);
+    const boundary = (try refusal(alloc, "\\bdev0", .{ .extended = true })).?;
+    defer alloc.free(boundary);
+    try std.testing.expectEqualStrings("GNU word-boundary regex escapes are unsupported by the POSIX byte matcher", boundary);
+    try std.testing.expectEqual(@as(?[]u8, null), try refusal(alloc, "\\bdev0", .{ .extended = true, .host_dialect = true }));
+    try std.testing.expectEqual(@as(?[]u8, null), try refusal(alloc, "a+", .{}));
 }
 
 test "find returns nonoverlapping byte spans" {
