@@ -4860,3 +4860,4 @@ local/bpoz286/buffer-adapter-bare-mismatch	local:cases/bpoz286/buffer-adapter-ba
 local/bpoz286/buffer-adapter-bare-invalid	local:cases/bpoz286/buffer-adapter-bare-invalid.xsh	[]
 local/bpoz299-system-host	local:cases/bpoz299/system-host.xsh	[]
 local/bpoz299-system-host-arity	local:cases/bpoz299/system-host-arity.xsh	[]
+local/bpoz299-error-optional-store	local:cases/bpoz299/error-optional-store.xsh	[]
