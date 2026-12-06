@@ -6,7 +6,9 @@
 # xsht trace and zxsht trace and compares any trace summary exactly. xsht-test
 # stages the file as tests/NAME and runs xsht test and zxsht test with ARGS;
 # their reports are compared without the `running N tests` line, each test's
-# wall time or the order concurrent tests finished in.
+# wall time or the order concurrent tests finished in. xsht-lint runs
+# xsht lint ARGS FILE and zxsht lint ARGS FILE and compares the findings
+# without xsht's closing summary line.
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
@@ -4252,6 +4254,11 @@ local/bpoz245-use-after-close	local:cases/bpoz245/use-after-close.xsh	[]
 local/bpoz245-refused	local:cases/bpoz245/refused.xsh	[]
 local/bpoz245-known-hosts	local:cases/bpoz245/known-hosts.xsh	[]
 local/bpoz245-diverging-fallback	local:cases/bpoz245/diverging-fallback.xsh	[]
+local/bpoz250-exec-signature	local:cases/bpoz250/exec-signature.xsh	[]
+local/bpoz250-exec-pure	local:cases/bpoz250/exec-pure.xsh	[]
+local/bpoz250-exec-command-type	local:cases/bpoz250/exec-command-type.xsh	[]
+local/bpoz250-exec-options-type	local:cases/bpoz250/exec-options-type.xsh	[]
+local/bpoz250-exec-result-field	local:cases/bpoz250/exec-result-field.xsh	[]
 local/bpoz251-try-run-forms	local:cases/bpoz251/try-run-forms.xsh	[]
 local/bpoz251-try-run-status	local:cases/bpoz251/try-run-status.xsh	[]
 local/bpoz251-try-run-question	local:cases/bpoz251/try-run-question.xsh	[]
@@ -4310,6 +4317,11 @@ local/bpoz246-upload-method-type	local:cases/bpoz246/upload-method-type.xsh	[]
 local/bpoz246-https-trust	local:cases/bpoz246/https-trust.xsh	[]
 local/bpoz246-https-cert-file	local:cases/bpoz246/https-cert-file.xsh	[]	{"SSL_CERT_FILE": "tls/ca.pem"}
 local/bpoz246-https-empty-store	local:cases/bpoz246/https-empty-store.xsh	[]	{"SSL_CERT_DIR": "store", "SSL_CERT_FILE": "store/absent.pem"}
+local/bpoz246-result-net-variant-arms	local:cases/bpoz246/result-net-variant-arms.xsh	[]
+local/bpoz246-error-net-variant-match	local:cases/bpoz246/error-net-variant-match.xsh	[]
+local/bpoz246-net-error-constructor	local:cases/bpoz246/net-error-constructor.xsh	[]
+local/bpoz246-typed-error-as-error-match	local:cases/bpoz246/typed-error-as-error-match.xsh	[]
+local/bpoz246-request-phase-timeouts	local:cases/bpoz246/request-phase-timeouts.xsh	[]
 local/bpoz247/mock-times-and-calls	local:cases/bpoz247/mock-times-and-calls.xsh	[]
 local/bpoz247/mock-result-contract	local:cases/bpoz247/mock-result-contract.xsh	[]
 local/bpoz247/mock-arguments	local:cases/bpoz247/mock-arguments.xsh	[]
@@ -4329,3 +4341,31 @@ local/bpoz255-without-nested-regions-diagnostics	local:cases/bpoz255/without-nes
 local/bpoz255-path-method-fs-effect-diagnostics	local:cases/bpoz255/path-method-fs-effect-diagnostics.xsh	[]
 local/bpoz255-test-assertion-tail-result	local:cases/bpoz255/test-assertion-tail-result.xsh	["tests/test-assertion-tail-result.xsh"]	{}	xsht-test
 local/bpoz255-test-assertion-tail-diagnostics	local:cases/bpoz255/test-assertion-tail-diagnostics.xsh	["tests/test-assertion-tail-diagnostics.xsh"]	{}	xsht-test
+local/bpoz248/job-mock	local:cases/bpoz248/job-mock.xsh	[]
+local/bpoz248/job-admission	local:cases/bpoz248/job-admission.xsh	[]
+local/bpoz248/job-transport	local:cases/bpoz248/job-transport.xsh	[]
+local/bpoz248/use-after-cancel	local:cases/bpoz248/use-after-cancel.xsh	[]
+local/bpoz248/use-within-expression	local:cases/bpoz248/use-within-expression.xsh	[]
+local/bpoz248/forged-job	local:cases/bpoz248/forged-job.xsh	[]
+local/bpoz248/pure-cancel	local:cases/bpoz248/pure-cancel.xsh	[]
+local/bpoz248/unknown-method	local:cases/bpoz248/unknown-method.xsh	[]
+local/bpoz248/wait-arity	local:cases/bpoz248/wait-arity.xsh	[]
+local/bpoz248/alias-cancel	local:cases/bpoz248/alias-cancel.xsh	[]
+local/bpoz248/start-argument	local:cases/bpoz248/start-argument.xsh	[]
+local/bpoz255/dead-after-returning-arms	local:cases/bpoz255/dead-after-returning-arms.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-region-after-loop-exits	local:cases/bpoz255/dead-region-after-loop-exits.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-after-match-without-else	local:cases/bpoz255/dead-after-match-without-else.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-after-nested-and-guarded-matches	local:cases/bpoz255/dead-after-nested-and-guarded-matches.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-after-result-match-and-if	local:cases/bpoz255/dead-after-result-match-and-if.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/spawn-bytes-literal-stdin	local:cases/bpoz255/spawn-bytes-literal-stdin.xsh	[]
+local/bpoz255/cli-rest-after-separator	local:cases/bpoz255/cli-rest-after-separator.xsh	["--", "--", "--help", "-h", "last"]
+local/bpoz255/declared-help-before-imports	local:cases/bpoz255/declared-help/tool.xsh	["plan", "--help"]
+local/bpoz255/declared-help-word-before-imports	local:cases/bpoz255/declared-help/tool.xsh	["plan", "help"]
+local/bpoz255/declared-help-unrequested	local:cases/bpoz255/declared-help/tool.xsh	["plan"]
+local/bpoz255/declared-help-other-command	local:cases/bpoz255/declared-help/tool.xsh	["other", "--help"]
+local/bpoz255/selected-cli-retained-imports	local:cases/bpoz255/selected-cli/tool.xsh	["selected"]
+local/bpoz255/selected-cli-other-command	local:cases/bpoz255/selected-cli/tool.xsh	["omitted"]
+local/bpoz255/selected-cli-help	local:cases/bpoz255/selected-cli/tool.xsh	["--help"]
+local/bpoz255/eager-cli-imports	local:cases/bpoz255/selected-cli/eager.xsh	["selected"]
+local/bpoz255/cli-entry-beside-main	local:cases/bpoz255/cli-entry-beside-main.xsh	[]
+local/bpoz255/run-script-separator	local:cases/bpoz255/run-script-separator.xsh	["tests/run-script-separator.xsh"]	{}	xsht-test

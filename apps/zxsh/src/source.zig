@@ -135,6 +135,7 @@ pub const Source = struct {
     pub fn lineText(self: Source, index: usize) []const u8 {
         const start = self.line_starts[index];
         var end: usize = if (index + 1 < self.line_starts.len) self.line_starts[index + 1] - 1 else self.text.len;
+        if (index + 1 == self.line_starts.len and end > start and self.text[end - 1] == '\n') end -= 1;
         if (end > start and self.text[end - 1] == '\r') end -= 1;
         return self.text[start..end];
     }

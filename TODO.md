@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 256
+Next: 257
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -720,6 +720,15 @@ Next: 256
 - **Where:** apps/zxsh/src/parser.zig, check.zig, lower.zig, eval.zig
 - **Problem:** After BPOZ-251 and BPOZ-253 the Z4 files still stop at constructs no ticket owns. core/lib/monotonic.xsh uses `export nominal`, which alone keeps zxsh from checking core/curl.xsh and core/wget.xsh (test-curl.xsh and test-wget.xsh, 60+ IDs). tests/xsh/runtime-type-contracts.xsh: `is` tests against module-contract types (lines 123-126) and `EnvPathList` (133), a `List[UInt?]` literal type mismatch (32), `|>` (68), `process_error.require(Str)` (102), a `module.load` type mismatch (121). tests/xsh/resource-ownership.xsh: non-scalar stream items, `|>`, Result propagation from a worker, calls through a type alias. SSH witnesses: `match` with `as`, a `??` handler block on an SSH error, `ssh.Certainty.X` as a plain value, `connect_all` given records of different shapes. `Err(.Variant {field})` with a binding in an `is` test is refused where Rust reports check.pattern-test-binding.
 - **Recommendation:** Take `export nominal` first: it unblocks two applets. Then the forms file by file, each paired against Rust before it is implemented; record what each file refuses next and its owner.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-256 · P2 · curl and wget applets use constructs zxsh refuses
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src checker, lowering and host tables; core/curl.xsh, core/wget.xsh, core/lib/monotonic.xsh, core/lib/http_transfer.xsh
+- **Problem:** core/tests/test-curl.xsh (39 IDs) and core/tests/test-wget.xsh (21 IDs) are in the Z4 closing set. With net.* bound (BPOZ-246) they match 6 of 60. After `export nominal` (BPOZ-254), core/curl.xsh and core/wget.xsh still refuse: time.monotonic, Float.round, Float.format, Str.words, time.from_calendar, io.stdin_line, io.stdin_text, `if let Err(_) = path.mkdir()` and `path.write()` subjects, and a constructor match on an fs write result ("constructor patterns require a Result value").
+- **Recommendation:** Implement each rule from the Rust source with paired cases, then drive both test files to 60 of 60 with the TLS fixture tools the runner now names. Record TLS 1.2, h2 or trust-policy needs only if a test measures them.
 - **Fix with:** reference-parity
 - **Effort:** L
 

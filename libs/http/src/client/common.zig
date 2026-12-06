@@ -35,6 +35,7 @@ const std = @import("std");
 const Io = std.Io;
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
+const time = @import("stdx").time;
 
 const Header = @import("../header.zig").Header;
 const Method = @import("../method.zig").Method;
@@ -234,6 +235,9 @@ pub const Body = struct {
         /// the stream. Use `close` to finish a response and `abort` when the
         /// peer may never send the rest.
         abort: *const fn (ptr: *anyopaque) void,
+        /// Move the absolute deadline for later body reads. Null when the
+        /// body cannot re-arm its transport.
+        set_deadline: ?*const fn (ptr: *anyopaque, deadline: time.OptionalTimestamp) error{DeadlineUnsupported}!void = null,
     };
 
     pub fn outcome(self: Body) ?Outcome {
@@ -246,6 +250,13 @@ pub const Body = struct {
 
     pub fn abort(self: Body) void {
         self.vtable.abort(self.ptr);
+    }
+
+    /// Bound the next reads by `deadline` instead of the exchange's. Pool h1
+    /// bodies support it; other bodies return `error.DeadlineUnsupported`.
+    pub fn setDeadline(self: Body, deadline: time.OptionalTimestamp) error{DeadlineUnsupported}!void {
+        const hook = self.vtable.set_deadline orelse return error.DeadlineUnsupported;
+        return hook(self.ptr, deadline);
     }
 };
 
