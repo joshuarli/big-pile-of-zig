@@ -8578,7 +8578,7 @@ const Checker = struct {
         const kind = stmt.kind.env_scope.kind;
         const cwd = kind == .cwd;
         const streaming = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
-        if (streaming or (self.ctx.parallel_worker and kind != .env) or self.ctx.in_defer) {
+        if ((streaming and kind != .env) or (self.ctx.parallel_worker and kind != .env) or self.ctx.in_defer) {
             try self.unsupported(stmt.span, contextScopeMessage(kind, "in a stream, worker or defer"));
             return false;
         }
@@ -20472,6 +20472,17 @@ const Checker = struct {
                 if (expression.kind == .method and self.facts.builtins[expression.id] == .path_write and self.streamValueArgs(expression.kind.method.args, expression.kind.method.named, 0) and self.streamSimpleExpr(expression.kind.method.receiver, 0)) continue;
                 try self.unsupported(part.span, "this stream producer body");
                 return false;
+            },
+            .env_scope => |scope| {
+                const overlay = if (scope.overlay) |head| unparen(head) else null;
+                const simple = scope.kind == .env and overlay != null and (self.streamSimpleExpr(overlay.?, 0) or overlay.?.kind == .map and for (overlay.?.kind.map) |entry| {
+                    if (entry != .pair or !self.streamSimpleExpr(entry.pair.value, 0)) break false;
+                } else true);
+                if (!simple) {
+                    try self.unsupported(part.span, "this stream producer body");
+                    return false;
+                }
+                if (!try self.runnableStreamBlock(scope.body, chain, stream_depth, block_depth + 1)) return false;
             },
             else => {
                 try self.unsupported(part.span, "this stream producer body");

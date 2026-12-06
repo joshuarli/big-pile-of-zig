@@ -3089,6 +3089,7 @@ const Lowerer = struct {
                         const pull_span = if (child == .file_lines) try self.span(s.span) else where;
                         const pulled = try self.nextStreamValue(stream.slot, next, item_type, pull_span);
                         self.body.items[top].d = ir.stream_delegate_pull;
+                        self.body.items[top].c = try self.span(s.span) + 1;
                         try self.emit(.{ .op = .stream_yield, .a = pulled.item });
                         try self.emit(.{ .op = .jump, .a = top });
                         self.body.items[pulled.end_branch].b = self.here();

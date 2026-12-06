@@ -759,7 +759,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         };
     }
     if (f.kind == .stream) switch (inst.op) {
-        .resource_enter, .env_enter, .cwd_enter, .tempdir_enter => return "unsupported stream control flow",
+        .resource_enter, .cwd_enter, .tempdir_enter => return "unsupported stream control flow",
         else => {},
     };
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
@@ -1667,6 +1667,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .stream_next => {
             if (inst.d != ir.none and (inst.d != ir.stream_delegate_pull or f.kind != .stream)) return "bad delegated stream pull";
+            if (inst.c != 0 and (inst.d != ir.stream_delegate_pull or inst.c - 1 >= p.spans.len)) return "bad delegated stream pull";
             const cursor_type = s.typeOf(inst.b) orelse return "bad stream cursor";
             const result_type = s.typeOf(inst.a) orelse return "bad stream result";
             if (inst.span == ir.none or s.table().desc(cursor_type) != .stream or s.table().desc(result_type) != .optional or s.table().desc(result_type).optional != s.table().desc(cursor_type).stream) return "bad stream result";
