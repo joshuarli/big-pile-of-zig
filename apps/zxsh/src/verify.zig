@@ -1934,7 +1934,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.is(inst.a, .bool)) return "bad is_type";
             const member: ir.Type = @enumFromInt(inst.c);
             if (!s.table().valid(member) or s.table().desc(member) == .nonempty) return "bad is_type member";
-            if (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)] or nominal_references[@intFromEnum(member)]) return "bad is_type member";
+            const module_test = from == .any and s.table().desc(member) == .module_handle;
+            if (!module_test and (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)]) or nominal_references[@intFromEnum(member)]) return "bad is_type member";
             switch (s.table().desc(from)) {
                 .@"union" => |members| if (std.mem.indexOfScalar(ir.Type, members, member) == null) return "is_type tests for a type that is not a member",
                 .failure => if (s.table().desc(member) != .error_family) return "bad is_type member",

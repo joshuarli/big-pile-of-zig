@@ -4785,8 +4785,16 @@ const Checker = struct {
 
     fn aliasedSchema(self: *Checker, value: *const ast.TypeExpr) ?[]const SchemaField {
         if (value.args.len != 0) return self.specialized_schema;
-        if (value.module != null or value.optional) return null;
-        const target = self.module_types[self.module].get(value.name) orelse return null;
+        if (value.optional) return null;
+        const module = if (value.module) |alias| module: {
+            const binding = if (self.module == self.scope_module) self.lookup(alias) else for (self.module_top[self.module]) |member| {
+                if (std.mem.eql(u8, member.name, alias)) break member;
+            } else null;
+            if (binding == null or binding.?.ref != .module) return null;
+            break :module binding.?.ref.module;
+        } else self.module;
+        const target = self.module_types[module].get(value.name) orelse return null;
+        if (value.module != null and !self.type_decls.items[target].exported) return null;
         return self.type_decls.items[target].schema;
     }
 
@@ -7295,7 +7303,7 @@ const Checker = struct {
                         } else if (!try self.refineGuardedField(l.value, ty, declared) and (declared != .uint or !try self.recordUnsignedStore(ty, l.value.span))) {
                             try self.unifyTypes(declared, ty, l.value.span);
                         }
-                    } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared) and !self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) {
+                    } else if (!(self.facts.table.view().present(declared) == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared) and !self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) {
                         const failed_nominal_inference = self.facts.table.view().nominal(declared) != null and for (self.inference_conflicts.items[inference_start..]) |conflict| {
                             if (conflict.start >= l.value.span.start and conflict.end <= l.value.span.end) break true;
                         } else false;
@@ -7609,7 +7617,7 @@ const Checker = struct {
                     const message = "compound assignment requires Int operands";
                     return self.err("check.operator-type", message, a.value.span, message);
                 }
-                if (!view.recordUintConvertible(found, binding.ty)) try self.mismatch(a.value.span, binding.ty, found);
+                if (!view.recordUintConvertible(found, binding.ty) and !(a.op == .set and found == .int and view.present(binding.ty) == .uint)) try self.mismatch(a.value.span, binding.ty, found);
                 self.invalidate(binding.ref);
                 try self.capture(binding.ref);
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
@@ -9935,7 +9943,7 @@ const Checker = struct {
             }
             break :result if (c.declared) |expected| try self.constExprAs(expr, expected, 0) else try self.constExpr(expr, 0);
         };
-        if (c.declared == .uint and result == .value and result.value == .int) {
+        if (c.declared != null and self.facts.table.view().present(c.declared.?) == .uint and result == .value and result.value == .int) {
             const value = result.value.int;
             result = if (value < 0) .{ .failed = .{ .span = expr.span, .message = "constant value does not match its expected type" } } else .{ .value = .{ .uint = @intCast(value) } };
         }
@@ -10726,7 +10734,7 @@ const Checker = struct {
         };
         const before = self.diags.items.items.len;
         const ty = try self.constantValueType(l, declared);
-        if (declared) |want| if (!(want == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
+        if (declared) |want| if (!(self.facts.table.view().present(want) == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
         if (self.rejected_constants.contains(index) and self.diags.items.items.len == before) try self.unsupported(l.value.span, "this constant form");
     }
 
@@ -12090,6 +12098,14 @@ const Checker = struct {
                         return .bool;
                     }
                 }
+                if (value == .any and x.error_variant == null and x.ty.module == null and x.ty.args.len == 0 and !x.ty.optional) if (self.module_types[self.module].get(x.ty.name)) |index| {
+                    const declaration = self.type_decls.items[index].stmt.kind.type_decl;
+                    if (declaration.value.module_contract != null and declaration.parameters.len == 0) {
+                        const contract = try self.runtimeModuleContract(index, x.ty.span) orelse return .bool;
+                        self.facts.tested[e.id] = try self.facts.table.moduleHandle(self.arena, contract);
+                        return .bool;
+                    }
+                };
                 const bare_variant = if (x.error_variant == null and self.facts.table.desc(value) == .failure and x.ty.module != null)
                     x.ty.name
                 else

@@ -4444,3 +4444,13 @@ local/bpoz255/selected-cli-help	local:cases/bpoz255/selected-cli/tool.xsh	["--he
 local/bpoz255/eager-cli-imports	local:cases/bpoz255/selected-cli/eager.xsh	["selected"]
 local/bpoz255/cli-entry-beside-main	local:cases/bpoz255/cli-entry-beside-main.xsh	[]
 local/bpoz255/run-script-separator	local:cases/bpoz255/run-script-separator.xsh	["tests/run-script-separator.xsh"]	{}	xsht-test
+local/bpoz257-stats-erased-record	local:cases/bpoz257/stats-erased-record.xsh	[]
+local/bpoz257-module-contract-is	local:cases/bpoz257/module-contract-is.xsh	["tests/module-contract-is.xsh"]	{}	xsht-test
+local/bpoz257-fs-entry-map	local:cases/bpoz257/fs-entry-map.xsh	["tests/fs-entry-map.xsh"]	{}	xsht-test
+local/bpoz257-alias-module-constructor	local:cases/bpoz257/alias-module/constructor.xsh	[]
+local/bpoz257-uint-optional	local:cases/bpoz257/uint-optional.xsh	[]
+local/bpoz257-uint-optional-local-negative	local:cases/bpoz257/uint-optional-local-negative.xsh	[]
+local/bpoz257-uint-optional-global-negative	local:cases/bpoz257/uint-optional-global-negative.xsh	[]
+local/bpoz257-uint-optional-literal-negative	local:cases/bpoz257/uint-optional-literal-negative.xsh	[]
+local/bpoz257-uint-optional-assign-negative	local:cases/bpoz257/uint-optional-assign-negative.xsh	[]
+local/bpoz257-mock-typed-failure	local:cases/bpoz257/mock-typed-failure.xsh	["tests/mock-typed-failure.xsh"]	{}	xsht-test

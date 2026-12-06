@@ -2715,11 +2715,14 @@ const Lowerer = struct {
                         .global => |g| irType(self.facts.globals.items[g]),
                         .constant, .module, .callable => unreachable,
                     };
-                    if (wanted == .uint and self.slots.items[value] == .int) {
+                    if (self.facts.table.view().present(wanted) == .uint and self.slots.items[value] == .int) {
                         const converted = try self.temp(.uint);
+                        const optional = wanted != .uint;
                         if (ref == .local) {
-                            const message = try self.string("value violates UInt constraint in UInt");
+                            const message = try self.string(if (optional) "value violates UInt constraint in UInt?" else "value violates UInt constraint in UInt");
                             try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.spanThroughLine(s.span) });
+                        } else if (optional) {
+                            try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = try self.string("expected UInt?, found Int") + 2, .span = try self.span(l.value.span) });
                         } else try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .span = try self.span(l.value.span) });
                         value = converted;
                     }
