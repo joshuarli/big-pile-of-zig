@@ -2597,7 +2597,7 @@ fn statToFileStat(stat_buf: posix.system.Stat) FileStatInfo {
 }
 
 fn timespecToNanos(ts: posix.system.timespec) i64 {
-    return @as(i64, ts.sec) * std.time.ns_per_s + ts.nsec;
+    return @as(i64, ts.sec) *| std.time.ns_per_s +| ts.nsec;
 }
 
 fn statxToFileStat(statx_buf: std.os.linux.Statx) FileStatInfo {
@@ -2627,7 +2627,7 @@ fn statxToFileStat(statx_buf: std.os.linux.Statx) FileStatInfo {
 }
 
 fn statxTimeToNanos(ts: std.os.linux.statx_timestamp) i64 {
-    return @as(i64, ts.sec) * std.time.ns_per_s + ts.nsec;
+    return @as(i64, ts.sec) *| std.time.ns_per_s +| ts.nsec;
 }
 
 pub fn errnoToFileStatError(errno: posix.system.E) FileStatError {

@@ -311,6 +311,31 @@ pub const Call = enum(u32) {
     linux_halt,
     linux_poweroff,
     linux_reboot,
+    unix_cpu_features,
+    unix_fadvise,
+    unix_load_average,
+    unix_uptime_seconds,
+    unix_read_utmp,
+    unix_set_hostname,
+    unix_set_uid,
+    unix_set_gid,
+    unix_set_groups,
+    unix_set_resuid,
+    unix_set_resgid,
+    unix_set_credentials,
+    unix_duplicate_fd,
+    unix_set_fd_flags,
+    unix_open_pty,
+    unix_window_size,
+    unix_set_window_size,
+    unix_ttyname,
+    unix_controlling_tty,
+    unix_foreground_group,
+    unix_set_foreground_group,
+    unix_tty_session,
+    unix_tty_table,
+    unix_tty_mode,
+    unix_set_tty_attrs,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -479,7 +504,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -918,6 +943,88 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .unix_tty = .{ .owner = .module, .module = "unix", .name = "tty", .output = .str, .effects = process, .params = &.{} },
     .unix_tty_attrs = .{ .owner = .module, .module = "unix", .name = "tty_attrs", .output = .tty_attrs, .effects = process, .params = &.{
         .{ .name = "fd", .arg = .int, .optional = true },
+    } },
+    .unix_cpu_features = .{ .owner = .module, .module = "unix", .name = "cpu_features", .output = .str_list, .fallible = false, .effects = process, .params = &.{} },
+    .unix_fadvise = .{ .owner = .module, .module = "unix", .name = "fadvise", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "offset", .arg = .int },
+        .{ .name = "length", .arg = .int },
+        .{ .name = "advice", .arg = .str },
+    } },
+    .unix_load_average = .{ .owner = .module, .module = "unix", .name = "load_average", .output = .unix_load_average, .effects = process, .params = &.{} },
+    .unix_uptime_seconds = .{ .owner = .module, .module = "unix", .name = "uptime_seconds", .output = .int, .effects = process, .params = &.{} },
+    .unix_read_utmp = .{ .owner = .module, .module = "unix", .name = "read_utmp", .output = .unix_utmp_records, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path, .optional = true },
+    } },
+    .unix_set_hostname = .{ .owner = .module, .module = "unix", .name = "set_hostname", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "hostname", .arg = .str },
+    } },
+    .unix_set_uid = .{ .owner = .module, .module = "unix", .name = "set_uid", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "uid", .arg = .int },
+    } },
+    .unix_set_gid = .{ .owner = .module, .module = "unix", .name = "set_gid", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "gid", .arg = .int },
+    } },
+    .unix_set_groups = .{ .owner = .module, .module = "unix", .name = "set_groups", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "groups", .arg = .int_list },
+    } },
+    .unix_set_resuid = .{ .owner = .module, .module = "unix", .name = "set_resuid", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "real", .arg = .optional_int, .labeled = true },
+        .{ .name = "effective", .arg = .optional_int, .labeled = true },
+        .{ .name = "saved", .arg = .optional_int, .labeled = true },
+    } },
+    .unix_set_resgid = .{ .owner = .module, .module = "unix", .name = "set_resgid", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "real", .arg = .optional_int, .labeled = true },
+        .{ .name = "effective", .arg = .optional_int, .labeled = true },
+        .{ .name = "saved", .arg = .optional_int, .labeled = true },
+    } },
+    .unix_set_credentials = .{ .owner = .module, .module = "unix", .name = "set_credentials", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "uid", .arg = .int, .labeled = true },
+        .{ .name = "gid", .arg = .int, .labeled = true },
+        .{ .name = "groups", .arg = .int_list, .labeled = true },
+    } },
+    .unix_duplicate_fd = .{ .owner = .module, .module = "unix", .name = "duplicate_fd", .output = .int, .effects = process, .params = &.{
+        .{ .name = "source", .arg = .int },
+        .{ .name = "min_fd", .arg = .int, .optional = true },
+    } },
+    .unix_set_fd_flags = .{ .owner = .module, .module = "unix", .name = "set_fd_flags", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "flags", .arg = .str_list },
+    } },
+    .unix_open_pty = .{ .owner = .module, .module = "unix", .name = "open_pty", .output = .unix_pty, .effects = process, .params = &.{} },
+    .unix_window_size = .{ .owner = .module, .module = "unix", .name = "window_size", .output = .unix_window_size, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int, .optional = true },
+    } },
+    .unix_set_window_size = .{ .owner = .module, .module = "unix", .name = "set_window_size", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "rows", .arg = .int },
+        .{ .name = "cols", .arg = .int },
+        .{ .name = "xpixel", .arg = .int, .optional = true },
+        .{ .name = "ypixel", .arg = .int, .optional = true },
+        .{ .name = "fd", .arg = .int, .optional = true },
+    } },
+    .unix_ttyname = .{ .owner = .module, .module = "unix", .name = "ttyname", .output = .str, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int, .optional = true },
+    } },
+    .unix_controlling_tty = .{ .owner = .module, .module = "unix", .name = "controlling_tty", .output = .str, .effects = process, .params = &.{} },
+    .unix_foreground_group = .{ .owner = .module, .module = "unix", .name = "foreground_group", .output = .int, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int, .optional = true },
+    } },
+    .unix_set_foreground_group = .{ .owner = .module, .module = "unix", .name = "set_foreground_group", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "pgid", .arg = .int },
+        .{ .name = "fd", .arg = .int, .optional = true },
+    } },
+    .unix_tty_session = .{ .owner = .module, .module = "unix", .name = "tty_session", .output = .int, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int, .optional = true },
+    } },
+    .unix_tty_table = .{ .owner = .module, .module = "unix", .name = "tty_table", .output = .unix_tty_table, .fallible = false, .effects = &.{}, .params = &.{} },
+    .unix_tty_mode = .{ .owner = .module, .module = "unix", .name = "tty_mode", .output = .tty_attrs, .effects = &.{}, .params = &.{
+        .{ .name = "attrs", .arg = .record },
+        .{ .name = "mode", .arg = .str },
+    } },
+    .unix_set_tty_attrs = .{ .owner = .module, .module = "unix", .name = "set_tty_attrs", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "attrs", .arg = .record },
+        .{ .name = "fd", .arg = .int, .optional = true },
+        .{ .name = "when", .arg = .str, .optional = true },
     } },
     .io_flush_stderr = .{ .owner = .module, .module = "io", .name = "flush_stderr", .output = .unit, .effects = &.{.io}, .params = &.{} },
     .regex_replace = .{ .owner = .regex_method, .module = "Regex", .name = "replace", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
@@ -1734,6 +1841,61 @@ const linux_socket_address_fields = [_]ShapeField{
 };
 
 /// `LinuxAcceptedSocket`, with its fields in record order.
+const unix_load_average_fields = [_]ShapeField{
+    .{ .name = "fifteen", .item = .float },
+    .{ .name = "five", .item = .float },
+    .{ .name = "one", .item = .float },
+};
+
+const unix_utmp_fields = [_]ShapeField{
+    .{ .name = "addr", .item = .str },
+    .{ .name = "exit_status", .item = .int },
+    .{ .name = "host", .item = .str },
+    .{ .name = "id", .item = .str },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "line", .item = .str },
+    .{ .name = "pid", .item = .int },
+    .{ .name = "session", .item = .int },
+    .{ .name = "termination", .item = .int },
+    .{ .name = "time_sec", .item = .int },
+    .{ .name = "time_usec", .item = .int },
+    .{ .name = "type", .item = .int },
+    .{ .name = "user", .item = .str },
+};
+
+const unix_pty_fields = [_]ShapeField{
+    .{ .name = "master", .item = .int },
+    .{ .name = "name", .item = .str },
+    .{ .name = "replica", .item = .int },
+};
+
+const unix_window_size_fields = [_]ShapeField{
+    .{ .name = "cols", .item = .int },
+    .{ .name = "rows", .item = .int },
+    .{ .name = "xpixel", .item = .int },
+    .{ .name = "ypixel", .item = .int },
+};
+
+const unix_tty_char_fields = [_]ShapeField{
+    .{ .name = "index", .item = .int },
+    .{ .name = "name", .item = .str },
+    .{ .name = "sane", .item = .int },
+};
+
+const unix_tty_flag_fields = [_]ShapeField{
+    .{ .name = "field", .item = .str },
+    .{ .name = "mask", .item = .int },
+    .{ .name = "name", .item = .str },
+    .{ .name = "sane", .item = .bool },
+    .{ .name = "value", .item = .int },
+};
+
+const unix_tty_table_fields = [_]ShapeField{
+    .{ .name = "chars", .wrap = .list, .shape = &unix_tty_char_fields },
+    .{ .name = "flags", .wrap = .list, .shape = &unix_tty_flag_fields },
+    .{ .name = "speeds", .item = .int, .wrap = .list },
+};
+
 const linux_accepted_socket_fields = [_]ShapeField{
     .{ .name = "fd", .item = .int },
     .{ .name = "peer", .shape = &linux_socket_address_fields },
@@ -2205,6 +2367,11 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .linux_disk_usage => table.stream(arena, try shapeType(&linux_disk_usage_fields, table, arena)),
         .linux_modinfo => shapeType(&linux_modinfo_fields, table, arena),
         .linux_module_plan => table.list(arena, try shapeType(&linux_module_plan_fields, table, arena)),
+        .unix_load_average => shapeType(&unix_load_average_fields, table, arena),
+        .unix_utmp_records => table.list(arena, try shapeType(&unix_utmp_fields, table, arena)),
+        .unix_pty => shapeType(&unix_pty_fields, table, arena),
+        .unix_window_size => shapeType(&unix_window_size_fields, table, arena),
+        .unix_tty_table => shapeType(&unix_tty_table_fields, table, arena),
     };
 }
 
@@ -2293,6 +2460,11 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .linux_disk_usage => view.desc(ty) == .stream and matchesShape(&linux_disk_usage_fields, view, view.desc(ty).stream),
         .linux_modinfo => matchesShape(&linux_modinfo_fields, view, ty),
         .linux_module_plan => view.desc(ty) == .list and matchesShape(&linux_module_plan_fields, view, view.desc(ty).list),
+        .unix_load_average => matchesShape(&unix_load_average_fields, view, ty),
+        .unix_utmp_records => view.desc(ty) == .list and matchesShape(&unix_utmp_fields, view, view.desc(ty).list),
+        .unix_pty => matchesShape(&unix_pty_fields, view, ty),
+        .unix_window_size => matchesShape(&unix_window_size_fields, view, ty),
+        .unix_tty_table => matchesShape(&unix_tty_table_fields, view, ty),
     };
 }
 

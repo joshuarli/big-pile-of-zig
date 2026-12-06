@@ -6687,6 +6687,7 @@ const Machine = struct {
     fn hostDescriptor(self: *Machine, fd: i64, range_kind: []const u8, range_message: []const u8, startup_kind: []const u8, span: u32) Error!union(enum) { fd: std.posix.fd_t, failure: Slot } {
         if (fd < 0 or fd > std.math.maxInt(c_int)) return .{ .failure = try self.failureValue(range_message, range_kind, span) };
         if (fd == 0 and self.host.stdin_closed) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
+        if (fd == 1) if (self.host.checked_stdout) |output| if (output.absent) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
         return .{ .fd = @intCast(fd) };
     }
 
@@ -6799,6 +6800,363 @@ const Machine = struct {
             .{ .boolean = !(local.ICANON or local.ECHO or local.ISIG) and !(input.ICRNL or input.IXON) },
         };
         return self.rootObservationRecord(result_type, &values);
+    }
+
+    fn unixUnimplemented(self: *Machine, call: host_api.Call, span: u32) (Error || error{Failed})!Slot {
+        const message = try std.fmt.allocPrint(self.arena, "`unix.{s}` on {s} {s} is not supported by zxsh yet", .{ call.signature().name, @tagName(builtin.os.tag), @tagName(builtin.cpu.arch) });
+        return self.fail(.{ .dynamic_unsupported = .{ .message = message, .span = span } });
+    }
+
+    /// XSH refuses the all-ones ID, which credential syscalls read as "leave unchanged".
+    fn credentialId(value: i64) ?std.c.uid_t {
+        const id = std.math.cast(u32, value) orelse return null;
+        return if (id == std.math.maxInt(u32)) null else id;
+    }
+
+    fn unixHostState(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const identity_message = "identity must be between 0 and 4294967294";
+        switch (call) {
+            .unix_cpu_features => {
+                if (builtin.cpu.arch == .aarch64 and builtin.cpu.arch.endian() == .little) {
+                    const list = try self.newList(&.{}, 2);
+                    list.items.appendAssumeCapacity(staticText("asimd"));
+                    list.items.appendAssumeCapacity(staticText("vmull"));
+                    return .{ .list = list };
+                }
+                return self.unixUnimplemented(call, span);
+            },
+            .unix_fadvise => {
+                if (builtin.os.tag == .linux) return self.unixUnimplemented(call, span);
+                return self.hostFailure("unix-fadvise", null, .NOSYS, span);
+            },
+            .unix_load_average => {
+                var load: [3]f64 = undefined;
+                if (getloadavg(&load, load.len) != load.len) return self.hostFailure("unix-load-average", null, .NOSYS, span);
+                return self.rootObservationRecord(result_type, &.{ .{ .float = load[2] }, .{ .float = load[1] }, .{ .float = load[0] } });
+            },
+            .unix_uptime_seconds => {
+                if (builtin.os.tag == .macos) {
+                    var boot: std.c.timeval = undefined;
+                    var size: usize = @sizeOf(std.c.timeval);
+                    var mib = [_]c_int{ std.c.CTL.KERN, std.c.KERN.BOOTTIME };
+                    const code = std.c.errno(std.c.sysctl(&mib, mib.len, &boot, &size, null, 0));
+                    if (code != .SUCCESS) return self.hostFailure("unix-uptime", null, code, span);
+                    var now: std.c.timeval = undefined;
+                    _ = std.c.gettimeofday(&now, null);
+                    return self.successValue(.{ .int = @as(i64, now.sec) -| @as(i64, boot.sec) });
+                }
+                return self.unixUnimplemented(call, span);
+            },
+            .unix_read_utmp => {
+                if (builtin.os.tag == .linux) return self.unixUnimplemented(call, span);
+                return self.failureValue("utmp records are only readable on Linux", "unsupported", span);
+            },
+            .unix_set_hostname => {
+                const name = args.get(0).?.str.bytes;
+                const code = std.c.errno(sethostname(name.ptr, @intCast(name.len)));
+                if (code != .SUCCESS) return self.hostFailure("unix-set-hostname", null, code, span);
+                return self.successValue(.unit);
+            },
+            .unix_set_uid, .unix_set_gid => {
+                const kind = if (call == .unix_set_uid) "unix-set-uid" else "unix-set-gid";
+                const id = credentialId(args.int(0)) orelse return self.failureValue(identity_message, kind, span);
+                const code = std.c.errno(if (call == .unix_set_uid) std.c.setuid(id) else std.c.setgid(id));
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                return self.successValue(.unit);
+            },
+            .unix_set_resuid, .unix_set_resgid => {
+                const kind = if (call == .unix_set_resuid) "unix-set-resuid" else "unix-set-resgid";
+                for (0..3) |index| if (args.optionalInt(index)) |value| {
+                    if (credentialId(value) == null) return self.failureValue(identity_message, kind, span);
+                };
+                if (builtin.os.tag == .linux) return self.unixUnimplemented(call, span);
+                return self.failureValue("unix.set_resuid and unix.set_resgid are implemented on Linux", "unsupported-platform", span);
+            },
+            .unix_set_groups, .unix_set_credentials => {
+                const kind = if (call == .unix_set_groups) "unix-set-groups" else "unix-set-credentials";
+                const credentials = call == .unix_set_credentials;
+                const uid = if (credentials) credentialId(args.int(0)) orelse return self.failureValue(identity_message, kind, span) else 0;
+                const gid = if (credentials) credentialId(args.int(1)) orelse return self.failureValue(identity_message, kind, span) else 0;
+                const items = args.get(if (credentials) 2 else 0).?.list.items.items;
+                const groups = try scratch.alloc(std.c.gid_t, @max(items.len, 1));
+                for (items, groups[0..items.len]) |item, *group| group.* = credentialId(item.int) orelse return self.failureValue(identity_message, kind, span);
+                var code = std.c.errno(setgroups(@intCast(items.len), groups.ptr));
+                if (code == .SUCCESS and credentials) code = std.c.errno(std.c.setgid(gid));
+                if (code == .SUCCESS and credentials) code = std.c.errno(std.c.setuid(uid));
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                return self.successValue(.unit);
+            },
+            .unix_duplicate_fd => {
+                const kind = "unix-duplicate-fd";
+                const range_message = "fd must be between 0 and 2147483647";
+                const min = std.math.cast(c_int, if (args.get(1)) |value| value.int else 3) orelse return self.failureValue(range_message, kind, span);
+                const source_number = args.int(0);
+                if (source_number < 0 or source_number > std.math.maxInt(c_int) or min < 0) return self.failureValue(range_message, kind, span);
+                const source = switch (try self.hostDescriptor(source_number, kind, range_message, kind, span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                const open = std.c.errno(std.c.fcntl(source, std.c.F.GETFD));
+                if (open != .SUCCESS) return self.hostFailure(kind, null, open, span);
+                const saved = std.c.fcntl(source, std.c.F.DUPFD_CLOEXEC, min);
+                const code = std.c.errno(saved);
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                return self.successValue(.{ .int = saved });
+            },
+            .unix_set_fd_flags => {
+                const fd = switch (try self.hostDescriptor(args.int(0), "invalid-argument", "fd must be a non-negative descriptor number", "unix-fd", span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                var flags: u32 = 0;
+                for (args.get(1).?.list.items.items) |item| {
+                    flags |= openFlagBits(item.str.bytes) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "open flag must be one of direct, noatime, nofollow, directory, dsync, sync, append, nonblock or noctty on this platform, found `{s}`", .{item.str.bytes}), "invalid-argument", span);
+                }
+                const code = std.c.errno(std.c.fcntl(fd, std.c.F.SETFL, flags));
+                if (code != .SUCCESS) return self.hostFailure("unix-set-fd-flags", null, code, span);
+                return self.successValue(.unit);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn terminalIoctl(fd: std.posix.fd_t, request: u32, arg: anytype) std.posix.E {
+        return std.posix.errno(std.c.ioctl(fd, @as(c_int, @bitCast(request)), arg));
+    }
+
+    fn ttyNameOf(self: *Machine, fd: std.posix.fd_t, kind: []const u8, span: u32) Error!Slot {
+        var name: [1024]u8 = undefined;
+        const code: std.posix.E = @enumFromInt(ttyname_r(fd, &name, name.len));
+        if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        const text = std.mem.sliceTo(&name, 0);
+        if (text.len == 0) return self.hostFailure(kind, null, .NOTTY, span);
+        return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
+    }
+
+    fn storeFlagWord(word: anytype, value: u64) void {
+        const Bits = @Int(.unsigned, @bitSizeOf(@TypeOf(word.*)));
+        word.* = @bitCast(@as(Bits, @truncate(value)));
+    }
+
+    /// A flag word of a terminal attributes record; XSH faults the script
+    /// rather than returning an error when one is missing or mistyped.
+    fn ttyRecordWord(self: *Machine, record: *const RecordObj, name: []const u8, span: u32) (Error || error{Failed})!u64 {
+        const kind = "unix-tty-attrs";
+        const value = netField(record, name) orelse return self.fail(.{ .runtime_error = .{ .kind = kind, .message = try std.fmt.allocPrint(self.arena, "missing `{s}` field", .{name}), .span = span } });
+        if (value != .int) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "{s} expected Int, found {s}", .{ name, slotTypeName(value) }), .span = span } });
+        if (value.int < 0) return self.fail(.{ .runtime_error = .{ .kind = kind, .message = try std.fmt.allocPrint(self.arena, "{s} cannot be negative", .{name}), .span = span } });
+        return @intCast(value.int);
+    }
+
+    fn unixTerminal(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const fd_message = "fd must be a non-negative descriptor number";
+        const fd_index: ?usize = switch (call) {
+            .unix_set_window_size => 4,
+            .unix_set_foreground_group, .unix_set_tty_attrs => 1,
+            .unix_window_size, .unix_ttyname, .unix_foreground_group, .unix_tty_session => 0,
+            else => null,
+        };
+        const fd_number = if (fd_index) |index| if (args.get(index)) |value| value.int else 0 else 0;
+        switch (call) {
+            .unix_open_pty => {
+                const kind = "unix-open-pty";
+                const master = posix_openpt(@bitCast(std.c.O{ .ACCMODE = .RDWR, .NOCTTY = true }));
+                if (master < 0) return self.hostFailure(kind, null, std.posix.errno(master), span);
+                var owned = true;
+                defer if (owned) {
+                    _ = std.c.close(master);
+                };
+                var code = std.posix.errno(std.c.fcntl(master, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)));
+                if (code == .SUCCESS) code = std.posix.errno(grantpt(master));
+                if (code == .SUCCESS) code = std.posix.errno(unlockpt(master));
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                const name = ptsname(master) orelse return self.hostFailure(kind, null, std.posix.errno(@as(c_int, -1)), span);
+                const replica = std.c.open(name, .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true }, @as(c_uint, 0));
+                if (replica < 0) return self.hostFailure(kind, null, std.posix.errno(replica), span);
+                owned = false;
+                const text = try self.ownStr(try self.heap.dupe(u8, std.mem.sliceTo(name, 0)));
+                defer self.release(text);
+                return self.rootObservationRecord(result_type, &.{ .{ .int = master }, text, .{ .int = replica } });
+            },
+            .unix_set_window_size => {
+                var dimensions: [4]u16 = @splat(0);
+                for (&dimensions, [_][]const u8{ "rows", "cols", "xpixel", "ypixel" }, 0..) |*dimension, name, index| {
+                    const value = if (args.get(index)) |slot| slot.int else 0;
+                    dimension.* = std.math.cast(u16, value) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "{s} must be between 0 and 65535", .{name}), "invalid-argument", span);
+                }
+                const fd = switch (try self.hostDescriptor(fd_number, "invalid-argument", fd_message, "unix-fd", span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                var size: std.posix.winsize = .{ .row = dimensions[0], .col = dimensions[1], .xpixel = dimensions[2], .ypixel = dimensions[3] };
+                const code = terminalIoctl(fd, tiocswinsz, &size);
+                if (code != .SUCCESS) return self.hostFailure("unix-set-window-size", null, code, span);
+                return self.successValue(.unit);
+            },
+            .unix_set_foreground_group => {
+                const pgid = std.math.cast(std.c.pid_t, args.int(0)) orelse 0;
+                if (pgid <= 0) return self.failureValue("process group id must be positive", "invalid-argument", span);
+                const fd = switch (try self.hostDescriptor(fd_number, "invalid-argument", fd_message, "unix-fd", span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                const code = std.posix.errno(tcsetpgrp(fd, pgid));
+                if (code != .SUCCESS) return self.hostFailure("unix-set-foreground-group", null, code, span);
+                return self.successValue(.unit);
+            },
+            .unix_window_size, .unix_ttyname, .unix_foreground_group, .unix_tty_session => {
+                const fd = switch (try self.hostDescriptor(fd_number, "invalid-argument", fd_message, "unix-fd", span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                switch (call) {
+                    .unix_window_size => {
+                        var size: std.posix.winsize = undefined;
+                        const code = terminalIoctl(fd, @intCast(std.c.T.IOCGWINSZ), &size);
+                        if (code != .SUCCESS) return self.hostFailure("unix-window-size", null, code, span);
+                        return self.rootObservationRecord(result_type, &.{ .{ .int = size.col }, .{ .int = size.row }, .{ .int = size.xpixel }, .{ .int = size.ypixel } });
+                    },
+                    .unix_ttyname => return self.ttyNameOf(fd, "unix-ttyname", span),
+                    else => {
+                        const kind = if (call == .unix_foreground_group) "unix-foreground-group" else "unix-tty-session";
+                        const id = if (call == .unix_foreground_group) tcgetpgrp(fd) else tcgetsid(fd);
+                        if (id < 0) return self.hostFailure(kind, null, std.posix.errno(id), span);
+                        return self.successValue(.{ .int = id });
+                    },
+                }
+            },
+            .unix_controlling_tty => {
+                const kind = "unix-controlling-tty";
+                const fd = std.c.open("/dev/tty", .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true }, @as(c_uint, 0));
+                if (fd < 0) return self.hostFailure(kind, null, std.posix.errno(fd), span);
+                defer _ = std.c.close(fd);
+                return self.ttyNameOf(fd, kind, span);
+            },
+            .unix_tty_table => {
+                if (builtin.os.tag != .macos) return self.unixUnimplemented(call, span);
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(result_type).record;
+                const char_fields = view.desc(view.desc(fields[0].ty).list).record;
+                const flag_fields = view.desc(view.desc(fields[1].ty).list).record;
+                const chars = try self.newList(&.{}, darwin_tty_chars.len);
+                defer self.release(.{ .list = chars });
+                for (darwin_tty_chars) |char| chars.items.appendAssumeCapacity(.{ .record = try self.newRecord(char_fields, &.{ .{ .int = char.index }, staticText(char.name), .{ .int = char.sane } }) });
+                const flags = try self.newList(&.{}, darwin_tty_flags.len);
+                defer self.release(.{ .list = flags });
+                for (darwin_tty_flags) |flag| flags.items.appendAssumeCapacity(.{ .record = try self.newRecord(flag_fields, &.{ staticText(@tagName(flag.field)), .{ .int = @intCast(flag.mask) }, staticText(flag.name), .{ .boolean = flag.sane }, .{ .int = @intCast(flag.value) } }) });
+                const speeds = try self.newList(&.{}, darwin_tty_speeds.len);
+                defer self.release(.{ .list = speeds });
+                for (darwin_tty_speeds) |speed| speeds.items.appendAssumeCapacity(.{ .int = speed });
+                return .{ .record = try self.newRecord(fields, &.{ .{ .list = chars }, .{ .list = flags }, .{ .list = speeds } }) };
+            },
+            .unix_tty_mode => {
+                if (builtin.os.tag != .macos) return self.unixUnimplemented(call, span);
+                const invalid = "invalid-argument";
+                const record = args.get(0).?.record;
+                const mode = args.get(1).?.str.bytes;
+                const combination = for (tty_combinations) |candidate| {
+                    if (std.mem.eql(u8, candidate.name, mode)) break candidate;
+                } else return self.failureValue(try std.fmt.allocPrint(scratch, "mode must be one of raw, cooked, cbreak, sane, found `{s}`", .{mode}), invalid, span);
+                const chars_value = netField(record, "control_chars") orelse return self.failureValue("missing `control_chars` field", invalid, span);
+                if (chars_value != .list) return self.failureValue("control_chars must be a List[Int]", invalid, span);
+                const chars = try scratch.alloc(i64, chars_value.list.items.items.len);
+                for (chars_value.list.items.items, chars) |item, *char| {
+                    if (item != .int) return self.failureValue("control_chars must be a List[Int]", invalid, span);
+                    char.* = item.int;
+                }
+                var words: [4]u64 = undefined;
+                for (&words, std.meta.fieldNames(TtyWord)) |*word, name| {
+                    const value = netField(record, name) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "missing `{s}` field", .{name}), invalid, span);
+                    if (value != .int or value.int < 0) return self.failureValue(try std.fmt.allocPrint(scratch, "{s} must be a non-negative Int", .{name}), invalid, span);
+                    word.* = @intCast(value.int);
+                }
+                for (combination.flags) |spec| {
+                    const on = spec[0] != '-';
+                    const name = if (on) spec else spec[1..];
+                    const flag = for (darwin_tty_flags) |candidate| {
+                        if (std.mem.eql(u8, candidate.name, name)) break candidate;
+                    } else continue;
+                    const word = &words[@intFromEnum(flag.field)];
+                    word.* = if (on) (word.* & ~flag.mask) | flag.value else word.* & ~flag.value;
+                }
+                for (combination.chars) |entry| {
+                    const disabled = entry[1] == 0 and (std.mem.eql(u8, entry[0], "eol") or std.mem.eql(u8, entry[0], "eol2"));
+                    const char = for (darwin_tty_chars) |candidate| {
+                        if (std.mem.eql(u8, candidate.name, entry[0])) break candidate;
+                    } else continue;
+                    if (char.index < chars.len) chars[char.index] = if (disabled) std.math.maxInt(u8) else entry[1];
+                }
+                const list = try self.newList(&.{}, chars.len);
+                defer self.release(.{ .list = list });
+                for (chars) |char| list.items.appendAssumeCapacity(.{ .int = char });
+                const kept = struct {
+                    fn int(from: *const RecordObj, name: []const u8) Slot {
+                        const value = netField(from, name) orelse return .{ .int = 0 };
+                        return if (value == .int) value else .{ .int = 0 };
+                    }
+                }.int;
+                const iflag = words[@intFromEnum(TtyWord.iflag)];
+                const lflag = words[@intFromEnum(TtyWord.lflag)];
+                const echo = lflag & darwin_echo != 0;
+                const raw = lflag & (darwin_icanon | darwin_echo | darwin_isig) == 0 and iflag & (darwin_icrnl | darwin_ixon) == 0;
+                return self.rootObservationRecord(result_type, &.{
+                    .{ .int = @intCast(words[@intFromEnum(TtyWord.cflag)]) },
+                    .{ .list = list },
+                    .{ .boolean = iflag & darwin_icrnl != 0 },
+                    .{ .boolean = echo },
+                    .{ .int = @intCast(iflag) },
+                    kept(record, "ispeed"),
+                    .{ .int = @intCast(lflag) },
+                    kept(record, "line"),
+                    .{ .int = @intCast(words[@intFromEnum(TtyWord.oflag)]) },
+                    kept(record, "ospeed"),
+                    .{ .boolean = raw },
+                });
+            },
+            .unix_set_tty_attrs => {
+                if (builtin.os.tag != .macos) return self.unixUnimplemented(call, span);
+                const kind = "unix-tty-attrs";
+                const record = args.get(0).?.record;
+                const when_text = if (args.get(2)) |value| value.str.bytes else "now";
+                const when: std.c.TCSA = if (std.mem.eql(u8, when_text, "now")) .NOW else if (std.mem.eql(u8, when_text, "drain")) .DRAIN else if (std.mem.eql(u8, when_text, "flush")) .FLUSH else
+                    return self.failureValue(try std.fmt.allocPrint(scratch, "when must be `now`, `drain`, or `flush`, found `{s}`", .{when_text}), "invalid-argument", span);
+                const fd = switch (try self.hostDescriptor(fd_number, kind, "fd must be non-negative", kind, span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                var attrs: std.c.termios = undefined;
+                const got = std.c.errno(std.c.tcgetattr(fd, &attrs));
+                if (got != .SUCCESS) return self.hostFailure(kind, null, got, span);
+                const previous_extproc = flagWord(attrs.lflag) & darwin_extproc != 0;
+                storeFlagWord(&attrs.iflag, try self.ttyRecordWord(record, "iflag", span));
+                storeFlagWord(&attrs.oflag, try self.ttyRecordWord(record, "oflag", span));
+                storeFlagWord(&attrs.cflag, try self.ttyRecordWord(record, "cflag", span));
+                storeFlagWord(&attrs.lflag, try self.ttyRecordWord(record, "lflag", span));
+                if (netField(record, "control_chars")) |chars| {
+                    if (chars != .list) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "control_chars expected List[Int], found {s}", .{slotTypeName(chars)}), .span = span } });
+                    const items = chars.list.items.items;
+                    for (items[0..@min(items.len, attrs.cc.len)], 0..) |item, index| {
+                        if (item != .int) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "control_chars expected List[Int]", .span = span } });
+                        attrs.cc[index] = std.math.cast(u8, item.int) orelse return self.fail(.{ .runtime_error = .{ .kind = kind, .message = "control character values must be between 0 and 255", .span = span } });
+                    }
+                }
+                if (netField(record, "line")) |line| if (line == .int and std.math.cast(u8, line.int) == null)
+                    return self.failureValue("line must be between 0 and 255", "invalid-argument", span);
+                const ispeed: u32 = @truncate(try self.ttyRecordWord(record, "ispeed", span));
+                const ospeed: u32 = @truncate(try self.ttyRecordWord(record, "ospeed", span));
+                if ((ispeed != ospeed and cfsetispeed(&attrs, ispeed) != 0) or cfsetospeed(&attrs, ospeed) != 0) return self.hostFailure(kind, null, .INVAL, span);
+                const set = std.posix.errno(std.c.tcsetattr(fd, when, &attrs));
+                if (set != .SUCCESS) return self.hostFailure(kind, null, set, span);
+                const extproc = flagWord(attrs.lflag) & darwin_extproc != 0;
+                if (extproc != previous_extproc) {
+                    var enabled: c_int = @intFromBool(extproc);
+                    const code = terminalIoctl(fd, darwin_tiocext, &enabled);
+                    if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                }
+                return self.successValue(.unit);
+            },
+            else => unreachable,
+        }
     }
 
     fn identityCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
@@ -8419,6 +8777,8 @@ const Machine = struct {
                 return self.successValue(.unit);
             },
             .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
+            .unix_open_pty, .unix_window_size, .unix_set_window_size, .unix_ttyname, .unix_controlling_tty, .unix_foreground_group, .unix_set_foreground_group, .unix_tty_session, .unix_tty_table, .unix_tty_mode, .unix_set_tty_attrs => return self.unixTerminal(scratch, call, args, result_type, span),
+            .unix_cpu_features, .unix_fadvise, .unix_load_average, .unix_uptime_seconds, .unix_read_utmp, .unix_set_hostname, .unix_set_uid, .unix_set_gid, .unix_set_groups, .unix_set_resuid, .unix_set_resgid, .unix_set_credentials, .unix_duplicate_fd, .unix_set_fd_flags => return self.unixHostState(scratch, call, args, result_type, span),
             .unix_isatty => {
                 const number = if (args.get(0)) |value| value.int else 0;
                 const fd = std.math.cast(std.posix.fd_t, number) orelse return .{ .boolean = false };
@@ -19094,6 +19454,131 @@ const SpeedCode = @typeInfo(std.c.speed_t).@"enum".tag_type;
 extern "c" fn cfgetispeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn cfgetospeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
+extern "c" fn getloadavg(load: [*]f64, count: c_int) c_int;
+const HostCount = if (builtin.os.tag == .linux) usize else c_int;
+extern "c" fn posix_openpt(flags: c_int) c_int;
+extern "c" fn grantpt(fd: c_int) c_int;
+extern "c" fn unlockpt(fd: c_int) c_int;
+extern "c" fn ptsname(fd: c_int) ?[*:0]const u8;
+extern "c" fn tcgetpgrp(fd: c_int) std.c.pid_t;
+extern "c" fn tcsetpgrp(fd: c_int, pgid: std.c.pid_t) c_int;
+extern "c" fn tcgetsid(fd: c_int) std.c.pid_t;
+extern "c" fn cfsetispeed(attrs: *std.c.termios, speed: SpeedCode) c_int;
+extern "c" fn cfsetospeed(attrs: *std.c.termios, speed: SpeedCode) c_int;
+/// Darwin's sys/ttycom.h requests, which std.c does not define.
+const tiocswinsz: u32 = if (builtin.os.tag == .linux) @intCast(std.c.T.IOCSWINSZ) else 0x80087467;
+const darwin_tiocext: u32 = 0x80047460;
+const darwin_echo: u64 = 0x8;
+const darwin_isig: u64 = 0x80;
+const darwin_icanon: u64 = 0x100;
+const darwin_extproc: u64 = 0x800;
+const darwin_icrnl: u64 = 0x100;
+const darwin_ixon: u64 = 0x200;
+const TtyWord = enum { iflag, oflag, cflag, lflag };
+const TtyFlag = struct { name: []const u8, field: TtyWord, mask: u64, value: u64, sane: bool };
+const TtyChar = struct { name: []const u8, index: u8, sane: u8 };
+
+/// Darwin's termios flag and control-character values, as its libc defines
+/// them; XSH's `unix.tty_table` lists them in this order.
+const darwin_tty_flags = [_]TtyFlag{
+    .{ .name = "ignbrk", .field = .iflag, .mask = 1, .value = 1, .sane = false },
+    .{ .name = "brkint", .field = .iflag, .mask = 2, .value = 2, .sane = true },
+    .{ .name = "ignpar", .field = .iflag, .mask = 4, .value = 4, .sane = false },
+    .{ .name = "parmrk", .field = .iflag, .mask = 8, .value = 8, .sane = false },
+    .{ .name = "inpck", .field = .iflag, .mask = 16, .value = 16, .sane = false },
+    .{ .name = "istrip", .field = .iflag, .mask = 32, .value = 32, .sane = false },
+    .{ .name = "inlcr", .field = .iflag, .mask = 64, .value = 64, .sane = false },
+    .{ .name = "igncr", .field = .iflag, .mask = 128, .value = 128, .sane = false },
+    .{ .name = "icrnl", .field = .iflag, .mask = 256, .value = 256, .sane = true },
+    .{ .name = "ixon", .field = .iflag, .mask = 512, .value = 512, .sane = false },
+    .{ .name = "ixany", .field = .iflag, .mask = 2048, .value = 2048, .sane = false },
+    .{ .name = "ixoff", .field = .iflag, .mask = 1024, .value = 1024, .sane = false },
+    .{ .name = "imaxbel", .field = .iflag, .mask = 8192, .value = 8192, .sane = true },
+    .{ .name = "iutf8", .field = .iflag, .mask = 16384, .value = 16384, .sane = false },
+    .{ .name = "opost", .field = .oflag, .mask = 1, .value = 1, .sane = true },
+    .{ .name = "ocrnl", .field = .oflag, .mask = 16, .value = 16, .sane = false },
+    .{ .name = "onlcr", .field = .oflag, .mask = 2, .value = 2, .sane = true },
+    .{ .name = "onocr", .field = .oflag, .mask = 32, .value = 32, .sane = false },
+    .{ .name = "onlret", .field = .oflag, .mask = 64, .value = 64, .sane = false },
+    .{ .name = "ofill", .field = .oflag, .mask = 128, .value = 128, .sane = false },
+    .{ .name = "ofdel", .field = .oflag, .mask = 131072, .value = 131072, .sane = false },
+    .{ .name = "nl0", .field = .oflag, .mask = 768, .value = 0, .sane = true },
+    .{ .name = "nl1", .field = .oflag, .mask = 768, .value = 256, .sane = false },
+    .{ .name = "cr0", .field = .oflag, .mask = 12288, .value = 0, .sane = true },
+    .{ .name = "cr1", .field = .oflag, .mask = 12288, .value = 4096, .sane = false },
+    .{ .name = "cr2", .field = .oflag, .mask = 12288, .value = 8192, .sane = false },
+    .{ .name = "cr3", .field = .oflag, .mask = 12288, .value = 12288, .sane = false },
+    .{ .name = "tab0", .field = .oflag, .mask = 3076, .value = 0, .sane = true },
+    .{ .name = "tab1", .field = .oflag, .mask = 3076, .value = 1024, .sane = false },
+    .{ .name = "tab2", .field = .oflag, .mask = 3076, .value = 2048, .sane = false },
+    .{ .name = "tab3", .field = .oflag, .mask = 3076, .value = 4, .sane = false },
+    .{ .name = "bs0", .field = .oflag, .mask = 32768, .value = 0, .sane = true },
+    .{ .name = "bs1", .field = .oflag, .mask = 32768, .value = 32768, .sane = false },
+    .{ .name = "vt0", .field = .oflag, .mask = 65536, .value = 0, .sane = true },
+    .{ .name = "vt1", .field = .oflag, .mask = 65536, .value = 65536, .sane = false },
+    .{ .name = "ff0", .field = .oflag, .mask = 16384, .value = 0, .sane = true },
+    .{ .name = "ff1", .field = .oflag, .mask = 16384, .value = 16384, .sane = false },
+    .{ .name = "parenb", .field = .cflag, .mask = 4096, .value = 4096, .sane = false },
+    .{ .name = "parodd", .field = .cflag, .mask = 8192, .value = 8192, .sane = false },
+    .{ .name = "cs5", .field = .cflag, .mask = 768, .value = 0, .sane = false },
+    .{ .name = "cs6", .field = .cflag, .mask = 768, .value = 256, .sane = false },
+    .{ .name = "cs7", .field = .cflag, .mask = 768, .value = 512, .sane = false },
+    .{ .name = "cs8", .field = .cflag, .mask = 768, .value = 768, .sane = true },
+    .{ .name = "hupcl", .field = .cflag, .mask = 16384, .value = 16384, .sane = false },
+    .{ .name = "cstopb", .field = .cflag, .mask = 1024, .value = 1024, .sane = false },
+    .{ .name = "cread", .field = .cflag, .mask = 2048, .value = 2048, .sane = true },
+    .{ .name = "clocal", .field = .cflag, .mask = 32768, .value = 32768, .sane = false },
+    .{ .name = "crtscts", .field = .cflag, .mask = 196608, .value = 196608, .sane = false },
+    .{ .name = "isig", .field = .lflag, .mask = 128, .value = 128, .sane = true },
+    .{ .name = "icanon", .field = .lflag, .mask = 256, .value = 256, .sane = true },
+    .{ .name = "iexten", .field = .lflag, .mask = 1024, .value = 1024, .sane = true },
+    .{ .name = "echo", .field = .lflag, .mask = 8, .value = 8, .sane = true },
+    .{ .name = "echoe", .field = .lflag, .mask = 2, .value = 2, .sane = true },
+    .{ .name = "echok", .field = .lflag, .mask = 4, .value = 4, .sane = true },
+    .{ .name = "echonl", .field = .lflag, .mask = 16, .value = 16, .sane = false },
+    .{ .name = "noflsh", .field = .lflag, .mask = 2147483648, .value = 2147483648, .sane = false },
+    .{ .name = "tostop", .field = .lflag, .mask = 4194304, .value = 4194304, .sane = false },
+    .{ .name = "echoprt", .field = .lflag, .mask = 32, .value = 32, .sane = false },
+    .{ .name = "echoctl", .field = .lflag, .mask = 64, .value = 64, .sane = true },
+    .{ .name = "echoke", .field = .lflag, .mask = 1, .value = 1, .sane = true },
+    .{ .name = "flusho", .field = .lflag, .mask = 8388608, .value = 8388608, .sane = false },
+    .{ .name = "extproc", .field = .lflag, .mask = 2048, .value = 2048, .sane = false },
+};
+
+const darwin_tty_chars = [_]TtyChar{
+    .{ .name = "intr", .index = 8, .sane = 3 },
+    .{ .name = "quit", .index = 9, .sane = 28 },
+    .{ .name = "erase", .index = 3, .sane = 127 },
+    .{ .name = "kill", .index = 5, .sane = 21 },
+    .{ .name = "eof", .index = 0, .sane = 4 },
+    .{ .name = "eol", .index = 1, .sane = 255 },
+    .{ .name = "eol2", .index = 2, .sane = 255 },
+    .{ .name = "start", .index = 12, .sane = 17 },
+    .{ .name = "stop", .index = 13, .sane = 19 },
+    .{ .name = "susp", .index = 10, .sane = 26 },
+    .{ .name = "dsusp", .index = 11, .sane = 25 },
+    .{ .name = "status", .index = 18, .sane = 20 },
+    .{ .name = "rprnt", .index = 6, .sane = 18 },
+    .{ .name = "werase", .index = 4, .sane = 23 },
+    .{ .name = "lnext", .index = 14, .sane = 22 },
+    .{ .name = "discard", .index = 15, .sane = 15 },
+    .{ .name = "min", .index = 16, .sane = 1 },
+    .{ .name = "time", .index = 17, .sane = 0 },
+};
+
+const darwin_tty_speeds = [_]i64{ 0, 50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2400, 4800, 7200, 9600, 14400, 19200, 28800, 38400, 57600, 76800, 115200, 230400 };
+
+/// The flag and control-character edits of `stty`'s combination modes.
+const TtyCombination = struct { name: []const u8, flags: []const []const u8, chars: []const struct { []const u8, i64 } };
+const tty_combinations = [_]TtyCombination{
+    .{ .name = "raw", .flags = &.{ "-ignbrk", "-brkint", "-ignpar", "-parmrk", "-inpck", "-istrip", "-inlcr", "-igncr", "-icrnl", "-ixon", "-ixoff", "-icanon", "-iexten", "-echo", "-opost", "-isig", "-iuclc", "-xcase", "-ixany", "-imaxbel" }, .chars = &.{ .{ "min", 1 }, .{ "time", 0 } } },
+    .{ .name = "cooked", .flags = &.{ "brkint", "ignpar", "istrip", "icrnl", "ixon", "opost", "isig", "icanon" }, .chars = &.{ .{ "eof", 4 }, .{ "eol", 0 } } },
+    .{ .name = "cbreak", .flags = &.{"-icanon"}, .chars = &.{} },
+    .{ .name = "sane", .flags = &.{ "cread", "-ignbrk", "brkint", "-inlcr", "-igncr", "icrnl", "icanon", "iexten", "echo", "echoe", "echok", "-echonl", "-noflsh", "-ixoff", "-iutf8", "-iuclc", "-xcase", "-ixany", "imaxbel", "-olcuc", "-ocrnl", "opost", "-ofill", "onlcr", "-onocr", "-onlret", "nl0", "cr0", "tab0", "bs0", "vt0", "ff0", "isig", "-tostop", "-ofdel", "-echoprt", "echoctl", "echoke", "-extproc", "-flusho" }, .chars = &.{ .{ "intr", 3 }, .{ "quit", 28 }, .{ "erase", 127 }, .{ "kill", 21 }, .{ "eof", 4 }, .{ "eol", 0 }, .{ "eol2", 0 }, .{ "swtch", 0 }, .{ "start", 17 }, .{ "stop", 19 }, .{ "susp", 26 }, .{ "dsusp", 25 }, .{ "status", 20 }, .{ "rprnt", 18 }, .{ "werase", 23 }, .{ "lnext", 22 }, .{ "discard", 15 } } },
+};
+
+extern "c" fn sethostname(name: [*]const u8, len: HostCount) c_int;
+extern "c" fn setgroups(count: HostCount, groups: [*]const std.c.gid_t) c_int;
 
 extern "c" fn pathconf(path: [*:0]const u8, name: c_int) c_long;
 
