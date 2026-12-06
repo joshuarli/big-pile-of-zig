@@ -109,14 +109,18 @@ pub fn build(b: *std.Build) void {
     check.dependOn(zxsh_cross);
 
     const parity_step = b.step("zxsh-parity", "Compare zxsh with Rust XSH at the compatibility target on the selected cases");
+    // zxsht runs nested scripts with the zxsh installed beside it.
+    const zxsh_bin = b.addWriteFiles();
+    _ = zxsh_bin.addCopyFile(zxsh_exe.getEmittedBin(), "zxsh");
+    const zxsht = zxsh_bin.addCopyFile(zxsht_exe.getEmittedBin(), "zxsht");
     const parity_controls = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--self-test", "--candidate-from-build", "--native" });
     parity_controls.setCwd(b.path("."));
-    parity_controls.addArtifactArg(zxsht_exe);
+    parity_controls.addFileArg(zxsht);
     const parity_run = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--candidate-from-build", "--candidate" });
     parity_run.setCwd(b.path("."));
     parity_run.addArtifactArg(zxsh_exe);
     parity_run.addArg("--trace-tool");
-    parity_run.addArtifactArg(zxsht_exe);
+    parity_run.addFileArg(zxsht);
     parity_run.step.dependOn(&parity_controls.step);
     const parity_sweep = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--sweep", "--candidate-from-build", "--candidate" });
     parity_sweep.setCwd(b.path("."));
@@ -125,10 +129,6 @@ pub fn build(b: *std.Build) void {
     parity_step.dependOn(&parity_sweep.step);
 
     const progress_step = b.step("zxsh-progress", "Check zxsh's native passes and per-file gaps against the committed baselines");
-    // zxsht runs nested scripts with the zxsh installed beside it.
-    const zxsh_bin = b.addWriteFiles();
-    _ = zxsh_bin.addCopyFile(zxsh_exe.getEmittedBin(), "zxsh");
-    const zxsht = zxsh_bin.addCopyFile(zxsht_exe.getEmittedBin(), "zxsht");
     const progress_native = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--candidate-from-build", "--native" });
     progress_native.setCwd(b.path("."));
     progress_native.addFileArg(zxsht);
