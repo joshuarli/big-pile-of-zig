@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 306
+Next: 307
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -18,6 +18,15 @@ Next: 306
 - **Where:** apps/zxsh/src/check.zig, parser.zig, infer.zig
 - **Problem:** At the frontier of 32ef6027, 112 of the 895 Z5 closing files carry these labels. Labels: ERR check.type-mismatch (58 files), ERR check.local-inference (36), ERR check.unresolved-name (12), ERR parse.expected-token (7), and other ERR codes. Each is a program Rust prepares cleanly and zxsh rejects, or an error that follows a refusal in the same file. More false check errors found by the BPOZ-284 and BPOZ-285 lanes: core/lib/perm.xsh:162-163 (a bare record returned into Result[Owner, Error] is not wrapped in Ok as Rust does; blocks test-chroot and test-uu-chroot), core/wc.xsh (Error? against Error; test-uu-wc.xsh), and a check.type-mismatch in core/tests/test-ln.xsh.
 - **Recommendation:** For each file run `zxsht check` and reduce the first error that is not a consequence of a refusal to a minimal script; fix the rule against Rust's checker. Report errors that only follow a refusal with the label that causes them. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-306 · P1 · The sweep finds 20 files where zxsh diverges from Rust XSH, which fails the full gate
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src/ (parser.zig, check.zig, lower.zig, eval.zig), scripts/zxsh-parity.py --sweep
+- **Problem:** The full gate (`./zig build zxsh-parity`) of 2026-12-06 passed its controls, native run, frontier and 4,683 paired cases on the Z4 head and failed in the sweep with 15 divergent files; main, with the Z5 lanes merged, has 20 (log .work/tmp/sweep-main.log). Lanes did not run the sweep, so these accumulated since Z2. The files: bench/codemode/contexts/checks/candidate/run-in-expression.xsh, bench/codemode/contexts/checks/revised/enum-qualified.xsh, bench/codemode/contexts/checks/revised/run-in-expression.xsh, bench/codemode/contexts/checks/selected/enum-qualified.xsh, bench/codemode/contexts/checks/selected/run-in-expression.xsh, core/tests/test-lsmem.xsh, core/tests/test-util-linux-io-boundaries.xsh, core/tests/test-uu-cp-5.xsh, core/tests/test-uu-mkdir.xsh, docs/snippets/spec/04-cli-main.xsh, docs/snippets/spec/15-comprehensions.xsh, docs/snippets/spec/35-spawn-wait.xsh, docs/snippets/spec/49-path-string-literals.xsh, docs/snippets/spec/67-as-conversion.xsh, docs/snippets/spec/rejected/23-tempdir-path.xsh, docs/snippets/tour/13-ip-addresses.xsh, docs/snippets/tour/21-defer.xsh, tests/fixtures/runtime/os/process-cancel-spawn-scope.xsh, tests/fixtures/runtime/os/process-nested-handles.xsh, tests/fixtures/runtime/os/trace-spawn-cancel.xsh. Kinds: (1) `print (run.text echo hi).trim()` reports a different parse.command-call-expr span and suggestion and omits the follow-on parse.expected-token (3 files). (2) `archive.Format.Tar` reports check.unresolved-name where Rust reports check.module-member (2). (3) cli usage names the wrong missing argument (`src` for `dest`; 04-cli-main). (4) False check errors: `src.ext` on a Path in a comprehension filter (15-comprehensions), Str literals where a Path or RelPath is expected in `in` and match alternatives (49-path-string-literals), `x in [[..], [..]]` on List[List[Str]] (support/util_linux.xsh:255; 2 files), `expr is Err(_)` and `match` on Path.write/mkdir results (test-uu-cp-5, tour/21-defer), check.redundant-parens on `spawn (call ...)?` (test-uu-mkdir). (5) `tempdir scratch at stage` with a Str is accepted where Rust reports check.type-mismatch (rejected/23-tempdir-path): zxsh accepts what Rust refuses. (6) 67-as-conversion fails zxsh's own IR verification ("bad result success", exit 70). (7) Two spawned children's stderr lines print in the opposite order (35-spawn-wait). (8) A command failure span is one column short (tour/13-ip-addresses). (9) lower.zig:5413 reaches unreachable code (signal 6) for `fp"{args[0]}"` scripts under tests/fixtures/runtime/os (3 files) where Rust reports index-out-of-range.
+- **Recommendation:** Fix each kind with a paired case proven against Rust first; rerun the sweep until it reports 0 divergent. Then keep the sweep in every lane's proof (it takes three minutes).
 - **Fix with:** reference-parity
 - **Effort:** L
 
