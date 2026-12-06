@@ -4488,3 +4488,4 @@ local/bpoz260-aggregate-local	local:cases/bpoz260/aggregate-local.xsh	[]
 local/bpoz260-open-any-resolved	local:cases/bpoz260/open-any-resolved.xsh	["tests/open-any-resolved.xsh"]	{}	xsht-test
 local/bpoz105-optional-integer-equality	local:cases/bpoz105/optional-integer-equality.xsh	[]
 local/bpoz105-optional-integer-equality-diagnostics	local:cases/bpoz105/optional-integer-equality-diagnostics.xsh	[]
+local/bpoz259/h2-transfers	local:cases/bpoz259/h2-transfers.xsh	[]

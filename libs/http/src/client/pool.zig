@@ -7,6 +7,12 @@
 //! bucket has bounded idle and active counts; a caller whose bucket is full
 //! waits for a lease, subject to its deadline and progress hook.
 //!
+//! A request reaches an h2 connection with its field names in lower case,
+//! a caller's Host field as `:authority` and no connection-specific field,
+//! so one request serves whichever protocol the origin negotiates. The
+//! exchange's progress hook stops the waits on its own h2 stream, which
+//! resets that stream and leaves its siblings and the connection alone.
+//!
 //! A failure before the response head on a reused connection retires that
 //! connection and, for an idempotent method, retries once on a fresh dial.
 //! This matches the single stale-connection retry an h1 client already does,
@@ -34,6 +40,7 @@ const Scheme = shared.Scheme;
 const Client = @import("dispatch.zig").Client;
 const RequestOptions = @import("dispatch.zig").RequestOptions;
 const Url = @import("../uri.zig").Url;
+const Header = @import("../header.zig").Header;
 const plain = @import("plain.zig");
 const transport = @import("transport.zig");
 const tls_mux = @import("../h2/client/tls_mux.zig");
@@ -141,6 +148,8 @@ const Lease = struct {
     inner: Body,
     slot: ?*Slot = null,
     stream: ?*tls_mux.Stream = null,
+    /// The h2 form of the request's fields, alive while the stream may read them.
+    fields: ?*std.heap.ArenaAllocator = null,
     closed: bool = false,
 
     fn finish(self: *Lease, healthy: bool) void {
@@ -161,6 +170,7 @@ const Lease = struct {
         } else {
             self.pool.releaseActive(self.origin);
         }
+        if (self.fields) |arena| freeFields(self.pool.allocator, arena);
         self.pool.allocator.destroy(self);
     }
 };
@@ -182,8 +192,9 @@ fn leaseAbort(ptr: *anyopaque) void {
 
 fn leaseSetDeadline(ptr: *anyopaque, deadline: time.OptionalTimestamp) error{DeadlineUnsupported}!void {
     const lease: *Lease = @ptrCast(@alignCast(ptr));
-    const slot = lease.slot orelse return error.DeadlineUnsupported;
     if (lease.closed) return;
+    if (lease.stream) |stream| return stream.setDeadline(deadline);
+    const slot = lease.slot orelse return error.DeadlineUnsupported;
     try slot.connection.setDeadline(deadline);
 }
 
@@ -193,6 +204,35 @@ const lease_vtable: Body.VTable = .{
     .abort = leaseAbort,
     .set_deadline = leaseSetDeadline,
 };
+
+fn freeFields(allocator: Allocator, arena: *std.heap.ArenaAllocator) void {
+    arena.deinit();
+    allocator.destroy(arena);
+}
+
+/// Fields h2 forbids because they name connection state (RFC 9113 §8.2.2).
+const connection_fields = [_][]const u8{ "connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade" };
+
+/// The h2 form of a request written for either protocol: names in lower
+/// case, a caller's Host as `:authority`, and no connection-specific field.
+fn h2Request(arena: Allocator, value: Request) !Request {
+    var result = value;
+    const headers = try arena.alloc(Header, value.headers.len);
+    var count: usize = 0;
+    next: for (value.headers) |header| {
+        if (std.ascii.eqlIgnoreCase(header.name, "host")) {
+            if (value.caller_host) result.authority = header.value;
+            continue;
+        }
+        for (connection_fields) |name| if (std.ascii.eqlIgnoreCase(header.name, name)) continue :next;
+        if (std.ascii.eqlIgnoreCase(header.name, "te") and !std.ascii.eqlIgnoreCase(header.value, "trailers")) continue;
+        headers[count] = .{ .name = try std.ascii.allocLowerString(arena, header.name), .value = header.value };
+        count += 1;
+    }
+    result.headers = headers[0..count];
+    result.caller_host = false;
+    return result;
+}
 
 /// Retry only a connection-level failure that happened before a response
 /// head. A body failure has already delivered bytes and is not retryable.
@@ -393,6 +433,7 @@ pub const Pool = struct {
                     return err;
                 };
                 if (connection.protocol == .h2 and connection.readDeadline() != null) {
+                    connection.setCancel(null);
                     const mux = tls_mux.Mux.create(
                         self.allocator,
                         self.io,
@@ -472,12 +513,20 @@ pub const Pool = struct {
         const value = buildRequest(url, options);
         var response: Response = undefined;
         if (state.mux) |mux| {
+            const fields = try self.allocator.create(std.heap.ArenaAllocator);
+            fields.* = .init(self.allocator);
+            var fields_owned = true;
+            defer if (fields_owned) freeFields(self.allocator, fields);
+            const h2_value = try h2Request(fields.allocator(), value);
+            const head_deadline = headDeadline(options.head_timeout, deadline);
             const stream = if (options.body_reader) |reader|
-                try self.submitStreaming(mux, value, reader, deadline)
+                try self.submitStreaming(mux, h2_value, reader, head_deadline)
             else
-                try mux.submit(value, deadline);
+                try mux.submit(h2_value, head_deadline);
             errdefer stream.abort();
+            stream.setProgress(options.progress);
             response = try stream.response();
+            if (head_deadline.nanoseconds != deadline.nanoseconds) stream.setDeadline(deadline);
             const lease = try self.allocator.create(Lease);
             errdefer self.allocator.destroy(lease);
             lease.* = .{
@@ -485,7 +534,9 @@ pub const Pool = struct {
                 .origin = state.origin,
                 .inner = response.body,
                 .stream = stream,
+                .fields = fields,
             };
+            fields_owned = false;
             state.* = .{ .origin = state.origin, .mux = null, .slot = null, .reused = state.reused };
             return .{ .head = response.head, .body = .{
                 .ptr = lease,
