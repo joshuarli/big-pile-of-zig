@@ -4926,3 +4926,5 @@ local/bpoz306-spawn-redundant-parens	local:cases/bpoz306/spawn-redundant-parens.
 local/bpoz306-typed-arg-run-call	local:cases/bpoz306/typed-arg-run-call.xsh	[]
 local/bpoz306-typed-arg-run-unclosed	local:cases/bpoz306/typed-arg-run-unclosed.xsh	[]
 local/bpoz306-command-word-call	local:cases/bpoz306/command-word-call.xsh	[]
+local/bpoz306-std-module-type-member	local:cases/bpoz306/std-module-type-member.xsh	[]
+local/bpoz306-std-module-enum-argument	local:cases/bpoz306/std-module-enum-argument.xsh	[]

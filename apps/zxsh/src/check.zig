@@ -12478,6 +12478,11 @@ const Checker = struct {
                 if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
                 if (self.envTypedNamespace(e)) |namespace| return self.checkEnvTypedRead(e, namespace);
                 if (f.target.kind == .name) {
+                    if (self.lookup(f.target.kind.name) == null and isStandardModule(f.target.kind.name) and !std.mem.eql(u8, f.target.kind.name, "env") and std.ascii.isUpper(f.name[0])) {
+                        const message = try self.diags.fmt("standard module `{s}` has no function `{s}`", .{ f.target.kind.name, f.name });
+                        try self.err("check.module-member", message, e.span, "standard module members are functions, not values");
+                        return .poison;
+                    }
                     if (self.lookup(f.target.kind.name)) |binding| {
                         if (self.dynamicContractOf(binding)) |contract| {
                             return self.dynamicValueRead(e, binding, contract, f.name, false);
