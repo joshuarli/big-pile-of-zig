@@ -8980,12 +8980,15 @@ const Checker = struct {
             return;
         };
         if (descriptor == .error_family) {
-            const family = (try self.errorPatternFamily(pattern)) orelse return self.unsupported(pattern.span, "this error match pattern");
-            if (family != subject.*) {
-                const message = "error variant pattern does not match value type";
-                return self.err("check.pattern-type", message, pattern.span, message);
-            }
-            const ordinal = errorVariantIndex(descriptor.error_family, pattern.kind.field.name) orelse return self.unsupported(pattern.span, "this error match pattern");
+            const name = if (pattern.kind == .variant) pattern.kind.variant else name: {
+                const family = (try self.errorPatternFamily(pattern)) orelse return self.unsupported(pattern.span, "this error match pattern");
+                if (family != subject.*) {
+                    const message = "error variant pattern does not match value type";
+                    return self.err("check.pattern-type", message, pattern.span, message);
+                }
+                break :name pattern.kind.field.name;
+            };
+            const ordinal = errorVariantIndex(descriptor.error_family, name) orelse return self.unsupported(pattern.span, "this error match pattern");
             try self.facts.scalar_error_variants.put(self.arena, original, @intCast(ordinal));
             if (arm.error_fields) |fields| {
                 const variant = descriptor.error_family.variants[ordinal];

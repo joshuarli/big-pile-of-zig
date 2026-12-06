@@ -4166,3 +4166,4 @@ local/bpoz252-if-let-qualified-error-variant	local:cases/bpoz252/if-let-qualifie
 local/bpoz252-match-error-value-variants	local:cases/bpoz252/match-error-value-variants.xsh	[]
 local/bpoz252-error-variant-pattern-unknown	local:cases/bpoz252/error-variant-pattern-unknown.xsh	[]
 local/bpoz252-record-field-assignment-options	local:cases/bpoz252/record-field-assignment-options.xsh	[]
+local/bpoz252-match-err-target-typed-fields	local:cases/bpoz252/match-err-target-typed-fields.xsh	[]

@@ -1707,7 +1707,7 @@ const Parser = struct {
                     self.advance();
                 }
             }
-            if (self.tok.tag == .lbrace and patterns.items.len == 1 and (patterns.items[0].kind == .field or inferred_head)) {
+            if (self.tok.tag == .lbrace and patterns.items.len == 1 and (patterns.items[0].kind == .field or inferred_head or (side != null and patterns.items[0].kind == .variant))) {
                 error_fields = (try self.parseBindingFields(&error_literals)).fields;
             }
             if (self.isIdent("as")) {
