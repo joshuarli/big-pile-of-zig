@@ -451,9 +451,12 @@ an unmatched code, its pass is spurious and cannot satisfy the passing ratchet.
 A native test whose nested `xsh` or `xsht check` refused any part of its
 subject counts as unsupported, even when another file or diagnostic in the
 same invocation was checked. The refusal reaches the test through any
-non-zxsh process that inherits the observation descriptor, such as `sh -c`;
-a zxsh child does not pass the descriptor on, so a refusal in a zxsh
-grandchild leaves the test failing as a difference, never as a pass.
+non-zxsh process that inherits the observation descriptor, such as `sh -c`,
+and through each zxsh, which passes the descriptor on to the `zxsh` and
+`zxsht` processes it starts. A refusal at any depth therefore marks the
+test, even when a process between them ignores the refused exit status. A
+descendant that fails without a refusal, or a process the test did not
+start, never marks it.
 
 The ratchets accept three recorded limits:
 
@@ -843,6 +846,7 @@ The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `n
 | BPOZ-251 `try` forms and `is` patterns | `test-curl.xsh`, `test-wget.xsh`, `net_redirects.xsh`, `runtime-type-contracts.xsh` past their first refusals | Z3 |
 | BPOZ-252 tar applet and archive test constructs | `test-tar.xsh` (10 IDs), `archive.xsh` and `test-archive-unpack.xsh` past their first refusals | Z3 |
 | BPOZ-253 ownership, duration and effect-bound constructs | `resource-ownership.xsh`, `duration-arithmetic.xsh`, `test-wait-for.xsh`, `lexical-effect-bounds.xsh` past their first refusals | Z3 |
+| BPOZ-254 constructs found unowned by the second wave | `export nominal` for the curl and wget applets, then `runtime-type-contracts.xsh`, `resource-ownership.xsh` and the SSH witnesses past their next refusals | BPOZ-251, BPOZ-253 |
 | BPOZ-238 native test selection | Paired witness IDs in the unchanged SQLite, DNS, net and SSH files | Z3 |
 | BPOZ-242 archive file compression | `core/tests/test-tar.xsh` (10 IDs) and selected `tests/xsh/stdlib/archive.xsh` cases | BPOZ-238 |
 | BPOZ-241 compression transform | `tests/xsh/stdlib/compression.xsh` (5 IDs), gzip response in `core/tests/test-curl.xsh` | BPOZ-238 |

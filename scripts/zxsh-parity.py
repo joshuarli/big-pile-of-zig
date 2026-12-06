@@ -102,6 +102,7 @@ PASSING = PROGRESS / 'passing.txt'
 CHECK_TIMEOUT = 60.0
 TEST_TIMEOUT = 60.0
 UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
+REFUSED_CALL = 'crypto.ed25519_verify(b"", b"", b"")'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 # Per stream, enforced while the process runs.
@@ -1962,7 +1963,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         failures += not ok
     text_detail_cases = [
         ('assertion failed: "err[check.type-mismatch]" in checked.stderr: '
-         'err[zxsh.unsupported]: `dns.lookup` is not supported by zxsh yet', 'unsupported'),
+         f'err[zxsh.unsupported]: `{refused_call_name()}`{UNSUPPORTED_SUFFIX}', 'unsupported'),
         ('assertion failed: "err[check.type-mismatch]" in checked.stderr: err[check.unknown-name]', 'differ'),
     ]
     for detail, expected in text_detail_cases:
@@ -2216,12 +2217,16 @@ def native_case_controls(reference: Path, tool: Path, base: Path, source: str, c
     path = f'tests/{name}.xsh'
     case = Case(f'control/{name}', f'local:{source}', [])
     files = {path: (APP / 'parity' / source).read_bytes()}
+    failures = 0
+    refused = REFUSED_CALL.replace('"', '\\"').encode()
+    if refused not in files[path]:
+        print(f'FAIL control {name}-refused-call: {source} does not stage {REFUSED_CALL}')
+        failures += 1
     events = base / 'events.jsonl'
     observation = observe_tool(tool, ['test', '--keep-temp', '--events-jsonl', str(events), path],
                                case, files, base / 'work', DEFAULT_TIMEOUT, tools={'xsht': tool, 'xsh': tool.with_name('zxsh')})
     expected = {f'{path}::{test}': 'passed' for test in controls}
     verdicts, _, _ = native_file_verdicts(reference, path, expected, base, observation)
-    failures = 0
     for test, want in controls.items():
         got = verdicts[f'{path}::{test}']
         ok = got == want
@@ -2230,11 +2235,24 @@ def native_case_controls(reference: Path, tool: Path, base: Path, source: str, c
     return len(controls), failures
 
 
+def refused_call_name() -> str:
+    return REFUSED_CALL.partition('(')[0]
+
+
 def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple[int, int]:
+    """The refusal controls here, in preparation_descriptor_controls, preparation_output_control and the
+    native text-detail control need a call that Rust XSH accepts with the effects their sources declare and
+    that zxsh refuses. REFUSED_CALL is that call, and both authored case files spell it as an escaped byte
+    string. Rust checks it clean in a [net, error] proc, an [io, error] proc and an unannotated proc, so it
+    needs no effect; every linux.* call, which Z6 owns, requires the process effect and fails the [net, error]
+    proc. Among the effect-free calls zxsh refuses, ed25519 verification is outside the Z4 net, ssh, test.mock
+    and archive tickets, only its own stdlib test and snippet use it, and it exposes the native crypto backend
+    whose production claim waits for the BPOZ-11 sign-off at Z7. When zxsh supports it, change REFUSED_CALL and
+    the two case files to another such call."""
     return native_case_controls(reference, tool, base, 'cases/bpoz202/check-preparation.xsh', {
-        'dns_net': 'unsupported',
-        'dns_io': 'unsupported',
-        'dns_inferred': 'unsupported',
+        'refused_net': 'unsupported',
+        'refused_io': 'unsupported',
+        'refused_inferred': 'unsupported',
         'splice': 'unsupported',
         'checked_only': 'passed',
         'ordinary_error': 'passed',
@@ -2254,9 +2272,13 @@ def preparation_descriptor_controls(reference: Path, tool: Path, base: Path) -> 
     return native_case_controls(reference, tool, base, 'cases/bpoz232/preparation-descriptor.xsh', {
         'via_shell': 'unsupported',
         'check_via_shell': 'unsupported',
-        'via_grandchild': 'differ',
-        'check_via_grandchild': 'differ',
+        'via_grandchild': 'unsupported',
+        'check_via_grandchild': 'unsupported',
+        'via_great_grandchild': 'unsupported',
+        'swallowed_via_grandchild': 'unsupported',
         'ordinary_via_grandchild': 'passed',
+        'ordinary_via_great_grandchild': 'passed',
+        'check_error_via_grandchild': 'passed',
     })
 
 
@@ -2272,7 +2294,7 @@ def preparation_output_control(reference: Path, tool: Path, base: Path) -> bool:
               b'  let status = run.status xsh invalid.xsh\n'
               b'  assert status.exited_with(2)\n'
               b'}\n',
-        'refused.xsh': b'proc lookup() [net, error] { let _ = dns.lookup("g.com")? }\n',
+        'refused.xsh': f'proc refused() [net, error] {{ let _ = {REFUSED_CALL}? }}\n'.encode(),
         'invalid.xsh': b'let n: Int = "bad"\n',
     }
     events = base / 'events.jsonl'
