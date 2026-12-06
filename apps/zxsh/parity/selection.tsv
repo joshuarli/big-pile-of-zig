@@ -4550,3 +4550,5 @@ local/bpoz262-standard-record-type-name	local:cases/bpoz262/standard-record-type
 local/bpoz262-type-size-at-limit	local:cases/bpoz262/type-size-at-limit.xsh	[]
 local/bpoz262-type-size-annotation	local:cases/bpoz262/type-size-annotation.xsh	[]
 local/bpoz262-type-size-record-literal	local:cases/bpoz262/type-size-record-literal.xsh	[]
+local/bpoz262/collect-result-items	local:cases/bpoz262/collect-result-items.xsh	[]
+local/bpoz262/retry-collect	local:cases/bpoz262/retry-collect.xsh	[]
