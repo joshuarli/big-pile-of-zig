@@ -10,8 +10,15 @@ bundle list is compiled out elsewhere, and other targets are not supported.
 
 - Root bundles are strict PEM. Explanatory UTF-8 text is allowed between
   `CERTIFICATE` sections; unknown PEM markers, malformed base64, empty bundles
-  and non-certificate DER are rejected. Every root must parse as a CA
-  certificate and have a well-formed SubjectPublicKeyInfo.
+  and non-certificate DER are rejected. `bundle.parse` and the guard also
+  require every root to parse as a CA certificate with a well-formed
+  SubjectPublicKeyInfo.
+- `bundle.check` is XSH's `net.validate_root_bundle`: it returns the first
+  `Rejection`, whose `format` writes XSH's message, or null. It follows XSH's
+  line rules, rustls-pemfile's section reader and rustls-pki-types' base64
+  decoder, and accepts any certificate webpki 0.103 accepts as a trust anchor
+  (`anchor.check`): v1 and non-CA certificates are accepted, and signatures
+  and dates are not checked.
 - Linux root selection uses `SSL_CERT_FILE`, then the first existing file in
   XSH's system-bundle list, then the sorted regular files of every
   `SSL_CERT_DIR` component. An empty directory component means the current
@@ -66,10 +73,13 @@ admission.complete();
 - Zig 0.17 has no global environment accessor. The host passes
   `SSL_CERT_FILE` and `SSL_CERT_DIR` through `Options.environment` or
   `trust.fromEnviron`; XSH reads them itself.
-- Root acceptance checks the DER envelope, CA bit and SPKI framing with
-  `libs/tls`. XSH's `webpki` additionally applies its full anchor constraints;
-  path, validity and hostname verification remain the caller's TLS verifier's
-  responsibility.
+- `bundle.parse` root acceptance checks the DER envelope, CA bit and SPKI
+  framing with `libs/tls`. XSH's `webpki` additionally applies its full anchor
+  constraints and does not require the CA bit; `bundle.check` follows XSH.
+  Path, validity and hostname verification remain the caller's TLS
+  verifier's responsibility.
+- `bundle.check` does not reproduce rustls-pki-types' 256 MiB limit on one
+  PEM section's base64 text.
 - SPKI blocking applies to the certificates a peer presents and to configured
   root files. As in XSH's portable path, native anchors a macOS peer omitted
   are never inferred or blocked here.

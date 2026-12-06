@@ -68,6 +68,7 @@ pub const Call = enum(u32) {
     path_ext,
     fs_files,
     status_signal_number,
+    net_validate_root_bundle,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -366,6 +367,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
     .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
+    .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {

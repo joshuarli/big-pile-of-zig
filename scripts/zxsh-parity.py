@@ -1596,8 +1596,12 @@ def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], m
     return complete
 
 
-def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list[str], list[str], bool]:
-    """Collect check labels and, for a check-clean file, failed test labels."""
+def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_tool: Path | None = None,
+         test_timeout: float = TEST_TIMEOUT, reference_timeout: float = NATIVE_REFERENCE_TIMEOUT) -> tuple[list[str], list[str], bool]:
+    """Collect check labels and, for a check-clean file, failed test labels.
+    A test run that outlives `test_timeout` is rerun under the native gate's
+    rule when `reference_tool`, the reference's xsht, is itself slow on the
+    file: three times the reference's wall time."""
     shutil.rmtree(workdir, ignore_errors=True)
     stage(workdir, tree.native_files(path))
     env = {'PATH': SYSTEM_PATH, 'HOME': str(workdir), 'TMPDIR': str(workdir), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
@@ -1626,10 +1630,24 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list
         kinds.add(f'CRASH exit {result.returncode} without a diagnostic')
     if kinds:
         return sorted(kinds), [], False
-    child = subprocess.Popen([str(tool), 'test', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, restore_signals=True)
-    problems: list[str] = []
-    output = collect(child, TEST_TIMEOUT, problems)
+    def run_tests(binary: Path, limit: float) -> tuple[ProcessOutput, list[str]]:
+        child = subprocess.Popen([str(binary), 'test', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, restore_signals=True)
+        found: list[str] = []
+        return collect(child, limit, found), found
+
+    output, problems = run_tests(tool, test_timeout)
+    if output.watchdog_only and reference_tool is not None:
+        shutil.rmtree(workdir, ignore_errors=True)
+        stage(workdir, tree.native_files(path))
+        timed, timing_problems = run_tests(reference_tool, reference_timeout)
+        if not timing_problems and timed.status in (0, 1) and timed.wall_seconds >= test_timeout / 2:
+            limit = 3 * timed.wall_seconds
+            print(f'zxsh-parity: frontier: {path}: slow in the reference ({timed.wall_seconds:.2f}s); '
+                  f'tests rerun with a {limit:.2f}s limit')
+            shutil.rmtree(workdir, ignore_errors=True)
+            stage(workdir, tree.native_files(path))
+            output, problems = run_tests(tool, limit)
     status, stdout = output.status, output.stdout
     if problems:
         return [], [f'CRASH {problems[0]}'], False
@@ -1637,7 +1655,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list
         return [], ['CRASH no wait status'], False
     if status < 0:
         return [], [f'CRASH signal {-status}'], False
-    result = subprocess.CompletedProcess(child.args, status, stdout, b'')
+    result = subprocess.CompletedProcess([str(tool), 'test', path], status, stdout, b'')
     test_kinds = set()
     failed = False
     diagnostic = False
@@ -1679,14 +1697,15 @@ def native_paths() -> list[str]:
     return sorted({line.split('\t', 1)[0].partition('::')[0] for line in TESTS.read_text(encoding='utf-8').splitlines()[1:]})
 
 
-def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[str], baseline_path: Path = FRONTIER, allowed_clean_regressions: set[str] | None = None) -> int:
+def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[str], baseline_path: Path = FRONTIER, allowed_clean_regressions: set[str] | None = None,
+             reference_tool: Path | None = None) -> int:
     """The leading indicator: per native test file, the distinct constructs
     zxsh still refuses. Fails when the run differs from the committed
     baseline or check crashes. --update-baseline records the run, and is
     refused when a file that checked clean no longer does; files that gained
     gaps are printed so the commit can explain them."""
     tree = TargetTree.at(target)
-    results = {path: gaps(tool, tree, path, run_dir / 'check') for path in paths}
+    results = {path: gaps(tool, tree, path, run_dir / 'check', reference_tool) for path in paths}
     checks = {path: result[0] for path, result in results.items()}
     now = {path: sorted(set(result[0] + result[1])) for path, result in results.items()}
     before: dict[str, list[str]] = {}
@@ -2050,6 +2069,37 @@ def native_watchdog_controls(directory: Path) -> tuple[int, int]:
     return len(cases) + 1, failures
 
 
+def frontier_watchdog_controls(directory: Path) -> tuple[int, int]:
+    directory.mkdir()
+    path = 'control.xsh'
+
+    class Tree:
+        def native_files(self, _path: str) -> dict[str, bytes]:
+            return {path: b'fixture\n'}
+
+    report = f'{path}::test ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n'
+    failures = 0
+    cases = [('slow-reference', 'sleep 1\n', '1', True, 2),
+             ('scaled-timeout', 'sleep 1\n', '600', False, 2),
+             ('fast-reference', '', '600', False, 1),
+             ('failing-reference', 'sleep 1\nexit 2\n', '600', False, 1),
+             ('no-reference', None, '600', False, 1)]
+    for label, reference_body, candidate_sleep, passes, runs in cases:
+        base = directory / label
+        base.mkdir()
+        attempts = base / 'attempts'
+        reference_tool = None if reference_body is None else fake(base, 'xsht', reference_body)
+        candidate = fake(base, 'zxsht', 'test "$1" = check && exit 0\n'
+                         f'echo run >> {shlex.quote(str(attempts))}\nsleep {candidate_sleep}\n'
+                         f'printf %s {shlex.quote(report)}\n')
+        checks, tests, passed = gaps(candidate, Tree(), path, base / 'work', reference_tool, 0.6, 2.5)
+        ok = (checks == [] and passed == passes and len(attempts.read_text(encoding='utf-8').splitlines()) == runs
+              and (tests == [] if passes else len(tests) == 1 and tests[0].startswith('CRASH timed out')))
+        print(f'{"ok  " if ok else "FAIL"} control frontier-{label}: {tests if tests else "all tests passed"}')
+        failures += not ok
+    return len(cases), failures
+
+
 def fixture_controls(target: str, directory: Path) -> tuple[int, int]:
     tree = TargetTree.at(target)
     cases = [
@@ -2340,6 +2390,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += capture_failures
     watchdogs, watchdog_failures = native_watchdog_controls(run_dir / 'watchdog-controls')
     failures += watchdog_failures
+    frontier_watchdogs, frontier_watchdog_failures = frontier_watchdog_controls(run_dir / 'frontier-watchdog-controls')
+    failures += frontier_watchdog_failures
     selections, selection_failures = selection_controls(run_dir / 'selection-controls')
     failures += selection_failures
     witnesses, witness_failures = witness_controls(run_dir / 'witness-controls')
@@ -2350,7 +2402,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += fixture_failures
     trace_tools, trace_tool_failures = missing_trace_tool_controls(reference, target, run_dir / 'trace-tools', receipt, traced)
     failures += trace_tool_failures
-    count = len(table) + ratchets + captures + watchdogs + selections + witnesses + provenances + fixtures + trace_tools
+    count = (len(table) + ratchets + captures + watchdogs + frontier_watchdogs + selections + witnesses + provenances
+             + fixtures + trace_tools)
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations
@@ -2564,7 +2617,10 @@ def main() -> int:
         SCRATCH.mkdir(parents=True, exist_ok=True)
         run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
         try:
-            return frontier(options.frontier.resolve(), target, run_dir, options.update_baseline, native_paths(), allowed_clean_regressions=set(options.allow_check_regression))
+            reference_tool = (options.reference if options.reference is not None
+                              else reference_binary(target, build_xsht=True)).resolve().with_name('xsht')
+            return frontier(options.frontier.resolve(), target, run_dir, options.update_baseline, native_paths(), allowed_clean_regressions=set(options.allow_check_regression),
+                            reference_tool=reference_tool if reference_tool.is_file() else None)
         finally:
             shutil.rmtree(run_dir, ignore_errors=True)
     native_only = options.native is not None and not options.self_test
