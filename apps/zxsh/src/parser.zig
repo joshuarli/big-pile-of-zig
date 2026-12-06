@@ -5556,7 +5556,7 @@ const Parser = struct {
             self.tok = close;
             var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
             const fields = try self.parseBindingFields(&literals);
-            if (fields.fields.len != 0) return self.unsupported(fields.close, "bindings in an error field test");
+            try self.rejectPatternTestBindings(fields.fields);
             const end = (try self.expect(.rparen, "`)`")).span;
             return self.newExpr(value.span.join(end), .{ .result_match = .{
                 .value = value,
@@ -5601,6 +5601,16 @@ const Parser = struct {
         return self.newExpr(span, .{ .if_let_expr = branch });
     }
 
+    fn rejectPatternTestBindings(self: *Parser, fields: []const ast.BindingField) Error!void {
+        for (fields) |field| switch (field.target) {
+            .name => |binding| if (binding) |name| {
+                const message = "pattern tests cannot bind names; use `_` or a non-binding pattern";
+                try self.diags.add(.{ .code = "check.pattern-test-binding", .message = message, .span = .{ .start = field.span.end - @as(u32, @intCast(name.len)), .end = field.span.end }, .label = message });
+            },
+            .record => |nested| try self.rejectPatternTestBindings(nested),
+        };
+    }
+
     fn parseInferredErrorPatternTest(self: *Parser, value: *ast.Expr, start: Span, dot: Span, after_dot: lexer.Lexer) Error!?*ast.Expr {
         var probe = after_dot;
         const variant = probe.next();
@@ -5612,7 +5622,7 @@ const Parser = struct {
             self.lex = probe;
             self.tok = close;
             const fields = try self.parseBindingFields(&literals);
-            if (fields.fields.len != 0) return self.unsupported(fields.close, "bindings in an error field test");
+            try self.rejectPatternTestBindings(fields.fields);
             pattern_end = fields.close;
         } else if (close.tag == .rparen) {
             self.lex = probe;
