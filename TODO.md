@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 255
+Next: 256
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -128,6 +128,15 @@ Next: 255
 - **Recommendation:** Make a partly refused nested check refuse the test, as nested runs do, and regenerate nothing by hand: any id that leaves passing.txt because of it is listed in the commit. Add the four controls. Decide and document the two recorded limits in docs/roadmap.md "Progress ratchet".
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-255 · P1 · Constructs merged for Z4 unmask 35 native differs
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src check, lint, CLI entry and xsht tools
+- **Problem:** The native gate on a62f8f12 scored 38 differ. None passed before: batch 2 (BPOZ-245, 251, 252, 253) let these tests run further. Groups on main 675964c5: (1) 21 IDs in core/tests/test-bb-readlink.xsh, test-bb-realpath.xsh and test-gnu-readlink.xsh: the applet check reports check.redundant-parens on `match fs_misc.canonical(...) {...}` and `match Path.parse_bytes(name)?.resolve() {...}`, which Rust accepts. (2) tests/xsh/checker-commands.xsh: no check.try-context for `proc bad() [process] -> Unit { run.status false ? }`. (3) tests/xsh/full-inference-pattern-guards.xsh: two error-variant subject inference tests. (4) tests/xsh/lint-dead-code.xsh: three dead-code reports after a match or loop whose branches all exit. (5) tests/xsh/signature-cli.xsh: five tests (rest after option termination, explicit CLI help, selected CLI imports). (6) tests/xsh/without.xsh: nested without regions. (7) tests/xsh/api-tool.xsh stdin queries and tests/xsh/tooling-config.xsh `xsht test --list`. test-wget TLS and the archive-unpack cancellation test belong to BPOZ-246 and BPOZ-105.
+- **Recommendation:** For each group find the Rust rule, prove a paired case against the Rust binary and implement the rule. A tool surface held for a later milestone must be refused with zxsh.unsupported so the test scores unsupported. End with 0 differ on each file under --native-only.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
