@@ -8657,6 +8657,45 @@ test "replacement zxsh reports preparation refusal without exposing its observat
     }
 }
 
+test "a shell wrapper handed this zxsh keeps the observation of the script it starts" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "launcher.xsh", .data =
+        \\proc main(...args: List[Bytes]) {
+        \\  let executable = applet.current_exe()?
+        \\  let words = [p"/bin/sh", p"-c", p"umask 022 || exit; exec \"$@\"", p"wrap", executable, args[0] as Path]
+        \\  unix.exec_env(process.command_argv(p"/bin/sh", words), {PATH: b"/usr/bin:/bin"})
+        \\}
+        \\
+    });
+    const source =
+        \\test through_shell { |ctx|
+        \\  let root = ctx.temp_root
+        \\  let words = [ctx.xsh_bin, fp"{root}/launcher.xsh", fp"{root}/child.xsh"]
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, words, root, {}, b"", fp"{root}/out", fp"{root}/err"))?
+        \\  assert status.exit_code()? == 2
+        \\}
+        \\
+    ;
+    for ([_]struct { child: []const u8, refused: bool }{
+        .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\") ?? \"unset\"}\nexit 2\n", .refused = false },
+        .{ .child = "let report = system.memory()\n", .refused = true },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
+        var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
+        const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
+        try testing.expectEqualSlices(zxsh.eval.TestOutcome, &.{.passed}, outcomes);
+        try testing.expectEqualStrings(if (case.refused) "" else "unset\n", try tmp.dir.readFileAlloc(testing.io, "out", arena, .limited(1024)));
+        try testing.expectEqual(@as(usize, if (case.refused) 1 else 0), records.items.len);
+        if (case.refused) try testing.expect(records.items[0].preparation_refused);
+    }
+}
+
 test "nested scripts keep the runner working directory and a sanitized temporary path" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

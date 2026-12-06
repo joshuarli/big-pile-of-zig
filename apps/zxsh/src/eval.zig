@@ -7108,7 +7108,7 @@ const Machine = struct {
         const observation = observation: {
             const file = self.host.preparation_observation orelse break :observation null;
             const value = observation_value orelse "";
-            if (value.len > preparation_observation_env_limit or !try self.isSelfExecutable(scratch, executable)) break :observation null;
+            if (value.len > preparation_observation_env_limit or !try self.execStartsSelf(scratch, executable, words[1..])) break :observation null;
             const header = readPreparationHeader(self.host.io, file) orelse break :observation null;
             const saved = try std.mem.concat(scratch, u8, &.{
                 PreparationHeader.prefix(header.brief),
@@ -7194,6 +7194,16 @@ const Machine = struct {
         const detail = try self.ownStr(try self.heap.dupe(u8, try osErrorMessage(scratch, restore)));
         defer self.release(detail);
         return .{ .result_fail = try self.annotateFailure(failure.result_fail, null, staticText("restore working directory").str, detail.str) };
+    }
+
+    fn execStartsSelf(self: *const Machine, scratch: std.mem.Allocator, executable: [:0]const u8, words: []const Slot) Error!bool {
+        if (try self.isSelfExecutable(scratch, executable)) return true;
+        for (words) |word| {
+            const bytes = commandWord(word);
+            if (!std.fs.path.isAbsolute(bytes) or std.mem.indexOfScalar(u8, bytes, 0) != null) continue;
+            if (try self.isSelfExecutable(scratch, try scratch.dupeSentinel(u8, bytes, 0))) return true;
+        }
+        return false;
     }
 
     fn isSelfExecutable(self: *const Machine, scratch: std.mem.Allocator, path: [:0]const u8) Error!bool {
