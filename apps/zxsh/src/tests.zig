@@ -9553,22 +9553,16 @@ test "iteration over an inferred non-List type is named as unsupported" {
 }
 
 
-test "path interpolation of an inferred type is named as unsupported" {
+test "path interpolation of an inferred parameter requires a displayable argument" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    for ([_][]const u8{
-        "pure f(value) { fp\"{value}\" }\n",
-    }) |source| {
-        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-            .program => return error.TestUnexpectedResult,
-            .rejected => |r| {
-                var found = false;
-                for (r.diagnostics) |d| {
-                    if (std.mem.eql(u8, d.code, "zxsh.unsupported") and std.mem.indexOf(u8, d.message, "display of an inferred type") != null) found = true;
-                }
-                try testing.expect(found);
-            },
-        }
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(value) { fp\"{value}\" }\nlet shown = f(3)\n", .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    }
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(value) { fp\"{value}\" }\nlet shown = f([1])\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code),
     }
 }
 

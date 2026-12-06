@@ -11793,7 +11793,7 @@ const Checker = struct {
                     .expr => |inner| {
                         const ty = try self.checkExpr(inner);
                         if (self.facts.table.isOpen(ty)) {
-                            if (e.kind == .fstring and self.facts.table.desc(ty) == .variable and self.ctx.func != null) {
+                            if (self.facts.table.desc(ty) == .variable and self.ctx.func != null) {
                                 try self.recordDisplayRequirement(inner, ty, .format);
                             } else try self.unsupported(inner.span, "display of an inferred type");
                         } else if (ty != .poison and !self.facts.table.view().isDisplayable(ty)) try self.displayConversion(inner.span, ty, "fmt string");

@@ -2722,6 +2722,25 @@ const Machine = struct {
         return .{ .list = result };
     }
 
+    fn pathGlob(self: *Machine, scratch: std.mem.Allocator, root: []const u8, pattern: []const u8, recursive: bool, span: u32) Error!Slot {
+        if (std.mem.indexOfScalar(u8, pattern, 0) != null) return self.failureValue("glob patterns cannot contain NUL", "glob-pattern", span);
+        if (std.mem.startsWith(u8, pattern, "/")) return self.failureValue("glob pattern must be relative to the receiver", "glob-pattern", span);
+        if (pattern.len == 0) return self.failureValue("glob pattern is empty", "glob-pattern", span);
+        const full = if (recursive) try std.mem.concat(scratch, u8, &.{ "**/", pattern }) else pattern;
+        const paths = @import("glob_literal.zig").expand(scratch, self.host.io, try self.hostPath(scratch, root), full) catch |err| switch (err) {
+            error.OutOfMemory, error.Canceled => |failure| return failure,
+            error.InvalidGlobPattern => return self.failureValue("glob patterns cannot contain NUL", "glob-pattern", span),
+            else => return self.failureValue((try fileErrorDetail(scratch, err)).message, "glob-read", span),
+        };
+        const result = try self.newList(&.{}, paths.len);
+        errdefer self.release(.{ .list = result });
+        for (paths) |path| {
+            const joined = if (std.mem.eql(u8, path, ".")) root else if (root.len == 0 or root[root.len - 1] == '/') try std.mem.concat(scratch, u8, &.{ root, path }) else try std.mem.concat(scratch, u8, &.{ root, "/", path });
+            result.items.appendAssumeCapacity(try self.ownPath(try self.heap.dupe(u8, joined)));
+        }
+        return self.successValue(.{ .list = result });
+    }
+
     fn combineSets(self: *Machine, op: ir.Op, left: []const Slot, right: []const Slot) Error!*ListObj {
         const capacity = switch (op) {
             .set_union => left.len + right.len,
@@ -6747,6 +6766,7 @@ const Machine = struct {
                 const dest = try self.hostPath(scratch, args.path(1));
                 return self.hostUnit(std.posix.errno(std.c.linkat(std.c.AT.FDCWD, source, std.c.AT.FDCWD, dest, 0)), "fs-hardlink", null, span);
             },
+            .path_glob, .path_rglob => return self.pathGlob(scratch, args.path(0), args.get(1).?.str.bytes, call == .path_rglob, span),
             .path_components => {
                 const list: Slot = .{ .list = try self.newList(&.{}, 0) };
                 errdefer self.release(list);
