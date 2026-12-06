@@ -1,0 +1,5 @@
+let a = linux.file_attrs("/tmp")
+let b = linux.set_file_attrs(p"/tmp", "64")
+let c = linux.posix_semaphore_value("name")
+let d = linux.write_partition_table(p"/tmp", 5)
+let e = linux.sample(root: p"/tmp")

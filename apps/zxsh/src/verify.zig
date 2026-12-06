@@ -172,6 +172,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .regex_compile, .regex_find, .regex_captures_bytes, .regex_captures_host_bytes, .net_validate_root_bundle,
                 .fs_stat, .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write, .fs_link, .fs_mkfifo,
                 .path_parse_bytes, .path_metadata, .path_is_file, .path_is_symlink, .path_readlink, .path_symlink, .path_chmod, .path_remove, .path_rename, .path_truncate, .path_copy,
+                .path_remove_dir, .path_unlink, .path_touch, .path_relative_to, .path_components, .path_hardlink, .root_read_bytes, .root_mkdir, .root_symlink, .root_readlink, .bytes_compare, .bytes_strings, .float_sqrt,
                 .bytes_read_at, .bytes_write_at, .env_entries, .env_bool, .process_which, .system_uname, .io_flush_stderr, .time_format, .time_monotonic, .time_to_calendar, .time_seconds, .time_from_calendar, .float_format,
                 .fs_children, .fs_files, .fs_walk, .fs_set_times, .path_ext, .process_argv_words, .status_signal_number,
                 .compression_transform, .compression_gzip_name, .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list, .archive_create,
@@ -893,7 +894,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     if (!host.operandOptional(call, index)) return "bad host call argument";
                     continue;
                 }
-                if (!host.operandArg(call, index).matches(view, s.typeOf(arg) orelse return "bad host call argument")) return "bad host call argument";
+                const actual = s.typeOf(arg) orelse return "bad host call argument";
+                const want = host.operandArg(call, index);
+                if (!want.matches(view, actual) and !(want == .path and actual == .rel_path)) return "bad host call argument";
             }
         },
         .fs_lock_field => if (!s.is(inst.b, .fs_lock) or !(s.is(inst.a, .path) or s.is(inst.a, .bool))) return "bad FsLock field",
