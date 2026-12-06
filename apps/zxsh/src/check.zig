@@ -8710,7 +8710,8 @@ const Checker = struct {
             };
             if (arm.alias) |alias| {
                 if (arm.binding != null or arm.facet != null) return self.unsupportedTypeExpr(expression, "this match binding");
-                const ref = try self.declare(alias.name, subject, false, alias.span);
+                const aliased = if (arm.constructor != null) self.facts.constructor_arms.get(arm).?.ty else subject;
+                const ref = try self.declare(alias.name, aliased, false, alias.span);
                 try self.facts.scalar_match_aliases.put(self.arena, arm, ref);
             }
             if (self.rejected_pattern_catch_all) has_else = true;

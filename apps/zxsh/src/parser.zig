@@ -1718,7 +1718,7 @@ const Parser = struct {
             }
             var constructor: ?ast.ResultConstructor = null;
             if (side) |selected| {
-                if (current_else or alias != null) return self.unsupported(constructor_start, "this match pattern");
+                if (current_else) return self.unsupported(constructor_start, "this match pattern");
                 const close = try self.expect(.rparen, "`)`");
                 constructor = .{ .side = selected, .span = constructor_start.join(close.span) };
             }
