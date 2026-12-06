@@ -4203,7 +4203,7 @@ const Lowerer = struct {
                 const value = try self.expr(x.value);
                 const failed = try self.temp(.bool);
                 if (x.payload == .err_facet) {
-                    const facet = ir.ErrorFacet.fromName(self.source.slice(x.payload.err_facet)).?;
+                    const facet = ir.ErrorFacet.fromDeclaredName(self.source.slice(x.payload.err_facet)).?;
                     try self.emit(.{ .op = .is_result_error_facet, .a = failed, .b = value, .c = @intFromEnum(facet) });
                     return failed;
                 }

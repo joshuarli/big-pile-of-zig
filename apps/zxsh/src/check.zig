@@ -7,6 +7,7 @@ const cli_form = @import("cli_form.zig");
 const cli_schema = @import("cli_schema.zig");
 const ast = @import("ast.zig");
 const types = @import("types.zig");
+const archive_codec = @import("archive_codec.zig");
 const infer = @import("infer.zig");
 const ir = @import("ir.zig");
 const host = @import("host.zig");
@@ -11983,7 +11984,10 @@ const Checker = struct {
                         try self.err("check.pattern-type", message, x.pattern, message);
                     }
                 } else if (x.payload == .err_facet) {
-                    if (ty != .result or types.ErrorFacet.fromName(self.source.slice(x.payload.err_facet)) == null) {
+                    const facet = self.source.slice(x.payload.err_facet);
+                    const declared = ty == .typed_result and archive_codec.isErrorFamily(self.facts.table.view(), ty.typed_result.failure) and
+                        types.ErrorFacet.fromDeclaredName(facet) != null and (try self.errorFacetVariants(self.facts.table.desc(ty.typed_result.failure).error_family, facet)).len != 0;
+                    if (!declared and (ty != .result or types.ErrorFacet.fromName(facet) == null)) {
                         return self.unsupportedTypeExpr(e, "this Result error facet");
                     }
                 }
@@ -14412,6 +14416,19 @@ const Checker = struct {
                 if (try self.checkRangeBounds(receiver, receiver.kind.call)) |bounds| try self.facts.range_collections.put(self.arena, e.id, bounds);
                 return (try self.listOf(.int)) orelse .poison;
             }
+            if (receiver.kind == .name) if (self.lookup(receiver.kind.name)) |binding| if (try self.boundStream(binding) != null) {
+                if (self.ctx.in_recovery or self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "collecting a stream inside a recovery");
+                if (self.ctx.retry_attempt) |attempt| {
+                    if (binding.stream_may_fail) attempt.implicit_stream_failure = true;
+                }
+                if (self.ctx.func) |function| {
+                    if (binding.stream_may_fail or binding.ref.local < self.facts.funcs[function].params.len) {
+                        try self.requireEffect(.@"error", receiver.span, "`?` requires the `error` effect");
+                    }
+                }
+                const item = try self.collectValueItem(e.id, m.receiver, try self.checkExprExpected(m.receiver, binding.ty)) orelse return self.unsupportedTypeExpr(e, "this method");
+                return (try self.listOf(item)) orelse .poison;
+            };
             if (receiver.kind == .@"try" and self.archiveListing(receiver.kind.@"try")) {
                 const item = try self.forItemType(null, e.id, m.receiver);
                 if (item == .poison) return .poison;

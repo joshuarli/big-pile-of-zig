@@ -90,7 +90,7 @@ pub fn isNamedEnum(view: types.RuntimeView, ty: Type, name: []const u8) bool {
     return desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, name);
 }
 
-pub fn isErrorFamily(view: types.RuntimeView, ty: Type) bool {
+pub fn isErrorFamily(view: anytype, ty: Type) bool {
     const desc = view.desc(ty);
     return desc == .error_family and desc.error_family.module == null and std.mem.eql(u8, desc.error_family.name, "ArchiveError");
 }

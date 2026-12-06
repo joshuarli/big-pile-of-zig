@@ -1132,7 +1132,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .is_result_error_facet => {
             const view = s.table();
             const result = view.desc(s.typeOf(inst.b) orelse return "bad error facet subject");
-            if (!s.is(inst.a, .bool) or (result != .result and result != .failure) or inst.c >= @typeInfo(ir.ErrorFacet).@"enum".field_names.len) return "bad error facet test";
+            if (!s.is(inst.a, .bool) or (result != .result and result != .typed_result and result != .failure) or inst.c >= @typeInfo(ir.ErrorFacet).@"enum".field_names.len) return "bad error facet test";
         },
         .observer_propagate => {
             const t = s.typeOf(inst.a) orelse return "bad observer result";

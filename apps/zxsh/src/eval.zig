@@ -2526,7 +2526,7 @@ const Machine = struct {
         else
             Str{ .bytes = label, .obj = null };
         var facets: std.EnumSet(ir.ErrorFacet) = .empty;
-        for (variant.facets) |name| if (ir.ErrorFacet.fromName(name)) |facet| {
+        for (variant.facets) |name| if (ir.ErrorFacet.fromDeclaredName(name)) |facet| {
             facets.insert(facet);
         };
         return .{ .detail = .{ .text = message }, .kind_label = label, .errno = self.typedErrorErrno(value), .facets = facets, .refs = 1, .typed = share(.{ .typed_error = value }).typed_error };

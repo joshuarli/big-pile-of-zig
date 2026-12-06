@@ -142,6 +142,7 @@ pub const ErrorFacet = enum {
     mismatched_export,
     unexpected_export,
     timeout,
+    invalid_data,
 
     pub fn fromName(name: []const u8) ?ErrorFacet {
         if (std.mem.eql(u8, name, "NotFound")) return .not_found;
@@ -150,6 +151,11 @@ pub const ErrorFacet = enum {
         if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
         if (std.mem.eql(u8, name, "UnexpectedExport")) return .unexpected_export;
         return null;
+    }
+
+    pub fn fromDeclaredName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "InvalidData")) return .invalid_data;
+        return fromName(name);
     }
 };
 
