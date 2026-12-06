@@ -703,6 +703,7 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
         .program => |p| for (p.ir.functions, 0..) |f, index| {
             if (f.kind != .@"test") continue;
             const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, f.name });
+            if (run.exact_ids.len != 0 and !exactSelected(run.exact_ids, id)) continue;
             var captured_out: std.Io.Writer.Allocating = .init(run.gpa);
             defer captured_out.deinit();
             var captured_err: std.Io.Writer.Allocating = .init(run.gpa);
@@ -803,6 +804,11 @@ fn prepareTests(run: Run, path: []const u8, display: []const u8, text: []const u
         .project_error => return whole,
     }
     return zxsh.prepareScript(run.arena, run.io, run.env, display, try selectedText(run, path, text), .tests);
+}
+
+fn exactSelected(ids: []const []const u8, id: []const u8) bool {
+    for (ids) |selected| if (std.mem.eql(u8, selected, id)) return true;
+    return false;
 }
 
 fn selectedText(run: Run, path: []const u8, text: []const u8) ![]const u8 {

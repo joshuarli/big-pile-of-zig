@@ -4444,3 +4444,5 @@ local/bpoz255/selected-cli-help	local:cases/bpoz255/selected-cli/tool.xsh	["--he
 local/bpoz255/eager-cli-imports	local:cases/bpoz255/selected-cli/eager.xsh	["selected"]
 local/bpoz255/cli-entry-beside-main	local:cases/bpoz255/cli-entry-beside-main.xsh	[]
 local/bpoz255/run-script-separator	local:cases/bpoz255/run-script-separator.xsh	["tests/run-script-separator.xsh"]	{}	xsht-test
+local/bpoz260-exact-id-clean-file	local:cases/bpoz260/clean-exact-ids.xsh	["--exact-id", "tests/clean-exact-ids.xsh::selected"]	{}	xsht-test
+local/bpoz260-exact-id-clean-file-two	local:cases/bpoz260/clean-exact-ids.xsh	["--exact-id", "tests/clean-exact-ids.xsh::last", "--exact-id", "tests/clean-exact-ids.xsh::first"]	{}	xsht-test
