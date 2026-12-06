@@ -4,6 +4,7 @@ const std = @import("std");
 const types = @import("types.zig");
 const ast = @import("ast.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
+const archive_codec = @import("archive_codec.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
@@ -75,6 +76,9 @@ pub const Call = enum(u32) {
     dns_nameservers,
     compression_transform,
     compression_gzip_name,
+    archive_compress,
+    archive_decompress,
+    archive_decompress_bytes,
     net_validate_root_bundle,
 
     pub fn signature(call: Call) Signature {
@@ -101,6 +105,10 @@ pub const Arg = enum {
     text_or_bytes,
     duration,
     optional_path,
+    optional_int,
+    optional_uint,
+    archive_compression,
+    archive_collision,
 
     pub fn scalar(arg: Arg) ?types.Type {
         return switch (arg) {
@@ -116,7 +124,18 @@ pub const Arg = enum {
             .fs_lock => .fs_lock,
             .process_status => .process_status,
             .duration => .duration,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path => null,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision => null,
+        };
+    }
+
+    /// The type the checker wants for an argument.
+    pub fn wanted(arg: Arg, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+        return switch (arg) {
+            .optional_int => table.optional(arena, .int),
+            .optional_uint => table.optional(arena, .uint),
+            .archive_compression => archive_codec.compressionType(table, arena),
+            .archive_collision => archive_codec.collisionType(table, arena),
+            else => arg.scalar().?,
         };
     }
 
@@ -129,6 +148,10 @@ pub const Arg = enum {
             .optional_str => ty == .null or view.present(ty) == .str,
             .optional_path => ty == .null or view.present(ty) == .path,
             .text_or_bytes => ty == .str or ty == .bytes,
+            .optional_int => ty == .null or view.present(ty) == .int,
+            .optional_uint => ty == .null or view.present(ty) == .uint or view.present(ty) == .int,
+            .archive_compression => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, archive_codec.compression_name),
+            .archive_collision => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, archive_codec.collision_name),
             else => ty == arg.scalar().?,
         };
     }
@@ -169,6 +192,26 @@ pub const Owner = enum {
     }
 };
 
+/// The error family of a fallible call's `Result`; `untyped` is a plain `Result[T]`.
+pub const Failure = enum {
+    untyped,
+    archive,
+
+    pub fn resultType(failure: Failure, payload: types.Type, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+        return switch (failure) {
+            .untyped => table.result(arena, payload),
+            .archive => table.typedResult(arena, payload, try archive_codec.errorType(table, arena)),
+        };
+    }
+
+    pub fn matches(failure: Failure, view: types.RuntimeView, ty: types.Type) bool {
+        return switch (failure) {
+            .untyped => false,
+            .archive => archive_codec.isErrorFamily(view, ty),
+        };
+    }
+};
+
 pub const Signature = struct {
     owner: Owner,
     module: []const u8,
@@ -176,6 +219,7 @@ pub const Signature = struct {
     params: []const Param,
     output: Output,
     fallible: bool = true,
+    failure: Failure = .untyped,
     effects: []const ast.Effect,
 };
 
@@ -410,6 +454,24 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .compression_gzip_name = .{ .owner = .module, .module = "compression", .name = "gzip_name", .output = .optional_path, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
+    } },
+    .archive_compress = .{ .owner = .module, .module = "archive", .name = "compress", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "format", .arg = .archive_compression, .optional = true },
+        .{ .name = "level", .arg = .optional_int, .optional = true },
+        .{ .name = "collision", .arg = .archive_collision, .optional = true },
+    } },
+    .archive_decompress = .{ .owner = .module, .module = "archive", .name = "decompress", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "format", .arg = .archive_compression, .optional = true },
+        .{ .name = "collision", .arg = .archive_collision, .optional = true },
+    } },
+    .archive_decompress_bytes = .{ .owner = .module, .module = "archive", .name = "decompress_bytes", .output = .bytes, .failure = .archive, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "format", .arg = .archive_compression, .optional = true },
+        .{ .name = "max_bytes", .arg = .optional_uint, .optional = true },
     } },
     .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });

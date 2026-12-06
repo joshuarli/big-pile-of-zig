@@ -5183,6 +5183,7 @@ const Checker = struct {
             }
         };
         if (t.module) |alias| {
+            if (t.args.len == 0 and self.lookup(alias) == null) if (try @import("archive_codec.zig").moduleType(&self.facts.table, self.arena, alias, t.name)) |named| return named;
             const binding = if (self.module == self.scope_module) self.lookup(alias) else blk: {
                 for (self.module_top[self.module]) |member| if (std.mem.eql(u8, member.name, alias)) break :blk member;
                 break :blk null;
@@ -5235,6 +5236,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "AssertionError") and t.args.len == 0) return self.facts.table.assertionError(self.arena);
         if (std.mem.eql(u8, t.name, "ProcessError") and t.args.len == 0) return self.facts.table.processError(self.arena);
+        if (t.args.len == 0) if (try @import("archive_codec.zig").namedType(&self.facts.table, self.arena, t.name)) |named| return named;
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
         const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "Float", .float } };
@@ -16504,7 +16506,7 @@ const Checker = struct {
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
         const payload = try host.outputType(signature.output, &self.facts.table, self.arena);
-        const result = if (signature.fallible) try self.facts.table.result(self.arena, payload) else payload;
+        const result = if (signature.fallible) try signature.failure.resultType(payload, &self.facts.table, self.arena) else payload;
         const written = @min(args.len, signature.params.len);
         for (signature.params[0..written], args[0..written]) |param, argument| {
             if (!param.labeled) continue;
@@ -16532,7 +16534,7 @@ const Checker = struct {
                 .optional_path => try self.facts.table.optional(self.arena, .path),
                 .str_list => try self.facts.table.list(self.arena, .str),
                 .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
-                else => param.arg.scalar().?,
+                else => try param.arg.wanted(&self.facts.table, self.arena),
             };
         }
         const method = signature.owner.receiver() != null;
@@ -18089,6 +18091,7 @@ const Checker = struct {
             try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
             return ty;
         }
+        if (self.facts.builtins[inner.id] == .host_call and self.facts.table.desc(ty) == .typed_result) return self.checkPropagationType(ty, e.span);
         try self.requirePropagation(e.span);
         if (self.facts.table.desc(ty) == .result) return self.facts.table.desc(ty).result;
         return ty;
