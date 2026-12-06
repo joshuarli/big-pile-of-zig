@@ -816,13 +816,65 @@ The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires u
 
 The Z3 set retains process-related carryovers. `resource-ownership.xsh` needs `net.start` and belongs to Z4. `try-capture.xsh` and `typed-causes.xsh` need `test.run_xsht_trace` with raw JSONL output and belong to Z5. `par-map-result.xsh` joins them at the Z3 gate: ten of its eleven tests match, and `test_par_map_tracing_rejects_an_erased_write` runs `xsht trace` on a script that prepares cleanly and expects exit 3 with `par-map-captured-write` from the traced execution, which zxsht refuses until Z5 adds tracing. These files remain in the native inventory. BPOZ-136 moves to Z3 because `sugar-conditionals.xsh`, in the closing set, exposes the Unit-as-data refusal.
 
-**Z4–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory and opened there. Their order is Z4 portable adapters, Z5 portable corpus and tooling, Z6 Linux application behavior, Z7 product qualification (see [zxsh campaign](#zxsh-campaign)). Tickets already filed for them are sequenced at their milestone's proposal:
+**Z4 — portable adapters.** Status: proposed. Gate: run `./zig build zxsh-parity` and `python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht --milestone Z4`. Run the module parity and composed witnesses below. The [closing set](../apps/zxsh/compat/progress/Z4.closing.txt) has 14 files and 161 test IDs. All passed on macOS at XSH `2c92eebef`. At proposal, 0 IDs matched in the baseline recorded at `e1f1676b`. The findings of the Z3 gate review, BPOZ-222 to BPOZ-233, run ahead of the adapter tickets. Z4 adds `archive`, `compression`, `sqlite`, `net` (HTTP, HTTPS, trust and jobs), `dns` and `ssh`. It also adds the `test.mock` and `test.calls` behavior exercised by those adapters.
+
+| Ticket | Consumer or gate | After |
+| --- | --- | --- |
+| BPOZ-222 to BPOZ-233 Z3 gate review findings | Witnesses in the two review reports, one paired case per branch of each rule | Z3 |
+| BPOZ-235 checker and parser differs left by the review fixes | One paired case per item with `--diagnostics exact` | BPOZ-233 |
+| BPOZ-236 runtime and runner differs left by the review fixes | Paired cases with ready files and the grandchild refusal control | BPOZ-233 |
+| BPOZ-237 constructs still refused after the review fixes | Native tests each refusal blocks in `frontier.tsv` | BPOZ-235 |
+| BPOZ-238 native test selection | Paired witness IDs in the unchanged SQLite, DNS, net and SSH files | Z3 |
+| BPOZ-242 archive file compression | `core/tests/test-tar.xsh` (10 IDs) and selected `tests/xsh/stdlib/archive.xsh` cases | BPOZ-238 |
+| BPOZ-241 compression transform | `tests/xsh/stdlib/compression.xsh` (5 IDs), gzip response in `core/tests/test-curl.xsh` | BPOZ-238 |
+| BPOZ-240 DNS adapter | `core/tests/test-host.xsh` (2 IDs) and selected `tests/xsh/stdlib/dns.xsh` cases | BPOZ-238 |
+| BPOZ-239 root-bundle validation | `tests/xsh/stdlib/net_trust.xsh` (2 IDs) | Z3 |
+| BPOZ-243 archive creation | `test_archive_create_evaluates_named_operands_in_written_order` in `tests/xsh/stdlib/archive.xsh` | BPOZ-238 |
+| BPOZ-244 archive listing | `test_archive_omits_pax_global_headers_from_tar_listing` in `tests/xsh/stdlib/archive.xsh` | BPOZ-238 |
+| BPOZ-104 SQLite adapter | 19 non-trace IDs in `tests/xsh/stdlib/sqlite.xsh` and the existing `examples/sqlite-settings.xsh` witness | BPOZ-238 |
+| BPOZ-245 SSH session admission and ownership | Selected `tests/xsh/ssh-connect.xsh` and `tests/xsh/ssh-session.xsh` cases | BPOZ-238 |
+| BPOZ-246 HTTP and HTTPS transfers | `core/tests/test-curl.xsh`, `core/tests/test-wget.xsh`, `tests/xsh/stdlib/net_redirects.xsh`, `tests/xsh/duration-arithmetic.xsh`, `showcase/tests/test-wait-for.xsh` (78 IDs) | BPOZ-239, BPOZ-240, BPOZ-241 |
+| BPOZ-105 verified extraction | `tests/xsh/stdlib/archive.xsh`, `showcase/tests/test-archive-unpack.xsh` (22 IDs) | BPOZ-243, BPOZ-244, BPOZ-242 |
+| BPOZ-247 adapter test mocks | `tests/xsh/lexical-effect-bounds.xsh`, `tests/xsh/runtime-type-contracts.xsh` (13 IDs) | BPOZ-246, BPOZ-240 |
+| BPOZ-248 network job ownership | `tests/xsh/resource-ownership.xsh` (29 IDs) and selected `tests/xsh/stdlib/net.xsh` cases | BPOZ-246, BPOZ-247 |
+| BPOZ-249 bounded network batches | Request and download batch cases in `tests/xsh/stdlib/net.xsh` | BPOZ-246 |
+| BPOZ-250 SSH command execution | `tests/xsh/ssh-exec.xsh`, `tests/xsh/ssh-argv.xsh` and the session cases that execute commands | BPOZ-245 |
+| Z4 gate | Fixed closing set, selected SQLite, DNS, HTTPS and SSH IDs, and the composed witnesses below | Every Z4 ticket closed or blocked |
+
+Counts credit each complete closing-set file to one ticket. Archive creation, listing and file compression also unlock cases in the shared archive file. Its 17 IDs are counted with BPOZ-105.
+
+Keep independent lane changes in adapter-specific files and the named libraries. In particular, archive creation and listing use separate writer and reader files, file compression and transform use separate adapters over `libs/compress`, and DNS, root validation, SSH and SQLite edit their own bindings. Keep network job ownership, transport, batches and test mocks in separate files. Serialize changes to the shared checker, lowerer, IR, verifier, evaluator dispatch, build files and parity baselines at integration. Register each lane there before accepting its paired evidence.
+
+BPOZ-104 starts from the SQLite adapter already landed for BPOZ-118. At this baseline `check.zig` accepts positional `sqlite.open` and argument-free `sqlite.memory`, and `eval.zig` sets a 5 s busy timeout. Finish named `mode` and `busy_timeout`, scoped raw paths, deadline propagation and typed errors using the unchanged SQLite cases. The frontier records `cd`, `with`, `within` and ``this `is` pattern``. Check transaction, result ownership and engine compile options against the pin.
+
+BPOZ-105 owns the extract adapter over `libs/extract`, `libs/archive`, `libs/cpio`, `libs/compress` and `libs/rootfs`. The archive fixture exercises seekable ZIP, TAR and CPIO streams, CRC and outer decoder corruption, collision, traversal, hard links and extraction limits. Its first refusals are `cd`, `match`, `run`, interpolation width specs and ``this `is` pattern``. Keep validation before publication. Use the pinned Rust `crates/xsh-archive/tests/extract.rs` special-file cases and `tests/rooted.rs` privileged owner and device cases for those BPOZ-105 modes.
+
+At the gate, use the unchanged H2 sibling-cancellation ID in `tests/xsh/stdlib/net.xsh` with its required fixture. Use the archive corruption and showcase staging-cancellation IDs, the SQLite lock recovery and rollback IDs, and the SSH timeout and submitted-transport-error IDs against an owned peer. Confirm that a fixture case executes before counting it. The full-file gate uses the pinned macOS inventory.
+
+**Z4 scope decisions.** The baseline is `e1f1676bcc3a18c828c3f84c3b1583c4ebd632db`. Z5 owns the remaining portable corpus and tooling. A Z4 consumer has a Z4 adapter in its source, an import, a generated script or the XSH applet it launches. The frontier describes the first visible refusals. Read the pinned source closure for calls those refusals hide.
+
+| Held for later work | Pinned evidence |
+| --- | --- |
+| `tests/xsh/stdlib/sqlite.xsh`, `tests/xsh/fs-path-frame-oracles.xsh`, `tests/xsh/stdlib/net.xsh` | Raw JSONL `test.run_xsht_trace` at lines 240, 147 and 341 respectively. Use individual non-trace IDs as Z4 witnesses. The network file also records fixture skips, including the Linux TLS root-directory test. |
+| `tests/xsh/effects.xsh`, `tests/xsh/without.xsh`, `dev/tests/test-archive-discovery.xsh` | The tests invoke `xsht` for tooling behavior, including lint, formatting or test discovery. |
+| `tests/xsh/expression-route-oracles.xsh`, `tests/xsh/named-argument-spreading.xsh` | Nested `codec.decode_as` and `template.render` plus unrelated `shlex.join` need the Z5 stdlib. |
+| `tests/xsh/stdlib/source_locks.xsh`, `showcase/tests/test-release-pack.xsh` | `stdlib/source_locks.xsh` calls `hash.sha256`. `showcase/release-pack.xsh` needs the Z5 digest methods `Bytes.sha256` and `Digest.hex` to write its manifest. |
+| `tests/xsh/lowering-coverage.xsh`, `core/tests/test-network-slices.xsh` | The frontier reports ``test: `linux.run_in_namespaces` with named arguments`` in the first file. The second imports `core/lib/icmp.xsh` and `core/lib/net_sockets.xsh`, which call `linux.socket` and `linux.netlink_request`. |
+| `showcase/tests/test-hosts-ping.xsh` | The usage case launches `showcase/hosts-ping.xsh`, which runs external `ping`. The showcase has no Z4 DNS or transport call. |
+| `tests/xsh/stdlib/dns.xsh`, all four `tests/xsh/ssh-*.xsh` files | The pinned receipt skipped one DNS ID and 28 SSH IDs for missing fixtures. Keep unchanged selected IDs as Z4 witnesses. |
+| `core/tests/test-compress.xsh`, `test-cpio.xsh`, `test-dig.xsh`, `test-hostname.xsh`, `test-nslookup.xsh`, `test-nc.xsh`, `test-ping.xsh`, `test-pinky.xsh`, `test-ss.xsh`, `test-traceroute.xsh`, `test-who.xsh`, `tests/xsh/basic.xsh`, `tests/xsh/stdlib/fs_root_methods.xsh`, `tests/xsh/within.xsh`, `dev/tests/test-gates.xsh`, `dev/tests/test-targets.xsh` | At least one non-pass in `inventory/tests.tsv`. The dev gates and release tooling also exercise later milestone behavior. |
+
+`libs/net/src/dns.zig` provides explicit UDP and one-address host resolution. There is no `libs/dns`. XSH's full host list, reverse lookup and `/etc/resolv.conf` nameserver handling need mechanisms in `libs/net`. `libs/ssh` supplies transport and the exec state machine. The adapter still needs an I/O driver. Test mocks need evaluator support. `libs/extract` lacks seekable ZIP, other outer codecs, owner application and special-file creation at its verified entry point.
+
+Native macOS arm64 qualifies the portable witnesses with their fixtures. Linux system roots, namespace, mount and device behavior require Linux runtime evidence with the requisite capabilities. Cross-builds establish compile, link, target layout and packaging properties. Native Linux x86_64 appliance, architecture and performance qualification is owner-deferred. Emulation supplies supplementary evidence. Z7 production qualification also needs the BPOZ-11 sign-off.
+
+The script that derives the closing set from the inventory, the frontier and these exclusions is in `docs/z4-proposal-draft.md` at commit `79d4cd45`.
+
+**Z5–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory and opened there. Their order is Z5 portable corpus and tooling, Z6 Linux application behavior, Z7 product qualification (see [zxsh campaign](#zxsh-campaign)). Tickets already filed for them are sequenced at their milestone's proposal:
 
 | Ticket | Milestone | After |
 | --- | --- | --- |
 | BPOZ-103 prompt process capture overflow, timeout policy, `ENOEXEC` | Z3 | BPOZ-102 |
-| BPOZ-104 XSH `sqlite` module adapter | Z4 | BPOZ-102 |
-| BPOZ-105 extraction formats, codecs, ownership, special files | Z4 | BPOZ-102 |
 | BPOZ-184 typed error constructor as an `[error]` proc failure | Z5 | BPOZ-179 |
 | BPOZ-193 `if let` value with a `null` arm against an optional annotation | Z5 | BPOZ-179 |
 | BPOZ-194 comprehension and builder allocation cost | Z5 | — |
