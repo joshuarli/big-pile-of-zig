@@ -12,6 +12,7 @@ const ir = @import("ir.zig");
 const host = @import("host.zig");
 const host_net = @import("host_net.zig");
 const host_ssh = @import("host_ssh.zig");
+const sqlite_adapter = @import("sqlite_adapter.zig");
 
 const loader = @import("loader.zig");
 const diag = @import("diag.zig");
@@ -5270,6 +5271,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "ProcessError") and t.args.len == 0) return self.facts.table.processError(self.arena);
         if (t.args.len == 0) if (try @import("archive_codec.zig").namedType(&self.facts.table, self.arena, t.name)) |named| return named;
         if (std.mem.eql(u8, t.name, host_ssh.family_name) and t.args.len == 0) return host_ssh.family(&self.facts.table, self.arena);
+        if (std.mem.eql(u8, t.name, sqlite_adapter.family_name) and t.args.len == 0) return sqlite_adapter.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
         const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
@@ -9011,6 +9013,7 @@ const Checker = struct {
             .name => |name| self.module_types[self.module].get(name) orelse {
                 if (std.mem.eql(u8, name, "AssertionError")) return try self.facts.table.assertionError(self.arena);
                 if (std.mem.eql(u8, name, host_net.family_name)) return try host_net.family(&self.facts.table, self.arena);
+                if (std.mem.eql(u8, name, sqlite_adapter.family_name)) return try sqlite_adapter.family(&self.facts.table, self.arena);
                 return null;
             },
             .field => |field| blk: {
@@ -9322,6 +9325,7 @@ const Checker = struct {
                 break :blk try self.facts.table.assertionError(self.arena);
             const index = self.module_types[module].get(match.family) orelse {
                 if (match.module == null and std.mem.eql(u8, match.family, host_net.family_name)) break :blk try host_net.family(&self.facts.table, self.arena);
+                if (match.module == null and std.mem.eql(u8, match.family, sqlite_adapter.family_name)) break :blk try sqlite_adapter.family(&self.facts.table, self.arena);
                 return self.unsupportedTypeExpr(expression, "this error match pattern");
             };
             break :blk try self.resolveDecl(index, expression.span);
@@ -14934,7 +14938,7 @@ const Checker = struct {
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
                 try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 self.facts.builtins[e.id] = .sqlite_close;
-                return self.facts.table.result(self.arena, .unit);
+                return sqlite_adapter.result(&self.facts.table, self.arena, .unit);
             }
             if (receiver == .sqlite_db and (std.mem.eql(u8, m.name, "execute") or std.mem.eql(u8, m.name, "query")) and m.args.len >= 1 and m.args.len <= 2 and m.named.len == 0) {
                 try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
@@ -14957,7 +14961,7 @@ const Checker = struct {
                 const query = std.mem.eql(u8, m.name, "query");
                 self.facts.builtins[e.id] = if (query) .sqlite_query else .sqlite_execute;
                 const result_type = if (query) try self.sqliteTable() else Type.int;
-                return self.facts.table.result(self.arena, result_type);
+                return sqlite_adapter.result(&self.facts.table, self.arena, result_type);
             }
             if (receiver == .sqlite_db and std.mem.eql(u8, m.name, "begin") and m.args.len == 0 and m.named.len <= 1) {
                 if (m.named.len == 1) {
@@ -14974,19 +14978,19 @@ const Checker = struct {
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
                 try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 self.facts.builtins[e.id] = .sqlite_begin;
-                return self.facts.table.result(self.arena, .unit);
+                return sqlite_adapter.result(&self.facts.table, self.arena, .unit);
             }
             if (receiver == .sqlite_db and (std.mem.eql(u8, m.name, "commit") or std.mem.eql(u8, m.name, "rollback")) and m.args.len == 0 and m.named.len == 0) {
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
                 try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "commit")) .sqlite_commit else .sqlite_rollback;
-                return self.facts.table.result(self.arena, .unit);
+                return sqlite_adapter.result(&self.facts.table, self.arena, .unit);
             }
             if (receiver == .sqlite_db and std.mem.eql(u8, m.name, "in_transaction") and m.args.len == 0 and m.named.len == 0) {
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
                 try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 self.facts.builtins[e.id] = .sqlite_in_transaction;
-                return self.facts.table.result(self.arena, .bool);
+                return sqlite_adapter.result(&self.facts.table, self.arena, .bool);
             }
         }
         if (!propagated and (std.mem.eql(u8, m.name, "fields") or std.mem.eql(u8, m.name, "wrap"))) {
@@ -17353,7 +17357,7 @@ const Checker = struct {
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
             try self.requireEffect(.fs, e.span, try self.diags.fmt("`sqlite.{s}` requires the `fs` effect", .{m.name}));
             self.facts.builtins[e.id] = if (open) .sqlite_open else .sqlite_memory;
-            return self.facts.table.result(self.arena, .sqlite_db);
+            return sqlite_adapter.result(&self.facts.table, self.arena, .sqlite_db);
         }
         if (std.mem.eql(u8, module, "test")) {
             if (std.mem.eql(u8, m.name, "error_kind")) return self.testAssertionType(e, m, .test_error_kind);
@@ -18332,6 +18336,11 @@ const Checker = struct {
         }
         if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
             const method = inner.kind.method;
+            if (method.receiver.kind == .name and self.lookup(method.receiver.kind.name) != null and self.lookup(method.receiver.kind.name).?.ty == .sqlite_db) {
+                const ty = try self.methodType(inner, method, true, expected);
+                self.facts.types[inner.id] = ty;
+                if (sqlite_adapter.resultItem(self.facts.table.view(), ty) != null) return self.checkPropagationType(ty, e.span);
+            }
             if (std.mem.eql(u8, method.name, "get") and method.args.len == 1 and method.named.len == 0) {
                 const receiver = try self.checkOperand(method.receiver);
                 if (self.facts.table.desc(receiver) == .map) {
@@ -18371,6 +18380,9 @@ const Checker = struct {
         if (self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.failure == try @import("archive_list.zig").errorType(&self.facts.table, self.arena))
             return self.checkPropagationType(ty, e.span);
         if (self.facts.table.desc(ty) == .typed_result and host.isSshError(self.facts.table.view(), self.facts.table.desc(ty).typed_result.failure)) {
+            return self.checkPropagationType(ty, e.span);
+        }
+        if (sqlite_adapter.resultItem(self.facts.table.view(), ty) != null) {
             return self.checkPropagationType(ty, e.span);
         }
         try self.requirePropagation(e.span);

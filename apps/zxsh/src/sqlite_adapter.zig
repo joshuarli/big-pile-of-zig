@@ -1,5 +1,58 @@
 const std = @import("std");
 const sqlite = @import("sqlite");
+const types = @import("types.zig");
+
+pub const family_name = "SqliteError";
+
+/// `SqliteError`'s variants in XSH's declaration order, with their facets.
+pub const Variant = enum {
+    InvalidArgument,
+    Closed,
+    Busy,
+    Constraint,
+    Open,
+    InvalidData,
+    Canceled,
+    Limit,
+    Engine,
+
+    fn facets(variant: Variant) []const []const u8 {
+        return switch (variant) {
+            .InvalidArgument, .InvalidData => &.{"InvalidData"},
+            .Open, .Engine => &.{"HostIo"},
+            .Canceled => &.{"Canceled"},
+            .Limit => &.{"CaptureLimit"},
+            .Closed, .Busy, .Constraint => &.{},
+        };
+    }
+};
+
+/// Intern `SqliteError`. Every variant carries `message: Str`, `operation: Str`,
+/// `code: Int?` and `extended_code: Int?`.
+pub fn family(table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+    const code = try table.optional(arena, .int);
+    const payload = try arena.dupe(types.Field, &.{ .{ .name = "message", .ty = .str }, .{ .name = "operation", .ty = .str }, .{ .name = "code", .ty = code }, .{ .name = "extended_code", .ty = code } });
+    const variants = std.enums.values(Variant);
+    const owned = try arena.alloc(types.ErrorVariant, variants.len);
+    for (owned, variants) |*variant, entry| variant.* = .{ .name = @tagName(entry), .fields = payload, .facets = entry.facets() };
+    return table.errorFamily(arena, .{ .module = null, .name = family_name, .variants = owned });
+}
+
+pub fn result(table: *types.Table, arena: std.mem.Allocator, item: types.Type) error{OutOfMemory}!types.Type {
+    return table.typedResult(arena, item, try family(table, arena));
+}
+
+pub fn isFamily(candidate: types.ErrorFamily) bool {
+    return candidate.module == null and std.mem.eql(u8, candidate.name, family_name);
+}
+
+/// The success type of a `Result[T, SqliteError]`, or null for any other type.
+pub fn resultItem(view: anytype, ty: types.Type) ?types.Type {
+    const desc = view.desc(ty);
+    if (desc != .typed_result) return null;
+    const failure = view.desc(desc.typed_result.failure);
+    return if (failure == .error_family and isFamily(failure.error_family)) desc.typed_result.item else null;
+}
 
 pub const default_busy_timeout_ms = 5000;
 pub const busy_timeout_limit = "busy_timeout exceeds SQLite's maximum";

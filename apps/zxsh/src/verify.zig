@@ -22,6 +22,7 @@ const cli_schema = @import("cli_schema.zig");
 const cli_form = @import("cli_form.zig");
 const ir = @import("ir.zig");
 const host = @import("host.zig");
+const sqlite_adapter = @import("sqlite_adapter.zig");
 
 pub const Failure = struct {
     function: u32,
@@ -920,7 +921,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .sqlite_open => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
-            if (pure or s.table().desc(t) != .result or s.table().desc(t).result != .sqlite_db or (inst.b != ir.none and !s.is(inst.b, .path))) return "bad sqlite open";
+            if (pure or sqlite_adapter.resultItem(s.table(), t) != .sqlite_db or (inst.b != ir.none and !s.is(inst.b, .path))) return "bad sqlite open";
             if ((inst.b == ir.none and inst.c != ir.none) or (inst.d != ir.none and !s.is(inst.d, .duration))) return "bad sqlite open";
             if (inst.c != ir.none) {
                 const mode = s.typeOf(inst.c) orelse return "bad sqlite mode";
@@ -932,7 +933,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .sqlite_close => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
-            if (pure or s.table().desc(t) != .result or s.table().desc(t).result != .unit or !s.is(inst.b, .sqlite_db)) return "bad sqlite close";
+            if (pure or sqlite_adapter.resultItem(s.table(), t) != .unit or !s.is(inst.b, .sqlite_db)) return "bad sqlite close";
         },
         .str_replace => {
             const args = operands(p, inst.c) orelse return "bad string replacement operands";
@@ -984,8 +985,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .sqlite_execute, .sqlite_query => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
-            if (pure or !s.is(inst.b, .sqlite_db) or s.table().desc(t) != .result) return "bad sqlite statement";
-            const item = s.table().desc(t).result;
+            if (pure or !s.is(inst.b, .sqlite_db)) return "bad sqlite statement";
+            const item = sqlite_adapter.resultItem(s.table(), t) orelse return "bad sqlite statement";
             if (inst.op == .sqlite_execute and item != .int) return "bad sqlite execute result";
             if (inst.op == .sqlite_query) {
                 if (!s.table().isRecord(item)) return "bad sqlite query result";
@@ -1006,7 +1007,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
-            if (pure or !s.is(inst.b, .sqlite_db) or s.table().desc(t) != .result or s.table().desc(t).result != (if (inst.op == .sqlite_in_transaction) ir.Type.bool else ir.Type.unit)) return "bad sqlite transaction";
+            if (pure or !s.is(inst.b, .sqlite_db) or sqlite_adapter.resultItem(s.table(), t) != (if (inst.op == .sqlite_in_transaction) ir.Type.bool else ir.Type.unit)) return "bad sqlite transaction";
             if (inst.c != ir.none) {
                 const mode = s.typeOf(inst.c) orelse return "bad sqlite mode";
                 if (inst.op != .sqlite_begin or s.table().desc(mode) != .enumeration) return "bad sqlite mode";
