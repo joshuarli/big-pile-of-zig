@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 271
+Next: 283
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -172,6 +172,33 @@ Next: 271
 - **Problem:** `cd apps/zxsh && ../../zig build -Dtarget=aarch64-linux-musl` succeeded at b5a77b70 and fails on main 40123098: "type 'void' does not support field access" and "type 'void' not a function" in archive_extract.zig, archive_list.zig, compression.zig, eval.zig:15786 and host_http.zig, and std/crypto/aes/soft.zig "variable of type comptime_int must be const or comptime". The Z4 adapters are the portable-adapters milestone, and no gate cross-builds zxsh, so the break went unseen.
 - **Recommendation:** Restore the aarch64-linux-musl and x86_64-linux-musl builds: use the portable descriptors and zio calls the libraries already use on Linux, and select the AES path the way libs/tls does. Add the two cross builds to a gate step that runs in the static check so the build cannot break silently again.
 - **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-273 · P1 · The SSH submitted-transport-error witness does not run: the fixture shell leaves $PPID empty and zxsh refuses `error is .Transport {..}`
+
+- **Area:** XSH campaign Z4
+- **Where:** scripts/zxsh-ssh-fixture.sh, apps/zxsh/src/check.zig, apps/zxsh/src/lower.zig, apps/zxsh/compat/progress/Z4.witnesses.txt
+- **Problem:** The Z4 gate names the SSH submitted-transport-error id as a composed witness, and tests/xsh/ssh-exec.xsh::ssh_lost_connection_after_submission_is_a_submitted_transport_error is not in Z4.witnesses.txt. Two causes, found at 32ef6027. (1) The test runs `kill -9 $PPID; sleep 5` on the peer. scripts/zxsh-ssh-fixture.sh runs sshd as the current user, whose login shell on this host (ish) does not set $PPID, so the connection survives and Rust XSH fails the test too. With `ForceCommand exec $scratch/posix-shell` in the sshd config, where posix-shell is `#!/bin/sh` followed by `exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"`, the command's parent is the sshd session and Rust passes the test in 88 ms through the Transport branch. (2) zxsht then refuses the file at 436:25, `assert error is .Transport {..}`, as "this `is` pattern".
+- **Recommendation:** Make the fixture run commands through /bin/sh as above and confirm the other 49 SSH witness ids still match. Support `is` with an error-variant record pattern (`.Variant {..}` and with named fields) on a typed error value, paired against Rust including a non-matching variant and a misspelt variant. Then make the unchanged id match under the fixture and add it to Z4.witnesses.txt with its fixture variables.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-278 · P1 · Unwrapping the result of a Proc value that wraps a Unit-returning function panics zxsh
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/eval.zig:11356 (result_unwrap of a Proc.call result)
+- **Problem:** Z4 gate review finding 1 (front-end review of 29819665..32ef6027 against Rust XSH 2c92eebef, 2026-12-06; report .work/tmp/codex/z4-review-frontend.last). `proc hold(v: Int) [] { }`, `let c: Proc = hold`, `let r = c.call(1)?`, `print "done"`: zxsh exits 134 with "attempt to use null value" at eval.zig:11356 (undefined behaviour in a release build); Rust prints "done" and exits 0. Ok(Unit) is stored with a null success slot and the unwrap of the Result[Any] dereferences it. The same happens for a proc returning Result[Unit] and for one with [io] that prints. `let r = c.call(1)` followed by `r is Ok(_)` works. The reviewer did not check sibling unwrap sites such as a module call on a Unit export.
+- **Recommendation:** Materialize Unit where a Proc.call result is unwrapped as Any, pair the three witnesses and audit every result_ok.? dereference for a Unit success.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-279 · P1 · The type-size limit is not applied to inferred types, and counts enum payloads Rust does not
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig:5036, 12144; apps/zxsh/src/types.zig:336
+- **Problem:** Z4 gate review findings 2 and 3 (report .work/tmp/codex/z4-review-frontend.last). (a) zxsh measures a type only at written annotations (resolveType) and plain record literals. Rust runs check_type_size on every resolved binding and instantiation (src/sema/constraints.rs:51-54 and the calls at 2131, 4441, 4604, 4612). With R the 65,536-node record of apps/zxsh/parity/cases/bpoz262/type-size-at-limit.xsh and L5 = {a0..a3: L4}: `let xs = [v]` and `let r = Ok(v)` for v: R, a record spread of four L5 fields, and `let f = wide` for a proc with four L5 parameters are accepted by zxsh (exit 0) and rejected by Rust (exit 2, check.local-inference or check.type-size). (b) descriptorSize adds the payload sizes of an enumeration; in Rust an enum (Type::Tag) and an error family are leaves of size 1 (src/sema/types.rs:801-829). `enum E { A(L5), B(L5), C(L5), D(L5) }` used as a parameter and in List[E] is rejected by zxsh with two check.type-size errors and accepted by Rust. BPOZ-271 item 2 (nested constants) is the same rule at another site.
+- **Recommendation:** Port for_each_child exactly for the size walk, then call the size check at each site Rust does, pairing every witness under --diagnostics exact. Close BPOZ-271 item 2 with it if the same call covers it.
+- **Fix with:** reference-parity
 - **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
@@ -831,6 +858,51 @@ Next: 271
 - **Fix with:** bug-report
 - **Effort:** S
 
+### BPOZ-271 · P2 · zxsh accepts three programs Rust refuses: walk entries without stat, an oversized nested constant, reused built-in constructor names
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/eval.zig
+- **Problem:** Recorded by Z4 lanes and left; each accepts what Rust XSH 2c92eebef refuses, which the roadmap treats as a difference that must be removed. (1) Entries from `fs.walk(..., stat: false)` are accepted as `List[FsEntry]` where Rust fails at run time. (2) A nested constant whose type exceeds the type size limit is accepted where Rust reports `check.const`. (3) An error family or enum whose constructor reuses a built-in name is accepted where Rust rejects the declaration.
+- **Recommendation:** Reduce each to a script, record Rust's exit status and diagnostic, pair it with `--diagnostics exact`, then add the rule.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-275 · P2 · Compressed archives and archive.decompress are decoded whole into memory, without cancellation, and leave a temporary file on allocation failure
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/archive_list.zig (Listing.decode, openZip), apps/zxsh/src/archive_codec.zig:220-239, 588
+- **Problem:** Z4 gate review finding 2 (report .work/tmp/codex/z4-review-runtime.last). zxsh reads the whole compressed input and decodes the whole output before listing, extracting or decompressing; the only bound is the 256 GiB default. A 254 KiB .tar.gz holding one 256 MiB zero file listed with 486 MB peak memory and 1.41 s in zxsh against 22 MB and 0.06 s in Rust, which streams through its decoders under a budget (crates/xsh-archive/src/extract.rs, file.rs). The decoder does not poll cancellation, so SIGINT waits for the whole decode. In decompressFile an OutOfMemory from decode returns without discarding the pending output, leaving `.xsh-archive-out-*` beside the destination.
+- **Recommendation:** Stream each codec through the reader under the budget, poll cancellation between blocks, and discard the pending file on every failure. Keep the paired corruption and limit cases matching and add a memory-bounded test for the bomb.
+- **Fix with:** make-it-fast
+- **Effort:** L
+
+### BPOZ-276 · P2 · HTTP/2 request fields may be freed while the mux owner can still open the stream
+
+- **Area:** XSH campaign Z5
+- **Where:** libs/http/src/client/pool.zig:513-539, libs/http/src/h2/client/tls_mux.zig:551
+- **Problem:** Z4 gate review finding 3, a supported risk that was not reproduced (report .work/tmp/codex/z4-review-runtime.last). The h2 request's header names and authority live in an arena that pool.zig frees when submit or stream.response() fails. Stream.abort only marks the stream; it stays in mux.streams, and processWorkLocked still calls conn.open(stream.request, ...) for a pending stream without checking user_done. If response() returns before the owner opens the stream (a head or total deadline already passed, or a progress hook such as NetJob.cancel stopping the first wait), the owner encodes freed bytes.
+- **Recommendation:** Prove it with a unit test: hold the mux owner, make response() fail by an expired deadline, release the owner under a poisoning allocator. Then either skip pending streams whose user is done or let the mux own a copy of the request fields.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-280 · P2 · A run or spawn option written without `=` is run as a command word
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/parser.zig:3260, 6519-6524
+- **Problem:** Z4 gate review finding 4 (report .work/tmp/codex/z4-review-frontend.last). zxsh recognises a run option only by the literal prefixes `--timeout=`, `--accept=` and `--cpumax=`. `run --accept true`, `run --timeout true`, `run --cpumax true`, `let t = run.text --accept echo hi` and `let h = spawn run --accept true ?` exit 3 in zxsh ("not-found: `--accept` failed to execute") and exit 2 in Rust with parse.expected-token "expected `=` after `--accept`" (src/syntax/parser/command.rs:438-470: `--`, a name, then `=`, with the tokens allowed apart). `run --accept =[1] true` is an accept option in Rust and a command in zxsh.
+- **Recommendation:** Parse the option as Rust does, token by token, and pair each witness under --diagnostics exact for run, every run form and spawn.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-281 · P2 · module.load accepts a module whose exports lack doc comments
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig:2219-2220, apps/zxsh/src/eval.zig:7464
+- **Problem:** Z4 gate review finding 6 (report .work/tmp/codex/z4-review-frontend.last); the gap predates the diff, and the module contracts added in Z4 build on it. checkDocs runs only for modules that are not entries, so a module.load target is never checked and the "undocumented exports" failure never fires. m.xsh = `export pure f() -> Int { 1 }`; `let loaded = module.load(p"m.xsh")?` then `print "x"`: zxsh prints x and exits 0; Rust exits 3 with "module-load: loaded module has undocumented exports: exported modules require a preceding ##! module doc comment" (src/runtime/eval/lowered_run.rs:1574). A module with `##! M.` but no `##` on the export fails in Rust with "exported declarations require preceding ## doc comments". A contract mismatch through require(C) is evaluated by zxsh where Rust never reaches it.
+- **Recommendation:** Run the doc check on a loaded module and map it to the module-load failure; pair the three witnesses.
+- **Fix with:** reference-parity
+- **Effort:** M
+
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
@@ -947,4 +1019,31 @@ Next: 271
 - **Recommendation:** Take each when a corpus file or witness measures it; write the paired case first.
 - **Fix with:** reference-parity
 - **Effort:** L
+
+### BPOZ-272 · P3 · Messages and refusals the Z4 gate left short of Rust: test.expect, ignored-result type text, module enum members, Path.touch
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/eval.zig, apps/zxsh/src/main_xsht.zig
+- **Problem:** Found while closing the Z4 gate at 32ef6027 and by its lanes; no closing test measures them. (1) The `test.expect` failure message differs from Rust's. (2) Rust reports the `print` errors that follow a duplicate record field; zxsh stops at the duplicate. (3) `check.ignored-result` prints the structural type of an archive listing (`Stream[{device_major: UInt?, ...}]`) where Rust prints `Stream[Record]`. (4) `archive.Format.Tar` used as a value reports `check.unresolved-name` where Rust reports `check.module-member` (the same form as sqlite.OpenMode in BPOZ-263). (5) A variant pattern such as `Err(.Open {message})` on the result of `archive.create` is refused as unsupported while the same pattern on `archive.list` and `archive.extract` works. (6) `Path.touch()` is refused. (7) The spawn path passes a refusal up only from a zxsh child. (8) Some failure messages carry raw non-UTF-8 bytes where Rust escapes them.
+- **Recommendation:** One paired case per item, proven against Rust first; (3) and (4) under `--diagnostics exact`.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-277 · P3 · Adapter differences from the Z4 gate review: non-CA trust anchor, symlink errno, gzip length, hidden-path test discovery
+
+- **Area:** XSH campaign Z5
+- **Where:** libs/tls/src/certificate_policy.zig:184, apps/zxsh/src/archive_extract.zig (openStrict), apps/zxsh/src/archive_create.zig, apps/zxsh/src/main_xsht.zig
+- **Problem:** Z4 gate review findings 4 to 6 (report .work/tmp/codex/z4-review-runtime.last). (1) A self-signed leaf with CA:FALSE given as ca_certificate or through SSL_CERT_FILE is refused by zxsh ("TLS negotiation or certificate validation failed") and accepted by Rust, because the issuer CA check is also applied to the trust anchor; webpki does not check an anchor's CA bit. Stricter, so not a security defect. (2) For a symlinked path component FsRoot.extract reports os error 20 and archive.create under a root reports os error 107 where Rust reports os error 62 for both; nothing leaves the root. (3) archive.create to .tar.gz writes a gzip stream one byte longer than Rust's for the same input. (4) Rust xsht finds no tests in files under a hidden directory such as .work, and zxsht runs them.
+- **Recommendation:** One paired case each; for (1) follow Rust's anchor rule and keep every negative trust case refusing.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-282 · P3 · Low findings and unproven risks of the Z4 front-end review: env read in a pure function, a dropped refusal example, worker thread safety
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/tests.zig, apps/zxsh/src/verify.zig:169-189, scripts/zxsh-parity.py:1419
+- **Problem:** Z4 gate review findings 7 and 8 and its supported risks (report .work/tmp/codex/z4-review-frontend.last). (1) `pure f() -> Bool { let p = env.Path.HOME; p is Ok(_) }`: Rust adds check.pure-effect "environment lookup is not allowed in pure functions"; zxsh omits it. (2) After a closed FsRoot, zxsh prints check.use-after-release before check.display-conversion and Rust the reverse (probably BPOZ-235 item 7). (3) The refusal test "unsupported syntax is refused as unsupported, never reinterpreted" dropped `print @args` without a replacement of the same kind. (4) In witness mode the runner counts a candidate exit 2 as complete whenever a case_finished event exists; no path to a wrong pass was found, and the self-test covers only the skip variant. (5) par-map workers may now call ssh, net, test.mock, fs.tempdir, archive, spawn and sqlite operations; the thread safety of the mock registry, SSH sessions and the net pool with jobs above 1 was not reviewed.
+- **Recommendation:** Pair (1) and (2); add the replacement refusal for (3); add a self-test control for a rejected file in witness mode for (4); for (5) read each shared structure for a lock or per-machine ownership and add a jobs: 4 paired case per adapter.
+- **Fix with:** reference-parity
+- **Effort:** M
 
