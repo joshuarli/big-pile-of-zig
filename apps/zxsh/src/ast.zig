@@ -699,6 +699,7 @@ pub const Stmt = struct {
             otherwise: ?*Block,
             continuation: bool = false,
             list_match: bool = false,
+            ty: ?*TypeExpr = null,
         },
         @"while": While,
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: ?Comprehension = null },

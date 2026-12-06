@@ -3068,7 +3068,11 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .jump });
                     return;
                 }
-                if (value != null and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test" and self.facts.table.desc(self.typeOf(value.?)) == .result and self.facts.table.desc(self.typeOf(value.?)).result == .unit) {
+                if (value != null and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test" and switch (self.facts.table.desc(self.typeOf(value.?))) {
+                    .result => |item| item == .unit,
+                    .typed_result => |result| result.item == .unit,
+                    else => false,
+                }) {
                     try self.emit(.{ .op = .result_propagate, .a = slot, .span = try self.spanPair(value.?.span, value.?.span) });
                     try self.emit(.{ .op = .ret, .a = ir.none });
                     return;

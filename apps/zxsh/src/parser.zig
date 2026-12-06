@@ -2487,9 +2487,14 @@ const Parser = struct {
             var probe = self.lex;
             const after = probe.next();
             break :blk after.tag == .lparen or (after.tag == .dot and probe.next().tag == .ident);
-        }))) return self.parseScalarPatternBranch(start, kind);
+        }) or (self.tok.tag == .dot and blk: {
+            var probe = self.lex;
+            const variant = probe.next();
+            break :blk variant.tag == .ident and std.ascii.isUpper(self.text(variant.span)[0]);
+        }) or self.tok.tag == .int or self.tok.tag == .number_other or self.tok.tag == .string)) return self.parseScalarPatternBranch(start, kind);
         var name_span: Span = undefined;
         var binding_fields: ?[]const ast.BindingField = null;
+        var annotation: ?*ast.TypeExpr = null;
         const pattern: ast.IfPattern = if (self.tok.tag == .lbracket) blk: {
             if (kind == .guard) return self.unsupported(self.tok.span, "this guard list pattern");
             name_span = self.tok.span;
@@ -2571,6 +2576,10 @@ const Parser = struct {
         } else if (self.tok.tag == .ident and !isKeyword(self.text(self.tok.span))) blk: {
             name_span = self.tok.span;
             self.advance();
+            if (kind == .guard and self.tok.tag == .colon) {
+                self.advance();
+                annotation = try self.parseType();
+            }
             if (self.tok.tag != .eq) return self.unsupported(name_span, "this `if let` pattern");
             break :blk .{ .present = let_span };
         } else return self.unsupported(self.tok.span, "this `if let` pattern");
@@ -2607,7 +2616,7 @@ const Parser = struct {
         if (kind == .guard and otherwise == null) return self.unsupported(self.tok.span, "this `guard` form");
         return self.newStmt(start.join(end), .{ .if_let = .{
             .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then,
-            .otherwise = otherwise, .continuation = kind == .guard, .fields = binding_fields,
+            .otherwise = otherwise, .continuation = kind == .guard, .fields = binding_fields, .ty = annotation,
         } });
     }
 
@@ -2633,9 +2642,21 @@ const Parser = struct {
             if (grouped) self.advance();
             while (true) {
                 const saved = self.field_before_block;
+                const saved_item = self.key_item;
+                const saved_explicit = self.explicit_item;
                 self.field_before_block = true;
+                if (self.tok.tag == .dot) {
+                    self.key_item = null;
+                    self.explicit_item = null;
+                }
                 const pattern = try self.parsePostfix();
                 self.field_before_block = saved;
+                self.key_item = saved_item;
+                self.explicit_item = saved_explicit;
+                if (pattern.kind == .variant_payload) {
+                    const payload = pattern.kind.variant_payload;
+                    pattern.kind = .{ .call = .{ .callee = payload.name, .callee_span = pattern.span, .args = payload.args, .named = payload.named } };
+                }
                 try patterns.append(self.arena, pattern);
                 if (self.tok.tag == .lbrace and pattern.kind == .field) {
                     try field_patterns.append(self.arena, (try self.parseBindingFields(null)).fields);

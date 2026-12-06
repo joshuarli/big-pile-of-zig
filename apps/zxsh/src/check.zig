@@ -8030,6 +8030,7 @@ const Checker = struct {
                         return;
                     }
                     if (self.ctx.in_test and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) return;
+                    if (self.ctx.in_test and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit) return;
                     if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(ty, stmt.span, true);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) {
                         if (self.ctx.bare_unit_return_seen) return self.rejectValueAfterBareReturn(ty, stmt.span);
@@ -19237,7 +19238,15 @@ const Checker = struct {
                     }
                     return self.unsupportedTypeExpr(branch.value, "this `if let` pattern");
                 }
-                const message = "pattern condition cannot fail; bind the subject with `let` instead";
+                const source = unparen(branch.value);
+                const narrowed_name: ?[]const u8 = if (source.kind == .name) narrowed: {
+                    const declared = self.lookup(source.kind.name) orelse break :narrowed null;
+                    break :narrowed if (view.isOptional(declared.ty)) source.kind.name else null;
+                } else null;
+                const message = if (narrowed_name) |name|
+                    try self.diags.fmt("pattern condition cannot fail: `{s}` is already known to be non-null here (an earlier null test narrowed it); bind it with `let {s} = {s}`", .{ name, self.source.slice(branch.name_span), name })
+                else
+                    "pattern condition cannot fail; bind the subject with `let` instead";
                 try self.err("check.irrefutable-pattern-condition", message, let_span.join(branch.value.span), message);
                 break :blk subject;
             },
@@ -19251,6 +19260,7 @@ const Checker = struct {
                 break :blk .str;
             },
         };
+        if (branch.ty) |annotation| if (item != .poison) try self.mismatch(stmt.span, try self.resolveType(annotation), item);
         if (self.facts.table.desc(item) == .stream) return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
         if (branch.continuation) {
             const failure = branch.otherwise.?;
