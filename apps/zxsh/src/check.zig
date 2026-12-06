@@ -1172,13 +1172,14 @@ const no_call = std.math.maxInt(u32);
 
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
-pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: enum { check, lint_dead_code }) error{ OutOfMemory, VerificationFailed }!Facts {
+pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: enum { check, lint_dead_code, module }) error{ OutOfMemory, VerificationFailed }!Facts {
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
         .arena = arena,
         .source = source,
         .diags = diags,
         .dead_code = if (purpose == .lint_dead_code) .empty else null,
+        .module_load = purpose == .module,
         .facts = .{
             .types = try arena.alloc(Type, program.expr_count),
             .table = try .init(arena),
@@ -1483,6 +1484,7 @@ const OriginChecks = struct {
 
 const Checker = struct {
     dead_code: ?std.AutoArrayHashMapUnmanaged(Span, void),
+    module_load: bool = false,
     scope_result_names: std.AutoHashMapUnmanaged(*const ast.Stmt, []const u8) = .empty,
     solver: infer.Solver = undefined,
     inference_conflicts: std.ArrayList(Span) = .empty,
@@ -2216,8 +2218,8 @@ const Checker = struct {
             .type_decl => |decl| if (decl.exported or decl.value.module_contract != null) try self.checkPublicType(decl.value),
             else => {},
         };
+        if (!module.entry or self.module_load) try self.checkDocs(module);
         if (!module.entry) {
-            try self.checkDocs(module);
             for (stmts) |stmt| {
                 if (stmt.kind == .func and stmt.kind.func.cli) try self.cliMetadataError(stmt.kind.func, "`cli main` is only permitted in the entry module");
             }
@@ -2787,6 +2789,7 @@ const Checker = struct {
             const exported = switch (stmt.kind) {
                 .func => |f| f.exported,
                 .let => |l| l.exported,
+                .type_decl => |t| t.exported,
                 else => false,
             };
             if (!exported) continue;
