@@ -17170,8 +17170,8 @@ const Checker = struct {
             return self.testTempType(e, m, propagated);
         }
         if (m.named.len != 0 and isStandardModule(module)) {
-            for (m.args) |arg| _ = try self.checkExpr(arg);
-            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            for (m.args) |arg| try self.checkUnsupportedApiArg(arg);
+            for (m.named) |arg| try self.checkUnsupportedApiArg(arg.value);
             if (std.mem.eql(u8, module, "fs") and try self.rejectUnknownFsApi(e.span, m.name)) return .poison;
             const what = try self.diags.fmt("`{s}.{s}` with named arguments", .{ module, m.name });
             try self.unsupported(e.span, what);
@@ -17230,11 +17230,23 @@ const Checker = struct {
             self.facts.builtins[e.id] = .env_int;
             return .int;
         }
-        for (m.args) |arg| _ = try self.checkExpr(arg);
+        for (m.args) |arg| try self.checkUnsupportedApiArg(arg);
         if (std.mem.eql(u8, module, "fs") and try self.rejectUnknownFsApi(e.span, m.name)) return .poison;
         const what = try self.diags.fmt("`{s}.{s}`", .{ module, m.name });
         try self.unsupported(e.span, what);
         return .poison;
+    }
+
+    fn checkUnsupportedApiArg(self: *Checker, arg: *const ast.Expr) error{OutOfMemory}!void {
+        switch (arg.kind) {
+            .variant => self.facts.types[arg.id] = .poison,
+            .variant_payload => |payload| {
+                for (payload.args) |value| _ = try self.checkExpr(value);
+                for (payload.named) |named| _ = try self.checkExpr(named.value);
+                self.facts.types[arg.id] = .poison;
+            },
+            else => _ = try self.checkExpr(arg),
+        }
     }
 
     fn rejectConversion(self: *Checker, from: Type, to: Type, span: Span) error{OutOfMemory}!void {

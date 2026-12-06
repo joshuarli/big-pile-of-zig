@@ -3075,6 +3075,18 @@ test "compound assignment through an inferred field receiver is refused" {
     }
 }
 
+test "a refused module call does not check its target-typed variant arguments" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "archive.extract(p\"a.tar\", p\"out\", .Tar)\narchive.compress(p\"a\", p\"b.gz\", collision: .Replace)\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => |rejected| for (rejected.diagnostics) |d| {
+            try testing.expect(!std.mem.eql(u8, d.code, "check.inferred-variant"));
+        },
+    }
+}
+
 test "an assignment retains its refusal when its root type was refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
