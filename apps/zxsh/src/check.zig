@@ -17243,7 +17243,7 @@ const Checker = struct {
             try self.checkSocketAddresses(e, signature.params, args, named);
             for (self.diags.items.items[before..]) |*diagnostic| {
                 const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
-                const missing = method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
+                const missing = method and signature.owner != .root_method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
                 if (duplicate or missing) diagnostic.code = "check.named-arg";
             }
         }
