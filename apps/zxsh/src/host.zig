@@ -131,6 +131,20 @@ pub const Call = enum(u32) {
     unix_id,
     applet_current_euid,
     fs_umask,
+    linux_file_attrs,
+    linux_set_file_attrs,
+    linux_file_version,
+    linux_set_file_version,
+    linux_file_project,
+    linux_set_file_project,
+    linux_partition_table,
+    linux_write_partition_table,
+    linux_posix_semaphore_value,
+    linux_posix_message_queue_messages,
+    linux_system_v_semaphore_element,
+    linux_sample,
+    linux_open_files,
+    linux_chroot,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -283,7 +297,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, user_record, group_record, unix_id, int_list };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, user_record, group_record, unix_id, int_list, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -489,6 +503,20 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .group_by_gid = .{ .owner = .module, .module = "group", .name = "by_gid", .output = .group_record, .effects = fs, .params = &.{.{ .name = "gid", .arg = .int }} },
     .unix_id = .{ .owner = .module, .module = "unix", .name = "id", .output = .unix_id, .effects = process, .params = &.{} },
     .fs_umask = .{ .owner = .module, .module = "fs", .name = "umask", .output = .int, .effects = fs, .params = &.{} },
+    .linux_file_attrs = .{ .owner = .module, .module = "linux", .name = "file_attrs", .output = .linux_file_attrs, .effects = process, .params = &.{.{ .name = "path", .arg = .path }} },
+    .linux_set_file_attrs = .{ .owner = .module, .module = "linux", .name = "set_file_attrs", .output = .unit, .effects = process, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "flags", .arg = .int } } },
+    .linux_file_version = .{ .owner = .module, .module = "linux", .name = "file_version", .output = .int, .effects = process, .params = &.{.{ .name = "path", .arg = .path }} },
+    .linux_set_file_version = .{ .owner = .module, .module = "linux", .name = "set_file_version", .output = .unit, .effects = process, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "version", .arg = .int } } },
+    .linux_file_project = .{ .owner = .module, .module = "linux", .name = "file_project", .output = .int, .effects = process, .params = &.{.{ .name = "path", .arg = .path }} },
+    .linux_set_file_project = .{ .owner = .module, .module = "linux", .name = "set_file_project", .output = .unit, .effects = process, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "project", .arg = .int } } },
+    .linux_partition_table = .{ .owner = .module, .module = "linux", .name = "partition_table", .output = .linux_partition_table, .effects = process, .params = &.{.{ .name = "device", .arg = .path }} },
+    .linux_write_partition_table = .{ .owner = .module, .module = "linux", .name = "write_partition_table", .output = .unit, .effects = process, .params = &.{ .{ .name = "device", .arg = .path }, .{ .name = "table", .arg = .record } } },
+    .linux_posix_semaphore_value = .{ .owner = .module, .module = "linux", .name = "posix_semaphore_value", .output = .int, .effects = process, .params = &.{.{ .name = "name", .arg = .bytes }} },
+    .linux_posix_message_queue_messages = .{ .owner = .module, .module = "linux", .name = "posix_message_queue_messages", .output = .int, .effects = process, .params = &.{.{ .name = "name", .arg = .bytes }} },
+    .linux_system_v_semaphore_element = .{ .owner = .module, .module = "linux", .name = "system_v_semaphore_element", .output = .linux_semaphore_element, .effects = process, .params = &.{ .{ .name = "id", .arg = .int }, .{ .name = "index", .arg = .int } } },
+    .linux_sample = .{ .owner = .module, .module = "linux", .name = "sample", .output = .linux_sample, .effects = fs, .params = &.{.{ .name = "proc_root", .arg = .optional_path, .optional = true }} },
+    .linux_open_files = .{ .owner = .module, .module = "linux", .name = "open_files", .output = .linux_open_files, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .linux_chroot = .{ .owner = .module, .module = "linux", .name = "chroot", .output = .unit, .effects = process, .params = &.{.{ .name = "path", .arg = .path }} },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "environment", .arg = .exec_environment },
@@ -833,6 +861,161 @@ pub const unix_id_fields = [_]ShapeField{
     .{ .name = "uid", .item = .int },
 };
 
+/// `LinuxFileAttrs`, with its fields in record order.
+const linux_file_attrs_fields = [_]ShapeField{
+    .{ .name = "append_only", .item = .bool },
+    .{ .name = "compression_requested", .item = .bool },
+    .{ .name = "dirsync", .item = .bool },
+    .{ .name = "flags", .item = .int },
+    .{ .name = "immutable", .item = .bool },
+    .{ .name = "indexed_directory", .item = .bool },
+    .{ .name = "journaled_data", .item = .bool },
+    .{ .name = "no_atime", .item = .bool },
+    .{ .name = "no_dump", .item = .bool },
+    .{ .name = "no_tailmerging", .item = .bool },
+    .{ .name = "secure_deletion", .item = .bool },
+    .{ .name = "sync", .item = .bool },
+    .{ .name = "top_of_directory_hierarchies", .item = .bool },
+    .{ .name = "undelete", .item = .bool },
+};
+
+/// `LinuxPartition`, with its fields in record order.
+const linux_partition_fields = [_]ShapeField{
+    .{ .name = "end", .item = .int },
+    .{ .name = "index", .item = .int },
+    .{ .name = "name", .item = .str },
+    .{ .name = "size", .item = .int },
+    .{ .name = "start", .item = .int },
+    .{ .name = "type", .item = .str },
+    .{ .name = "uuid", .item = .str },
+};
+
+/// `LinuxPartitionTable`, with its fields in record order.
+const linux_partition_table_fields = [_]ShapeField{
+    .{ .name = "id", .item = .str },
+    .{ .name = "label", .item = .str },
+    .{ .name = "partitions", .shape = &linux_partition_fields, .wrap = .list },
+    .{ .name = "sector_size", .item = .int },
+};
+
+/// `LinuxSystemVSemaphoreElement`, with its fields in record order.
+const linux_semaphore_element_fields = [_]ShapeField{
+    .{ .name = "pid", .item = .int },
+    .{ .name = "value", .item = .int },
+    .{ .name = "waiting_for_increase", .item = .int },
+    .{ .name = "waiting_for_zero", .item = .int },
+};
+
+/// `LinuxCpuSample`, with its fields in record order.
+const linux_cpu_sample_fields = [_]ShapeField{
+    .{ .name = "idle", .item = .int },
+    .{ .name = "iowait", .item = .int },
+    .{ .name = "irq", .item = .int },
+    .{ .name = "nice", .item = .int },
+    .{ .name = "softirq", .item = .int },
+    .{ .name = "steal", .item = .int },
+    .{ .name = "system", .item = .int },
+    .{ .name = "user", .item = .int },
+};
+
+/// `LinuxDiskSample`, with its fields in record order.
+const linux_disk_sample_fields = [_]ShapeField{
+    .{ .name = "in_flight", .item = .int },
+    .{ .name = "io_ms", .item = .int },
+    .{ .name = "major", .item = .int },
+    .{ .name = "minor", .item = .int },
+    .{ .name = "name", .item = .str },
+    .{ .name = "read_ms", .item = .int },
+    .{ .name = "reads_completed", .item = .int },
+    .{ .name = "reads_merged", .item = .int },
+    .{ .name = "sectors_read", .item = .int },
+    .{ .name = "sectors_written", .item = .int },
+    .{ .name = "weighted_io_ms", .item = .int },
+    .{ .name = "write_ms", .item = .int },
+    .{ .name = "writes_completed", .item = .int },
+    .{ .name = "writes_merged", .item = .int },
+};
+
+/// The memory record inside `LinuxSample`, with its fields in record order.
+const linux_memory_sample_fields = [_]ShapeField{
+    .{ .name = "available", .item = .int },
+    .{ .name = "buffers", .item = .int },
+    .{ .name = "cached", .item = .int },
+    .{ .name = "free", .item = .int },
+    .{ .name = "shared", .item = .int },
+    .{ .name = "sreclaimable", .item = .int },
+    .{ .name = "swap_free", .item = .int },
+    .{ .name = "swap_total", .item = .int },
+    .{ .name = "total", .item = .int },
+};
+
+/// `LinuxProcessSample`, with its fields in record order.
+const linux_process_sample_fields = [_]ShapeField{
+    .{ .name = "argv", .item = .str },
+    .{ .name = "argv0", .item = .str },
+    .{ .name = "command", .item = .str },
+    .{ .name = "cpu_ticks", .item = .int },
+    .{ .name = "nice", .item = .int },
+    .{ .name = "parent_pid", .item = .int },
+    .{ .name = "pgrp", .item = .int },
+    .{ .name = "pid", .item = .int },
+    .{ .name = "priority", .item = .int },
+    .{ .name = "processor", .item = .int },
+    .{ .name = "rss_bytes", .item = .int },
+    .{ .name = "runtime_seconds", .item = .int },
+    .{ .name = "session", .item = .int },
+    .{ .name = "start_ticks", .item = .int },
+    .{ .name = "start_time", .item = .str },
+    .{ .name = "start_time_ms", .item = .int },
+    .{ .name = "status", .item = .str },
+    .{ .name = "system_ticks", .item = .int },
+    .{ .name = "thread_count", .item = .int },
+    .{ .name = "ticks_per_second", .item = .int },
+    .{ .name = "tty", .item = .str },
+    .{ .name = "tty_number", .item = .int },
+    .{ .name = "uid", .item = .int },
+    .{ .name = "user", .item = .str },
+    .{ .name = "user_ticks", .item = .int },
+    .{ .name = "vsize_bytes", .item = .int },
+};
+
+/// `LinuxSample`, with its fields in record order.
+const linux_sample_fields = [_]ShapeField{
+    .{ .name = "blocked", .item = .int },
+    .{ .name = "context_switches", .item = .int },
+    .{ .name = "cpu", .shape = &linux_cpu_sample_fields },
+    .{ .name = "disks", .shape = &linux_disk_sample_fields, .wrap = .list },
+    .{ .name = "interrupts", .item = .int },
+    .{ .name = "memory", .shape = &linux_memory_sample_fields },
+    .{ .name = "page_in_kib", .item = .int },
+    .{ .name = "page_out_kib", .item = .int },
+    .{ .name = "page_size", .item = .int },
+    .{ .name = "processes", .shape = &linux_process_sample_fields, .wrap = .list },
+    .{ .name = "processes_created", .item = .int },
+    .{ .name = "running", .item = .int },
+    .{ .name = "sampled_at_ms", .item = .int },
+    .{ .name = "swap_in_pages", .item = .int },
+    .{ .name = "swap_out_pages", .item = .int },
+    .{ .name = "ticks_per_second", .item = .int },
+    .{ .name = "uptime_ms", .item = .int },
+};
+
+/// `LinuxOpenFile`, with its fields in record order.
+const linux_open_file_fields = [_]ShapeField{
+    .{ .name = "access", .item = .str },
+    .{ .name = "command", .item = .str },
+    .{ .name = "dev", .item = .int, .wrap = .optional },
+    .{ .name = "fd", .item = .int },
+    .{ .name = "fd_label", .item = .str },
+    .{ .name = "inode", .item = .int },
+    .{ .name = "local", .item = .str },
+    .{ .name = "path", .item = .path },
+    .{ .name = "pid", .item = .int },
+    .{ .name = "protocol", .item = .str },
+    .{ .name = "remote", .item = .str },
+    .{ .name = "type", .item = .str },
+};
+
 /// `FsStat`, with its fields in record order.
 pub const uname_fields = [_]ShapeField{
     .{ .name = "machine", .item = .str },
@@ -989,7 +1172,12 @@ fn matchesShape(fields: []const ShapeField, view: anytype, ty: types.Type) bool 
     for (fields, record.record) |field, entry| {
         if (!std.mem.eql(u8, entry.name, field.name)) return false;
         if (field.shape) |shape| {
-            if (field.wrap != .list or view.desc(entry.ty) != .list or !matchesShape(shape, view, view.desc(entry.ty).list)) return false;
+            const item = switch (field.wrap) {
+                .plain => entry.ty,
+                .list => if (view.desc(entry.ty) == .list) view.desc(entry.ty).list else return false,
+                .optional => return false,
+            };
+            if (!matchesShape(shape, view, item)) return false;
             continue;
         }
         const matches = switch (field.wrap) {
@@ -1061,6 +1249,11 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .group_record => shapeType(&group_record_fields, table, arena),
         .unix_id => shapeType(&unix_id_fields, table, arena),
         .int_list => table.list(arena, .int),
+        .linux_file_attrs => shapeType(&linux_file_attrs_fields, table, arena),
+        .linux_partition_table => shapeType(&linux_partition_table_fields, table, arena),
+        .linux_semaphore_element => shapeType(&linux_semaphore_element_fields, table, arena),
+        .linux_sample => shapeType(&linux_sample_fields, table, arena),
+        .linux_open_files => table.stream(arena, try shapeType(&linux_open_file_fields, table, arena)),
     };
 }
 
@@ -1104,6 +1297,11 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .group_record => matchesShape(&group_record_fields, view, ty),
         .unix_id => matchesShape(&unix_id_fields, view, ty),
         .int_list => view.desc(ty) == .list and view.desc(ty).list == .int,
+        .linux_file_attrs => matchesShape(&linux_file_attrs_fields, view, ty),
+        .linux_partition_table => matchesShape(&linux_partition_table_fields, view, ty),
+        .linux_semaphore_element => matchesShape(&linux_semaphore_element_fields, view, ty),
+        .linux_sample => matchesShape(&linux_sample_fields, view, ty),
+        .linux_open_files => view.desc(ty) == .stream and matchesShape(&linux_open_file_fields, view, view.desc(ty).stream),
     };
 }
 

@@ -5356,6 +5356,11 @@ const Machine = struct {
         }
     }
 
+    fn linuxUnavailable(self: *Machine, call: host_api.Call, message: []const u8, kind: []const u8, span: u32) (Error || error{Failed})!Slot {
+        if (builtin.os.tag == .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "`linux.{s}` on Linux is not supported by zxsh yet", .{call.signature().name}), .span = span } });
+        return self.failureValue(message, kind, span);
+    }
+
     fn identityFailure(self: *Machine, failure: host_identity.Failure, span: u32) Error!Slot {
         if (failure.code) |code| return self.hostFailure(failure.kind, null, code, span);
         return self.failureValue(failure.message, failure.kind, span);
@@ -6182,6 +6187,9 @@ const Machine = struct {
             .user_current, .user_lookup, .user_by_uid, .user_groups, .group_current, .group_lookup, .group_by_gid, .unix_id => return self.identityCall(scratch, call, args, result_type, span),
             .applet_current_euid => return .{ .int = std.c.geteuid() },
             .fs_umask => return self.successValue(.{ .int = host_identity.umask() }),
+            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_posix_semaphore_value, .linux_posix_message_queue_messages, .linux_system_v_semaphore_element => return self.linuxUnavailable(call, "Linux IPC observation requires Linux", "unsupported-platform", span),
+            .linux_sample => return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span),
             .unix_tty => {
                 var name: [1024]u8 = undefined;
                 const code: std.posix.E = @enumFromInt(ttyname_r(0, &name, name.len));
