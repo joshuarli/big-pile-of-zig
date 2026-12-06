@@ -15,17 +15,20 @@ pub fn notLiveMessage(arena: std.mem.Allocator, id: u64) error{OutOfMemory}![]co
     return std.fmt.allocPrint(arena, "NetJob {d} is no longer live", .{id});
 }
 
-/// The live jobs of one evaluator. `Value` is the evaluator's value type; a
-/// job holds the reference to its completed outcome until it is consumed.
-pub fn Jobs(comptime Value: type) type {
+/// The live jobs of one evaluator. `Value` is the evaluator's value type
+/// and `Transfer` its handle on a transfer still in flight; a job holds the
+/// reference to its outcome or its transfer until it is consumed.
+pub fn Jobs(comptime Value: type, comptime Transfer: type) type {
     return struct {
         const Self = @This();
+
+        pub const Outcome = union(enum) { done: Value, running: Transfer };
 
         pub const Job = struct {
             refs: u32 = 1,
             id: u64,
             reserved: u64,
-            outcome: ?Value,
+            outcome: ?Outcome,
         };
 
         live: usize = 0,
@@ -47,7 +50,7 @@ pub fn Jobs(comptime Value: type) type {
         }
 
         /// A job for an admitted reservation, taking the reference to `outcome`.
-        pub fn create(self: *Self, gpa: std.mem.Allocator, reserved: u64, outcome: Value) error{OutOfMemory}!*Job {
+        pub fn create(self: *Self, gpa: std.mem.Allocator, reserved: u64, outcome: Outcome) error{OutOfMemory}!*Job {
             const job = try gpa.create(Job);
             job.* = .{ .id = self.next_id, .reserved = reserved, .outcome = outcome };
             self.next_id += 1;
@@ -56,7 +59,7 @@ pub fn Jobs(comptime Value: type) type {
 
         /// Consumes `job` and hands back its outcome, or null when it was
         /// already consumed.
-        pub fn take(self: *Self, job: *Job) ?Value {
+        pub fn take(self: *Self, job: *Job) ?Outcome {
             const outcome = job.outcome orelse return null;
             job.outcome = null;
             self.unadmit(job.reserved);
@@ -65,7 +68,7 @@ pub fn Jobs(comptime Value: type) type {
     };
 }
 
-const TestJobs = Jobs(u8);
+const TestJobs = Jobs(u8, void);
 
 test "admission counts live jobs and reserved bytes" {
     var jobs: TestJobs = .{};
@@ -84,11 +87,11 @@ test "a job is consumed once and releases its admission" {
     const gpa = std.testing.allocator;
     var jobs: TestJobs = .{};
     try std.testing.expect(jobs.admit(10));
-    const job = try jobs.create(gpa, 10, 7);
+    const job = try jobs.create(gpa, 10, .{ .done = 7 });
     defer gpa.destroy(job);
     try std.testing.expectEqual(@as(u64, 1), job.id);
-    try std.testing.expectEqual(@as(?u8, 7), jobs.take(job));
-    try std.testing.expectEqual(@as(?u8, null), jobs.take(job));
+    try std.testing.expectEqual(@as(?TestJobs.Outcome, .{ .done = 7 }), jobs.take(job));
+    try std.testing.expectEqual(@as(?TestJobs.Outcome, null), jobs.take(job));
     try std.testing.expectEqual(@as(usize, 0), jobs.live);
     try std.testing.expectEqual(@as(u64, 0), jobs.reserved);
 }

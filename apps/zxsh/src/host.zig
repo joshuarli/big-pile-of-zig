@@ -105,6 +105,11 @@ pub const Call = enum(u32) {
     net_start,
     net_job_wait,
     net_job_cancel,
+    net_request_many,
+    net_download_many,
+    net_pool,
+    net_close_pool,
+    net_close_all_pools,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -235,7 +240,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -626,6 +631,15 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .effects = net, .params = &.{} },
     .net_job_cancel = .{ .owner = .net_job_method, .module = "NetJob", .name = "cancel", .output = .unit, .effects = net, .params = &.{} },
+    .net_request_many = .{ .owner = .module, .module = "net", .name = "request_many", .output = .net_responses, .effects = net, .params = &.{.{ .name = "batch", .arg = .record }} },
+    .net_download_many = .{ .owner = .module, .module = "net", .name = "download_many", .output = .net_transfers, .effects = net, .params = &.{.{ .name = "batch", .arg = .record }} },
+    .net_pool = .{ .owner = .module, .module = "net", .name = "pool", .output = .net_pool, .effects = net, .params = &.{
+        .{ .name = "name", .arg = .str, .optional = true },
+        .{ .name = "max_idle_per_host", .arg = .int, .optional = true },
+        .{ .name = "idle_timeout", .arg = .duration, .optional = true },
+    } },
+    .net_close_pool = .{ .owner = .module, .module = "net", .name = "close_pool", .output = .unit, .effects = net, .params = &.{.{ .name = "name", .arg = .str, .optional = true }} },
+    .net_close_all_pools = .{ .owner = .module, .module = "net", .name = "close_all_pools", .output = .unit, .effects = net, .params = &.{} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -784,6 +798,21 @@ const test_context_fields = [_]ShapeField{
 };
 
 /// `TestCall`, with its fields in record order.
+/// `net.pool`'s record, with its fields in record order.
+const net_pool_fields = [_]ShapeField{
+    .{ .name = "idle_timeout_ms", .item = .int },
+    .{ .name = "max_idle_per_host", .item = .int },
+    .{ .name = "name", .item = .str },
+};
+
+/// Whether `ty` is a batch's `List[Result[NetResponse]]`.
+fn isResponseResults(view: types.RuntimeView, ty: types.Type, include_body: bool) bool {
+    const list = view.desc(ty);
+    if (list != .list) return false;
+    const item = view.desc(list.list);
+    return item == .result and host_http.matchesResponse(view, item.result, include_body);
+}
+
 const test_call_fields = [_]ShapeField{
     .{ .name = "args", .item = .erased_record },
     .{ .name = "op", .item = .str },
@@ -833,6 +862,10 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
         const response = try host_http.responseType(table, arena, true);
         return response;
     }
+    if (std.mem.eql(u8, name, "NetPool")) {
+        const pool = try shapeType(&net_pool_fields, table, arena);
+        return pool;
+    }
     return null;
 }
 
@@ -862,6 +895,9 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .archive_entries => table.stream(arena, try archive_list.entryType(table, arena)),
         .net_response => host_http.responseType(table, arena, true),
         .net_transfer => host_http.responseType(table, arena, false),
+        .net_responses => table.list(arena, try table.result(arena, try host_http.responseType(table, arena, true))),
+        .net_transfers => table.list(arena, try table.result(arena, try host_http.responseType(table, arena, false))),
+        .net_pool => shapeType(&net_pool_fields, table, arena),
         .test_calls => table.list(arena, try shapeType(&test_call_fields, table, arena)),
     };
 }
@@ -898,6 +934,9 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .archive_entries => view.desc(ty) == .stream and archive_list.matchesEntry(view, view.desc(ty).stream),
         .net_response => host_http.matchesResponse(view, ty, true),
         .net_transfer => host_http.matchesResponse(view, ty, false),
+        .net_responses => isResponseResults(view, ty, true),
+        .net_transfers => isResponseResults(view, ty, false),
+        .net_pool => matchesShape(&net_pool_fields, view, ty),
         .test_calls => view.desc(ty) == .list and matchesShape(&test_call_fields, view, view.desc(ty).list),
     };
 }
