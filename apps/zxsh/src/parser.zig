@@ -4940,6 +4940,24 @@ const Parser = struct {
                     lhs = test_expr;
                     continue;
                 }
+                if (self.tok.tag == .int or self.tok.tag == .number_other or self.tok.tag == .string or self.tok.tag == .minus or
+                    (self.tok.tag == .string_other and std.mem.startsWith(u8, self.text(self.tok.span), "b\"")) or
+                    self.isIdent("null") or self.isIdent("true") or self.isIdent("false"))
+                {
+                    const pattern = if (self.tok.tag == .minus) negative: {
+                        const sign = self.tok.span;
+                        self.advance();
+                        if (self.tok.tag != .int and self.tok.tag != .number_other) return self.unsupported(sign, "this `is` pattern");
+                        const literal = try self.parsePrimary();
+                        break :negative try self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
+                    } else try self.parsePrimary();
+                    try self.rejectPatternAlternation(pattern_start);
+                    const arms = try self.arena.alloc(ast.ScalarMatchArm, 2);
+                    arms[0] = .{ .pattern = pattern, .value = try self.newExpr(pattern.span, .{ .boolean = true }) };
+                    arms[1] = .{ .pattern = null, .wildcard = true, .value = try self.newExpr(pattern.span, .{ .boolean = false }) };
+                    lhs = try self.newExpr(lhs.span.join(pattern.span), .{ .scalar_match = .{ .subject = lhs, .arms = arms, .pattern_condition = true, .pattern_test = true } });
+                    continue;
+                }
                 if (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
                     var probe = self.lex;
                     break :blk probe.next().tag == .lparen;
@@ -5708,9 +5726,17 @@ const Parser = struct {
             if (brace.next().tag != .lbrace or !self.patternTestBraceIsPayload(brace)) return null;
         }
         const saved = self.field_before_block;
+        const saved_item = self.key_item;
+        const saved_explicit = self.explicit_item;
         self.field_before_block = true;
+        if (self.tok.tag == .dot) {
+            self.key_item = null;
+            self.explicit_item = null;
+        }
         const head = try self.parsePostfix();
         self.field_before_block = saved;
+        self.key_item = saved_item;
+        self.explicit_item = saved_explicit;
         if (head.kind != .variant and head.kind != .field) return self.unsupported(head.span, "this `is` pattern");
         var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
         var fields: ?[]const ast.BindingField = null;

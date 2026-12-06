@@ -4830,3 +4830,6 @@ local/bpoz288-match-arm-command-comma	local:cases/bpoz288/match-arm-command-comm
 local/bpoz288-match-constructor-alternatives	local:cases/bpoz288/match-constructor-alternatives.xsh	[]
 local/bpoz288-match-spawn-run-subject	local:cases/bpoz288/match-spawn-run-subject.xsh	[]
 local/bpoz288-match-try-run-capture-subject	local:cases/bpoz288/match-try-run-capture-subject.xsh	[]
+local/bpoz288-is-literal-patterns	local:cases/bpoz288/is-literal-patterns.xsh	[]
+local/bpoz288-is-literal-pattern-mismatch	local:cases/bpoz288/is-literal-pattern-mismatch.xsh	[]
+local/bpoz288-is-variant-in-named-block	local:cases/bpoz288/is-variant-in-named-block.xsh	[]
