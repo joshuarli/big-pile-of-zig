@@ -584,6 +584,7 @@ test {
     _ = @import("host_ssh.zig");
     _ = @import("ssh_exec.zig");
     _ = @import("test_mock.zig");
+    _ = @import("test_linux_fake.zig");
     _ = @import("net_job.zig");
     _ = @import("net_transport.zig");
     _ = @import("host_scalar.zig");

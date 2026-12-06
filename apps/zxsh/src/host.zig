@@ -286,6 +286,7 @@ pub const Call = enum(u32) {
     env_path,
     env_path_entries,
     cli_tokens,
+    test_linux_fake,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -1346,6 +1347,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .hash_verify_sha512 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "sha512", .arg = .str, .labeled = true },
+    } },
+    .test_linux_fake = .{ .owner = .module, .module = "test", .name = "linux_fake", .output = .unit, .effects = &.{}, .params = &.{
+        .{ .name = "ctx", .arg = .test_context },
+        .{ .name = "settings", .arg = .record, .optional = true },
     } },
 });
 
