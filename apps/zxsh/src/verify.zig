@@ -718,6 +718,16 @@ const Slots = struct {
 };
 
 /// Returns the extra-pool operand list at `index`, or null when it does not fit.
+fn recordShape(table: ir.types.View, ty: ir.Type, expected: []const ir.types.Field) bool {
+    if (!table.isRecord(ty)) return false;
+    const fields = table.desc(ty).record;
+    if (fields.len != expected.len) return false;
+    for (fields, expected) |field, want| {
+        if (!std.mem.eql(u8, field.name, want.name) or field.ty != want.ty) return false;
+    }
+    return true;
+}
+
 fn operands(p: ir.Program, index: u32) ?[]const u32 {
     if (index >= p.extra.len) return null;
     const count = p.extra[index];
@@ -2018,8 +2028,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     (!signal_given or s.is(args[1], .str)) and (!grace_given or s.is(args[args.len - 1], .duration)) and result.result == .unit,
                 .kill, .kill_group => args.len == 1 + @as(usize, @intFromBool(signal_given)) and s.is(args[0], .int) and (!signal_given or s.is(args[1], .str)) and result.result == .unit,
                 .current_pid => args.len == 0 and result.result == .int,
-                .signal => args.len == 1 and s.is(args[0], .str) and s.table().desc(result.result) == .record,
-                .wait_timeout => args.len == 2 and s.is(args[1], .duration) and s.table().desc(result.result) == .optional,
+                .signal => args.len == 1 and s.is(args[0], .str) and
+                    recordShape(s.table(), result.result, &.{ .{ .name = "name", .ty = .str }, .{ .name = "number", .ty = .int } }),
+                .wait_timeout => args.len == 2 and s.list(args[0]) and s.item(args[0]) == .process_handle and s.is(args[1], .duration) and
+                    s.table().desc(result.result) == .optional and
+                    recordShape(s.table(), s.table().desc(result.result).optional, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
                 .list => args.len == 0 and s.table().isList(result.result),
                 .wait => args.len == 1 and (if (s.is(args[0], .process_handle))
                     result.result == .process_status
