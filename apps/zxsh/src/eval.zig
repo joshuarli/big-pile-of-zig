@@ -1624,7 +1624,9 @@ const WorkerFault = struct {
                 break :blk .{ .command = .{ .argv = argv, .kind = command.kind, .span = command.span } };
             },
             .stream_exit => |failure_exit| .{ .stream_exit = .{ .name = try arena.dupe(u8, failure_exit.name), .code = failure_exit.code, .span = failure_exit.span } },
-            .test_stop, .expectation, .nested_refusal, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
+            .expectation => |expectation| .{ .expectation = .{ .message = try arena.dupe(u8, expectation.message), .span = expectation.span } },
+            .nested_refusal => |stderr| .{ .nested_refusal = try arena.dupe(u8, stderr) },
+            .test_stop, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
@@ -1836,6 +1838,12 @@ const ChildModule = struct {
 };
 
 const module_cache_limit = 16;
+
+/// Nested-script records outlive a worker's arena, so a par-map worker adds
+/// them in the arena of the machine that started its stage, one worker at
+/// a time; a worker also runs its nested scripts one at a time, since the
+/// test clock tracks a single child.
+var worker_records_lock: std.Io.Mutex = .init;
 
 const ParallelAllocator = struct {
     child: std.mem.Allocator,
@@ -2230,6 +2238,12 @@ const Machine = struct {
             }
         }
         return null;
+    }
+
+    fn recordArena(self: *const Machine) std.mem.Allocator {
+        var machine = self;
+        while (machine.parallel_worker) |worker| machine = worker.stage.parent;
+        return machine.arena;
     }
 
     fn forgetResource(self: *Machine, value: Slot) void {
@@ -13071,8 +13085,12 @@ const Machine = struct {
         var marker: [refusal_marker.len]u8 = undefined;
         const size = observed.file.readPositionalAll(self.host.io, &marker, 0) catch return;
         if (size != marker.len or !std.mem.eql(u8, &marker, refusal_marker)) return;
-        self.host.scripts.?.records.?.append(self.arena, .{
-            .source = observed.source, .argv = &.{},
+        const serialized = self.parallel_worker != null;
+        if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
+        defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
+        const arena = self.recordArena();
+        self.host.scripts.?.records.?.append(arena, .{
+            .source = arena.dupe(u8, observed.source) catch return, .argv = &.{},
             .termination = "exit", .status = 2, .stderr_hex = "", .expected_status = null,
             .expected_stderr = &.{}, .preparation_refused = true,
         }) catch return;
@@ -13626,6 +13644,10 @@ const Machine = struct {
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
         const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
+        const serialized = self.parallel_worker != null;
+        if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
+        defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
+        const record_arena = self.recordArena();
         var overrides: std.ArrayList(InvocationEnvironment) = .empty;
         var environment: ?std.process.Environ.Map = if ((inst.op == .test_script_io and ops[7] != ir.none) or host.module_path != null) try self.activeEnv().clone(self.heap) else null;
         defer if (environment) |*env| env.deinit();
@@ -13649,7 +13671,7 @@ const Machine = struct {
                     else => return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ if (inst.c == 1) "expect" else if (inst.c == 2) "run_xsh" else "run_script", field.name, slotTypeName(value) }), .span = inst.span } }),
                 };
                 try environment.?.put(field.name, text);
-                if (host.records != null) try overrides.append(self.arena, .{ .name = try self.arena.dupe(u8, field.name), .value = try self.arena.dupe(u8, text) });
+                if (host.records != null) try overrides.append(record_arena, .{ .name = try record_arena.dupe(u8, field.name), .value = try record_arena.dupe(u8, text) });
             }
         }
         const written = if (ops[6] != ir.none) s[ops[6]].str.bytes else "";
@@ -13702,9 +13724,9 @@ const Machine = struct {
             .signal, .stopped => |signal| 128 + @as(i64, signal),
         };
         if (host.records) |records| {
-            const args = try self.arena.alloc([]const u8, argv.items.len - 2);
-            for (argv.items[2..], 0..) |arg, i| args[i] = try self.arena.dupe(u8, arg);
-            const hex = try self.arena.alloc(u8, output.stderr.len * 2);
+            const args = try record_arena.alloc([]const u8, argv.items.len - 2);
+            for (argv.items[2..], 0..) |arg, i| args[i] = try record_arena.dupe(u8, arg);
+            const hex = try record_arena.alloc(u8, output.stderr.len * 2);
             const digits = "0123456789abcdef";
             for (output.stderr, 0..) |byte, i| {
                 hex[i * 2] = digits[byte >> 4];
@@ -13712,17 +13734,17 @@ const Machine = struct {
             }
             var expected: std.ArrayList([]const u8) = .empty;
             if (inst.c == 1 and ops[4] != ir.none) {
-                for (s[ops[4]].list.items.items) |fragment| try expected.append(self.arena, try self.arena.dupe(u8, fragment.str.bytes));
+                for (s[ops[4]].list.items.items) |fragment| try expected.append(record_arena, try record_arena.dupe(u8, fragment.str.bytes));
             }
-            try records.append(self.arena, .{
-                .source = path,
+            try records.append(record_arena, .{
+                .source = try record_arena.dupe(u8, path),
                 .argv = args,
                 .termination = switch (output.term) { .exited => "exit", .signal => "signal", .stopped => "stopped" },
                 .status = switch (output.term) { .exited => |code| code, .signal, .stopped => |signal| signal },
                 .stderr_hex = hex,
                 .expected_status = if (inst.c == 1) s[ops[2]].int else null,
-                .expected_stderr = try expected.toOwnedSlice(self.arena),
-                .environment = try overrides.toOwnedSlice(self.arena),
+                .expected_stderr = try expected.toOwnedSlice(record_arena),
+                .environment = try overrides.toOwnedSlice(record_arena),
                 .inherited_environment_changed = if (self.host.environment) |state| state.current != null else false,
             });
         }
