@@ -25,6 +25,7 @@ const temp_root = @import("temp_root.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
 const host_process = @import("host_process.zig");
+const host_dns = @import("host_dns.zig");
 const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
@@ -4505,6 +4506,55 @@ const Machine = struct {
         return self.successValue(.{ .list = list });
     }
 
+    fn dnsCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const text = struct {
+            fn at(arguments: HostOperands, index: usize, default: []const u8) []const u8 {
+                return if (arguments.get(index)) |value| value.str.bytes else default;
+            }
+        }.at;
+        const answer = switch (call) {
+            .dns_lookup => try host_dns.lookup(scratch, self.host.io, text(args, 0, ""), text(args, 1, "A"), text(args, 2, ""), if (args.get(3)) |value| value.duration else 5000),
+            .dns_resolve_host => try host_dns.resolveHost(scratch, self.host.io, text(args, 0, ""), text(args, 1, "any")),
+            .dns_reverse => try host_dns.reverse(scratch, text(args, 0, "")),
+            else => try host_dns.nameservers(scratch),
+        };
+        const rows = switch (answer) {
+            .rows => |rows| rows,
+            .failure => |failure| return self.failureValue(failure.message, failure.kind, span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const item = view.desc(view.desc(result_type).result).list;
+        const list = try self.newList(&.{}, rows.len);
+        errdefer self.release(.{ .list = list });
+        for (rows) |row| {
+            var values: [4]Slot = undefined;
+            var made: usize = 0;
+            defer for (values[0..made]) |value| self.release(value);
+            for (row) |cell| {
+                values[made] = switch (cell) {
+                    .text => |bytes| try self.ownStr(try self.heap.dupe(u8, bytes)),
+                    .int => |number| .{ .int = number },
+                };
+                made += 1;
+            }
+            list.items.appendAssumeCapacity(if (item == .str) share(values[0]) else .{ .record = try self.newRecord(view.desc(item).record, values[0..made]) });
+        }
+        return self.successValue(.{ .list = list });
+    }
+
+    fn envBool(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const name = args.get(0).?.str.bytes;
+        if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
+            return self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", span);
+        const value = self.activeEnv().get(name) orelse return self.successValue(.{ .boolean = args.flag(1, false) });
+        if (!std.unicode.utf8ValidateSlice(value)) return self.failureValue("environment value is not valid UTF-8", "invalid-utf8", span);
+        const word = std.mem.trim(u8, value, " \t\n\r\x0b\x0c");
+        for ([_][]const u8{ "1", "true", "yes", "on" }) |truthy| {
+            if (std.ascii.eqlIgnoreCase(word, truthy)) return self.successValue(.{ .boolean = true });
+        }
+        return self.successValue(.{ .boolean = false });
+    }
+
     fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         var buffer = std.heap.ArenaAllocator.init(self.heap);
         defer buffer.deinit();
@@ -4831,6 +4881,8 @@ const Machine = struct {
                 if (text.len == 0) return self.failureValue("stdin is not a tty", "unix-tty", span);
                 return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
             },
+            .dns_lookup, .dns_resolve_host, .dns_reverse, .dns_nameservers => return self.dnsCall(scratch, call, args, result_type, span),
+            .env_bool => return self.envBool(args, span),
             .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
             .io_flush_stderr => return self.flushStderr(span),
             .regex_replace => return self.regexReplace(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, args.get(2).?.str.bytes, span),
