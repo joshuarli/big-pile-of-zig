@@ -960,14 +960,23 @@ fn listAll(source: Source, format: Format, members: []const []const u8, limits: 
     var listing: Listing = undefined;
     defer listing.deinit();
     listing.open(gpa, source, format, .auto, members, limits) catch |err| switch (err) {
-        error.Failed => return listing.failure,
+        error.Failed => return try keptFailure(&listing, out),
         else => |other| return other,
     };
     while (listing.next() catch |err| switch (err) {
-        error.Failed => return listing.failure,
+        error.Failed => return try keptFailure(&listing, out),
         else => |other| return other,
     }) |meta| try out.print(gpa, "{s}:{s}:{d};", .{ meta.name, @tagName(meta.kind), meta.size orelse 0 });
     return null;
+}
+
+fn keptFailure(listing: *const Listing, out: *std.ArrayList(u8)) !Failure {
+    out.clearRetainingCapacity();
+    try out.appendSlice(std.testing.allocator, listing.failure.message);
+    var failure = listing.failure;
+    failure.message = out.items;
+    failure.entry = null;
+    return failure;
 }
 
 fn testTar(members: []const struct { []const u8, u8, []const u8 }, trailer: usize) ![]u8 {
