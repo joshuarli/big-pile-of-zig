@@ -3333,7 +3333,8 @@ const Parser = struct {
             self.run_stream_form = outer_stream;
         }
         const scanned = try self.scanCommand(.run, head, form.end, .ordinary);
-        return self.newExpr(head.join(scanned.end), switch (form.kind) {
+        const end = if (self.bracket_depth > 0 and self.tok.tag == .question and self.tok.span.start == scanned.end.end) self.tok.span else scanned.end;
+        return self.newExpr(head.join(end), switch (form.kind) {
             .capture => |capture| .{ .run_capture = .{ .form = capture, .command = scanned.command } },
             .stream => |mode| blk: {
                 var command = scanned.command;

@@ -4930,3 +4930,6 @@ local/bpoz306-std-module-type-member	local:cases/bpoz306/std-module-type-member.
 local/bpoz306-std-module-enum-argument	local:cases/bpoz306/std-module-enum-argument.xsh	[]
 local/bpoz306-cli-missing-order	local:cases/bpoz306/cli-missing-order.xsh	[]
 local/bpoz306-cli-missing-dest	local:cases/bpoz306/cli-missing-dest.xsh	[]
+local/bpoz306-run-try-span-grouped	local:cases/bpoz306/run-try-span-grouped.xsh	[]
+local/bpoz306-run-try-span-list	local:cases/bpoz306/run-try-span-list.xsh	[]
+local/bpoz306-run-try-span-statement	local:cases/bpoz306/run-try-span-statement.xsh	[]
