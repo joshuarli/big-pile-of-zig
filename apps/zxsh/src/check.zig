@@ -8539,6 +8539,10 @@ const Checker = struct {
         }
         const result = try self.checkScopeResultBody(stmt, scope.body, expected);
         if (result == .poison) return .poison;
+        if (self.resultItem(result)) |item| if (self.facts.table.isOpen(item)) {
+            try self.unsupported(stmt.span, "a `with` scope whose value has an inferred type");
+            return .poison;
+        };
         try self.facts.with_results.put(self.arena, stmt, result);
         return result;
     }
