@@ -472,6 +472,11 @@ and 8,192 items) and nothing is live at the end.
   hangup, error and invalid-descriptor events and accepts a timeout in
   milliseconds. `io.flush_stderr` makes buffered output visible before the
   next read or wait. `unix.isatty` reports false for invalid descriptors.
+- Terminals: `unix.tty_attrs(fd)` returns the descriptor's termios flag
+  words, speeds, control characters and the `echo`, `raw` and `crnl`
+  summaries; `unix.tty()` names the terminal on standard input. A
+  descriptor that is not a terminal returns the OS error as an `Err`.
+  The `UnixTtyAttrs` type name is not supported yet.
 - `Regex.replace(text, with:)` substitutes all nonoverlapping matches with a
   replacement template. `system.long_double_precision()` reports the number
   of significand bits in the host C `long double` type.

@@ -47,6 +47,8 @@ pub const Call = enum(u32) {
     unix_dup_fd,
     unix_poll_fd,
     unix_isatty,
+    unix_tty,
+    unix_tty_attrs,
     io_flush_stderr,
     regex_replace,
     system_long_double_precision,
@@ -128,7 +130,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, env_entries, uname, regex_matches, directory_entries };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -303,6 +305,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .unix_isatty = .{ .owner = .module, .module = "unix", .name = "isatty", .output = .bool, .fallible = false, .effects = process, .params = &.{
         .{ .name = "fd", .arg = .int, .optional = true },
     } },
+    .unix_tty = .{ .owner = .module, .module = "unix", .name = "tty", .output = .str, .effects = process, .params = &.{} },
+    .unix_tty_attrs = .{ .owner = .module, .module = "unix", .name = "tty_attrs", .output = .tty_attrs, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int, .optional = true },
+    } },
     .io_flush_stderr = .{ .owner = .module, .module = "io", .name = "flush_stderr", .output = .unit, .effects = &.{.io}, .params = &.{} },
     .regex_replace = .{ .owner = .regex_method, .module = "Regex", .name = "replace", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "text", .arg = .str },
@@ -428,6 +434,21 @@ pub const fd_status_fields = [_]ShapeField{
     .{ .name = "ino", .item = .int },
 };
 
+/// `UnixTtyAttrs`, with its fields in record order.
+pub const tty_attrs_fields = [_]ShapeField{
+    .{ .name = "cflag", .item = .int },
+    .{ .name = "control_chars", .item = .int, .wrap = .list },
+    .{ .name = "crnl", .item = .bool },
+    .{ .name = "echo", .item = .bool },
+    .{ .name = "iflag", .item = .int },
+    .{ .name = "ispeed", .item = .int },
+    .{ .name = "lflag", .item = .int },
+    .{ .name = "line", .item = .int },
+    .{ .name = "oflag", .item = .int },
+    .{ .name = "ospeed", .item = .int },
+    .{ .name = "raw", .item = .bool },
+};
+
 /// `EnvRawEntry`, with its fields in record order.
 pub const env_entry_fields = [_]ShapeField{
     .{ .name = "name", .item = .bytes },
@@ -472,6 +493,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
+        .tty_attrs => shapeType(&tty_attrs_fields, table, arena),
         .env_entries => table.list(arena, try shapeType(&env_entry_fields, table, arena)),
         .str_list => table.list(arena, .str),
         .bytes_list => table.list(arena, .bytes),
@@ -487,6 +509,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),
+        .tty_attrs => matchesShape(&tty_attrs_fields, view, ty),
         .env_entries => view.desc(ty) == .list and matchesShape(&env_entry_fields, view, view.desc(ty).list),
         .str_list => view.desc(ty) == .list and view.desc(ty).list == .str,
         .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
