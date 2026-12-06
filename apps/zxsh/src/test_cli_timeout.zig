@@ -83,8 +83,8 @@ test "zxsht continues after a cooperative native timeout" {
     const output = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(3) });
     try testing.expectEqualStrings("", output.stderr);
     try expectOutcomes(arena, tmp.dir, &.{
-        .{ .case_id = "fixture.xsh::loop_expires", .outcome = "timed_out", .detail = "30ms" },
         .{ .case_id = "fixture.xsh::finishes", .outcome = "passed" },
+        .{ .case_id = "fixture.xsh::loop_expires", .outcome = "timed_out", .detail = "30ms" },
     });
 }
 
@@ -281,8 +281,8 @@ test "native parity stops the refused case and continues past an ordinary child 
     _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true });
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
     try expectOutcomes(arena, tmp.dir, &.{
-        .{ .case_id = "fixture.xsh::refused", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" },
         .{ .case_id = "fixture.xsh::ordinary", .outcome = "passed" },
+        .{ .case_id = "fixture.xsh::refused", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" },
     });
 }
 
@@ -314,12 +314,12 @@ test "native parity ends a FIFO write when a spawned child refuses its script" {
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
     const data = try tmp.dir.readFileAlloc(testing.io, "events.jsonl", arena, .limited(64 * 1024));
     var rows = std.mem.splitScalar(u8, data, '\n');
-    const reader = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
-    try testing.expectEqualDeep(CaseOutcome{ .case_id = "fixture.xsh::refused_reader", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" }, reader);
     const helper = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
     try testing.expectEqualStrings("fixture.xsh::helper", helper.case_id);
     try testing.expectEqualStrings("failed", helper.outcome);
     try testing.expect(std.mem.startsWith(u8, helper.detail.?, "err[zxsh.unsupported]: the reference `xsh-test-helper` is not supported by zxsh yet\n"));
+    const reader = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
+    try testing.expectEqualDeep(CaseOutcome{ .case_id = "fixture.xsh::refused_reader", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" }, reader);
     try testing.expectEqualStrings("", rows.rest());
 }
 
