@@ -4712,3 +4712,5 @@ local/bpoz294-fs-devices-diagnostics	local:cases/bpoz294/fs-devices-diagnostics.
 local/bpoz294-fs-set-owner	local:cases/bpoz294/fs-set-owner.xsh	[]
 local/bpoz294-fs-set-owner-diagnostics	local:cases/bpoz294/fs-set-owner-diagnostics.xsh	[]
 local/bpoz294-fs-gitroot	local:cases/bpoz294/fs-gitroot.xsh	[]
+local/bpoz294-fs-copy-tree	local:cases/bpoz294/fs-copy-tree.xsh	[]
+local/bpoz294-fs-copy-tree-diagnostics	local:cases/bpoz294/fs-copy-tree-diagnostics.xsh	[]

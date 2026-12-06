@@ -40,6 +40,7 @@ pub const Call = enum(u32) {
     fs_data_ranges,
     fs_set_owner,
     fs_gitroot,
+    fs_copy_tree,
     path_parse_bytes,
     path_metadata,
     path_is_file,
@@ -290,7 +291,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -472,6 +473,13 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "path", .arg = .path },
     } },
     .fs_gitroot = .{ .owner = .module, .module = "fs", .name = "gitroot", .output = .path, .effects = fs, .params = &.{} },
+    .fs_copy_tree = .{ .owner = .module, .module = "fs", .name = "copy_tree", .output = .copy_tree, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "parents", .arg = .bool, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+    } },
     .fs_set_owner = .{ .owner = .module, .module = "fs", .name = "set_owner", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "uid", .arg = .optional_int, .optional = true },
@@ -881,6 +889,12 @@ pub const path_limits_fields = [_]ShapeField{
     .{ .name = "path_max", .item = .int },
 };
 
+pub const copy_tree_fields = [_]ShapeField{
+    .{ .name = "dirs", .item = .int },
+    .{ .name = "files", .item = .int },
+    .{ .name = "symlinks", .item = .int },
+};
+
 pub const data_range_fields = [_]ShapeField{
     .{ .name = "length", .item = .int },
     .{ .name = "offset", .item = .int },
@@ -1075,6 +1089,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .ssh_certainty => host_ssh.certaintyType(table, arena),
         .uname => shapeType(&uname_fields, table, arena),
         .path_limits => shapeType(&path_limits_fields, table, arena),
+        .copy_tree => shapeType(&copy_tree_fields, table, arena),
         .data_ranges => table.list(arena, try shapeType(&data_range_fields, table, arena)),
         .calendar => shapeType(&calendar_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
@@ -1116,6 +1131,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .ssh_certainty => view.desc(ty) == .enumeration and host_ssh.isCertainty(view.desc(ty).enumeration.module, view.desc(ty).enumeration.name),
         .uname => matchesShape(&uname_fields, view, ty),
         .path_limits => matchesShape(&path_limits_fields, view, ty),
+        .copy_tree => matchesShape(&copy_tree_fields, view, ty),
         .data_ranges => view.desc(ty) == .list and matchesShape(&data_range_fields, view, view.desc(ty).list),
         .calendar => matchesShape(&calendar_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),

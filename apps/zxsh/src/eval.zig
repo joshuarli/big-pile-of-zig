@@ -4616,6 +4616,185 @@ const Machine = struct {
         return self.successValue(share(list));
     }
 
+    const CopyTreeStats = struct { dirs: i64 = 0, files: i64 = 0, symlinks: i64 = 0 };
+    const CopyTreeFailure = union(enum) { errno: std.posix.E, message: []const u8 };
+    const CopyTree = struct {
+        scratch: std.mem.Allocator,
+        overwrite: bool,
+        follow: bool,
+        stats: CopyTreeStats = .{},
+        failure: CopyTreeFailure = .{ .errno = .SUCCESS },
+
+        fn fail(tree: *CopyTree, failure: CopyTreeFailure) error{CopyFailed} {
+            tree.failure = failure;
+            return error.CopyFailed;
+        }
+    };
+
+    /// Rust's copy_tree: the source must be a directory and the destination
+    /// absent, or an existing directory when overwriting. Host errors do not
+    /// name a path, as Rust's do not.
+    fn copyTree(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "fs-copy-tree";
+        const source = try self.hostPath(scratch, args.path(0));
+        const dest = try self.hostPath(scratch, args.path(1));
+        var tree: CopyTree = .{ .scratch = scratch, .overwrite = args.flag(3, false), .follow = args.flag(4, false) };
+        copyTreeRoot(&tree, source, dest, args.flag(2, true)) catch |err| switch (err) {
+            error.CopyFailed => return switch (tree.failure) {
+                .errno => |code| self.hostFailure(kind, null, code, span),
+                .message => |message| self.failureValue(message, kind, span),
+            },
+            else => |other| return other,
+        };
+        const values = [_]Slot{ .{ .int = tree.stats.dirs }, .{ .int = tree.stats.files }, .{ .int = tree.stats.symlinks } };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    fn copyTreeRoot(tree: *CopyTree, source: [:0]const u8, dest: [:0]const u8, parents: bool) (Error || error{CopyFailed})!void {
+        switch (hostStat(-1, source, false)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFDIR) return tree.fail(.{ .message = "source is not a directory" }),
+            .errno => |code| return tree.fail(.{ .errno = code }),
+        }
+        switch (hostStat(-1, dest, false)) {
+            .stat => |stat| {
+                const format = stat.mode & std.posix.S.IFMT;
+                if (format == std.posix.S.IFLNK) return tree.fail(.{ .message = "destination is a symlink" });
+                if (format != std.posix.S.IFDIR) return tree.fail(.{ .message = "destination is not a directory" });
+                if (!tree.overwrite) return tree.fail(.{ .message = "destination exists" });
+            },
+            .errno => |code| {
+                if (code != .NOENT) return tree.fail(.{ .errno = code });
+                if (parents) try makeDirectories(tree, try tree.scratch.dupeSentinel(u8, std.fs.path.dirname(dest) orelse ".", 0));
+            },
+        }
+        try copyTreeEntry(tree, source, dest);
+    }
+
+    /// Rust's create_dir_all: an existing directory is success at every level.
+    fn makeDirectories(tree: *CopyTree, path: [:0]const u8) (Error || error{CopyFailed})!void {
+        if (path.len == 0) return;
+        const code = std.posix.errno(std.c.mkdir(path, 0o777));
+        if (code == .SUCCESS or copyTargetIsDirectory(path)) return;
+        if (code != .NOENT) return tree.fail(.{ .errno = code });
+        const parent = std.fs.path.dirname(path) orelse return tree.fail(.{ .message = "failed to create whole tree" });
+        try makeDirectories(tree, try tree.scratch.dupeSentinel(u8, parent, 0));
+        const again = std.posix.errno(std.c.mkdir(path, 0o777));
+        if (again != .SUCCESS and !copyTargetIsDirectory(path)) return tree.fail(.{ .errno = again });
+    }
+
+    fn copyTargetIsDirectory(path: [*:0]const u8) bool {
+        return switch (hostStat(-1, path, true)) {
+            .stat => |stat| stat.mode & std.posix.S.IFMT == std.posix.S.IFDIR,
+            .errno => false,
+        };
+    }
+
+    fn copyTreeEntry(tree: *CopyTree, source: [:0]const u8, dest: [:0]const u8) (Error || error{CopyFailed})!void {
+        const stat = switch (hostStat(-1, source, tree.follow)) {
+            .stat => |value| value,
+            .errno => |code| return tree.fail(.{ .errno = code }),
+        };
+        const existing: ?u32 = switch (hostStat(-1, dest, false)) {
+            .stat => |value| value.mode & std.posix.S.IFMT,
+            .errno => |code| if (code == .NOENT) null else blk: {
+                if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return tree.fail(.{ .errno = code });
+                break :blk null;
+            },
+        };
+        switch (stat.mode & std.posix.S.IFMT) {
+            std.posix.S.IFDIR => {
+                if (existing) |format| {
+                    if (format == std.posix.S.IFLNK) return tree.fail(.{ .message = "destination is a symlink" });
+                    if (format != std.posix.S.IFDIR) return tree.fail(.{ .message = "destination is not a directory" });
+                } else {
+                    const code = std.posix.errno(std.c.mkdir(dest, 0o777));
+                    if (code != .SUCCESS) return tree.fail(.{ .errno = code });
+                    tree.stats.dirs += 1;
+                }
+                const mode_code = std.posix.errno(std.c.chmod(dest, @intCast(stat.mode)));
+                if (mode_code != .SUCCESS) return tree.fail(.{ .errno = mode_code });
+                var names: std.ArrayList([]const u8) = .empty;
+                const handle = std.c.opendir(source) orelse return tree.fail(.{ .errno = std.posix.errno(-1) });
+                defer _ = std.c.closedir(handle);
+                while (true) {
+                    std.c._errno().* = 0;
+                    const entry = std.c.readdir(handle) orelse {
+                        const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                        if (code != .SUCCESS) return tree.fail(.{ .errno = code });
+                        break;
+                    };
+                    const name = std.mem.sliceTo(&entry.name, 0);
+                    if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
+                    try names.append(tree.scratch, try tree.scratch.dupe(u8, name));
+                }
+                std.mem.sort([]const u8, names.items, {}, struct {
+                    fn less(_: void, left: []const u8, right: []const u8) bool {
+                        return std.mem.order(u8, left, right) == .lt;
+                    }
+                }.less);
+                for (names.items) |name| {
+                    const child_source = try std.fs.path.joinZ(tree.scratch, &.{ source, name });
+                    const child_dest = try std.fs.path.joinZ(tree.scratch, &.{ dest, name });
+                    try copyTreeEntry(tree, child_source, child_dest);
+                }
+            },
+            std.posix.S.IFREG => {
+                try copyTreeFile(tree, source, dest, existing, stat.mode);
+                tree.stats.files += 1;
+            },
+            std.posix.S.IFLNK => {
+                const target = switch (try hostReadlink(tree.scratch, source)) {
+                    .target => |value| try tree.scratch.dupeSentinel(u8, value, 0),
+                    .errno => |code| return tree.fail(.{ .errno = code }),
+                };
+                if (existing) |format| {
+                    if (format == std.posix.S.IFDIR) return tree.fail(.{ .message = "destination is a directory" });
+                    if (!tree.overwrite) return tree.fail(.{ .message = "destination exists" });
+                    const code = std.posix.errno(std.c.unlink(dest));
+                    if (code != .SUCCESS) return tree.fail(.{ .errno = code });
+                }
+                const code = std.posix.errno(std.c.symlink(target, dest));
+                if (code != .SUCCESS) return tree.fail(.{ .errno = code });
+                tree.stats.symlinks += 1;
+            },
+            else => return tree.fail(.{ .message = try std.fmt.allocPrint(tree.scratch, "source entry is not copyable: {s} (mode {o})", .{ try lossyUtf8(tree.scratch, source), stat.mode }) }),
+        }
+    }
+
+    fn copyTreeFile(tree: *CopyTree, source: [*:0]const u8, dest: [*:0]const u8, existing: ?u32, mode: u32) (Error || error{CopyFailed})!void {
+        if (existing) |format| {
+            if (format == std.posix.S.IFLNK) return tree.fail(.{ .message = "destination is a symlink" });
+            if (format == std.posix.S.IFDIR) return tree.fail(.{ .message = "destination is a directory" });
+            if (!tree.overwrite) return tree.fail(.{ .message = "destination exists" });
+        }
+        const input = std.c.open(source, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+        if (input < 0) return tree.fail(.{ .errno = std.posix.errno(input) });
+        defer _ = std.c.close(input);
+        const output = std.c.open(dest, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = !tree.overwrite, .TRUNC = tree.overwrite, .CLOEXEC = true }, @as(std.c.mode_t, 0o666));
+        if (output < 0) return tree.fail(.{ .errno = std.posix.errno(output) });
+        defer _ = std.c.close(output);
+        var buffer: [64 * 1024]u8 = undefined;
+        while (true) {
+            const count = std.c.read(input, &buffer, buffer.len);
+            if (count < 0) {
+                if (std.posix.errno(count) == .INTR) continue;
+                return tree.fail(.{ .errno = std.posix.errno(count) });
+            }
+            if (count == 0) break;
+            var written: usize = 0;
+            while (written < @as(usize, @intCast(count))) {
+                const chunk = std.c.write(output, buffer[written..].ptr, @as(usize, @intCast(count)) - written);
+                if (chunk < 0) {
+                    if (std.posix.errno(chunk) == .INTR) continue;
+                    return tree.fail(.{ .errno = std.posix.errno(chunk) });
+                }
+                written += @intCast(chunk);
+            }
+        }
+        const code = std.posix.errno(std.c.fchmod(output, @intCast(mode)));
+        if (code != .SUCCESS) return tree.fail(.{ .errno = code });
+    }
+
     /// Rust's sync_path: a nonblocking open keeps a FIFO without a writer from
     /// hanging, and a write descriptor is tried only when reading is denied.
     fn syncPath(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
@@ -6012,6 +6191,7 @@ const Machine = struct {
             },
             .fs_sync_path => return self.syncPath(scratch, args, span),
             .fs_mknod => return self.makeNode(scratch, args, span),
+            .fs_copy_tree => return self.copyTree(scratch, args, result_type, span),
             .fs_gitroot => {
                 var current: []const u8 = self.cwd;
                 while (true) {
