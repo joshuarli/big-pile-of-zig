@@ -16058,14 +16058,15 @@ const Checker = struct {
             return .unit;
         }
         if (receiver == .path and m.args.len <= 1 and std.mem.eql(u8, m.name, "mkdir")) return self.pathMkdirType(e, m);
-        if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len") and !propagated) {
+        if (self.facts.table.desc(receiver) == .map and (std.mem.eql(u8, m.name, "len") or std.mem.eql(u8, m.name, "is_empty")) and !propagated) {
             if (m.args.len != 0) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
                 try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
                 return .poison;
             }
-            self.facts.builtins[e.id] = .map_len;
-            return .int;
+            const is_empty = std.mem.eql(u8, m.name, "is_empty");
+            self.facts.builtins[e.id] = if (is_empty) .list_is_empty else .map_len;
+            return if (is_empty) .bool else .int;
         }
         if (self.facts.table.desc(receiver) == .set and isSetMethod(m.name)) return self.setMethodType(e, m, receiver);
         if (self.facts.table.desc(receiver) == .nonempty and m.args.len == 0 and m.named.len == 0 and !propagated and
@@ -21694,8 +21695,9 @@ const Checker = struct {
         return true;
     }
 
-    fn constructorType(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+    fn constructorType(self: *Checker, e: *const ast.Expr, index: u32, call_args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         if (self.constant_constructors.contains(e.id)) return self.facts.types[e.id];
+        const args = leadingPositionals(call_args, named);
         if (self.preparing_constructors) |prepared| try prepared.append(self.arena, e.id);
         const declaration = self.type_decls.items[index].stmt.kind.type_decl;
         const diagnostic_start = self.diags.items.items.len;
@@ -21791,6 +21793,10 @@ const Checker = struct {
             const diagnostics_start = self.diags.items.items.len;
             if (variables.len == 0) try self.checkUintArgAs(arg.value, schema[field].ty) else try self.checkInferredConstructorArg(arg.value, schema[field].ty, arg.span, self.sharedNullableConstructorField(schema, field));
             self.spanNamedArgumentMismatch(diagnostics_start, arg);
+        }
+        for (call_args[args.len..]) |arg| {
+            const message = "positional constructor arguments must come before named ones";
+            try self.err("check.record-constructor", message, arg.span, message);
         }
         for (schema, filled) |f, *slot| {
             if (slot.* != null) continue;
@@ -26142,9 +26148,28 @@ fn docAbove(text: []const u8, offset: u32, file_start: u32) bool {
 /// them by position ambiguous: equal types, `T` and `T?`, two lists, two
 /// records.
 fn shareable(view: types.View, a: Type, b: Type) bool {
-    if (view.present(a) == view.present(b)) return true;
+    if (literalFamily(view.present(a)) == literalFamily(view.present(b))) return true;
     if (view.isList(a) and view.isList(b)) return true;
+    if (view.desc(a) == .map and view.desc(b) == .map) return true;
+    if (view.desc(a) == .set and view.desc(b) == .set) return true;
     return view.isRecord(a) and view.isRecord(b);
+}
+
+fn leadingPositionals(args: []const *ast.Expr, named: []const ast.NamedArg) []const *ast.Expr {
+    if (named.len == 0) return args;
+    for (args) |arg| if (arg.kind == .named_spread or arg.kind == .spread) return args;
+    var first = named[0].span.start;
+    for (named[1..]) |arg| first = @min(first, arg.span.start);
+    for (args, 0..) |arg, i| if (arg.span.start > first) return args[0..i];
+    return args;
+}
+
+fn literalFamily(ty: Type) Type {
+    return switch (ty) {
+        .path, .rel_path => .str,
+        .uint => .int,
+        else => ty,
+    };
 }
 
 fn equalitySelection(table: types.Table, left: Type, right: Type) bool {

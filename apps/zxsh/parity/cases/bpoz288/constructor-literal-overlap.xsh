@@ -1,0 +1,12 @@
+type A = {first: Str, second: Path}
+type B = {count: Int, limit: UInt}
+type C = {root: Path, rel: RelPath}
+type D = {left: Map[Int], right: Map[Str]}
+type E = {name: Str?, home: Path}
+type F = {size: Int, ratio: Float}
+let a = A("a", p"/b")
+let b = B(1, 2)
+let c = C(p"/a", p"b")
+let d = D({}, {})
+let e = E("a", p"/b")
+let f = F(1, 2.0)
