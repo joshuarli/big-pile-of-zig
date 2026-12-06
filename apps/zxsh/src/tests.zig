@@ -5886,12 +5886,36 @@ test "the verifier rejects worker returns with a mismatched enclosing type" {
     try expectRejected(arena, mutable.program(), "return value does not match the return type");
 }
 
+test "workers print, open databases and hand back closed handles" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc emit(n: Int) [io] -> Int { print $n; n }
+        \\proc foreign() [fs, error] -> Result[SqliteDb] {
+        \\  let handles = [1, 2] |> par-map(jobs: 2) { |_| sqlite.memory()? }
+        \\  handles[0]
+        \\}
+        \\let values = [1, 1] |> par-map(jobs: 2) { |item| emit(item) }
+        \\assert values == [1, 1]
+        \\let db = foreign()?
+        \\assert db.query("SELECT 1") is Err(.Closed {..})
+        \\let single = [1] |> par-map(jobs: 2) { |_| sqlite.memory()? }
+        \\let kept = single[0]
+        \\assert kept.query("SELECT 1")?.rows[0][0] == 1
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\n1\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "a worker refuses external effects reached through a proc" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
-        \\proc emit(n: Int) [io] -> Int { print $n; n }
-        \\let values = [1, 2] |> par-map(jobs: 2) { |item| emit(item) }
+        \\proc slurp(n: Int) [io, error] -> Int { let _ = io.stdin_bytes()?; n }
+        \\let values = [1, 2] |> par-map(jobs: 2) { |item| slurp(item) }
         \\
     ;
     switch (try zxsh.prepare(arena_state.allocator(), "workers.xsh", source, .run)) {

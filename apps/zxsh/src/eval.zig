@@ -618,11 +618,22 @@ var next_lock_owner: std.atomic.Value(u64) = .init(1);
 const Database = struct {
     refs: u32,
     connection: ?sqlite.Connection,
+    foreign: bool = false,
 };
 
 const SshSession = struct {
-    refs: u32,
+    refs: std.atomic.Value(u32),
     connection: ?*ssh_client.Connection,
+    owner: *const Machine,
+    busy: std.atomic.Value(bool) = .init(false),
+
+    fn acquire(session: *SshSession) bool {
+        return session.busy.cmpxchgStrong(false, true, .acquire, .monotonic) == null;
+    }
+
+    fn releaseUse(session: *SshSession) void {
+        session.busy.store(false, .release);
+    }
 };
 
 const ResultFailureKind = enum {
@@ -1888,6 +1899,7 @@ const ParallelWorker = struct {
     arena: std.heap.ArenaAllocator,
     machine: Machine,
     diagnostics: std.Io.Writer.Allocating = undefined,
+    output: std.Io.Writer.Allocating = undefined,
     index: usize = 0,
     failure: ?(Error || error{Failed}) = null,
     canceled: bool = false,
@@ -1907,8 +1919,11 @@ const ParallelWorker = struct {
         machine.host.io = threaded.io();
         machine.host.gpa = machine.heap;
         worker.diagnostics = .init(machine.arena);
-        machine.host.out = &worker.diagnostics.writer;
-        machine.host.err = &worker.diagnostics.writer;
+        worker.output = .init(machine.arena);
+        if (!machine.shares_resources) {
+            machine.host.out = &worker.output.writer;
+            machine.host.err = &worker.diagnostics.writer;
+        }
         const f = machine.p.functions[stage.function];
         const captures = f.worker_slots.?;
         const slots = machine.p.extra[captures.start..captures.end()];
@@ -1988,6 +2003,9 @@ const Machine = struct {
     children: std.ArrayList(*ChildModule) = .empty,
     parallel_worker: ?*ParallelWorker = null,
     parallel_depth: usize = 0,
+    /// Rust XSH runs a par-map with one worker in the caller's evaluator, so
+    /// resource handles cross that stage without changing owner.
+    shares_resources: bool = false,
     deadlines: std.ArrayList(Deadline) = .empty,
     inherited_deadline: ?std.Io.Clock.Timestamp = null,
     test_cancel_delivered: bool = false,
@@ -2077,7 +2095,7 @@ const Machine = struct {
             .tag => |tag| if (tag.payload) |payload| { payload.refs += 1; },
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
-            .ssh_session => |session| session.refs += 1,
+            .ssh_session => |session| _ = session.refs.fetchAdd(1, .monotonic),
             .net_job => |job| job.refs += 1,
             .fs_root => |root| root.refs += 1,
             .process_handle => |handle| handle.refs += 1,
@@ -2346,8 +2364,7 @@ const Machine = struct {
                 }
             },
             .ssh_session => |session| {
-                session.refs -= 1;
-                if (session.refs == 0) {
+                if (session.refs.fetchSub(1, .acq_rel) == 1) {
                     if (session.connection) |connection| connection.destroy();
                     self.heap.destroy(session);
                 }
@@ -2814,10 +2831,36 @@ const Machine = struct {
                 copy.path = (try self.transferSlot(.{ .path = lock.path }, span)).path;
                 break :blk .{ .fs_lock = copy };
             },
-            .stream, .database, .ssh_session, .net_job, .fs_root, .module_handle, .module_callable, .process_handle => self.fail(.{ .dynamic_unsupported = .{
+            .database => blk: {
+                if (self.shares_resources) break :blk share(value);
+                const db = try self.heap.create(Database);
+                db.* = .{ .refs = 1, .connection = null, .foreign = true };
+                break :blk .{ .database = db };
+            },
+            .ssh_session => |session| blk: {
+                if (!self.shares_resources and !self.inherits(session.owner)) {
+                    if (session.connection) |connection| connection.destroy();
+                    session.connection = null;
+                }
+                break :blk share(value);
+            },
+            .stream, .net_job, .fs_root, .module_handle, .module_callable, .process_handle => self.fail(.{ .dynamic_unsupported = .{
                 .message = "sharing a resource with a multi-worker par-map callback is not supported by zxsh yet", .span = span,
             } }),
         };
+    }
+
+    fn adoptWorkerOutput(self: *Machine, workers: []ParallelWorker) Error!void {
+        for (workers) |*worker| try self.host.out.writeAll(worker.output.written());
+        for (workers) |*worker| try self.host.err.writeAll(worker.diagnostics.written());
+    }
+
+    fn inherits(self: *const Machine, owner: *const Machine) bool {
+        var machine: ?*const Machine = self;
+        while (machine) |current| : (machine = if (current.parallel_worker) |worker| worker.stage.parent else null) {
+            if (current == owner) return true;
+        }
+        return false;
     }
 
     const ParallelOutcome = union(enum) { list: *ListObj, returned: struct { value: Slot, propagated: bool } };
@@ -2874,7 +2917,7 @@ const Machine = struct {
         return if ((maximum and ordering == .gt) or (!maximum and ordering == .lt)) item else previous;
     }
 
-    fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!ParallelOutcome {
+    fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired, ShutdownPending})!ParallelOutcome {
         // XSH runs par-map with one worker when the host cannot report its CPU count.
         const jobs: i64 = if (inst.c == ir.none) @intCast(@min(@max(std.Thread.getCpuCount() catch 1, 1), 6)) else slots[inst.c].int;
         if (jobs <= 0) return self.fail(.{ .stream_jobs = inst.span });
@@ -2895,7 +2938,7 @@ const Machine = struct {
         for (workers) |*worker| worker.* = .{
             .stage = &stage,
             .arena = .init(heap),
-            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1 },
+            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1, .shares_resources = count == 1 },
             .environment = .{ .base = self.activeEnv(), .parallel_depth = if (self.host.environment) |env| env.parallel_depth else 0 },
         };
         defer {
@@ -2927,16 +2970,20 @@ const Machine = struct {
             return self.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = message, .span = inst.span } });
         }
         try self.checkWithin();
+        const shared_resources = self.shares_resources;
+        self.shares_resources = count == 1;
+        defer self.shares_resources = shared_resources;
         const cutoff = stage.stop.cutoff.load(.acquire);
         for (workers) |*worker| {
             if (worker.index != cutoff) continue;
             if (worker.control) |value| {
                 const transferred = try self.transferSlot(value, inst.span);
                 errdefer self.release(transferred);
-                for (workers) |*finished| try self.host.err.writeAll(finished.diagnostics.written());
+                try adoptWorkerOutput(self, workers);
                 self.release(.{ .list = result });
                 return .{ .returned = .{ .value = transferred, .propagated = worker.propagated } };
             }
+            if (worker.failure != null and worker.machine.shutdown_handled and self.shutdownRequested()) return error.ShutdownPending;
             switch (worker.failure orelse continue) {
                 error.Failed => {
                     const failure = worker.machine.failure.?;
@@ -2947,7 +2994,7 @@ const Machine = struct {
             }
         }
         for (output) |value| result.items.appendAssumeCapacity(try self.transferSlot(value, inst.span));
-        for (workers) |*worker| try self.host.err.writeAll(worker.diagnostics.written());
+        try adoptWorkerOutput(self, workers);
         return .{ .list = result };
     }
 
@@ -3630,6 +3677,7 @@ const Machine = struct {
     fn closeResource(self: *Machine, value: Slot, span: u32) Error!Slot {
         return switch (value) {
             .database => |db| blk: {
+                if (db.foreign) break :blk self.sqliteFailure("close", .sqlite_closed, "database handle is closed or belongs to another evaluator");
                 if (db.connection) |*connection| {
                     connection.close() catch |err| break :blk self.sqliteFailure("close", .sqlite_closed, @errorName(err));
                     db.connection = null;
@@ -5266,8 +5314,11 @@ const Machine = struct {
                 return self.successValue(.{ .list = list });
             },
             .ssh_info => {
-                const connection = args.get(0).?.ssh_session.connection orelse
+                const session = args.get(0).?.ssh_session;
+                const connection = session.connection orelse
                     return self.sshFailure(.{ .variant = .Session, .message = "session is closed or unknown" }, span);
+                if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+                defer session.releaseUse();
                 const item = view.desc(result_type).typed_result.item;
                 var values: [host_api.ssh_info_fields.len]Slot = undefined;
                 var made: usize = 0;
@@ -5293,6 +5344,8 @@ const Machine = struct {
                 const session = args.get(0).?.ssh_session;
                 const connection = session.connection orelse
                     return self.sshFailure(.{ .variant = .Session, .message = "session is already closed" }, span);
+                if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+                defer session.releaseUse();
                 connection.destroy();
                 session.connection = null;
                 return .{ .result_ok = null };
@@ -5315,8 +5368,11 @@ const Machine = struct {
     fn sshExec(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
         const command = args.get(1).?.str.bytes;
         if (std.mem.indexOfScalar(u8, command, 0) != null) return self.sshFailure(.{ .variant = .Options, .message = "command must not contain NUL" }, span);
-        const connection = args.get(0).?.ssh_session.connection orelse
+        const session = args.get(0).?.ssh_session;
+        const connection = session.connection orelse
             return self.sshFailure(.{ .variant = .Session, .message = "session is closed or unknown" }, span);
+        if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+        defer session.releaseUse();
         const record = args.get(2).?.record;
         const options = try scratch.alloc(ssh_exec.Option, record.values.len);
         for (record.names, record.values, options) |field, value, *option| option.* = .{ .name = field.name, .value = switch (value) {
@@ -5388,7 +5444,7 @@ const Machine = struct {
             connection.destroy();
             return err;
         };
-        session.* = .{ .refs = 1, .connection = connection };
+        session.* = .{ .refs = .init(1), .connection = connection, .owner = self };
         return self.successValue(.{ .ssh_session = session });
     }
 
@@ -11338,12 +11394,19 @@ const Machine = struct {
                     .list => |list| self.store(&s[inst.a], .{ .list = list }),
                     .returned => |control| {
                         const value = control.value;
+                        if (!control.propagated and f.worker_slots != null) self.parallel_worker.?.transferred = true;
                         if (!control.propagated) return .{ .returned = value };
                         defer self.release(value);
                         const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
                         if (self.p.functions[inst.d].worker_recovery != null) {
                             std.debug.assert(frame.recovery != null);
                             return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, call) });
+                        }
+                        if (f.worker_slots != null) {
+                            const failure = try self.propagatedFailure(value.result_fail, inst.span, null);
+                            self.parallel_worker.?.transferred = true;
+                            self.parallel_worker.?.propagated = true;
+                            return self.returnPropagatedResult(failure, frame.cleanup_base);
                         }
                         if (!self.returnsResult(frame.*)) return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, null) });
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(value.result_fail, inst.span, call) } };
@@ -13604,6 +13667,12 @@ const Machine = struct {
                     _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                     worker.canceled = true;
                     return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = inst.span } });
+                }
+                const signal = shutdown.primary.load(.acquire);
+                if (signal != 0) {
+                    _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+                    if (unchecked_status) return;
+                    return self.commandCanceled(signal, inst.span);
                 }
                 if (deadline == .none or !deadlineReached(io, deadline.deadline)) continue;
             }
