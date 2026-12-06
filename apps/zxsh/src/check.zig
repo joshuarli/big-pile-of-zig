@@ -14150,7 +14150,9 @@ const Checker = struct {
             if (nonempty) _ = try self.facts.table.list(self.arena, want);
             var proof: ?usize = null;
             if (want == .uint and self.facts.table.desc(t) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty UInt literal");
+            const optional_uint = self.facts.table.desc(want) == .optional and self.facts.table.desc(want).optional == .uint;
             if (want == .uint) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(.int)).?);
+            if (optional_uint) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(try self.facts.table.optional(self.arena, .int))).?);
             for (items, 0..) |item, index| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
                 if (item.kind == .variant or item.kind == .variant_payload) self.variant_expected = want;
@@ -14172,7 +14174,7 @@ const Checker = struct {
                 const found = try self.pathLiteralAs(item, actual, want);
                 if (self.facts.table.isOpen(want) or self.facts.table.isOpen(found)) {
                     try self.unifyTypes(want, found, item.span);
-                } else if (want != .uint or found != .int) try self.mismatch(item.span, want, found);
+                } else if ((want != .uint and !optional_uint) or found != .int) try self.mismatch(item.span, want, found);
             }
             if (nonempty and proof == null) {
                 const message = try self.diags.fmt("this list literal may be empty, so it is not a {s}", .{try self.typeName(t)});

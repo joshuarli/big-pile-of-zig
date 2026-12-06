@@ -4441,7 +4441,7 @@ const Lowerer = struct {
                     }
                     if (source_type == self.typeOf(e)) return dst;
                     const checked = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .span = try self.span(e.span) });
+                    try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .c = @intFromBool(self.facts.table.desc(self.facts.table.item(self.typeOf(e))) == .optional), .span = try self.span(e.span) });
                     return checked;
                 }
                 var operands: std.ArrayList(u32) = .empty;
@@ -4451,7 +4451,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands.items) });
                 if (source_type == self.typeOf(e)) return dst;
                 const checked = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .span = try self.span(e.span) });
+                try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .c = @intFromBool(self.facts.table.desc(self.facts.table.item(self.typeOf(e))) == .optional), .span = try self.span(e.span) });
                 return checked;
             },
             .spread, .named_spread => unreachable,

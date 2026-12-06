@@ -1225,7 +1225,14 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !pure or inst.c == ir.none or inst.c < 2)) return "bad unsigned argument span";
         },
         .require_uint_schema => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or inst.c > 3 or (inst.c == 1 and s.table().desc(f.ret) != .result) or ((inst.c == 1 or inst.c == 2) and (p.spans.len < 2 or inst.span > p.spans.len - 2))) return "bad require_uint_schema",
-        .require_uint_list => if (!s.list(inst.a) or !s.list(inst.b) or s.item(inst.a) != .uint or s.item(inst.b) != .int) return "bad require_uint_list",
+        .require_uint_list => {
+            if (!s.list(inst.a) or !s.list(inst.b) or inst.c > 1) return "bad require_uint_list";
+            const want = s.item(inst.a);
+            const input = s.item(inst.b);
+            const optional = inst.c == 1;
+            if (optional and (s.table().desc(want) != .optional or s.table().desc(want).optional != .uint or s.table().desc(input) != .optional or s.table().desc(input).optional != .int)) return "bad require_uint_list";
+            if (!optional and (want != .uint or input != .int)) return "bad require_uint_list";
+        },
         .require_uint_record => {
             const dst = s.typeOf(inst.a) orelse return "bad require_uint_record";
             const src = s.typeOf(inst.b) orelse return "bad require_uint_record";

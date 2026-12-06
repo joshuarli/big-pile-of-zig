@@ -1427,7 +1427,7 @@ const Failure = union(enum) {
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
     membership_key: u32,
-    uint_list: struct { span: u32 },
+    uint_list: struct { span: u32, optional: bool },
     uint_record: struct { span: u32, message: u32 },
     exit_status: struct { code: []const u8, span: u32 },
     abort: struct { status: u8, span: u32 },
@@ -1838,6 +1838,10 @@ const ParallelStop = struct {
         _ = self.cutoff.fetchMin(index, .acq_rel);
     }
 };
+
+fn uintListMessage(optional: bool) []const u8 {
+    return if (optional) "value violates UInt constraint in List[UInt?]" else "value violates UInt constraint in List[UInt]";
+}
 
 fn parallelWorkerCount(jobs: u64, items: usize) usize {
     return @intCast(@min(jobs, items));
@@ -3804,7 +3808,7 @@ const Machine = struct {
             .index => |failure| self.cleanupDiagnostic(worker, "index-out-of-bounds", try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{failure.index}), failure.span),
             .uint_conversion => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.mode == 0) "expected UInt, found Int" else if (failure.mode == 1) "assignment violates UInt constraint in UInt" else if (failure.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[failure.mode - 2], failure.span),
             .uint_schema, .membership_key => |span| self.cleanupDiagnostic(worker, "schema", "schema check failed: expected UInt, found Int", span),
-            .uint_list => |failure| self.cleanupDiagnostic(worker, "type-error", "value violates UInt constraint in List[UInt]", failure.span),
+            .uint_list => |failure| self.cleanupDiagnostic(worker, "type-error", uintListMessage(failure.optional), failure.span),
             .uint_record => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
             .nul_path => |failure| self.cleanupDiagnostic(worker, "nul-path", "paths cannot contain NUL bytes", failure.span),
             .propagated => |failure| self.cleanupDiagnostic(worker, failure.kindName(), failure.message, if (worker != null) failure.span else failure.span + 1),
@@ -9280,7 +9284,7 @@ const Machine = struct {
                     s[inst.a] = s[inst.b];
                 },
                 .require_uint_list => {
-                    for (s[inst.b].list.items.items) |value| if (value.int < 0) return self.fail(.{ .uint_list = .{ .span = inst.span } });
+                    for (s[inst.b].list.items.items) |value| if (value != .none and value.int < 0) return self.fail(.{ .uint_list = .{ .span = inst.span, .optional = inst.c == 1 } });
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .require_uint_record => {
@@ -13749,7 +13753,7 @@ const Machine = struct {
                 span = m.span;
             },
             .uint_list => |u| {
-                const message = "value violates UInt constraint in List[UInt]";
+                const message = uintListMessage(u.optional);
                 try self.reportRuntimeError(w, worker, "type-error", message, u.span);
                 span = u.span;
             },
