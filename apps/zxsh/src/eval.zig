@@ -6181,7 +6181,8 @@ const Machine = struct {
                 if (args.flag(2, false)) mode |= std.posix.W_OK;
                 if (args.flag(3, false)) mode |= std.posix.X_OK;
                 const nofollow: u32 = if (args.flag(4, true)) 0 else std.c.AT.SYMLINK_NOFOLLOW;
-                const flags: u32 = std.c.AT.EACCESS | nofollow;
+                const eaccess: u32 = if (builtin.os.tag == .linux) 0x200 else std.c.AT.EACCESS;
+                const flags: u32 = eaccess | nofollow;
                 const path = try self.hostPath(scratch, args.path(0));
                 return switch (std.posix.errno(std.c.faccessat(std.c.AT.FDCWD, path, mode, flags))) {
                     .SUCCESS => self.successValue(.{ .boolean = true }),
@@ -6266,7 +6267,7 @@ const Machine = struct {
                 const dest = try self.hostPath(scratch, args.path(1));
                 const exchange = call == .fs_rename_exchange;
                 const shown = try std.fmt.allocPrint(scratch, "{s} {s} {s}", .{ try lossyUtf8(scratch, source), if (exchange) "<->" else "->", try lossyUtf8(scratch, dest) });
-                return self.hostUnit(std.posix.errno(renameWith(source, dest, if (exchange) .exchange else .noreplace)), if (exchange) "fs-rename-exchange" else "fs-rename", shown, span);
+                return self.hostUnit(renameWith(source, dest, if (exchange) .exchange else .noreplace), if (exchange) "fs-rename-exchange" else "fs-rename", shown, span);
             },
             .fs_path_limits => {
                 const path = try self.hostPath(scratch, args.path(0));
@@ -16397,23 +16398,22 @@ const RenameMode = enum { exchange, noreplace };
 
 /// One atomic rename: the two entries swapped, or the source moved only when
 /// nothing is at the destination.
-fn renameWith(source: [*:0]const u8, dest: [*:0]const u8, mode: RenameMode) c_int {
+fn renameWith(source: [*:0]const u8, dest: [*:0]const u8, mode: RenameMode) std.posix.E {
     if (builtin.os.tag.isDarwin()) {
         const flags: c_uint = switch (mode) {
             .exchange => 0x2,
             .noreplace => 0x4,
         };
-        return renamex_np(source, dest, flags);
+        return std.posix.errno(renamex_np(source, dest, flags));
     }
-    const flags: c_uint = switch (mode) {
-        .exchange => 2,
-        .noreplace => 1,
+    const flags: std.os.linux.RENAME = switch (mode) {
+        .exchange => .{ .EXCHANGE = true },
+        .noreplace => .{ .NOREPLACE = true },
     };
-    return renameat2(std.c.AT.FDCWD, source, std.c.AT.FDCWD, dest, flags);
+    return std.os.linux.errno(std.os.linux.renameat2(std.os.linux.AT.FDCWD, source, std.os.linux.AT.FDCWD, dest, flags));
 }
 
 extern "c" fn renamex_np(from: [*:0]const u8, to: [*:0]const u8, flags: c_uint) c_int;
-extern "c" fn renameat2(old_dir: c_int, old: [*:0]const u8, new_dir: c_int, new: [*:0]const u8, flags: c_uint) c_int;
 
 const Xattr = struct {
     const Flags = enum { upsert, create, replace };
