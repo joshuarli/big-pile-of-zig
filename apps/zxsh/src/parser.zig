@@ -1658,6 +1658,7 @@ const Parser = struct {
         return switch (self.tok.tag) {
             .int, .number_other, .string, .minus, .dot, .lparen, .lbrace => true,
             .ident => !eqlAny(self.text(self.tok.span), &.{ "Ok", "Err" }),
+            .string_other => std.mem.startsWith(u8, self.text(self.tok.span), "b\""),
             else => false,
         };
     }
@@ -1769,7 +1770,12 @@ const Parser = struct {
                                 self.key_item = saved_item;
                                 self.explicit_item = saved_explicit;
                             }
-                            break :pattern try self.parsePostfix();
+                            const parsed = try self.parsePostfix();
+                            if (side == null and parsed.kind == .variant_payload) {
+                                const payload = parsed.kind.variant_payload;
+                                parsed.kind = .{ .call = .{ .callee = payload.name, .callee_span = parsed.span, .args = payload.args, .named = payload.named } };
+                            }
+                            break :pattern parsed;
                         } else return self.unsupported(self.tok.span, "this match pattern");
                         try patterns.append(self.arena, pattern);
                     }
