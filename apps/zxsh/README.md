@@ -1107,7 +1107,13 @@ A proc exported from the entry module requires parameter annotations.
   form without `--accept` exits silently with status 3 after reaping the
   child and running cleanup. `process.wait_timeout` completes its wait
   before shutdown handles any children still owned by the evaluator.
+  A propagated `wait` cancellation reports `canceled`, and `time.sleep`
+  observes a pending signal every 10 ms.
   With no owned children, shutdown exits silently with status 3.
+  A signal that arrives while a deferred action runs lets that action and
+  the remaining cleanup finish. Its hook runs inside the action (a sleep
+  resumes afterwards), and the script then exits with the hook's or the
+  default status.
   At entry-script top level, `on INT [effects]`
   and `on TERM [effects]` register a hook when execution reaches the
   declaration. The hook captures the current bindings, runs its own cleanup,
