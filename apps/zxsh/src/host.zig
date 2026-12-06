@@ -20,6 +20,7 @@ pub const Call = enum(u32) {
     root_exists,
     root_open_root,
     root_read_text,
+    root_mkdir,
     root_write,
     fs_link,
     fs_mkfifo,
@@ -413,6 +414,11 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .root_read_text = .{ .owner = .root_method, .module = "FsRoot", .name = "read_text", .output = .str, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
+    } },
+    .root_mkdir = .{ .owner = .root_method, .module = "FsRoot", .name = "mkdir", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+        .{ .name = "mode", .arg = .int, .optional = true },
+        .{ .name = "parents", .arg = .bool, .optional = true },
     } },
     .root_write = .{ .owner = .root_method, .module = "FsRoot", .name = "write", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -1210,6 +1216,10 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
     if (std.mem.eql(u8, name, "FsEntry")) {
         const entry = try fs_root_contract.record(fs_root_contract.MetadataField, table, arena);
         return entry;
+    }
+    if (std.mem.eql(u8, name, "FsStat")) {
+        const stat = try shapeType(&stat_fields, table, arena);
+        return stat;
     }
     if (std.mem.eql(u8, name, "NetPool")) {
         const pool = try shapeType(&net_pool_fields, table, arena);

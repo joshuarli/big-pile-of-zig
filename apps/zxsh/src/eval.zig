@@ -4381,6 +4381,59 @@ const Machine = struct {
         }
     }
 
+    fn rootedMkdir(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const kind = "fs-root-mkdir";
+        const resource = args.get(0).?.fs_root;
+        const mode = args.optionalInt(2) orelse 0o777;
+        if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", kind, span);
+        const path = args.path(1);
+        if (path.len == 0) return self.failureValue("rooted path cannot be empty", kind, span);
+        if (std.fs.path.isAbsolute(path)) return self.failureValue("rooted path cannot be absolute", kind, span);
+        if (std.mem.indexOfScalar(u8, path, 0) != null) return self.failureValue("rooted path cannot contain an embedded NUL byte", kind, span);
+        const root = resource.root orelse return self.inactiveRoot(span);
+        if (!args.flag(3, false)) {
+            const leaf = rootLeaf(path) orelse return self.failureValue("path must name an entry below the root", kind, span);
+            return self.rootedMkdirAt(root.fd, leaf.parent, leaf.name, @intCast(mode), span);
+        }
+        var components = std.mem.tokenizeScalar(u8, path, '/');
+        var end: usize = 0;
+        while (components.next()) |component| {
+            if (std.mem.eql(u8, component, ".")) continue;
+            const start = components.index - component.len;
+            const parent = if (end == 0) "." else path[0..end];
+            end = start + component.len;
+            if (std.mem.eql(u8, component, "..")) continue;
+            switch (rootfs.confine.openObservation(root.fd, path[0..end], .directory)) {
+                .fd => |fd| {
+                    _ = std.posix.system.close(fd);
+                    continue;
+                },
+                .errno => |code| if (code != .NOENT) return self.hostFailure(kind, null, code, span),
+                .invalid_path => return self.failureValue("rooted path cannot escape the root", kind, span),
+            }
+            const made = try self.rootedMkdirAt(root.fd, parent, component, @intCast(mode), span);
+            if (made != .result_ok) return made;
+        }
+        return self.successValue(.unit);
+    }
+
+    fn rootedMkdirAt(self: *Machine, root: std.posix.fd_t, parent_path: []const u8, leaf: []const u8, mode: std.c.mode_t, span: u32) Error!Slot {
+        const kind = "fs-root-mkdir";
+        const parent = switch (rootfs.confine.openObservation(root, parent_path, .directory)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+            .invalid_path => return self.failureValue("rooted path cannot escape the root", kind, span),
+        };
+        defer _ = std.posix.system.close(parent);
+        const name = std.posix.toPosixPath(leaf) catch return self.hostFailure(kind, null, .NAMETOOLONG, span);
+        const made = std.posix.errno(std.c.mkdirat(parent, &name, mode));
+        if (made != .SUCCESS) return self.hostFailure(kind, null, made, span);
+        const created = std.c.openat(parent, &name, .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true }, @as(std.c.mode_t, 0));
+        if (created < 0) return self.hostFailure(kind, null, std.posix.errno(created), span);
+        defer _ = std.c.close(created);
+        return self.hostUnit(std.posix.errno(std.c.fchmod(created, mode)), kind, null, span);
+    }
+
     fn rootedReadlink(self: *Machine, root: *FsRoot, path: []const u8, result_type: ir.Type, span: u32) Error!Slot {
         const kind = "fs-root-readlink-result";
         if (@import("types.zig").relativePathProblem(path)) |problem| {
@@ -6302,6 +6355,7 @@ const Machine = struct {
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_tempdir => return self.temporaryRoot(span, null),
             .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write => return self.rootedHostCall(call, args, span),
+            .root_mkdir => return self.rootedMkdir(args, span),
             .fs_stat => {
                 const raw = args.path(0);
                 const stat = switch (hostStat(-1, try self.hostPath(scratch, raw), args.flag(1, false))) {
