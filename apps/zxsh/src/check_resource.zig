@@ -218,6 +218,7 @@ const Analyzer = struct {
             .host_call => switch (self.facts.host_calls.get(expr.id) orelse return null) {
                 .root_close => .{ .expression = method.receiver, .ty = .fs_root },
                 .fs_unlock => .{ .expression = if (method.args.len != 0) method.args[0] else method.named[0].value, .ty = .fs_lock },
+                .ssh_close => .{ .expression = if (method.args.len != 0) method.args[0] else method.named[0].value, .ty = .ssh_session },
                 else => null,
             },
             else => null,
@@ -277,7 +278,7 @@ fn hasResources(facts: *const check.Facts) bool {
 
 fn tracks(ty: Type) bool {
     return switch (ty) {
-        .process_handle, .fs_root, .fs_lock, .sqlite_db => true,
+        .process_handle, .fs_root, .fs_lock, .sqlite_db, .ssh_session => true,
         else => false,
     };
 }

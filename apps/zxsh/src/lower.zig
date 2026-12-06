@@ -6907,6 +6907,10 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .result_error_value, .a = failure, .b = lhs, .span = try self.span(lhs_expr.span) });
                 try self.write(ref, failure);
             }
+            if (self.facts.types[rhs_expr.id] == .poison) {
+                try self.block(rhs_expr.kind.block);
+                break :blk null;
+            }
             const fallback = try self.expr(rhs_expr);
             if (self.slots.items[dst] == .uint and self.slots.items[fallback] == .int) {
                 const message = try self.string("value violates UInt constraint in UInt");

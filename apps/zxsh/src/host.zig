@@ -6,6 +6,7 @@ const ast = @import("ast.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
 const archive_codec = @import("archive_codec.zig");
 const archive_list = @import("archive_list.zig");
+const host_ssh = @import("host_ssh.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
@@ -86,6 +87,11 @@ pub const Call = enum(u32) {
     net_validate_root_bundle,
     time_seconds,
     time_measure,
+    ssh_connect,
+    ssh_connect_all,
+    ssh_info,
+    ssh_close,
+    ssh_certainty,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -118,6 +124,9 @@ pub const Arg = enum {
     archive_source,
     archive_format,
     path_list,
+    record,
+    ssh_session,
+    ssh_error,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
@@ -142,7 +151,8 @@ pub const Arg = enum {
             .fs_lock => .fs_lock,
             .process_status => .process_status,
             .duration => .duration,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list => null,
+            .ssh_session => .ssh_session,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error => null,
         };
     }
 
@@ -172,6 +182,8 @@ pub const Arg = enum {
             .archive_format, .archive_compression, .archive_collision => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, arg.enumeration().?.name),
             .archive_source => ty == .path or ty == .bytes,
             .path_list => view.isList(ty) and view.item(ty) == .path,
+            .record => ty == .erased_record or view.isRecord(ty),
+            .ssh_error => desc == .error_family and host_ssh.isFamily(desc.error_family),
             else => ty == arg.scalar().?,
         };
     }
@@ -202,7 +214,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -233,11 +245,13 @@ pub const Owner = enum {
 pub const Failure = enum {
     untyped,
     archive,
+    ssh,
 
     pub fn resultType(failure: Failure, payload: types.Type, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
         return switch (failure) {
             .untyped => table.result(arena, payload),
             .archive => table.typedResult(arena, payload, try archive_codec.errorType(table, arena)),
+            .ssh => table.typedResult(arena, payload, try host_ssh.family(table, arena)),
         };
     }
 
@@ -245,6 +259,7 @@ pub const Failure = enum {
         return switch (failure) {
             .untyped => false,
             .archive => archive_codec.isErrorFamily(view, ty),
+            .ssh => isSshError(view, ty),
         };
     }
 };
@@ -257,13 +272,20 @@ pub const Signature = struct {
     output: Output,
     fallible: bool = true,
     failure: Failure = .untyped,
+    /// Refused in a pure function even when it names no effect.
+    impure: bool = false,
     effects: []const ast.Effect,
+
+    pub fn forbidsPure(signature: Signature) bool {
+        return signature.impure or signature.effects.len != 0;
+    }
 };
 
 const fs: []const ast.Effect = &.{.fs};
 const process: []const ast.Effect = &.{.process};
 const descriptor_io: []const ast.Effect = &.{ .process, .net };
 const net: []const ast.Effect = &.{.net};
+const ssh_io: []const ast.Effect = &.{};
 
 const signatures = std.EnumArray(Call, Signature).init(.{
     .fs_lock = .{ .owner = .module, .module = "fs", .name = "lock", .output = .fs_lock, .effects = fs, .params = &.{
@@ -541,6 +563,11 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "command", .arg = .command },
         .{ .name = "quiet", .arg = .bool, .optional = true },
     } },
+    .ssh_connect = .{ .owner = .module, .module = "ssh", .name = "connect", .output = .ssh_session, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "options", .arg = .record }} },
+    .ssh_connect_all = .{ .owner = .module, .module = "ssh", .name = "connect_all", .output = .ssh_sessions, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "options", .arg = .record }} },
+    .ssh_info = .{ .owner = .module, .module = "ssh", .name = "info", .output = .ssh_info, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
+    .ssh_close = .{ .owner = .module, .module = "ssh", .name = "close", .output = .unit, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
+    .ssh_certainty = .{ .owner = .module, .module = "ssh", .name = "certainty", .output = .ssh_certainty, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "error", .arg = .ssh_error }} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -654,6 +681,19 @@ pub const measured_command_fields = [_]ShapeField{
     .{ .name = "wall_ns", .item = .int },
 };
 
+/// `ssh.info`'s record, with its fields in record order.
+pub const ssh_info_fields = [_]ShapeField{
+    .{ .name = "cipher_client_to_server", .item = .str },
+    .{ .name = "cipher_server_to_client", .item = .str },
+    .{ .name = "host", .item = .str },
+    .{ .name = "host_key", .item = .str },
+    .{ .name = "host_key_algorithm", .item = .str },
+    .{ .name = "kex", .item = .str },
+    .{ .name = "port", .item = .int },
+    .{ .name = "usable", .item = .bool },
+    .{ .name = "user", .item = .str },
+};
+
 const regex_match_fields = [_]ShapeField{
     .{ .name = "end", .item = .int },
     .{ .name = "start", .item = .int },
@@ -713,8 +753,11 @@ const net_header_fields = [_]ShapeField{
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session => |scalar| @field(types.Type, @tagName(scalar)),
         .measured_command => shapeType(&measured_command_fields, table, arena),
+        .ssh_sessions => table.list(arena, try table.typedResult(arena, .ssh_session, try host_ssh.family(table, arena))),
+        .ssh_info => shapeType(&ssh_info_fields, table, arena),
+        .ssh_certainty => host_ssh.certaintyType(table, arena),
         .uname => shapeType(&uname_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
@@ -741,8 +784,11 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .measured_command => matchesShape(&measured_command_fields, view, ty),
+        .ssh_sessions => view.desc(ty) == .list and isSshResult(view, view.desc(ty).list),
+        .ssh_info => matchesShape(&ssh_info_fields, view, ty),
+        .ssh_certainty => view.desc(ty) == .enumeration and host_ssh.isCertainty(view.desc(ty).enumeration.module, view.desc(ty).enumeration.name),
         .uname => matchesShape(&uname_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
@@ -758,4 +804,15 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .optional_path => view.isOptional(ty) and view.present(ty) == .path,
         .archive_entries => view.desc(ty) == .stream and archive_list.matchesEntry(view, view.desc(ty).stream),
     };
+}
+
+/// Whether `ty` is `Result[SshSession, SshError]`.
+pub fn isSshResult(view: types.RuntimeView, ty: types.Type) bool {
+    const desc = view.desc(ty);
+    return desc == .typed_result and desc.typed_result.item == .ssh_session and isSshError(view, desc.typed_result.failure);
+}
+
+pub fn isSshError(view: anytype, ty: types.Type) bool {
+    const desc = view.desc(ty);
+    return desc == .error_family and host_ssh.isFamily(desc.error_family);
 }
