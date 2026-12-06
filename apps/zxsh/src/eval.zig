@@ -381,6 +381,10 @@ pub var native_supervisor_active: std.atomic.Value(bool) = .init(false);
 
 /// The script runner's `SIGINT` and `SIGTERM` requests (XSH SPEC 12.1). The
 /// handler only records them; the evaluator acts at its checkpoints.
+fn archiveCanceled() bool {
+    return shutdown.requested();
+}
+
 pub const shutdown = struct {
     var primary: std.atomic.Value(u8) = .init(0);
     var escalation: std.atomic.Value(u8) = .init(0);
@@ -5066,9 +5070,9 @@ const Machine = struct {
             .archive_compress, .archive_decompress => {
                 const dest = try self.hostPath(scratch, args.path(1));
                 const outcome = if (call == .archive_compress)
-                    try archive_codec.compressFile(io, self.heap, source, dest, codec, if (args.get(3)) |level| if (level == .int) level.int else null else null, collision)
+                    try archive_codec.compressFile(io, self.heap, source, dest, codec, if (args.get(3)) |level| if (level == .int) level.int else null else null, collision, archiveCanceled)
                 else
-                    try archive_codec.decompressFile(io, self.heap, source, dest, codec, collision);
+                    try archive_codec.decompressFile(io, self.heap, source, dest, codec, collision, archiveCanceled);
                 return switch (outcome) {
                     .ok => self.successValue(.unit),
                     .failed => |failure| self.archiveCodecFailure(failure, result_type),
@@ -5076,7 +5080,7 @@ const Machine = struct {
             },
             .archive_decompress_bytes => {
                 const limit: u64 = if (args.get(2)) |value| if (value == .int) @intCast(@max(value.int, 0)) else archive_codec.default_bytes_limit else archive_codec.default_bytes_limit;
-                return switch (try archive_codec.decompressBytes(io, self.heap, source, codec, limit)) {
+                return switch (try archive_codec.decompressBytes(self.heap, source, codec, limit, archiveCanceled)) {
                     .ok => |bytes| self.successValue(.{ .bytes = (try self.ownStr(bytes)).str }),
                     .failed => |failure| self.archiveCodecFailure(failure, result_type),
                 };
@@ -5107,6 +5111,7 @@ const Machine = struct {
             result.errno = host_error.errno;
             if (host_error.errno == @intFromEnum(std.posix.E.NOENT)) result.facets.insert(.not_found);
         }
+        result.plan_shutdown = failure.kind == .Canceled;
         return .{ .result_fail = result };
     }
 
@@ -5122,10 +5127,15 @@ const Machine = struct {
             .compression = if (args.get(4)) |value| @enumFromInt(value.tag.ordinal) else .auto,
             .level = if (args.get(5)) |value| (if (value == .int) value.int else null) else null,
             .collision = if (args.get(6)) |value| @enumFromInt(value.tag.ordinal) else .refuse,
+            .canceled = archiveCanceled,
         });
         return switch (outcome) {
             .created => self.successValue(.unit),
-            .failed => |failure| self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ failure.kind.name(), failure.message }), failure.kind.label(), span),
+            .failed => |failure| {
+                const value = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ failure.kind.name(), failure.message }), failure.kind.label(), span);
+                value.result_fail.plan_shutdown = failure.kind == .canceled;
+                return value;
+            },
         };
     }
 
@@ -8290,7 +8300,7 @@ const Machine = struct {
             for (names, list.list.items.items) |*name, item| name.* = item.path.bytes;
             break :members names;
         } else &.{};
-        var limits: archive_list.Limits = .{};
+        var limits: archive_list.Limits = .{ .canceled = archiveCanceled };
         inline for (.{ "total_output", "entry_output", "entries" }, 4..) |field, index| {
             if (args.get(index)) |value| if (value == .int) {
                 @field(limits, field) = @intCast(value.int);
@@ -8346,6 +8356,7 @@ const Machine = struct {
             .dest = if (beneath == null) try self.hostPath(scratch, args.path(o + 1)) else args.path(o + 1),
             .beneath = if (beneath) |root| root.fd else null,
             .format = format,
+            .limits = .{ .canceled = archiveCanceled },
         };
         if (args.get(o + 3)) |value| request.compression = @enumFromInt(value.tag.ordinal);
         if (args.get(o + 4)) |list| {
@@ -8412,6 +8423,7 @@ const Machine = struct {
             result.facets = .empty;
             if (failure.errno == .NOENT) result.facets.insert(.not_found);
         }
+        result.plan_shutdown = failure.kind == .Canceled;
         return .{ .result_fail = result };
     }
 

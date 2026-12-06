@@ -188,7 +188,7 @@ fn parentOf(path: []const u8) []const u8 {
 }
 
 /// Compresses the file at source into dest.
-pub fn compressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []const u8, compression: Compression, level: ?i64, collision: Collision) error{OutOfMemory}!Outcome(void) {
+pub fn compressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []const u8, compression: Compression, level: ?i64, collision: Collision, canceled: *const fn () bool) error{OutOfMemory}!Outcome(void) {
     const leaf = finalName(dest) orelse return .{ .failed = refuse("destination has no final name") };
     const codec = Codec.of(compression) orelse (if (compression == .Auto) Codec.fromSuffix(leaf) else null) orelse
         return .{ .failed = refuse("compression format required") };
@@ -198,7 +198,7 @@ pub fn compressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []cons
         const message = try std.fmt.allocPrint(gpa, "{s} level must be between {d} and {d}", .{ @tagName(codec), range[0], range[1] });
         return .{ .failed = .{ .kind = .Options, .message = message, .owned = true } };
     }
-    const input = switch (try readSource(io, gpa, source)) {
+    const input = switch (try readSource(gpa, source, canceled)) {
         .ok => |bytes| bytes,
         .failed => |failure| return .{ .failed = failure },
     };
@@ -217,8 +217,8 @@ pub fn compressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []cons
 }
 
 /// Decodes the file at source into dest.
-pub fn decompressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []const u8, compression: Compression, collision: Collision) error{OutOfMemory}!Outcome(void) {
-    const input = switch (try readSource(io, gpa, source)) {
+pub fn decompressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []const u8, compression: Compression, collision: Collision, canceled: *const fn () bool) error{OutOfMemory}!Outcome(void) {
+    const input = switch (try readSource(gpa, source, canceled)) {
         .ok => |bytes| bytes,
         .failed => |failure| return .{ .failed = failure },
     };
@@ -241,8 +241,8 @@ pub fn decompressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []co
 }
 
 /// Decodes the file at source into memory, failing once the output passes limit.
-pub fn decompressBytes(io: std.Io, gpa: Allocator, source: []const u8, compression: Compression, limit: u64) error{OutOfMemory}!Outcome([]u8) {
-    const input = switch (try readSource(io, gpa, source)) {
+pub fn decompressBytes(gpa: Allocator, source: []const u8, compression: Compression, limit: u64, canceled: *const fn () bool) error{OutOfMemory}!Outcome([]u8) {
+    const input = switch (try readSource(gpa, source, canceled)) {
         .ok => |bytes| bytes,
         .failed => |failure| return .{ .failed = failure },
     };
@@ -257,9 +257,9 @@ fn resolveRead(compression: Compression, input: []const u8, source: []const u8) 
 }
 
 /// Reads with blocking reads: the source may be a FIFO, which std.Io's
-/// readiness wait does not see reach end of file.
-fn readSource(io: std.Io, gpa: Allocator, path: []const u8) error{OutOfMemory}!Outcome([]u8) {
-    _ = io;
+/// readiness wait does not see reach end of file. canceled is polled
+/// between reads.
+fn readSource(gpa: Allocator, path: []const u8, canceled: *const fn () bool) error{OutOfMemory}!Outcome([]u8) {
     const path_z = try gpa.dupeSentinel(u8, path, 0);
     defer gpa.free(path_z);
     const fd = while (true) {
@@ -272,6 +272,10 @@ fn readSource(io: std.Io, gpa: Allocator, path: []const u8) error{OutOfMemory}!O
     var bytes: std.ArrayList(u8) = .empty;
     errdefer bytes.deinit(gpa);
     while (true) {
+        if (canceled()) {
+            bytes.deinit(gpa);
+            return .{ .failed = .{ .kind = .Canceled, .message = "operation canceled" } };
+        }
         try bytes.ensureUnusedCapacity(gpa, 64 * 1024);
         const spare = bytes.unusedCapacitySlice();
         const rc = std.c.read(fd, spare.ptr, spare.len);

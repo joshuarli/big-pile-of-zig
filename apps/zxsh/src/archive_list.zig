@@ -20,6 +20,12 @@ pub const Limits = struct {
     entry_output: u64 = 64 << 30,
     entries: u64 = 4_194_304,
     index_bytes: u64 = 256 << 20,
+    /// Polled between reads; a true result fails the operation as Canceled.
+    canceled: *const fn () bool = never,
+
+    fn never() bool {
+        return false;
+    }
 };
 
 pub const Source = union(enum) {
@@ -215,6 +221,7 @@ pub const Listing = struct {
     fn readZipBody(self: *Listing, out: []u8) Error!usize {
         const body = self.zip_body orelse return 0;
         if (out.len == 0) return 0;
+        if (self.limits.canceled()) return self.failText(.Canceled, null, "operation canceled", .{});
         const count = body.contents.reader().readSliceShort(out) catch {
             const failure = body.contents.err() orelse return error.OutOfMemory;
             return switch (failure) {
@@ -476,6 +483,7 @@ pub const Listing = struct {
     fn metered(self: *Listing, out: []u8) Error!usize {
         const allowance = (self.limits.total_output -| self.output) +| 1;
         const want: usize = @intCast(@min(out.len, allowance));
+        if (self.limits.canceled()) return self.failText(.Canceled, null, "operation canceled", .{});
         const count = try self.input.read(self, out[0..want]);
         self.output +|= count;
         self.input.position += count;
@@ -1145,6 +1153,14 @@ test "archive list budgets and member filters" {
     try std.testing.expectEqualStrings("decoded output exceeds 1024 bytes", (try listAll(.{ .bytes = tar }, .tar, &.{}, .{ .total_output = 1024 }, &out)).?.message);
     out.clearRetainingCapacity();
     try std.testing.expectEqual(ErrorKind.Unsafe, (try listAll(.{ .bytes = tar }, .tar, &.{"../x"}, .{}, &out)).?.kind);
+    out.clearRetainingCapacity();
+    const canceled = (try listAll(.{ .bytes = tar }, .tar, &.{}, .{ .canceled = struct {
+        fn always() bool {
+            return true;
+        }
+    }.always }, &out)).?;
+    try std.testing.expectEqual(ErrorKind.Canceled, canceled.kind);
+    try std.testing.expectEqualStrings("operation canceled", canceled.message);
 }
 
 test "archive list refuses what is not a zip" {

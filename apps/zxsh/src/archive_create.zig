@@ -34,6 +34,7 @@ pub const Kind = enum {
     @"unsafe",
     collision,
     limit,
+    canceled,
     options,
 
     pub fn name(kind: Kind) []const u8 {
@@ -45,6 +46,7 @@ pub const Kind = enum {
             .@"unsafe" => "Unsafe",
             .collision => "Collision",
             .limit => "Limit",
+            .canceled => "Canceled",
             .options => "Options",
         };
     }
@@ -67,6 +69,8 @@ pub const Request = struct {
     compression: Compression = .auto,
     level: ?i64 = null,
     collision: Collision = .refuse,
+    /// Polled between reads; a true result fails the operation as Canceled.
+    canceled: *const fn () bool,
 };
 
 pub const Outcome = union(enum) {
@@ -100,7 +104,7 @@ pub fn create(arena: Allocator, request: Request) Allocator.Error!Outcome {
         if (try archive_codec.Encoder.levelFailure(arena, codec, request.level)) |message| return failed(.options, message);
     } else if (request.level != null) return failed(.options, "a level needs a compression");
 
-    var w: Walk = .{ .arena = arena };
+    var w: Walk = .{ .arena = arena, .canceled = request.canceled };
     const source = w.openDirectory(request.root) catch return w.outcome(.open);
     defer _ = c.close(source);
     const parent = w.openDirectory(dest.parent) catch return w.outcome(.open);
@@ -351,6 +355,7 @@ const Error = Allocator.Error || error{Reported};
 
 const Walk = struct {
     arena: Allocator,
+    canceled: *const fn () bool,
     source: posix.fd_t = -1,
     identity: [2]u64 = .{ 0, 0 },
     sink: *Sink = undefined,
@@ -527,6 +532,7 @@ const Walk = struct {
         var buffer: [64 * 1024]u8 = undefined;
         var remaining = size;
         while (remaining != 0) {
+            if (w.canceled()) return w.report(.canceled, "operation canceled");
             const want: usize = @intCast(@min(remaining, buffer.len));
             const rc = c.read(fd, &buffer, want);
             const code = posix.errno(rc);
