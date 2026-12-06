@@ -11310,7 +11310,7 @@ const Checker = struct {
         }
         if (info.decl.cli or info.scheme != null or info.signature == .pending or info.signature == .active) return self.unsupportedTypeExpr(expression, "a Proc handle without a concrete signature");
         for (info.decl.params, info.params) |parameter, ty| {
-            if (parameter.rest or parameter.default != null or !self.facts.table.view().supportsPureHandleArgument(ty)) return self.unsupportedTypeExpr(expression, "this Proc handle parameter contract");
+            if (parameter.rest or parameter.default != null or !self.facts.table.view().supportsProcHandleArgument(ty)) return self.unsupportedTypeExpr(expression, "this Proc handle parameter contract");
         }
         const payload = switch (self.facts.table.desc(info.ret)) {
             .result => |item| item,

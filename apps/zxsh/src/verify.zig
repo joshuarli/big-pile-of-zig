@@ -1348,7 +1348,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 else => target.ret,
             };
             if (!s.table().assignable(payload, .any)) return "bad Proc result type";
-            for (p.slot_types[target.slots.start..][0..target.params]) |ty| if (!s.table().supportsPureHandleArgument(ty)) return "bad Proc parameter type";
+            for (p.slot_types[target.slots.start..][0..target.params]) |ty| if (!s.table().supportsProcHandleArgument(ty)) return "bad Proc parameter type";
         },
         .pure_call, .proc_call => {
             const erased_proc = inst.op == .proc_call;

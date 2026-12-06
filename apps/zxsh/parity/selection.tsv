@@ -4466,3 +4466,4 @@ local/bpoz261-proc-value-pure-mismatch	local:cases/bpoz261/proc-value-pure-misma
 local/bpoz261-stream-type-test-values	local:cases/bpoz261/stream-type-test-values.xsh	[]
 local/bpoz261-stream-type-test-static	local:cases/bpoz261/stream-type-test-static.xsh	[]
 local/bpoz261-stream-type-test-union	local:cases/bpoz261/stream-type-test-union.xsh	[]
+local/bpoz261-proc-value-stream-parameter	local:cases/bpoz261/proc-value-stream-parameter.xsh	[]

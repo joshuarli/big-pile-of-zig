@@ -880,6 +880,10 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.pureHandleArgumentFits(ty, 0);
     }
 
+    pub fn supportsProcHandleArgument(self: Self, ty: Type) bool {
+        return self.desc(ty) == .stream or self.supportsPureHandleArgument(ty);
+    }
+
     pub fn supportsPureErasure(self: Self, signature: Callable) bool {
         if (!signature.pure or !self.assignable(signature.ret, .any)) return false;
         for (signature.params) |param| if (!self.supportsPureHandleArgument(param.ty)) return false;
