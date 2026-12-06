@@ -7,6 +7,7 @@
 //! any root file permanently invalidates the guard: the next admission fails,
 //! while transfers admitted before the change finish normally.
 
+pub const anchor = @import("anchor.zig");
 pub const bundle = @import("bundle.zig");
 pub const policy = @import("policy.zig");
 pub const spki = @import("spki.zig");
@@ -29,6 +30,7 @@ pub const selectRootFiles = guard.selectRootFiles;
 pub const system_files = &guard.system_files;
 
 test {
+    _ = anchor;
     _ = bundle;
     _ = policy;
     _ = spki;

@@ -5,7 +5,7 @@ compatibility target in `compat/pins.json`. The campaign, its milestones and
 its completion claims are in `docs/roadmap.md`.
 
 `zxsh` is an application. It depends on public BPOZ libraries (`json`,
-`process`, `regex`, `sqlite`, `text`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
+`process`, `regex`, `sqlite`, `text`, `trust`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
 verification, evaluation, values and XSH diagnostics.
 
 ## Commands
@@ -477,6 +477,13 @@ and 8,192 items) and nothing is live at the end.
   summaries; `unix.tty()` names the terminal on standard input. A
   descriptor that is not a terminal returns the OS error as an `Err`.
   The `UnixTtyAttrs` type name is not supported yet.
+- Trust: `net.validate_root_bundle(pem)` checks a PEM root bundle with
+  `trust.bundle.check` and returns `Err(NetError.TrustStore {message, status})`
+  with XSH's message, or kind `net-ca-certificate` when the script names no
+  `NetError` pattern. It needs no effect and runs in `par-map` workers.
+  `NetError` is recognized only as a match pattern family so far. A proc
+  without a return annotation whose last statement is a fallible Unit host
+  call, such as this one or `unix.close_fd`, returns that `Result`.
 - `Regex.replace(text, with:)` substitutes all nonoverlapping matches with a
   replacement template. `system.long_double_precision()` reports the number
   of significand bits in the host C `long double` type.

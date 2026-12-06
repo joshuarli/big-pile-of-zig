@@ -168,7 +168,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             },
             .host_call => switch (std.enums.fromInt(host.Call, inst.c) orelse return false) {
                 .fs_lock, .fs_unlock, .bytes_squeeze, .regex_replace, .system_long_double_precision,
-                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .float_abs, .float_floor, .float_log, .regex_find_bytes => {},
+                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .float_abs, .float_floor, .float_log, .regex_find_bytes, .net_validate_root_bundle => {},
                 else => return false,
             },
             .process_call => switch (std.enums.fromInt(ir.ProcessCall, inst.c) orelse return false) {
