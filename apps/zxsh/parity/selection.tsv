@@ -4171,3 +4171,4 @@ local/bpoz252-splice-run-arguments	local:cases/bpoz252/splice-run-arguments.xsh	
 local/bpoz252-splice-diagnostics	local:cases/bpoz252/splice-diagnostics.xsh	[]
 local/bpoz252-splice-empty-command	local:cases/bpoz252/splice-empty-command.xsh	[]
 local/bpoz252-splice-nul-argv	local:cases/bpoz252/splice-nul-argv.xsh	[]
+local/bpoz252-run-stream-bytes	local:cases/bpoz252/run-stream-bytes.xsh	[]

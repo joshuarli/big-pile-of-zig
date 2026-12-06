@@ -1706,7 +1706,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const target = s.typeOf(inst.a) orelse return "bad run_stream result";
             const descriptor = s.table().desc(target);
-            if (descriptor != .stream or descriptor.stream != .str or inst.span == ir.none) return "bad run_stream result";
+            if (inst.c > 1) return "bad run_stream form";
+            const item: ir.Type = if (inst.c == 1) .bytes else .str;
+            if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len == 0) return "run has no argv";
             for (args) |arg| if (!s.is(arg, .str)) return "run argument is not Str";

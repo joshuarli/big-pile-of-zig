@@ -3122,7 +3122,11 @@ const Parser = struct {
         const scanned = try self.scanCommand(.run, head, form.end, .ordinary);
         return self.newExpr(head.join(scanned.end), switch (form.kind) {
             .capture => |capture| .{ .run_capture = .{ .form = capture, .command = scanned.command } },
-            .stream => .{ .run_stream = scanned.command },
+            .stream => |mode| blk: {
+                var command = scanned.command;
+                command.stream_bytes = mode == .bytes;
+                break :blk .{ .run_stream = command };
+            },
         });
     }
 
@@ -6411,7 +6415,7 @@ const RunValueForm = struct {
     kind: Kind,
     end: u32,
 
-    const Kind = union(enum) { capture: ast.RunForm, stream };
+    const Kind = union(enum) { capture: ast.RunForm, stream: enum { text, bytes } };
 };
 
 fn runValueForm(t: []const u8, at: u32) ?RunValueForm {
@@ -6422,7 +6426,8 @@ fn runValueForm(t: []const u8, at: u32) ?RunValueForm {
         .{ ".bytes", .{ .capture = .bytes } },
         .{ ".capture --text", .{ .capture = .capture_text } },
         .{ ".capture --bytes", .{ .capture = .capture_bytes } },
-        .{ ".stream --text", .stream },
+        .{ ".stream --text", .{ .stream = .text } },
+        .{ ".stream --bytes", .{ .stream = .bytes } },
     };
     for (forms) |entry| {
         if (!std.mem.startsWith(u8, t[at..], entry[0])) continue;

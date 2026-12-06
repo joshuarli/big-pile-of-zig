@@ -11774,7 +11774,7 @@ const Checker = struct {
             .run_stream => |command| {
                 if (try self.refuseSplices(command)) return .poison;
                 try self.checkCommand(e.span, command, .statement);
-                return self.facts.table.stream(self.arena, .str);
+                return self.facts.table.stream(self.arena, if (command.stream_bytes) .bytes else .str);
             },
             .spawn => |spawned| {
                 if (self.ctx.kind == .pure) {

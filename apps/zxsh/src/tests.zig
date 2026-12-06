@@ -3626,6 +3626,7 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         "let rows = run.stream --text printf hi ?\nfor row in rows { print $row }\n",
         "let rows = run.stream --text printf hi\nfor row in rows { print $row }\n",
         "proc count() -> Result[Int] {\n  let rows = run.stream --text printf hi\n  var n = 0\n  for row in rows { n = n + 1 }\n  return Ok(n)\n}\n",
+        "let rows = run.stream --bytes printf hi\nfor chunk in rows { print ${chunk.len()} }\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
@@ -3635,7 +3636,7 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         code: []const u8 = "zxsh.unsupported",
         message: []const u8 = "`run` is not supported by zxsh yet",
     }{
-        .{ .source = "let rows = run.stream --bytes printf hi\n" },
+        .{ .source = "let rows = run.stream --bytes --timeout=1s printf hi\n" },
         .{ .source = "let rows = run.stream --text --timeout=1s printf hi\n" },
         .{ .source = "let rows = run.stream --text FOO=bar printenv FOO\n" },
         .{ .source = "let rows = run.stream --text\n", .code = "parse.expected-command-arg", .message = "expected command argument" },

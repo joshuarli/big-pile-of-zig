@@ -438,6 +438,8 @@ const Relay = struct {
 /// What XSH lets one captured stream hold: each stream of a nested script,
 /// and the stdout of `run.bytes`.
 const capture_limit = 16 * 1024 * 1024;
+/// The most stdout one `run.stream --bytes` chunk holds, as in XSH.
+const process_chunk = 8192;
 
 /// What the evaluator allocated through the host allocator: values, frames,
 /// globals and temporaries. A child process's own spawn allocations are not
@@ -1021,6 +1023,8 @@ const ProcessLines = struct {
     pending: std.ArrayList(u8) = .empty,
     start: usize = 0,
     captured: usize = 0,
+    /// `run.stream --bytes`: each pull yields the next stdout chunk.
+    bytes: bool = false,
     /// A failed exit XSH reports on the pull after the final unterminated line.
     deferred: ?process.Term = null,
 };
@@ -12492,6 +12496,7 @@ const Machine = struct {
             .stdout = stdout,
             .foreground = foreground,
             .name = name,
+            .bytes = inst.c == 1,
         };
         self.live_process_lines.append(&lines.node);
         owned = false;
@@ -12581,10 +12586,16 @@ const Machine = struct {
         }
         while (true) {
             const unread = lines.pending.items[lines.start..];
-            if (std.mem.indexOfScalar(u8, unread, '\n')) |end| {
+            if (lines.bytes and unread.len != 0) {
+                const chunk = unread[0..@min(unread.len, process_chunk)];
+                lines.start += chunk.len;
+                if (cursor.remaining) |*remaining| remaining.* -= 1;
+                return .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, chunk))).str };
+            }
+            if (!lines.bytes) if (std.mem.indexOfScalar(u8, unread, '\n')) |end| {
                 lines.start += end + 1;
                 return self.processLine(cursor, if (std.mem.endsWith(u8, unread[0..end], "\r")) unread[0 .. end - 1] else unread[0..end]);
-            }
+            };
             const stdout = lines.stdout orelse break;
             if (lines.start != 0) {
                 std.mem.copyForwards(u8, lines.pending.items, unread);

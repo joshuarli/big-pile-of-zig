@@ -558,6 +558,8 @@ pub const Command = struct {
     /// `run NAME=WORD ...`: environment entries for the child only.
     overlays: []const Overlay = &.{},
     redirects: []const Redirect = &.{},
+    /// `run.stream --bytes`: the stream yields stdout chunks as Bytes.
+    stream_bytes: bool = false,
 };
 
 pub const Overlay = struct { name: []const u8, value: Word };
