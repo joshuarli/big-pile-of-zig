@@ -1655,6 +1655,10 @@ const Checker = struct {
                     try self.err("check.duplicate-name", message, stmt.span, message);
                     continue;
                 }
+                if (builtinOrStandardRecordTypeName(decl.name)) {
+                    const message = try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
+                    try self.err("check.duplicate-name", message, stmt.span, message);
+                }
                 if (self.module_types[mi].contains(decl.name)) {
                     try self.err("check.duplicate-name", "duplicate name in scope", decl.name_span, "duplicate name in scope");
                     continue;
@@ -26679,6 +26683,32 @@ fn isBroadResult(t: *const ast.TypeExpr) bool {
     if (t.args.len != 2) return false;
     const failure = t.args[1];
     return failure.module == null and !failure.optional and failure.args.len == 0 and std.mem.eql(u8, failure.name, "Error");
+}
+
+/// XSH's built-in type names and standard record names, which a declared type cannot reuse.
+fn builtinOrStandardRecordTypeName(name: []const u8) bool {
+    const names = [_][]const u8{
+        "Unit",                   "Any",                      "Null",                         "Bool",                  "Int",                   "UInt",                "Float",                "Duration",
+        "Str",                    "Bytes",                    "Digest",                       "Regex",                 "Path",                  "Map",                 "Module",               "Record",
+        "Status",                 "EnvPathList",              "ProcessError",                 "Pure",                  "Proc",                  "Command",             "ProcessHandle",        "NetJob",
+        "FsRoot",                 "FsLock",                   "SshSession",                   "RelPath",               "SqliteDb",              "ArchiveEntry",        "DiffResult",           "DnsHost",
+        "DnsLookup",              "ElfDynamicTag",            "ElfInfo",                      "EnvEntry",              "EnvRawEntry",           "EnvPathEntry",        "FsCopyFileResult",     "FsCopyTreeResult",
+        "FsDataRange",            "FsEntry",                  "FsFilesystemStats",            "FsRootFilesystemStats", "FsStat",                "FsStatvfs",           "FsMount",              "FsRemoveManifestResult",
+        "FsRootChildrenResult",   "FsRootReadResult",         "FsRootRegularRead",            "FsRootReadlinkResult",  "Group",                 "LinuxBlockDevice",    "LinuxDiskUsage",       "LinuxFileAttrs",
+        "LinuxAcceptedSocket",    "LinuxControlMessage",      "LinuxNetConstants",            "LinuxNetlinkAck",       "LinuxNetlinkAttribute", "LinuxNetlinkMessage", "LinuxReceivedMessage", "LinuxSocketAddress",
+        "LinuxNetworkAddress",    "LinuxNetworkIssue",        "LinuxNetworkLink",             "LinuxNetworkNexthop",   "LinuxNetworkRoute",     "LinuxNetworkRule",    "LinuxNetworkDump",     "LinuxLoopDevice",
+        "LinuxNamespace",         "LinuxMemInfo",             "LinuxSystemVSemaphoreElement", "LinuxSample",           "LinuxCpuSample",        "LinuxDiskSample",     "LinuxProcessSample",   "LinuxModulePlan",
+        "LinuxBlockdevInfo",      "LinuxPrivileges",          "LinuxSgIo",                    "LinuxAtaResult",        "LinuxAtaSmartStatus",   "LinuxNvmeCommand",    "LinuxStorageCandidate", "LinuxBlkid",
+        "LinuxFsck",              "LinuxModinfo",             "LinuxModule",                  "LinuxModuleParam",      "LinuxOpenFile",         "LinuxPartition",      "LinuxPartitionTable",  "LinuxRfkill",
+        "LinuxUevent",            "MeasuredCommand",          "TimeCalendar",                 "MimeInfo",              "MimeParse",             "NetHeader",           "NetPool",              "NetResponse",
+        "PatchResult",            "ProcessEntry",             "ProcessPort",                  "ProcessThread",         "ProcessIoPriority",     "ProcessScheduler",    "ProcessSchedulerRange", "Rlimit",
+        "Signal",                 "Spawn",                    "SystemMemory",                 "SystemExecutionUnits",  "SystemOsRelease",       "TestCall",            "TestContext",          "Uname",
+        "UnixChildEvent",         "UnixGroupId",              "UnixId",                       "UnixKillAllResult",     "UnixPollEntry",         "UnixLoadAverage",     "UnixLoggedProcessGroup", "UnixPid1Event",
+        "UnixPid1Shutdown",       "UnixPty",                  "UnixSpawnedChild",             "UnixTtyAttrs",          "UnixTtyChar",           "UnixTtyFlag",         "UnixTtyTable",         "UnixUtmp",
+        "UnixWindowSize",         "User",
+    };
+    for (names) |n| if (std.mem.eql(u8, name, n)) return true;
+    return false;
 }
 
 fn builtinTypeName(name: []const u8) bool {
