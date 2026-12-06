@@ -4923,6 +4923,15 @@ const Machine = struct {
                 };
                 return self.successValue(try self.ownStr(bytes));
             },
+            .time_to_calendar => {
+                const calendar = datetime.time.toCalendar(args.int(0), args.flag(1, false)) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return self.failureValue("timestamp out of range", "time-calendar", span),
+                };
+                var values: [host_api.calendar_fields.len]Slot = undefined;
+                inline for (host_api.calendar_fields, 0..) |field, i| values[i] = .{ .int = @field(calendar, field.name) };
+                return self.rootObservationRecord(result_type, &values);
+            },
             .system_long_double_precision => return .{ .int = std.math.floatFractionalBits(c_longdouble) + 1 },
             .net_validate_root_bundle => return self.validateRootBundle(args.get(0).?.bytes.bytes, span),
             .process_signal_action, .process_set_signal_action => {

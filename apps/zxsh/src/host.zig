@@ -70,6 +70,7 @@ pub const Call = enum(u32) {
     status_signal_number,
     net_validate_root_bundle,
     fs_set_times,
+    time_to_calendar,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -134,7 +135,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, calendar };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -382,6 +383,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "mtime_sec", .arg = .optional_int, .optional = true },
         .{ .name = "mtime_nsec", .arg = .optional_int, .optional = true },
     } },
+    .time_to_calendar = .{ .owner = .module, .module = "time", .name = "to_calendar", .output = .calendar, .effects = &.{.time}, .params = &.{
+        .{ .name = "epoch_ns", .arg = .int },
+        .{ .name = "utc", .arg = .bool, .optional = true },
+    } },
     .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });
 
@@ -415,6 +420,19 @@ pub fn operandOptional(call: Call, index: usize) bool {
 const Wrap = enum { plain, optional, list };
 
 const ShapeField = struct { name: []const u8, item: types.Type, wrap: Wrap = .plain };
+
+/// `time.to_calendar`'s record, with its fields in record order.
+pub const calendar_fields = [_]ShapeField{
+    .{ .name = "day", .item = .int },
+    .{ .name = "hour", .item = .int },
+    .{ .name = "minute", .item = .int },
+    .{ .name = "month", .item = .int },
+    .{ .name = "nanosecond", .item = .int },
+    .{ .name = "offset_seconds", .item = .int },
+    .{ .name = "second", .item = .int },
+    .{ .name = "weekday", .item = .int },
+    .{ .name = "year", .item = .int },
+};
 
 /// `FsStat`, with its fields in record order.
 pub const uname_fields = [_]ShapeField{
@@ -507,6 +525,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
     return switch (output) {
         inline .unit, .int, .float, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| @field(types.Type, @tagName(scalar)),
         .uname => shapeType(&uname_fields, table, arena),
+        .calendar => shapeType(&calendar_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
@@ -523,6 +542,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
     return switch (output) {
         inline .unit, .int, .float, .bool, .path, .bytes, .str, .fs_root, .fs_lock => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .uname => matchesShape(&uname_fields, view, ty),
+        .calendar => matchesShape(&calendar_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),
