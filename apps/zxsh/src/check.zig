@@ -19157,6 +19157,7 @@ const Checker = struct {
                 break :blk .str;
             },
         };
+        if (self.facts.table.desc(item) == .stream) return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
         if (branch.continuation) {
             const failure = branch.otherwise.?;
             const before = try self.saveProofState();

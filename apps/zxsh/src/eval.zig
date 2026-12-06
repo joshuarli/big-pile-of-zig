@@ -5901,6 +5901,35 @@ const Machine = struct {
                 }
                 return self.hostUnit(std.posix.errno(std.c.rename(source, dest)), "fs-rename", shown, span);
             },
+            .path_remove_dir => {
+                const path = try self.hostPath(scratch, args.path(0));
+                return self.hostUnit(std.posix.errno(std.c.rmdir(path)), "fs-remove-dir", null, span);
+            },
+            .path_unlink => {
+                const path = try self.hostPath(scratch, args.path(0));
+                const shown = try lossyUtf8(scratch, path);
+                switch (hostStat(-1, path, false)) {
+                    .stat => |stat| if (stat.mode & std.posix.S.IFMT == std.posix.S.IFDIR) return self.hostRefusal("fs-unlink", shown, "path is a directory", span),
+                    .errno => |code| return self.hostFailure("fs-unlink", shown, code, span),
+                }
+                return self.hostUnit(std.posix.errno(std.c.unlink(path)), "fs-unlink", shown, span);
+            },
+            .path_touch => {
+                const path = try self.hostPath(scratch, args.path(0));
+                const shown = try lossyUtf8(scratch, path);
+                const fd = switch (hostOpen(path, .{ .ACCMODE = .WRONLY, .APPEND = true, .CREAT = args.flag(1, true), .CLOEXEC = true }, 0o666)) {
+                    .fd => |fd| fd,
+                    .errno => |code| return self.hostFailure("fs-touch", shown, code, span),
+                };
+                _ = std.c.close(fd);
+                return self.hostUnit(std.posix.errno(std.c.utimensat(std.c.AT.FDCWD, path, null, 0)), "fs-touch", shown, span);
+            },
+            .path_relative_to => {
+                const path = args.path(0);
+                const relative = relativeTo(path, args.path(1)) orelse path;
+                return self.ownPath(try self.heap.dupe(u8, if (relative.len == 0) "." else relative));
+            },
+            .float_sqrt => return .{ .float = @sqrt(args.get(0).?.float) },
             .path_truncate => {
                 const path = try self.hostPath(scratch, args.path(0));
                 const shown = try lossyUtf8(scratch, path);
@@ -15393,6 +15422,59 @@ fn nextPrefixComponent(iterator: *std.mem.TokenIterator(u8, .scalar)) ?[]const u
         if (!std.mem.eql(u8, component, ".") or component.ptr == iterator.buffer.ptr) return component;
     }
     return null;
+}
+
+const PathComponents = struct {
+    path: []const u8,
+    index: usize = 0,
+
+    fn next(self: *PathComponents) ?[]const u8 {
+        if (self.index == 0 and self.path.len != 0) {
+            if (self.path[0] == '/') {
+                self.index = 1;
+                return "/";
+            }
+            if (std.mem.eql(u8, self.path, ".") or std.mem.startsWith(u8, self.path, "./")) {
+                self.index = 1;
+                return ".";
+            }
+        }
+        while (self.index < self.path.len) {
+            while (self.index < self.path.len and self.path[self.index] == '/') self.index += 1;
+            const start = self.index;
+            while (self.index < self.path.len and self.path[self.index] != '/') self.index += 1;
+            const component = self.path[start..self.index];
+            if (component.len != 0 and !std.mem.eql(u8, component, ".")) return component;
+        }
+        return null;
+    }
+};
+
+/// Rust's `Path::strip_prefix`: whole components of `base` must lead
+/// `path`, and the rest drops its empty and `.` components at both ends.
+fn relativeTo(path: []const u8, base: []const u8) ?[]const u8 {
+    var remaining: PathComponents = .{ .path = path };
+    var prefix: PathComponents = .{ .path = base };
+    while (prefix.next()) |wanted| {
+        const found = remaining.next() orelse return null;
+        if (!std.mem.eql(u8, wanted, found)) return null;
+    }
+    var rest = path[remaining.index..];
+    while (true) {
+        if (std.mem.startsWith(u8, rest, "/")) {
+            rest = rest[1..];
+        } else if (std.mem.eql(u8, rest, ".") or std.mem.startsWith(u8, rest, "./")) {
+            rest = rest[1..];
+        } else break;
+    }
+    while (true) {
+        if (std.mem.endsWith(u8, rest, "/")) {
+            rest = rest[0 .. rest.len - 1];
+        } else if (std.mem.eql(u8, rest, ".") or std.mem.endsWith(u8, rest, "/.")) {
+            rest = rest[0 .. rest.len - 1];
+        } else break;
+    }
+    return rest;
 }
 
 fn pathPrefixRemainder(path: []const u8, prefix: []const u8) ?[]const u8 {

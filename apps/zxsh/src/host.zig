@@ -34,6 +34,11 @@ pub const Call = enum(u32) {
     path_rename,
     path_truncate,
     path_copy,
+    path_remove_dir,
+    path_unlink,
+    path_touch,
+    path_relative_to,
+    float_sqrt,
     unix_open_fd,
     unix_close_fd,
     unix_read_fd,
@@ -416,6 +421,15 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "to", .arg = .path, .labeled = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
+    .path_remove_dir = .{ .owner = .path_method, .module = "Path", .name = "remove_dir", .output = .unit, .effects = fs, .params = &.{} },
+    .path_unlink = .{ .owner = .path_method, .module = "Path", .name = "unlink", .output = .unit, .effects = fs, .params = &.{} },
+    .path_touch = .{ .owner = .path_method, .module = "Path", .name = "touch", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "create", .arg = .bool, .optional = true },
+    } },
+    .path_relative_to = .{ .owner = .path_method, .module = "Path", .name = "relative_to", .output = .path, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "base", .arg = .path },
+    } },
+    .float_sqrt = .{ .owner = .float_method, .module = "Float", .name = "sqrt", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
     .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "write", .arg = .bool, .optional = true },
