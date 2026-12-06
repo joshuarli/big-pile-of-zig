@@ -3,6 +3,8 @@
 # user. Exports the XINFRA_FIXTURE_* variables that the reference fixture
 # (crates/oxish-client/fixture/ssh-fixture.sh at XSH 2c92eebef) exports from
 # its containers, then runs COMMAND. Nothing listens beyond 127.0.0.1.
+# Remote commands run under /bin/sh, as in those containers, whatever the
+# user's login shell: a test reads $PPID as the sshd session process.
 set -eu
 
 script_dir=$(unset CDPATH; cd "$(dirname "$0")" && pwd)
@@ -30,6 +32,14 @@ ssh-keygen -q -t ed25519 -N '' -C xsh-ssh-fixture -f "$scratch/key"
 passphrase=fixture-passphrase
 ssh-keygen -q -t ed25519 -N "$passphrase" -C xsh-ssh-fixture-agent -f "$scratch/agent-key"
 cat "$scratch/key.pub" "$scratch/agent-key.pub" > "$scratch/authorized"
+cat > "$scratch/posix-shell" <<'EOF'
+#!/bin/sh
+if [ "${SSH_ORIGINAL_COMMAND+set}" = set ]; then
+  exec /bin/sh -c "$SSH_ORIGINAL_COMMAND"
+fi
+exec /bin/sh
+EOF
+chmod 755 "$scratch/posix-shell"
 
 next_port=$((20000 + $$ % 20000))
 
@@ -52,6 +62,7 @@ PidFile none
 LogLevel VERBOSE
 RekeyLimit 1M
 AcceptEnv LANG LC_*
+ForceCommand exec $scratch/posix-shell
 EOF
   "$sshd" -D -e -f "$dir/sshd_config" 2> "$dir/log" &
   pid=$!
