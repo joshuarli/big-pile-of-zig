@@ -17,6 +17,7 @@ pub fn openOptions(mode: ?i64, busy_timeout_ms: ?u64, diagnostic: *sqlite.Diagno
             else => unreachable,
         },
         .busy_timeout_ms = @intCast(millis),
+        .double_quoted_strings = true,
         .diagnostic = diagnostic,
     };
 }
@@ -32,6 +33,7 @@ test "open options follow the XSH defaults and busy timeout bound" {
     const defaults = openOptions(null, null, &diagnostic).?;
     try std.testing.expectEqual(sqlite.Mode.read_write_create, defaults.mode);
     try std.testing.expectEqual(@as(u31, 5000), defaults.busy_timeout_ms);
+    try std.testing.expect(defaults.double_quoted_strings);
     try std.testing.expectEqual(sqlite.Mode.read_only, openOptions(0, 0, &diagnostic).?.mode);
     try std.testing.expectEqual(@as(u31, std.math.maxInt(i32)), openOptions(1, std.math.maxInt(i32), &diagnostic).?.busy_timeout_ms);
     try std.testing.expect(openOptions(2, @as(u64, std.math.maxInt(i32)) + 1, &diagnostic) == null);
