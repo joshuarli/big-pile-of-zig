@@ -7010,8 +7010,159 @@ const Machine = struct {
                 stream.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
                 return try self.successValue(.{ .stream = stream });
             },
+            .linux_root_device => {
+                const root = fake.value("root_device", "rootfs");
+                try self.linuxFakeLog(fake, "root_device", &.{.{ .name = "device", .value = .{ .text = root } }}, span);
+                return try self.successValue(literal(root));
+            },
+            .linux_meminfo => {
+                try self.linuxFakeLog(fake, "meminfo", &.{}, span);
+                const m = F.meminfo;
+                return try self.rootObservationRecord(result_type, &.{ .{ .int = m.available }, .{ .int = m.buffers }, .{ .int = m.cached }, .{ .int = m.free }, .{ .int = m.shared }, .{ .int = m.sreclaimable }, .{ .int = m.swap_free }, .{ .int = m.swap_total }, .{ .int = m.total } });
+            },
+            .linux_modules => {
+                try self.linuxFakeLog(fake, "modules", &.{}, span);
+                const module = F.module;
+                const used_by: Slot = .{ .list = try self.newList(&.{&.{literal(module.used_by)}}, 0) };
+                defer self.release(used_by);
+                const record: Slot = .{ .record = try self.newRecord(self.streamRecordFields(result_type), &.{ literal(module.name), .{ .int = module.ref_count }, .{ .int = module.size }, used_by }) };
+                defer self.release(record);
+                return try self.linuxFakeStream(&.{record}, span);
+            },
+            .linux_dmesg => {
+                try self.linuxFakeLog(fake, "dmesg", &.{}, span);
+                return try self.linuxFakeStream(&.{literal(F.dmesg_line)}, span);
+            },
+            .linux_is_mountpoint => {
+                const path = args.path(0);
+                try self.linuxFakeLog(fake, "is_mountpoint", &.{.{ .name = "path", .value = .{ .text = path } }}, span);
+                return try self.successValue(.{ .boolean = std.mem.eql(u8, path, "/") or std.mem.eql(u8, path, "/proc") });
+            },
+            .linux_disk_usage => {
+                const mount = if (args.get(0)) |value| value.path.bytes else "/";
+                try self.linuxFakeLog(fake, "disk_usage", &.{.{ .name = "path", .value = .{ .text = mount } }}, span);
+                const usage = F.disk_usage;
+                const record: Slot = .{ .record = try self.newRecord(self.streamRecordFields(result_type), &.{ .{ .int = usage.available }, literal(usage.device), literal(usage.fstype), literal(try self.arena.dupe(u8, mount)), .{ .int = usage.total }, .{ .int = usage.used } }) };
+                defer self.release(record);
+                return try self.linuxFakeStream(&.{record}, span);
+            },
+            .linux_sysctl_get, .linux_sysctl_set => {
+                const key = args.get(0).?.str.bytes;
+                if (!F.validSysctlKey(key)) return try self.failureValue(F.sysctl_key.message, F.sysctl_key.kind, span);
+                if (call == .linux_sysctl_get) {
+                    try self.linuxFakeLog(fake, "sysctl_get", &.{.{ .name = "key", .value = .{ .text = key } }}, span);
+                    return try self.successValue(literal(fake.value("sysctl_value", "1")));
+                }
+                try self.linuxFakeLog(fake, "sysctl_set", &.{ .{ .name = "key", .value = .{ .text = key } }, .{ .name = "value", .value = .{ .text = args.get(1).?.str.bytes } } }, span);
+                return try self.successValue(.unit);
+            },
+            .linux_kill_all => {
+                const signal = if (args.get(0)) |value| value.str.bytes else "TERM";
+                _ = host_process.parseSignal(signal) catch |err| return try self.failureValue(host_process.signalMessage(err), "invalid-signal", span);
+                try self.linuxFakeLog(fake, "kill_all", &.{ .{ .name = "signal", .value = .{ .text = signal } }, .{ .name = "except_pid1", .value = .{ .text = F.boolText(args.flag(1, false)) } } }, span);
+                return try self.successValue(.unit);
+            },
+            .linux_mknod => {
+                const kind = args.get(1).?.str.bytes;
+                if (F.mknodFailure(kind, args.int(2), args.int(3))) |failure| return try self.failureValue(failure.message, failure.kind, span);
+                var minor_buffer: [24]u8 = undefined;
+                const major = std.fmt.bufPrint(&buffer, "{d}", .{args.int(2)}) catch unreachable;
+                const minor = std.fmt.bufPrint(&minor_buffer, "{d}", .{args.int(3)}) catch unreachable;
+                try self.linuxFakeLog(fake, "mknod", &.{ .{ .name = "path", .value = .{ .text = args.path(0) } }, .{ .name = "kind", .value = .{ .text = kind } }, .{ .name = "major", .value = .{ .text = major } }, .{ .name = "minor", .value = .{ .text = minor } } }, span);
+                return try self.successValue(.unit);
+            },
+            .linux_insmod => {
+                const params = if (args.get(1)) |value| value.str.bytes else "";
+                try self.linuxFakeLog(fake, "insmod", &.{ .{ .name = "path", .value = .{ .text = args.path(0) } }, .{ .name = "params", .value = .{ .text = params } } }, span);
+                return try self.successValue(.unit);
+            },
+            .linux_rmmod => {
+                try self.linuxFakeLog(fake, "rmmod", &.{ .{ .name = "name", .value = .{ .text = args.get(0).?.str.bytes } }, .{ .name = "force", .value = .{ .text = F.boolText(args.flag(1, false)) } } }, span);
+                return try self.successValue(.unit);
+            },
+            .linux_pivot_root, .linux_switch_root => {
+                const pivot = call == .linux_pivot_root;
+                try self.linuxFakeLog(fake, if (pivot) "pivot_root" else "switch_root", &.{ .{ .name = "new_root", .value = .{ .text = args.path(0) } }, .{ .name = if (pivot) "put_old" else "init", .value = .{ .text = args.path(1) } } }, span);
+                return try self.successValue(.unit);
+            },
+            .linux_hwclock => {
+                try self.linuxFakeLog(fake, "hwclock", &.{}, span);
+                return try self.successValue(.{ .int = F.parseSigned(fake.value("hwclock_epoch_ms", "0")) orelse 0 });
+            },
+            .linux_set_hwclock, .linux_set_system_clock => {
+                const text = std.fmt.bufPrint(&buffer, "{d}", .{args.int(0)}) catch unreachable;
+                try self.linuxFakeLog(fake, if (call == .linux_set_hwclock) "set_hwclock" else "set_system_clock", &.{.{ .name = "epoch_ms", .value = .{ .text = text } }}, span);
+                return try self.successValue(.unit);
+            },
+            .linux_modinfo => {
+                const argument = args.get(0).?;
+                const info = F.modinfo;
+                const name: Slot, const filename: Slot = switch (argument) {
+                    .path => |path| blk: {
+                        try self.linuxFakeLog(fake, "modinfo", &.{.{ .name = "path", .value = .{ .bytes = path.bytes } }}, span);
+                        break :blk .{ literal(info.path_name), argument };
+                    },
+                    else => blk: {
+                        try self.linuxFakeLog(fake, "modinfo", &.{.{ .name = "name", .value = .{ .text = argument.str.bytes } }}, span);
+                        break :blk .{ argument, .{ .path = .{ .bytes = F.module_filename, .obj = null } } };
+                    },
+                };
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const record_fields = view.desc(view.desc(result_type).result).record;
+                const entry_fields = view.desc(view.desc(record_fields[1].ty).list).record;
+                const param_fields = view.desc(view.desc(record_fields[5].ty).list).record;
+                var entries: [info.fields.len]Slot = undefined;
+                var made: usize = 0;
+                defer for (entries[0..made]) |entry| self.release(entry);
+                for (info.fields, &entries) |field, *entry| {
+                    entry.* = .{ .record = try self.newRecord(entry_fields, &.{ literal(field[0]), literal(field[1]) }) };
+                    made += 1;
+                }
+                const fields: Slot = .{ .list = try self.newList(&.{&entries}, 0) };
+                defer self.release(fields);
+                const param: Slot = .{ .record = try self.newRecord(param_fields, &.{ literal(info.param.description), literal(info.param.name), literal(info.param.type) }) };
+                defer self.release(param);
+                const params: Slot = .{ .list = try self.newList(&.{&.{param}}, 0) };
+                defer self.release(params);
+                return try self.rootObservationRecord(result_type, &.{ literal(info.description), fields, filename, literal(info.license), name, params, literal(info.version) });
+            },
+            .linux_module_plan, .linux_modprobe => {
+                const name = args.get(0).?;
+                const params = args.get(1) orelse literal("");
+                const remove = args.flag(2, false);
+                const plan = call == .linux_module_plan;
+                try self.linuxFakeLog(fake, if (plan) "module_plan" else "modprobe", &.{ .{ .name = "name", .value = .{ .text = name.str.bytes } }, .{ .name = "params", .value = .{ .text = params.str.bytes } }, .{ .name = "remove", .value = .{ .text = F.boolText(remove) } } }, span);
+                if (!plan) return try self.successValue(.unit);
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+                const record: Slot = .{ .record = try self.newRecord(fields, &.{ .{ .path = .{ .bytes = F.module_filename, .obj = null } }, .{ .boolean = false }, name, params }) };
+                defer self.release(record);
+                return try self.successValue(.{ .list = try self.newList(&.{&.{record}}, 0) });
+            },
+            .linux_depmod => {
+                const version = if (args.get(0)) |value| value.str.bytes else "";
+                try self.linuxFakeLog(fake, "depmod", &.{.{ .name = "version", .value = .{ .text = version } }}, span);
+                return try self.successValue(.unit);
+            },
+            .linux_halt, .linux_poweroff, .linux_reboot => {
+                try self.linuxFakeLog(fake, call.signature().name, &.{}, span);
+                return try self.successValue(.unit);
+            },
             else => return null,
         }
+    }
+
+    fn streamRecordFields(self: *Machine, result_type: ir.Type) []const ir.types.Field {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        return view.desc(view.desc(view.desc(result_type).result).stream).record;
+    }
+
+    fn linuxFakeStream(self: *Machine, items: []const Slot, span: u32) Error!Slot {
+        const records = try self.newList(&.{items}, 0);
+        errdefer self.release(.{ .list = records });
+        const stream = try self.heap.create(StreamCursor);
+        stream.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+        return self.successValue(.{ .stream = stream });
     }
 
     fn linuxUnavailable(self: *Machine, call: host_api.Call, message: []const u8, kind: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -8276,7 +8427,11 @@ const Machine = struct {
             .user_current, .user_lookup, .user_by_uid, .user_groups, .group_current, .group_lookup, .group_by_gid, .unix_id => return self.identityCall(scratch, call, args, result_type, span),
             .applet_current_euid => return .{ .int = std.c.geteuid() },
             .fs_umask => return self.successValue(.{ .int = host_identity.umask() }),
-            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot, .linux_root_device, .linux_meminfo, .linux_modules, .linux_dmesg, .linux_is_mountpoint, .linux_disk_usage, .linux_sysctl_get, .linux_sysctl_set, .linux_mknod, .linux_insmod, .linux_rmmod, .linux_pivot_root, .linux_switch_root, .linux_hwclock, .linux_set_hwclock, .linux_set_system_clock, .linux_modinfo, .linux_module_plan, .linux_modprobe, .linux_depmod, .linux_halt, .linux_poweroff, .linux_reboot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_kill_all => {
+                if (args.get(0)) |signal| _ = host_process.parseSignal(signal.str.bytes) catch |err| return self.fail(.{ .runtime_error = .{ .kind = "invalid-signal", .message = host_process.signalMessage(err), .span = span } });
+                return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+            },
             .linux_posix_semaphore_value, .linux_posix_message_queue_messages, .linux_system_v_semaphore_element => return self.linuxUnavailable(call, "Linux IPC observation requires Linux", "unsupported-platform", span),
             .linux_sample => return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span),
             .linux_run_in_namespaces => return self.runInNamespaces(scratch, args, span),

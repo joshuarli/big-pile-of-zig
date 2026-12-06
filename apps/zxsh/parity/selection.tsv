@@ -4810,6 +4810,9 @@ local/bpoz300-sockets-inferred-address	local:cases/bpoz300/sockets-inferred-addr
 local/bpoz300-linux-fake-settings	local:cases/bpoz300/linux-fake-settings.xsh	["--jobs", "1"]	{}	xsht-test
 local/bpoz300-linux-fake-calls	local:cases/bpoz300/linux-fake-calls.xsh	["--jobs", "1"]	{}	xsht-test
 local/bpoz300-linux-fake-children	local:cases/bpoz300/linux-fake-children.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-fake-kernel	local:cases/bpoz300/linux-fake-kernel.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-kernel-calls-unsupported	local:cases/bpoz300/kernel-calls-unsupported.xsh	[]
+local/bpoz300-kill-all-bad-signal	local:cases/bpoz300/kill-all-bad-signal.xsh	[]
 local/bpoz288-for-index	local:cases/bpoz288/for-index.xsh	[]
 local/bpoz288-enumerate-stage	local:cases/bpoz288/enumerate-stage.xsh	[]
 local/bpoz288-for-index-stream-input	local:cases/bpoz288/for-index-stream-input.xsh	[]

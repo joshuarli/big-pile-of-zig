@@ -219,6 +219,55 @@ pub fn fileProject(fake: *const Fake) union(enum) { project: i64, fatal: Failure
     return .{ .project = project };
 }
 
+const mib = 1024 * 1024;
+
+/// The memory figures `linux.meminfo` reports under the fake.
+pub const meminfo = .{ .available = 512 * mib, .buffers = 64 * mib, .cached = 128 * mib, .free = 256 * mib, .shared = 0, .sreclaimable = 0, .swap_free = 384 * mib, .swap_total = 512 * mib, .total = 1024 * mib };
+
+/// The one module `linux.modules` lists under the fake.
+pub const module = .{ .name = "xsh_demo", .ref_count = 1, .size = 4096, .used_by = "xsh_dep" };
+
+pub const dmesg_line = "xsh dry-run kernel message";
+
+/// The usage `linux.disk_usage` reports for its one mount under the fake.
+pub const disk_usage = .{ .available = 768 * mib, .device = "rootfs", .fstype = "tmpfs", .total = 1024 * mib, .used = 256 * mib };
+
+pub const module_filename = "/lib/modules/dry-run/demo.ko";
+
+/// The record `linux.modinfo` reports under the fake; a Path argument
+/// names the module `path_name`.
+pub const modinfo = .{
+    .path_name = "demo",
+    .description = "dry-run module",
+    .license = "GPL",
+    .version = "1",
+    .param = .{ .description = "enable debug", .name = "debug", .type = "bool" },
+    .fields = [_][2][]const u8{ .{ "description", "dry-run module" }, .{ "license", "GPL" }, .{ "version", "1" }, .{ "parm", "debug:enable debug" }, .{ "parmtype", "debug:bool" } },
+};
+
+pub fn boolText(value: bool) []const u8 {
+    return if (value) "true" else "false";
+}
+
+/// XSH's check of a sysctl key: not empty, no NUL, no `..`, and no empty
+/// dotted part or part containing `/`.
+pub fn validSysctlKey(key: []const u8) bool {
+    if (key.len == 0 or std.mem.indexOfScalar(u8, key, 0) != null or std.mem.indexOf(u8, key, "..") != null) return false;
+    var parts = std.mem.splitScalar(u8, key, '.');
+    while (parts.next()) |part| if (part.len == 0 or std.mem.indexOfScalar(u8, part, '/') != null) return false;
+    return true;
+}
+
+/// XSH's check of `linux.mknod`'s kind and device numbers.
+pub fn mknodFailure(kind: []const u8, major: i64, minor: i64) ?Failure {
+    for ([_][]const u8{ "block", "char", "fifo" }) |known| {
+        if (std.mem.eql(u8, known, kind)) break;
+    } else return .{ .kind = "linux-mknod", .message = "kind must be `block`, `char`, or `fifo`" };
+    if (!fitsU32(major) or !fitsU32(minor)) return .{ .kind = "linux-mknod", .message = "major and minor must be between 0 and 4294967295" };
+    return null;
+}
+
+pub const sysctl_key: Failure = .{ .kind = "linux-sysctl", .message = "invalid sysctl key" };
 pub const flags_range: Failure = .{ .kind = "linux-file-attrs", .message = "flags must be between 0 and 4294967295" };
 pub const version_range: Failure = .{ .kind = "linux-file-version", .message = "version must be between 0 and 4294967295" };
 pub const project_range: Failure = .{ .kind = "linux-file-project", .message = "project ID must fit in u32" };
@@ -229,6 +278,14 @@ test "a log line sorts its keys and escapes as XSH's JSON encoder" {
     const line = try logLine(gpa, "file_attrs", &.{ .{ .name = "path", .value = .{ .text = "a\"b\n\x01\xff" } }, .{ .name = "source", .value = .{ .bytes = &.{ 0, 255 } } } });
     defer gpa.free(line);
     try std.testing.expectEqualStrings("{\"op\":\"file_attrs\",\"path\":\"a\\\"b\\n\\u0001\u{FFFD}\",\"source\":[0,255]}\n", line);
+}
+
+test "sysctl keys and mknod arguments follow XSH's checks" {
+    try std.testing.expect(validSysctlKey("kernel.pid_max"));
+    for ([_][]const u8{ "", "a..b", ".a", "a.", "a/b.c", "a\x00b" }) |key| try std.testing.expect(!validSysctlKey(key));
+    try std.testing.expectEqual(null, mknodFailure("fifo", 0, 4294967295));
+    try std.testing.expectEqualStrings("linux-mknod", mknodFailure("socket", 0, 0).?.kind);
+    try std.testing.expect(mknodFailure("char", -1, 0) != null);
 }
 
 test "settings follow XSH's acceptance rules" {
