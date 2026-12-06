@@ -13345,6 +13345,10 @@ const Checker = struct {
         }
         const input = try self.checkExpr(source);
         if (input == .poison) return .poison;
+        if (try self.hostStreamItem(source, input)) |item| {
+            _ = try self.facts.table.list(self.arena, item);
+            return item;
+        }
         if (self.sumSourceItem(input)) |item| {
             _ = try self.facts.table.list(self.arena, item);
             return item;
@@ -13395,6 +13399,12 @@ const Checker = struct {
                 if (right == .poison) return .poison;
                 const row = (try self.facts.table.record(self.arena, &.{
                     .{ .name = "left", .ty = item }, .{ .name = "right", .ty = right },
+                })).?;
+                return self.facts.table.list(self.arena, row);
+            },
+            .enumerate => {
+                const row = (try self.facts.table.record(self.arena, &.{
+                    .{ .name = "index", .ty = .int }, .{ .name = "value", .ty = item },
                 })).?;
                 return self.facts.table.list(self.arena, row);
             },

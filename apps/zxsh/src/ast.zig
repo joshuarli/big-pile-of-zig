@@ -267,6 +267,7 @@ pub const ShapeStage = union(enum) {
     range: []const RangeBound,
     shuffle: ?*Expr,
     zip: *Expr,
+    enumerate,
 };
 
 pub const BatchOption = enum { count, max_bytes, max_argv };

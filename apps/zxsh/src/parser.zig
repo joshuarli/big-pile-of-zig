@@ -4195,7 +4195,7 @@ const Parser = struct {
     }
 
     fn parseShapeStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
-        const kind: enum { batch, drop, repeat, range, shuffle, zip } = if (self.isIdent("batch"))
+        const kind: enum { batch, drop, repeat, range, shuffle, zip, enumerate } = if (self.isIdent("batch"))
             .batch
         else if (self.isIdent("drop"))
             .drop
@@ -4207,10 +4207,23 @@ const Parser = struct {
             .shuffle
         else if (self.isIdent("zip"))
             .zip
+        else if (self.isIdent("enumerate"))
+            .enumerate
         else
             return null;
         const name = self.tok.span;
         self.advance();
+        if (kind == .enumerate) {
+            var end = name;
+            if (self.tok.tag == .lparen) {
+                const args = try self.parseArgs(name);
+                if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(pipe, "the `|>` operator");
+                end = args.close;
+            }
+            return self.newExpr(source.span.join(end), .{ .shape_pipeline = .{
+                .source = source, .stage = name.join(end), .operator = .enumerate,
+            } });
+        }
         if (self.tok.tag != .lparen) {
             if (kind != .shuffle) return self.unsupported(pipe, "the `|>` operator");
             return self.newExpr(source.span.join(name), .{ .shape_pipeline = .{
@@ -4222,6 +4235,7 @@ const Parser = struct {
         const stage = name.join(args.close);
         const operator: ast.ShapeStage = switch (kind) {
             .batch => .{ .batch = try self.parseBatchOptions(args, pipe) },
+            .enumerate => unreachable,
             .drop, .repeat, .shuffle, .zip => blk: {
                 const parameter = switch (kind) { .drop, .repeat => "count", .shuffle => "seed", .zip => "other", else => unreachable };
                 const value: ?*ast.Expr = if (args.positional.len == 1)

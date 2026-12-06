@@ -1529,6 +1529,7 @@ const Lowerer = struct {
 
     fn shapeInput(self: *Lowerer, expression: *const ast.Expr, direct: ?check.ForStream, where: u32) Error!ShapeInput {
         if (direct) |stream| return .{ .slot = try self.openStream(stream, where), .next = stream.next };
+        if (try self.openHostStream(expression, where)) |stream| return .{ .slot = stream.cursor, .next = stream.next };
         const ty = self.typeOf(expression);
         const value = try self.expr(expression);
         if (self.facts.aggregate_stream_next.get(ty)) |next| return .{ .slot = value, .next = next };
@@ -1560,7 +1561,9 @@ const Lowerer = struct {
         const where = try self.span(expression.span);
         const direct = self.pipelineStream(stage.source.id);
         const other_direct = if (stage.operator == .zip) self.pipelineStream(stage.operator.zip.id) else null;
-        const owned = direct != null or other_direct != null;
+        const host_owned = (direct == null and self.countsStream(self.typeOf(stage.source))) or
+            (stage.operator == .zip and other_direct == null and self.countsStream(self.typeOf(stage.operator.zip)));
+        const owned = direct != null or other_direct != null or host_owned;
         if (owned) {
             try self.emit(.{ .op = .scope_enter, .span = source_span });
             self.cleanup_depth += 1;
@@ -1583,7 +1586,7 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = negative, .b = branch + 2, .c = branch + 1 });
                 try self.copyInto(start, amount);
-                const items = try self.shapeList(input.slot, where);
+                const items = if (input.next) |next| try self.collectStream(input.slot, next, ty, source_span) else try self.shapeList(input.slot, where);
                 try self.emit(.{ .op = .slice, .a = output, .b = items, .c = start, .d = ir.none });
             },
             .range => |bounds| {
@@ -1625,9 +1628,54 @@ const Lowerer = struct {
                 const right = try self.shapeInput(other, other_direct, right_span);
                 try self.zipShape(input, right, output, source_span, right_span, where);
             },
+            .enumerate => try self.enumerateShape(input, output, source_span, where),
         }
         if (owned) try self.leaveWithValue(output, source_span);
         return output;
+    }
+
+    fn enumerateShape(self: *Lowerer, input: ShapeInput, output: u32, source_span: u32, where: u32) Error!void {
+        const rows = self.slots.items[output];
+        const row = self.facts.table.item(rows);
+        const view = self.facts.table.view();
+        const index_field = view.field(row, "index").?;
+        const value_type = view.desc(row).record[1 - index_field].ty;
+        try self.emit(.{ .op = .list_new, .a = output, .b = try self.list(&.{}) });
+        const index = try self.constInt(0);
+        const items = if (input.next == null) try self.shapeList(input.slot, where) else ir.none;
+        const bound = try self.temp(.int);
+        if (input.next == null) try self.emit(.{ .op = .list_len, .a = bound, .b = items });
+        const next = if (input.next) |ty| try self.temp(ty) else ir.none;
+        const top = self.here();
+        var list_end: ?u32 = null;
+        var stream_end: ?u32 = null;
+        const value = if (input.next != null) blk: {
+            const step = try self.nextStreamValue(input.slot, next, value_type, source_span);
+            stream_end = step.end_branch;
+            break :blk step.item;
+        } else blk: {
+            const more = try self.temp(.bool);
+            try self.emit(.{ .op = .lt, .a = more, .b = index, .c = bound });
+            list_end = self.here();
+            try self.emit(.{ .op = .branch, .a = more, .b = list_end.? + 1 });
+            const item = try self.temp(value_type);
+            try self.emit(.{ .op = .list_get, .a = item, .b = items, .c = index, .span = where });
+            break :blk item;
+        };
+        const position = try self.temp(.int);
+        try self.copyInto(position, index);
+        var fields: [2]u32 = undefined;
+        fields[index_field] = position;
+        fields[1 - index_field] = value;
+        const paired = try self.temp(row);
+        try self.emit(.{ .op = .record_new, .a = paired, .b = try self.list(&fields) });
+        const piece = try self.temp(rows);
+        try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{paired}) });
+        try self.emit(.{ .op = .list_extend, .a = output, .b = piece });
+        try self.emit(.{ .op = .inc, .a = index, .b = index, .span = where });
+        try self.emit(.{ .op = .jump, .a = top });
+        if (list_end) |branch| self.body.items[branch].c = self.here();
+        if (stream_end) |branch| self.body.items[branch].b = self.here();
     }
 
     fn zipShape(self: *Lowerer, left: ShapeInput, right: ShapeInput, output: u32, left_span: u32, right_span: u32, where: u32) Error!void {
