@@ -8343,6 +8343,25 @@ const Machine = struct {
         self.heap.destroy(saved);
     }
 
+    fn envTypedRead(self: *Machine, read: ir.EnvRead, name: []const u8, span: u32) Error!Slot {
+        const value = self.activeEnv().get(name);
+        switch (read) {
+            .path => return self.successValue(try self.ownPath(try self.heap.dupe(u8, value orelse ""))),
+            .path_list => {
+                const bytes = value orelse return self.failureValue("environment value is unset", "env-missing", span);
+                const list = try self.newList(&.{}, 0);
+                errdefer self.release(.{ .list = list });
+                var entries = std.mem.splitScalar(u8, bytes, ':');
+                while (entries.next()) |entry| {
+                    const item = try self.ownPath(try self.heap.dupe(u8, entry));
+                    errdefer self.release(item);
+                    try list.items.append(self.heap, item);
+                }
+                return self.successValue(.{ .list = list });
+            },
+        }
+    }
+
     fn envPathSnapshot(self: *Machine) Error!Slot {
         const list = try self.newList(&.{}, 0);
         errdefer self.release(.{ .list = list });
@@ -10601,7 +10620,9 @@ const Machine = struct {
                 },
                 .env_path_value => self.store(&s[inst.a], try self.envPathSnapshot()),
                 .env_path_change => self.store(&s[inst.a], try self.changeEnvPath(inst, s)),
-                .env_get => {
+                .env_get => if (inst.d != ir.none) {
+                    self.store(&s[inst.a], try self.envTypedRead(@enumFromInt(inst.d), s[inst.b].str.bytes, inst.span));
+                } else {
                     const name = s[inst.b].str.bytes;
                     const fallback: ?[]const u8 = if (inst.c == ir.none) null else s[inst.c].str.bytes;
                     const result = if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)

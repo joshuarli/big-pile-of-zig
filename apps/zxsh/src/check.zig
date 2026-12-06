@@ -268,6 +268,7 @@ pub const Builtin = enum {
     env_path_pop,
     env_get,
     env_get_or,
+    env_typed_read,
     path_read_text,
     path_read_bytes,
     path_read_lines,
@@ -1197,6 +1198,13 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         const message = "indexed IR could not encode `full_ir_verification`: generic call argument nesting is too deep";
         try c.err("compact.indexed-build", message, span, message);
     };
+    if (!diags.has()) for (c.env_typed_reads.items) |function| {
+        const info = c.facts.funcs[function];
+        if (allows(info.declared orelse info.effects, .env)) continue;
+        const message = "indexed IR could not encode `full_ir_verification`: executable operation requires effect env outside its owner contract";
+        try c.err("compact.indexed-build", message, .{ .start = 0, .end = 1 }, message);
+        break;
+    };
     if (!diags.has()) try c.checkResultUnitTailVerification();
     if (!diags.has()) try c.facts.validateRuntimeTypes(c.entry_operands.items);
     if (c.dead_code) |spans| {
@@ -1554,6 +1562,7 @@ const Checker = struct {
     /// reaches that verifier only after checking succeeds.
     /// Where Rust reports it: the enclosing function, or the script start.
     generic_argument_too_deep: ?Span = null,
+    env_typed_reads: std.ArrayList(u32) = .empty,
     excluded_calls: std.ArrayList(ExcludedCall) = .empty,
     unsolved_retry_calls: std.ArrayList(@FieldType(EffectSite, "call")) = .empty,
     recovery_calls: std.ArrayList(@FieldType(EffectSite, "call")) = .empty,
@@ -7099,6 +7108,12 @@ const Checker = struct {
                 if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
                 if (l.constant) return self.checkConstant(stmt);
                 if (l.name == null and l.fields == null and l.ty == null and try self.discardEmptyMap(l.value)) return;
+                if (!l.mutable and l.ty == null and l.fields == null) if (self.envTypedNamespace(l.value)) |namespace| {
+                    const message = try self.diags.fmt("standard module `env` has no function `{s}`", .{namespace});
+                    try self.err("check.module-member", message, l.value.kind.field.target.span, "standard module members are functions, not values");
+                    if (l.name) |name| _ = try self.declare(name, .poison, false, l.name_span);
+                    return;
+                };
                 if (try self.bindCallableAlias(stmt)) return;
                 if (try self.bindPolyCallable(stmt)) return;
                 const saved_stream_annotation = self.stream_annotation;
@@ -9385,6 +9400,32 @@ const Checker = struct {
         try self.mismatch(match.otherwise.span, failure_type, otherwise);
         try self.facts.result_value_matches.put(self.arena, expression, .{ .literal_indexes = literal_indexes, .family = family_type, .variant = @intCast(variant_index), .fields = try fields.toOwnedSlice(self.arena) });
         return failure_type;
+    }
+
+    fn envTypedNamespace(self: *Checker, e: *const ast.Expr) ?[]const u8 {
+        if (e.kind != .field) return null;
+        const f = e.kind.field;
+        if (f.access != .direct or f.target.kind != .field) return null;
+        const namespace = f.target.kind.field;
+        if (namespace.access != .direct or namespace.target.kind != .name or !std.mem.eql(u8, namespace.target.kind.name, "env") or self.lookup("env") != null) return null;
+        return namespace.name;
+    }
+
+    fn checkEnvTypedRead(self: *Checker, e: *const ast.Expr, namespace: []const u8) error{OutOfMemory}!Type {
+        if (self.ctx.kind == .pure) {
+            const message = "environment lookup is not allowed in pure functions";
+            try self.err("check.pure-effect", message, e.span, message);
+        }
+        const item: Type = if (std.mem.eql(u8, namespace, "Str")) .str else if (std.mem.eql(u8, namespace, "Path")) .path else if (std.mem.eql(u8, namespace, "PathList")) try self.facts.table.list(self.arena, .path) else {
+            try self.err("check.unknown-env-namespace", "unknown env namespace", e.kind.field.target.span, "unknown env namespace");
+            return .poison;
+        };
+        if (self.ctx.func) |function| switch (self.facts.funcs[function].decl.kind) {
+            .proc, .stream => try self.env_typed_reads.append(self.arena, function),
+            .pure, .@"test" => {},
+        };
+        self.facts.builtins[e.id] = .env_typed_read;
+        return self.facts.table.result(self.arena, item);
     }
 
     fn unsupportedTypeExpr(self: *Checker, expression: *const ast.Expr, what: []const u8) error{OutOfMemory}!Type {
@@ -12186,6 +12227,7 @@ const Checker = struct {
             },
             .field => |f| {
                 if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
+                if (self.envTypedNamespace(e)) |namespace| return self.checkEnvTypedRead(e, namespace);
                 if (f.target.kind == .name) {
                     if (self.lookup(f.target.kind.name)) |binding| {
                         if (self.dynamicContractOf(binding)) |contract| {
@@ -18295,7 +18337,7 @@ const Checker = struct {
             self.facts.types[inner.id] = result;
             return self.checkPropagationType(result, e.span);
         }
-        if (operand.kind == .env_string) return self.checkPropagationType(try self.checkExpr(operand), e.span);
+        if (operand.kind == .env_string or self.envTypedNamespace(operand) != null) return self.checkPropagationType(try self.checkExpr(operand), e.span);
         if (operand.kind == .retry_delays or operand.kind == .within_scope) return self.checkPropagationType(try self.checkExpr(inner), e.span);
         if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name and operand.kind != .spawn) {
             return self.unsupportedTypeExpr(e, "this Result propagation in a retry attempt");

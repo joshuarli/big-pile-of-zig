@@ -4454,3 +4454,10 @@ local/bpoz257-uint-optional-global-negative	local:cases/bpoz257/uint-optional-gl
 local/bpoz257-uint-optional-literal-negative	local:cases/bpoz257/uint-optional-literal-negative.xsh	[]
 local/bpoz257-uint-optional-assign-negative	local:cases/bpoz257/uint-optional-assign-negative.xsh	[]
 local/bpoz257-mock-typed-failure	local:cases/bpoz257/mock-typed-failure.xsh	["tests/mock-typed-failure.xsh"]	{}	xsht-test
+local/bpoz261-env-typed-reads	local:cases/bpoz261/env-typed-reads.xsh	[]
+local/bpoz261-env-typed-unknown-namespace	local:cases/bpoz261/env-typed-unknown-namespace.xsh	[]
+local/bpoz261-env-typed-pure	local:cases/bpoz261/env-typed-pure.xsh	[]
+local/bpoz261-env-typed-effect-contract	local:cases/bpoz261/env-typed-effect-contract.xsh	[]
+local/bpoz261-env-typed-inferred-contract	local:cases/bpoz261/env-typed-inferred-contract.xsh	[]
+local/bpoz261-env-typed-let-member	local:cases/bpoz261/env-typed-let-member.xsh	[]
+local/bpoz261-env-typed-io-effect	local:cases/bpoz261/env-typed-io-effect.xsh	[]
