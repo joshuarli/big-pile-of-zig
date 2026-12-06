@@ -16997,13 +16997,34 @@ const Checker = struct {
     }
 
     fn processRowType(self: *Checker) error{OutOfMemory}!Type {
+        const count = try self.facts.table.optional(self.arena, .int);
         return (try self.facts.table.record(self.arena, &.{
             .{ .name = "argv", .ty = .str },
             .{ .name = "argv0", .ty = .str },
             .{ .name = "command", .ty = .str },
+            .{ .name = "cpu_ticks", .ty = count },
+            .{ .name = "nice", .ty = count },
             .{ .name = "parent_pid", .ty = .int },
+            .{ .name = "pgrp", .ty = count },
             .{ .name = "pid", .ty = .int },
+            .{ .name = "priority", .ty = count },
+            .{ .name = "processor", .ty = count },
+            .{ .name = "rss_bytes", .ty = count },
+            .{ .name = "runtime_seconds", .ty = .int },
+            .{ .name = "session", .ty = count },
+            .{ .name = "start_ticks", .ty = count },
+            .{ .name = "start_time", .ty = .str },
+            .{ .name = "start_time_ms", .ty = .int },
+            .{ .name = "status", .ty = .str },
+            .{ .name = "system_ticks", .ty = count },
+            .{ .name = "thread_count", .ty = count },
+            .{ .name = "ticks_per_second", .ty = count },
+            .{ .name = "tty", .ty = try self.facts.table.optional(self.arena, .str) },
+            .{ .name = "tty_number", .ty = count },
             .{ .name = "uid", .ty = .int },
+            .{ .name = "user", .ty = .str },
+            .{ .name = "user_ticks", .ty = count },
+            .{ .name = "vsize_bytes", .ty = count },
         })).?;
     }
 

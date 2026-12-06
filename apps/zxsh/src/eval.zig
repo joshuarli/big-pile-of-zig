@@ -121,6 +121,31 @@ fn monotonicNs(io: std.Io) ?i64 {
     return std.math.sub(i64, now, origin) catch null;
 }
 
+/// XSH's process start_time: `YYYY-MM-DDTHH:MM:SSZ`, whole seconds.
+fn formatEpochMsUtc(allocator: std.mem.Allocator, epoch_ms: i64) error{OutOfMemory}![]u8 {
+    const seconds = @divFloor(epoch_ms, 1000);
+    const seconds_of_day = @mod(seconds, 86_400);
+    const z = @divFloor(seconds, 86_400) + 719_468;
+    const era = @divTrunc(if (z >= 0) z else z - 146_096, 146_097);
+    const day_of_era = z - era * 146_097;
+    const year_of_era = @divTrunc(day_of_era - @divTrunc(day_of_era, 1_460) + @divTrunc(day_of_era, 36_524) - @divTrunc(day_of_era, 146_096), 365);
+    const day_of_year = day_of_era - (365 * year_of_era + @divTrunc(year_of_era, 4) - @divTrunc(year_of_era, 100));
+    const month_prime = @divTrunc(5 * day_of_year + 2, 153);
+    const day = day_of_year - @divTrunc(153 * month_prime + 2, 5) + 1;
+    const month = month_prime + @as(i64, if (month_prime < 10) 3 else -9);
+    const year = year_of_era + era * 400 + @as(i64, if (month <= 2) 1 else 0);
+    return std.fmt.allocPrint(allocator, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{ @as(u64, @intCast(@max(year, 0))), @as(u64, @intCast(month)), @as(u64, @intCast(day)), @as(u64, @intCast(@divTrunc(seconds_of_day, 3_600))), @as(u64, @intCast(@divTrunc(@mod(seconds_of_day, 3_600), 60))), @as(u64, @intCast(@mod(seconds_of_day, 60))) });
+}
+
+test "process start times format as UTC seconds" {
+    const cases = [_]struct { i64, []const u8 }{ .{ 0, "1970-01-01T00:00:00Z" }, .{ 951_782_400_000, "2000-02-29T00:00:00Z" }, .{ -1, "1969-12-31T23:59:59Z" } };
+    for (cases) |case| {
+        const text = try formatEpochMsUtc(std.testing.allocator, case[0]);
+        defer std.testing.allocator.free(text);
+        try std.testing.expectEqualStrings(case[1], text);
+    }
+}
+
 fn epochMillis(nanos: i96) i64 {
     const millis = @divTrunc(nanos, std.time.ns_per_ms);
     return @intCast(std.math.clamp(millis, -@as(i96, std.math.maxInt(i64)), std.math.maxInt(i64)));
@@ -13267,6 +13292,7 @@ const Machine = struct {
                 const fields = view.desc(view.desc(list_type).list).record;
                 const values = try self.newList(&.{}, rows.len);
                 errdefer self.release(.{ .list = values });
+                const now_ms = epochMillis(std.Io.Timestamp.now(io, .real).toNanoseconds());
                 for (rows) |row| {
                     const argv = try self.ownStr(try self.heap.dupe(u8, row.argv));
                     defer self.release(argv);
@@ -13274,7 +13300,25 @@ const Machine = struct {
                     defer self.release(argv0);
                     const command = try self.ownStr(try self.heap.dupe(u8, row.command));
                     defer self.release(command);
-                    const record = try self.newRecord(fields, &.{ argv, argv0, command, .{ .int = row.parent_pid }, .{ .int = row.pid }, .{ .int = row.uid } });
+                    const user = try self.ownStr(try self.heap.dupe(u8, row.user));
+                    defer self.release(user);
+                    const status = try self.ownStr(try self.heap.dupe(u8, row.status));
+                    defer self.release(status);
+                    const start_time = try self.ownStr(if (row.start_time_ms > 0) try formatEpochMsUtc(self.heap, row.start_time_ms) else try self.heap.dupe(u8, ""));
+                    defer self.release(start_time);
+                    const tty: Slot = if (row.sampling) |sampling| try self.ownStr(try self.heap.dupe(u8, sampling.tty)) else .none;
+                    defer self.release(tty);
+                    var counters: [14]Slot = @splat(.none);
+                    if (row.sampling) |sampling| for (sampling.counters, &counters) |counter, *slot| {
+                        slot.* = .{ .int = counter };
+                    };
+                    const runtime_seconds: i64 = if (row.start_time_ms > 0) @max(@divTrunc(now_ms -| row.start_time_ms, 1000), 0) else 0;
+                    const record = try self.newRecord(fields, &.{
+                        argv,                    argv0,       command,                        counters[2],  counters[10],     .{ .int = row.parent_pid }, counters[7],
+                        .{ .int = row.pid },     counters[11], counters[13],                  counters[5],  .{ .int = runtime_seconds }, counters[8], counters[3],
+                        start_time,              .{ .int = row.start_time_ms }, status,       counters[1],  counters[12],     counters[4],  tty,
+                        counters[9],             .{ .int = row.uid }, user,                    counters[0],  counters[6],
+                    });
                     values.items.appendAssumeCapacity(.{ .record = record });
                 }
                 self.store(&s[inst.a], try self.successValue(.{ .list = values }));
