@@ -256,6 +256,8 @@ pub const ScriptHost = struct {
     xsh_bin: []const u8,
     /// Directory for generated scripts and the test's temporary files.
     temp_root: []const u8,
+    /// XSH_MODULE_PATH for each nested script, before the test's own overrides.
+    module_path: ?[]const u8 = null,
     /// When the running test's time limit ends. A script still running then
     /// is killed with its process group and the test fails.
     deadline: std.Io.Timeout,
@@ -1481,7 +1483,7 @@ const Failure = union(enum) {
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
     propagated: Propagation,
-    stream_producer: struct { kind: []const u8, message: ?[]const u8, span: u32, variant: ErrorVariantIdentity },
+    stream_producer: struct { kind: []const u8, message: ?[]const u8, span: u32, variant: ErrorVariantIdentity, typed: ?*TypedError = null },
     result_failure: *ResultFailure,
     worker_fault: *const WorkerFault,
     rendered: []const u8,
@@ -2144,7 +2146,7 @@ const Machine = struct {
                     self.stopHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), 150);
                 },
                 .net_job => |job| self.dropNetJob(job),
-                .fs_lock => {
+                .fs_lock, .fs_root => {
                     link = &node.next;
                     continue;
                 },
@@ -2161,6 +2163,7 @@ const Machine = struct {
             .process_handle => |handle| owned == .process_handle and handle == owned.process_handle,
             .stream => |stream| owned == .stream and stream == owned.stream,
             .net_job => |job| owned == .net_job and job == owned.net_job,
+            .fs_root => |root| owned == .fs_root and root == owned.fs_root,
             else => false,
         };
     }
@@ -2197,7 +2200,7 @@ const Machine = struct {
         var current = value;
         while (true) {
             const children: []const Slot, const identity: usize = switch (current) {
-                .fs_lock, .process_handle, .stream, .net_job => leaf: {
+                .fs_lock, .fs_root, .process_handle, .stream, .net_job => leaf: {
                     if (current == .stream and current.stream.source == .producer) break :leaf .{ current.stream.source.producer.slots, @intFromPtr(current.stream) };
                     if (takeOwnedResource(sources, current)) |node| {
                         node.next = destination.hosts;
@@ -2245,7 +2248,13 @@ const Machine = struct {
                 self.releaseActivities(&owned);
                 while (owned.hosts) |host| {
                     owned.hosts = host.next;
-                    if (self.locks.fetchRemove(host.value.fs_lock.id)) |entry| _ = std.c.close(entry.value);
+                    switch (host.value) {
+                        .fs_lock => |lock| if (self.locks.fetchRemove(lock.id)) |entry| {
+                            _ = std.c.close(entry.value);
+                        },
+                        .fs_root => |root| if (self.closeFsRoot(root, true, ir.none)) |closed| self.release(closed) else |_| {},
+                        else => unreachable,
+                    }
                     self.discardHost(host);
                 }
                 if (scope.label) |label| self.release(.{ .str = label });
@@ -7719,6 +7728,7 @@ const Machine = struct {
             .stream_producer => |failure| .{
                 .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, base)), .label = failure.kind, .origin = failure.span + 1,
                 .error_variant = failure.variant,
+                .typed = if (failure.typed) |typed| share(.{ .typed_error = typed }).typed_error else null,
             },
             .result_failure => |failure| .{
                 .detail = switch (failure.detail) {
@@ -8274,7 +8284,10 @@ const Machine = struct {
         resource.* = .{ .root = root, .temporary_path = owned };
         transferred = true;
         owns_root = false;
-        return self.successValue(.{ .fs_root = resource });
+        const value: Slot = .{ .fs_root = resource };
+        errdefer self.release(value);
+        try self.ownHost(value);
+        return self.successValue(value);
     }
 
     fn enterTempdir(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
@@ -9763,7 +9776,7 @@ const Machine = struct {
             while (instructions.next()) |inst| {
                 if (inst.span == ir.none) continue;
                 if (inst.op == .process_call) switch (@as(ir.ProcessCall, @enumFromInt(inst.c))) {
-                    .kill, .kill_group, .wait_timeout => return inst.span + 1,
+                    .kill, .kill_group, .wait_timeout, .wait_any, .wait_ready => return inst.span + 1,
                     else => {},
                 };
                 return inst.span;
@@ -11336,6 +11349,13 @@ const Machine = struct {
                 .path_lines_open => self.store(&s[inst.a], try self.openFileLines(s[inst.b].path.bytes, inst.span)),
                 .stream_next => {
                     const cursor = s[inst.b].stream;
+                    if (cursor.source != .producer) if (cursor.remaining) |*remaining| {
+                        if (remaining.* == 0) {
+                            self.store(&s[inst.a], .none);
+                            continue;
+                        }
+                        remaining.* -= 1;
+                    };
                     if (cursor.source == .file_lines) {
                         self.store(&s[inst.a], try self.nextFileLine(cursor, inst.span));
                         continue;
@@ -11391,6 +11411,7 @@ const Machine = struct {
                             .message = message,
                             .span = inst.span,
                             .variant = .{ .family = error_value.family, .variant = error_value.variant },
+                            .typed = error_value,
                         } });
                     }
                     if (inst.b != ir.none) self.store(&s[inst.b], share(s[inst.a].result_ok.?.value));
@@ -13004,6 +13025,48 @@ const Machine = struct {
         return if (first_failure != .none) share(first_failure) else try self.successValue(share(.{ .list = values }));
     }
 
+    fn waitSelected(self: *Machine, handles: []const Slot, ready: bool, result_type: ir.Type, span: u32) Error!Slot {
+        const io = self.host.io;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const success = view.desc(result_type).result;
+        const fields = view.desc(if (ready) view.desc(success).list else success).record;
+        for (handles) |value| if (value.process_handle.owner != self) return self.failureValue("process handle is no longer live", "unknown", span);
+        const rows = try self.newList(&.{}, handles.len);
+        defer self.release(.{ .list = rows });
+        var first_failure: Slot = .none;
+        defer self.release(first_failure);
+        var draining = false;
+        while (true) {
+            for (handles, 0..) |value, index| {
+                const handle = value.process_handle;
+                const child = if (handle.child) |*child| child else {
+                    if (draining) continue;
+                    return self.failureValue("process handle is no longer live", "unknown", span);
+                };
+                if (self.pumpSpawnInput(handle)) |code| return self.spawnInputFailure(handle, code, span);
+                const term = child.tryWait() orelse {
+                    if (deadlineReached(io, handle.deadline)) child.status.sendGroupKill();
+                    continue;
+                };
+                self.finishHandle(handle);
+                self.forgetResource(.{ .process_handle = handle });
+                const status = statusSlot(term);
+                if (try self.rejectedSpawnStatus(handle, status.process_status, span)) |failure| {
+                    if (!ready) return failure;
+                    if (first_failure == .none) first_failure = failure else self.release(failure);
+                }
+                const record = try self.newRecord(fields, &.{ .{ .int = @intCast(index) }, .{ .int = handle.pid }, status });
+                if (!ready) return self.successValue(.{ .record = record });
+                rows.items.appendAssumeCapacity(.{ .record = record });
+            }
+            if (draining) break;
+            if (rows.items.items.len != 0 or first_failure != .none) draining = true;
+            try io.sleep(.fromMilliseconds(if (draining) 1 else 2), .awake);
+        }
+        if (first_failure != .none) return share(first_failure);
+        return self.successValue(share(.{ .list = rows }));
+    }
+
     fn processCall(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{ Failed, WithinExpired })!void {
         const io = self.host.io;
         const args = self.operands(inst.b);
@@ -13097,6 +13160,7 @@ const Machine = struct {
                 self.store(&s[inst.a], try self.successValue(.none));
             },
             .wait => if (try self.waitHandles(s[args[0]], inst.span)) |result| self.store(&s[inst.a], result),
+            .wait_any, .wait_ready => self.store(&s[inst.a], try self.waitSelected(s[args[0]].list.items.items, @as(ir.ProcessCall, @enumFromInt(inst.c)) == .wait_ready, self.slotType(inst.a), inst.span)),
             .list => {
                 var scratch = std.heap.ArenaAllocator.init(self.heap);
                 defer scratch.deinit();
@@ -13390,8 +13454,9 @@ const Machine = struct {
         const ops = self.operands(inst.b);
         const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
         var overrides: std.ArrayList(InvocationEnvironment) = .empty;
-        var environment: ?std.process.Environ.Map = if (inst.op == .test_script_io and ops[7] != ir.none) try self.activeEnv().clone(self.heap) else null;
+        var environment: ?std.process.Environ.Map = if ((inst.op == .test_script_io and ops[7] != ir.none) or host.module_path != null) try self.activeEnv().clone(self.heap) else null;
         defer if (environment) |*env| env.deinit();
+        if (host.module_path) |module_path| try environment.?.put("XSH_MODULE_PATH", module_path);
         if (inst.op == .test_script_io and ops[7] != ir.none) {
             const record = s[ops[7]].record;
             for (record.names, record.values) |field, value| {

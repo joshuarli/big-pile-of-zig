@@ -43,6 +43,10 @@ pub const Type = enum(u32) {
         return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .rel_path or t == .float or t == .regex;
     }
 
+    pub fn isOwnedHandle(t: Type) bool {
+        return t == .process_handle or t == .fs_root or t == .fs_lock or t == .net_job;
+    }
+
     pub fn isSetItem(t: Type) bool {
         return t == .int or t == .uint or t == .str or t == .bool or t == .bytes or t == .path or t == .duration;
     }
@@ -694,7 +698,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         for (variant.fields, 0..) |entry, fi| {
                             const builtin_optional = family.module == null and self.isOptionalErrorField(entry.ty);
                             const builtin_enum = family.module == null and self.descs[@intFromEnum(entry.ty)] == .enumeration;
-                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty == .process_handle or builtin_optional or builtin_enum)) return "an error field of an invalid type";
+                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty.isOwnedHandle() or builtin_optional or builtin_enum)) return "an error field of an invalid type";
                             for (variant.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
                         }
                     }
@@ -855,7 +859,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isStreamItem(self: Self, ty: Type) bool {
-        if (ty.isScalar() or ty == .erased_record) return true;
+        if (ty.isScalar() or ty.isOwnedHandle() or ty == .erased_record) return true;
         return switch (self.desc(ty)) {
             .list, .record, .result, .typed_result => true,
             else => false,

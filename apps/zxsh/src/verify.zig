@@ -2064,6 +2064,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 .wait_timeout => args.len == 2 and s.list(args[0]) and s.item(args[0]) == .process_handle and s.is(args[1], .duration) and
                     s.table().desc(result.result) == .optional and
                     recordShape(s.table(), s.table().desc(result.result).optional, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
+                .wait_any => args.len == 1 and s.list(args[0]) and s.item(args[0]) == .process_handle and
+                    recordShape(s.table(), result.result, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
+                .wait_ready => args.len == 1 and s.list(args[0]) and s.item(args[0]) == .process_handle and s.table().isList(result.result) and
+                    recordShape(s.table(), s.table().item(result.result), &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
                 .list => args.len == 0 and s.table().isList(result.result),
                 .wait => args.len == 1 and (if (s.is(args[0], .process_handle))
                     result.result == .process_status

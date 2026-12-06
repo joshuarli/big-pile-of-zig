@@ -526,7 +526,7 @@ pub const SpawnOperandCheck = enum(u32) { accept, cpumax, word, argv_item, argv_
 pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes };
 
 
-pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, list, wait };
+pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, list, wait, wait_any, wait_ready };
 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;
