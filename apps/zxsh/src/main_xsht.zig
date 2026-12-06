@@ -437,7 +437,9 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 if (r.hasUnsupported()) refused = true;
             },
             .program => |p| if (tool != .lint) {
-                try zxsh.diag.renderAll(err, p.source, p.notes);
+                if (tool == .lint_dead_code) {
+                    for (p.notes) |note| try zxsh.diag.render(err, p.source, note);
+                } else try zxsh.diag.renderAll(err, p.source, p.notes);
                 for (p.notes) |note| if (note.severity == .warn) {
                     status = @max(status, 1);
                     break;

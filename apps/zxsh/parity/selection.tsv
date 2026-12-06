@@ -6,7 +6,9 @@
 # xsht trace and zxsht trace and compares any trace summary exactly. xsht-test
 # stages the file as tests/NAME and runs xsht test and zxsht test with ARGS;
 # their reports are compared without the `running N tests` line, each test's
-# wall time or the order concurrent tests finished in.
+# wall time or the order concurrent tests finished in. xsht-lint runs
+# xsht lint ARGS FILE and zxsht lint ARGS FILE and compares the findings
+# without xsht's closing summary line.
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
@@ -4318,3 +4320,8 @@ local/bpoz247/mock-argument-types	local:cases/bpoz247/mock-argument-types.xsh	[]
 local/bpoz247/mock-scope	local:cases/bpoz247/mock-scope.xsh	["tests/mock-scope.xsh"]	{}	xsht-test
 local/bpoz247/mock-net-transfers	local:cases/bpoz247/mock-net-transfers.xsh	[]
 local/bpoz247/mock-typed-failure	local:cases/bpoz247/mock-typed-failure.xsh	[]
+local/bpoz255/dead-after-returning-arms	local:cases/bpoz255/dead-after-returning-arms.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-region-after-loop-exits	local:cases/bpoz255/dead-region-after-loop-exits.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-after-match-without-else	local:cases/bpoz255/dead-after-match-without-else.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-after-nested-and-guarded-matches	local:cases/bpoz255/dead-after-nested-and-guarded-matches.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz255/dead-after-result-match-and-if	local:cases/bpoz255/dead-after-result-match-and-if.xsh	["--only", "lint.dead-code"]	{}	xsht-lint

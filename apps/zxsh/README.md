@@ -56,8 +56,9 @@ simple procedures whose surrounding layout already follows the default
 formatter. It refuses files outside that subset and files governed by a project
 configuration. Directory discovery and edits to imported files remain
 unsupported. The lint commands omit Rust XSH's timing summary.
-`zxsht lint --only lint.dead-code FILE...` also reports unreachable statements.
-It exits 1 when it reports a warning and 2 when preparation rejects a file.
+`zxsht lint --only lint.dead-code FILE...` also reports unreachable statements:
+one finding for each statement sequence, at its first statement after one that
+cannot complete, including a `match` whose arms all exit. It exits 1 when it reports a warning and 2 when preparation rejects a file.
 `zxsht trace FILE` reports preparation errors with exit 2. A checker error
 includes the empty trace summary. A script that prepares successfully receives
 `zxsh.unsupported` before execution, including scripts that would fail at runtime.
