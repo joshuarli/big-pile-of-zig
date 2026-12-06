@@ -2682,6 +2682,11 @@ const Lowerer = struct {
                     const where = try self.span(l.value.span);
                     if (self.facts.bindings.get(s)) |ref| {
                         try self.emitStreamOpen(stream, ref.local, where);
+                        if (self.facts.any_stream_bindings.get(s)) |held| {
+                            const boxed = try self.temp(.any);
+                            try self.emit(.{ .op = .stream_copy, .a = boxed, .b = ref.local });
+                            try self.write(held, boxed);
+                        }
                     } else {
                         try self.emit(.{ .op = .scope_enter, .span = where });
                         self.cleanup_depth += 1;

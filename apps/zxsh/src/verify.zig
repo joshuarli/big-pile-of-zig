@@ -1494,6 +1494,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .const_bool => if (!s.is(inst.a, .bool) or inst.b > 1) return "bad const_bool",
         .stream_copy => {
             const ty = s.typeOf(inst.a) orelse return "bad stream copy destination";
+            const source = s.typeOf(inst.b) orelse return "bad stream copy source";
+            if (ty == .any and s.table().desc(source) == .stream) return null;
             if (s.table().desc(ty) != .stream or !s.is(inst.b, ty)) return "bad stream copy source";
         },
         .copy => {

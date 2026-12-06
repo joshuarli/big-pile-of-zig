@@ -951,6 +951,7 @@ pub const Facts = struct {
     pipeline_stream_arguments: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     delegated_streams: std.AutoHashMapUnmanaged(u32, DelegatedStream) = .empty,
     stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
+    any_stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
     expression_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     bound_stream_collections: std.AutoHashMapUnmanaged(u32, BoundStream) = .empty,
@@ -7178,7 +7179,8 @@ const Checker = struct {
                 self.stream_annotation = self.ctx.kind == .entry and !l.mutable and !l.exported and l.name != null and l.fields == null and
                     if (l.ty) |annotation| streamResultAnnotation(annotation) else false;
                 const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc or self.facts.funcs[index].decl.kind == .@"test" else false;
-                const can_bind_stream = (in_proc or (self.ctx.kind == .entry and !l.mutable)) and !l.exported and l.fields == null and l.ty == null;
+                const any_annotation = if (l.ty) |annotation| annotation.module == null and !annotation.optional and annotation.args.len == 0 and annotation.record == null and std.mem.eql(u8, annotation.name, "Any") and try self.resolveType(annotation) == .any else false;
+                const can_bind_stream = (in_proc or (self.ctx.kind == .entry and !l.mutable)) and !l.exported and l.fields == null and (l.ty == null or (any_annotation and !l.mutable and l.name != null));
                 const initializer = unparen(l.value);
                 const stream_alias: ?Binding = alias: {
                     if (!can_bind_stream or l.mutable or l.name == null or initializer.kind != .name) break :alias null;
@@ -7197,6 +7199,13 @@ const Checker = struct {
                         if (l.mutable) {
                             const producer = self.facts.funcs[stream.function];
                             for (producer.sites.items) |site| if (site == .call) return self.unsupported(l.value.span, "a mutable stream writer with inferred effects");
+                        }
+                        if (l.ty != null) {
+                            const cursor: Ref = .{ .local = try self.newLocal(stream.cursor) };
+                            try self.facts.bindings.put(self.arena, stmt, cursor);
+                            try self.facts.stream_bindings.put(self.arena, stmt, stream);
+                            try self.facts.any_stream_bindings.put(self.arena, stmt, try self.declare(l.name.?, .any, false, stmt.span));
+                            return;
                         }
                         if (l.name) |name| {
                             const ref = if (self.ctx.kind == .entry) blk: {
