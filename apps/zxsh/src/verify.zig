@@ -179,7 +179,6 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 else => return false,
             },
             .process_call => if (std.enums.fromInt(ir.ProcessCall, inst.c) == null) return false,
-            .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
             .io_stdin_bytes, .fs_cwd, .process_script_path, .path_stream, .path_lines_open,
             .test_stop, .test_timeout, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .exit, .halt,

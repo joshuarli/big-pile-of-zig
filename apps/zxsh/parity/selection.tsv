@@ -4575,3 +4575,7 @@ local/bpoz258/par-map-worker-teardown	local:cases/bpoz258/par-map-worker-teardow
 local/bpoz258/par-map-worker-return-root	local:cases/bpoz258/par-map-worker-return-root.xsh	[]
 local/bpoz258/par-map-foreign-job	local:cases/bpoz258/par-map-foreign-job.xsh	[]
 local/bpoz258/par-map-worker-scripts	local:cases/bpoz258/par-map-worker-scripts.xsh	["tests/par-map-worker-scripts.xsh"]	{}	xsht-test
+local/bpoz258/par-map-worker-streams	local:cases/bpoz258/par-map-worker-streams.xsh	[]
+local/bpoz258/par-map-foreign-stream	local:cases/bpoz258/par-map-foreign-stream.xsh	[]
+local/bpoz258/par-map-foreign-relay	local:cases/bpoz258/par-map-foreign-relay.xsh	[]
+local/bpoz258/par-map-foreign-children	local:cases/bpoz258/par-map-foreign-children.xsh	[]

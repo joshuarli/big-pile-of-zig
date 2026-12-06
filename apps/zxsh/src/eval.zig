@@ -1075,6 +1075,9 @@ const StreamCursor = struct {
         directory: *DirectoryEntries,
         directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
         archive: *ArchiveEntries,
+        /// A stream that crossed into a multi-worker par-map stage; pulling
+        /// it fails, as the stream belongs to another evaluator.
+        foreign,
     },
 };
 
@@ -2389,6 +2392,7 @@ const Machine = struct {
                     entries.listing.deinit();
                     self.heap.destroy(entries);
                 },
+                .foreign => {},
             }
             self.heap.destroy(stream);
         }
@@ -2943,7 +2947,16 @@ const Machine = struct {
                 copy.* = .{ .id = job.id, .reserved = 0, .outcome = null };
                 break :blk .{ .net_job = copy };
             },
-            .stream, .module_handle, .module_callable => self.fail(.{ .dynamic_unsupported = .{
+            .stream => |stream| blk: {
+                if (self.shares_resources) break :blk share(value);
+                if (self.exporting) return self.fail(.{ .dynamic_unsupported = .{
+                    .message = "returning a stream from a multi-worker par-map callback is not supported by zxsh yet", .span = span,
+                } });
+                const copy = try self.heap.create(StreamCursor);
+                copy.* = .{ .refs = 1, .origin = stream.origin, .source = .foreign };
+                break :blk .{ .stream = copy };
+            },
+            .module_handle, .module_callable => self.fail(.{ .dynamic_unsupported = .{
                 .message = "sharing a resource with a multi-worker par-map callback is not supported by zxsh yet", .span = span,
             } }),
         };
@@ -9442,7 +9455,7 @@ const Machine = struct {
                             if (stream.source == .file_lines) self.closeFileLines(stream);
                             if (stream.source == .process_lines) self.closeProcessLines(stream);
                             if (stream.source == .directory) self.closeDirectory(stream);
-                            if (stream.source == .directory_snapshot or stream.source == .archive) stream.finished = true;
+                            if (stream.source == .directory_snapshot or stream.source == .archive or stream.source == .foreign) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
                                 owned = false;
@@ -11501,6 +11514,7 @@ const Machine = struct {
                     frame.pc = if (args[inst.a] != ir.none) inst.b else inst.c;
                 },
                 .stream_own => {
+                    if (s[inst.a].stream.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
                     const stream = share(s[inst.a]);
                     errdefer self.release(stream);
                     try self.cleanups.append(self.heap, .{ .stream = stream.stream });
@@ -11509,6 +11523,7 @@ const Machine = struct {
                 .path_lines_open => self.store(&s[inst.a], try self.openFileLines(s[inst.b].path.bytes, inst.span)),
                 .stream_next => {
                     const cursor = s[inst.b].stream;
+                    if (cursor.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
                     if (cursor.source != .producer) if (cursor.remaining) |*remaining| {
                         if (remaining.* == 0) {
                             self.store(&s[inst.a], .none);
