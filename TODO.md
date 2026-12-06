@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 305
+Next: 306
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -11,15 +11,6 @@ Next: 305
 - **Recommendation:** Measure the loop (first build, rebuild after one edit, test binary, app tests, paired selection, progress gate), find why a second worktree misses and make it hit, evaluate the self-hosted backend and incremental compilation for the development loop, evaluate kache for Zig, and parallelize or reuse runner work where that is safe. Gates keep building and checking exactly what they do now.
 - **Fix with:** make-it-fast
 - **Effort:** L
-
-### BPOZ-183 · P1 · zxsht runs a file's tests one after another, so a slow file is rejected at the native limit
-
-- **Area:** Campaign tooling
-- **Where:** scripts/zxsh-parity.py CHECK_TIMEOUT, TEST_TIMEOUT; core/tests/test-uniq.xsh; tests/xsh/diagnostic-rendering.xsh
-- **Problem:** With the machine saturated, the 2026-12-05 gate on main failed only because `zxsht` exceeded the 60 s per-file limit on core/tests/test-uniq.xsh and tests/xsh/diagnostic-rendering.xsh, which recorded a false gap. Run alone at load 30, test-uniq takes 44 to 52 s, so it sits close to the limit even without contention. A lane also saw `native: cannot map captured test root` on test-uniq with TMPDIR inside its worktree. Since BPOZ-288 core/tests/test-gnu-cut.xsh prepares and is rejected: its 15 tests take 120 to 129 s in zxsht against 20.8 s for Rust xsht, which runs a file's tests in parallel; the native limit is 120 s and the scaled limit applies only when the reference itself takes 60 s. A rejected file fails the native gate, so main cannot qualify until this is fixed. Per invocation zxsh also costs more CPU than Rust on the same work (list comprehension of 262,143 items 0.49 s against 0.09 s; core/cut.xsh on a 256 KiB line 3.7 s against 2.0 s, and 7.8 s against 3.7 s for -c4).
-- **Recommendation:** Run a file's tests concurrently in zxsht as Rust xsht does (read its test runner for the worker count, the output and event order, the temp-root naming, timeouts and --stop-on-unsupported), with paired xsht-test cases and a fixture test for ordering. Then profile the two measured hot paths.
-- **Fix with:** root-cause
-- **Effort:** M
 
 ### BPOZ-287 · P1 · zxsh reports check and parse errors on corpus files that Rust accepts
 
@@ -286,7 +277,7 @@ Next: 305
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/main_xsht.zig, apps/zxsh/src/
-- **Problem:** The BPOZ-296 lane implemented the rest of the xsht check and lint surface that tests/xsh/tooling-check.xsh and tooling-lint.xsh use (timing line, --strict message, --summary, unknown-option message, duplicate test names, imported parse errors; report .work/tmp/codex/bpoz-296.last). These parts are refused by name with zxsh.unsupported and their tests count as unsupported: `xsht check --annotate` (8 tooling-check tests), `--compare-with` and `--candidate-root` (2), directory arguments and project discovery for check and lint (config-aware discovery through xsht-config.ini include/exclude per directory, import-graph roots for lint; 10 tests plus the earlier discovery refusals), `xsht lint` rules, and `lint --fix` of fixes carried by check diagnostics (Rust applies them with a full reformat). Known differences no consumer test reaches: "duplicate module name" for a test sharing a type or error name and for a type sharing a function name is not reported; check.standard-module-alias (`use env as x`) is missing; statement `f (1, 2)` says "expected `)`" where Rust says "expected `)` after typed command argument"; statement `f.a.b (1)` is a parse error where Rust treats it as a command; `xs |> first .name` with an unresolved receiver omits Rust's extra check.field-access; `{x, 2}` and `{x, true}` are refused rather than reported as parse.set-literal; the timing line attributes all preparation time to the check stage.
+- **Problem:** The BPOZ-296 lane implemented the rest of the xsht check and lint surface that tests/xsh/tooling-check.xsh and tooling-lint.xsh use (timing line, --strict message, --summary, unknown-option message, duplicate test names, imported parse errors; report .work/tmp/codex/bpoz-296.last). These parts are refused by name with zxsh.unsupported and their tests count as unsupported: `xsht check --annotate` (8 tooling-check tests), `--compare-with` and `--candidate-root` (2), directory arguments and project discovery for check and lint (config-aware discovery through xsht-config.ini include/exclude per directory, import-graph roots for lint; 10 tests plus the earlier discovery refusals), `xsht lint` rules, and `lint --fix` of fixes carried by check diagnostics (Rust applies them with a full reformat). Known differences no consumer test reaches: "duplicate module name" for a test sharing a type or error name and for a type sharing a function name is not reported; check.standard-module-alias (`use env as x`) is missing; statement `f (1, 2)` says "expected `)`" where Rust says "expected `)` after typed command argument"; statement `f.a.b (1)` is a parse error where Rust treats it as a command; `xs |> first .name` with an unresolved receiver omits Rust's extra check.field-access; `{x, 2}` and `{x, true}` are refused rather than reported as parse.set-literal; the timing line attributes all preparation time to the check stage. Recorded by the BPOZ-183 lane for `xsht test`: a timeout's detail differs from Rust when the test was waiting on a command ("canceled: process work was canceled by signal 15" in Rust) or ran a loop directly in its body; zxsht prints results in declaration order where Rust prints them as they finish (the paired comparison sorts them); files still run one after another where Rust schedules across files.
 - **Recommendation:** Read the Rust xsht crate for each option and message, pair each against Rust first (the runner's xsht modes), then implement; an option not yet implemented is refused by name as zxsh.unsupported, never run as something else. Closes when the 35 tests match their recorded outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -433,5 +424,14 @@ Next: 305
 - **Problem:** Z4 gate review findings 7 and 8 and its supported risks (report .work/tmp/codex/z4-review-frontend.last). (1) `pure f() -> Bool { let p = env.Path.HOME; p is Ok(_) }`: Rust adds check.pure-effect "environment lookup is not allowed in pure functions"; zxsh omits it. (2) After a closed FsRoot, zxsh prints check.use-after-release before check.display-conversion and Rust the reverse (probably BPOZ-235 item 7). (3) The refusal test "unsupported syntax is refused as unsupported, never reinterpreted" dropped `print @args` without a replacement of the same kind. (4) In witness mode the runner counts a candidate exit 2 as complete whenever a case_finished event exists; no path to a wrong pass was found, and the self-test covers only the skip variant. (5) par-map workers may now call ssh, net, test.mock, fs.tempdir, archive, spawn and sqlite operations; the thread safety of the mock registry, SSH sessions and the net pool with jobs above 1 was not reviewed.
 - **Recommendation:** Pair (1) and (2); add the replacement refusal for (3); add a self-test control for a rejected file in witness mode for (4); for (5) read each shared structure for a lock or per-machine ownership and add a jobs: 4 paired case per adapter.
 - **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-305 · P3 · zxsh spends two to five times Rust XSH's CPU on list comprehensions and byte loops
+
+- **Area:** XSH campaign Z7
+- **Where:** apps/zxsh/src/eval.zig, apps/zxsh/src/lower.zig
+- **Problem:** Measured 2026-12-06 with the debug-profile zxsh the campaign builds against the verification-profile Rust xsh: `bytes.concat([b"a" for _ in range(262143)])` takes 0.49 s against 0.09 s; core/cut.xsh on one 256 KiB line takes 3.7 s against 2.0 s with `-d é -f2` and 7.8 s against 3.7 s with `-c4`. core/tests/test-gnu-cut.xsh needed concurrent tests (BPOZ-183) to fit the 120 s native limit and still takes 34.7 s against 20.8 s.
+- **Recommendation:** First measure a release-mode zxsh on the same three inputs: the campaign binaries are Debug builds, and that alone may explain the gap. If a gap remains, profile the comprehension loop (list_extend of a one-item list per element in lower.zig) and the byte-indexing path.
+- **Fix with:** make-it-fast
 - **Effort:** M
 
