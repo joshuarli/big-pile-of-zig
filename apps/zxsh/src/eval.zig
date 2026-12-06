@@ -3631,7 +3631,7 @@ const Machine = struct {
         return switch (value) {
             .database => |db| blk: {
                 if (db.connection) |*connection| {
-                    connection.close() catch |err| break :blk self.databaseFailure("close", .sqlite_closed, @errorName(err));
+                    connection.close() catch |err| break :blk self.sqliteFailure("close", .sqlite_closed, @errorName(err));
                     db.connection = null;
                 }
                 break :blk .{ .result_ok = null };
@@ -3854,6 +3854,45 @@ const Machine = struct {
         const failure = try self.heap.create(ResultFailure);
         failure.* = .{ .kind = kind, .detail = .{ .text = message.str }, .refs = 1 };
         return .{ .result_fail = failure };
+    }
+
+    fn sqliteFailure(self: *Machine, operation: []const u8, kind: ResultFailureKind, detail: []const u8) Error!Slot {
+        return self.sqliteCodedFailure(operation, kind, detail, null);
+    }
+
+    fn sqliteCodedFailure(self: *Machine, operation: []const u8, kind: ResultFailureKind, detail: []const u8, code: ?c_int) Error!Slot {
+        const family = for (self.p.types, 0..) |desc, index| {
+            if (desc == .error_family and sqlite_adapter.isFamily(desc.error_family)) break index;
+        } else return self.databaseFailure(operation, kind, detail);
+        const variant: sqlite_adapter.Variant = switch (kind) {
+            .sqlite_closed => .Closed,
+            .sqlite_open => .Open,
+            .sqlite_invalid_argument => .InvalidArgument,
+            .sqlite_invalid_data => .InvalidData,
+            .sqlite_limit => .Limit,
+            .sqlite_busy => .Busy,
+            .sqlite_constraint => .Constraint,
+            .sqlite_canceled => .Canceled,
+            else => .Engine,
+        };
+        const typed = typed: {
+            const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "sqlite.{s}: {s}", .{ operation, detail }));
+            errdefer self.release(message);
+            const name = try self.ownStr(try self.heap.dupe(u8, operation));
+            errdefer self.release(name);
+            const primary: Slot = if (code) |value| .{ .int = value & 255 } else .none;
+            const extended: Slot = if (code) |value| .{ .int = value } else .none;
+            const fields = try self.heap.dupe(Slot, &.{ message, name, primary, extended });
+            errdefer self.heap.free(fields);
+            const payload = try self.heap.create(TypedError);
+            payload.* = .{ .refs = 1, .family = @enumFromInt(family), .variant = @intFromEnum(variant), .fields = fields };
+            break :typed payload;
+        };
+        defer self.release(.{ .typed_error = typed });
+        const result = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(result);
+        result.* = try self.typedErrorFailure(typed);
+        return .{ .result_fail = result };
     }
 
     fn openFsRoot(self: *Machine, path: []const u8, span: u32) Error!Slot {
@@ -6544,7 +6583,7 @@ const Machine = struct {
         const operation: []const u8 = if (inst.b == ir.none) "memory" else "open";
         var diagnostic: sqlite.Diagnostic = .{};
         const options = sqlite_adapter.openOptions(if (inst.c == ir.none) null else slots[inst.c].tag.ordinal, if (inst.d == ir.none) null else slots[inst.d].duration, &diagnostic) orelse {
-            self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_invalid_argument, sqlite_adapter.busy_timeout_limit));
+            self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_invalid_argument, sqlite_adapter.busy_timeout_limit));
             return;
         };
         const host = if (inst.b == ir.none) null else try self.scopedPath(slots[inst.b].path.bytes);
@@ -6553,7 +6592,7 @@ const Machine = struct {
             const owned_detail = if (diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(diagnostic.code) else null;
             defer if (owned_detail) |detail| self.heap.free(detail);
             const detail = owned_detail orelse @errorName(err);
-            self.store(&slots[inst.a], try self.databaseFailure(operation, sqliteFailureKind(err), detail));
+            self.store(&slots[inst.a], try self.sqliteCodedFailure(operation, sqliteFailureKind(err), detail, if (diagnostic.code != sqlite.c.OK) diagnostic.code else null));
             return;
         };
         errdefer connection.close() catch unreachable;
@@ -6575,12 +6614,12 @@ const Machine = struct {
         const db = slots[inst.b].database;
         if (db.connection) |*connection| {
             connection.close() catch |err| {
-                self.store(&slots[inst.a], try self.databaseFailure("close", .sqlite_closed, @errorName(err)));
+                self.store(&slots[inst.a], try self.sqliteFailure("close", .sqlite_closed, @errorName(err)));
                 return;
             };
             db.connection = null;
             self.store(&slots[inst.a], .{ .result_ok = null });
-        } else self.store(&slots[inst.a], try self.databaseFailure("close", .sqlite_closed, "database handle is closed or belongs to another evaluator"));
+        } else self.store(&slots[inst.a], try self.sqliteFailure("close", .sqlite_closed, "database handle is closed or belongs to another evaluator"));
     }
 
     fn sqliteDeadline(self: *Machine) ?std.Io.Clock.Timestamp {
@@ -6618,10 +6657,10 @@ const Machine = struct {
             else => {
                 const owned_detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else null;
                 defer if (owned_detail) |message| self.heap.free(message);
-                return self.databaseFailure(operation, kind, owned_detail orelse @errorName(err));
+                return self.sqliteCodedFailure(operation, kind, owned_detail orelse @errorName(err), if (connection.diagnostic.code != sqlite.c.OK) connection.diagnostic.code else null);
             },
         };
-        return self.databaseFailure(operation, kind, detail);
+        return self.sqliteFailure(operation, kind, detail);
     }
 
     fn sqliteErrorDetail(self: *Machine, code: c_int) Error![]u8 {
@@ -6822,7 +6861,7 @@ const Machine = struct {
         const operation: []const u8 = switch (inst.op) { .sqlite_begin => "begin", .sqlite_commit => "commit", .sqlite_rollback => "rollback", .sqlite_in_transaction => "in_transaction", else => unreachable };
         const db = slots[inst.b].database;
         const connection = if (db.connection) |*value| value else {
-            self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_closed, "database handle is closed or belongs to another evaluator"));
+            self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_closed, "database handle is closed or belongs to another evaluator"));
             return;
         };
         if (inst.op == .sqlite_in_transaction) {
@@ -6850,11 +6889,11 @@ const Machine = struct {
         const args = self.operands(inst.c);
         const db = slots[inst.b].database;
         const connection = if (db.connection) |*value| value else {
-            self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_closed, "database handle is closed or belongs to another evaluator"));
+            self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_closed, "database handle is closed or belongs to another evaluator"));
             return;
         };
         if (std.mem.indexOfScalar(u8, slots[args[0]].str.bytes, 0) != null) {
-            self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_invalid_argument, "SQL or path contains NUL"));
+            self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_invalid_argument, "SQL or path contains NUL"));
             return;
         }
         var watch: sqlite.Watch = .{ .io = self.host.io, .deadline = self.sqliteDeadline() };
@@ -6868,17 +6907,17 @@ const Machine = struct {
         const count = statement.columnCount();
         if ((inst.op == .sqlite_execute and count != 0) or (inst.op == .sqlite_query and count == 0)) {
             const detail = if (inst.op == .sqlite_query) "query requires a statement with result columns" else "execute requires a statement without result columns";
-            self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_invalid_argument, detail));
+            self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_invalid_argument, detail));
             return;
         }
         const params: []const Slot = if (args[1] == ir.none) &.{} else slots[args[1]].list.items.items;
         if (params.len != statement.parameterCount()) {
-            self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_invalid_argument, "parameter count does not match statement"));
+            self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_invalid_argument, "parameter count does not match statement"));
             return;
         }
         for (params, 1..) |param, index| {
             if (statement.parameterName(index)) |name| if (name.len != 0 and name[0] != '?') {
-                self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_invalid_argument, "named parameters are not supported"));
+                self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_invalid_argument, "named parameters are not supported"));
                 return;
             };
             const value: sqlite.Value = switch (param) {
@@ -6889,7 +6928,7 @@ const Machine = struct {
                 .str => |text| .{ .text = text.bytes },
                 .bytes => |bytes| .{ .blob = bytes.bytes },
                 else => {
-                    self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_invalid_argument, "unsupported parameter type"));
+                    self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_invalid_argument, "unsupported parameter type"));
                     return;
                 },
             };
@@ -6909,7 +6948,7 @@ const Machine = struct {
         const frame = self.frames.items[self.frames.items.len - 1];
         const result_type = self.p.slot_types[self.p.functions[frame.func].slots.start + inst.a];
         const view: ir.types.View = .{ .descs = self.p.types };
-        const fields = view.desc(view.desc(result_type).result).record;
+        const fields = view.desc(sqlite_adapter.resultItem(view, result_type).?).record;
         const value = try self.sqliteRows(&statement, connection, operation, fields);
         self.store(&slots[inst.a], value);
     }
@@ -6926,27 +6965,27 @@ const Machine = struct {
         const flat = try self.newList(&.{}, 0);
         defer self.release(.{ .list = flat });
         for (0..statement.columnCount()) |index| {
-            const name = statement.columnName(index) orelse return self.databaseFailure(operation, .sqlite_invalid_data, "column name is unavailable");
-            size = std.math.add(usize, size, name.len) catch return self.databaseFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
-            if (size > max_bytes) return self.databaseFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
+            const name = statement.columnName(index) orelse return self.sqliteFailure(operation, .sqlite_invalid_data, "column name is unavailable");
+            size = std.math.add(usize, size, name.len) catch return self.sqliteFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
+            if (size > max_bytes) return self.sqliteFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
             const text = try self.ownStr(try self.heap.dupe(u8, name));
             errdefer self.release(text);
             try columns.items.append(self.heap, text);
         }
         while (true) {
             const row = (statement.step() catch |err| return self.databaseEngineFailure(operation, err, connection)) orelse break;
-            cells = std.math.add(usize, cells, row.len()) catch return self.databaseFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
-            if (cells > max_cells) return self.databaseFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
+            cells = std.math.add(usize, cells, row.len()) catch return self.sqliteFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
+            if (cells > max_cells) return self.sqliteFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
             for (0..row.len()) |index| {
                 const value = row.column(index) catch |err| return self.databaseEngineFailure(operation, err, connection);
                 const slot: Slot = switch (value) {
                     .null => .none,
                     .integer => |n| .{ .int = n },
-                    .real => |n| if (std.math.isFinite(n)) .{ .float = n } else return self.databaseFailure(operation, .sqlite_invalid_data, "non-finite REAL"),
+                    .real => |n| if (std.math.isFinite(n)) .{ .float = n } else return self.sqliteFailure(operation, .sqlite_invalid_data, "non-finite REAL"),
                     .text, .blob => |bytes| blk: {
-                        size = std.math.add(usize, size, bytes.len) catch return self.databaseFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
-                        if (size > max_bytes) return self.databaseFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
-                        if (value == .text and !std.unicode.utf8ValidateSlice(bytes)) return self.databaseFailure(operation, .sqlite_invalid_data, "TEXT is not UTF-8");
+                        size = std.math.add(usize, size, bytes.len) catch return self.sqliteFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
+                        if (size > max_bytes) return self.sqliteFailure(operation, .sqlite_limit, "query result exceeds its materialization limit");
+                        if (value == .text and !std.unicode.utf8ValidateSlice(bytes)) return self.sqliteFailure(operation, .sqlite_invalid_data, "TEXT is not UTF-8");
                         const text = try self.ownStr(try self.heap.dupe(u8, bytes));
                         break :blk if (value == .blob) .{ .bytes = text.str } else text;
                     },
