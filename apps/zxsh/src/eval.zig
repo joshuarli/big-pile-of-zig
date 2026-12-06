@@ -1658,6 +1658,7 @@ const RecoverableError = struct {
     typed: ?*TypedError = null,
     kind: ResultFailureKind = .validation,
     label: ?[]const u8 = null,
+    errno: ?i64 = null,
     origin: ?u32 = null,
     payload_span: ?u32 = null,
     cleanup_rendered: ?[]const u8 = null,
@@ -7892,6 +7893,7 @@ const Machine = struct {
                 .ordinary => |kind| try self.captureOrdinary(kind, failure.message, base),
                 .runtime => |label| .{ .detail = .fromText(try self.contextMessage(failure.message, base)), .label = label },
             },
+            .shape_capacity => |capacity| .{ .detail = .fromText(try self.contextMessage(try osErrorMessage(self.arena, .NOMEM), base)), .label = @tagName(capacity.kind), .errno = @intFromEnum(std.posix.E.NOMEM) },
             .command, .process => try self.captureProcessFailure(primary, base),
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .stream_producer => |failure| .{
@@ -8017,6 +8019,7 @@ const Machine = struct {
             .cli_stop = captured.cli_stop,
             .kind = captured.kind,
             .kind_label = captured.label,
+            .errno = captured.errno,
             .origin = captured.origin,
             .payload_span = captured.payload_span,
             .cleanup_rendered = captured.cleanup_rendered,

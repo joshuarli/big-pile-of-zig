@@ -4617,3 +4617,5 @@ local/bpoz284-skip-proc	local:cases/bpoz284/skip-proc.xsh	[]	{}	xsht-test
 local/bpoz284-skip-caught	local:cases/bpoz284/skip-caught.xsh	[]	{}	xsht-test
 local/bpoz284-skip-test-default	local:cases/bpoz284/skip-test-default.xsh	[]	{}	xsht-test
 local/bpoz284-skip-script	local:cases/bpoz284/skip-script.xsh	[]
+local/bpoz284-range-capacity-try	local:cases/bpoz284/range-capacity-try.xsh	[]
+local/bpoz284-range-capacity-repropagate	local:cases/bpoz284/range-capacity-repropagate.xsh	[]
