@@ -1431,7 +1431,7 @@ const Parser = struct {
         var success_pattern: ?Span = null;
         if (explicit_ok) {
             _ = try self.expect(.lparen, "`(`");
-            if (self.tok.tag != .ident or self.capitalized(self.tok.span)) return self.unsupported(self.tok.span, "this match binding");
+            if (self.tok.tag != .ident or self.capitalized(self.tok.span) or eqlAny(self.text(self.tok.span), &.{ "true", "false", "null" })) return self.unsupported(self.tok.span, "this match binding");
             if (isKeyword(self.text(self.tok.span))) {
                 const name = self.text(self.tok.span);
                 const message = try self.diags.fmt("expected pattern, found reserved word `{s}`", .{name});

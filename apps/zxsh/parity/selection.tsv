@@ -4175,3 +4175,5 @@ local/bpoz251-is-error-payload-type-diagnostics	local:cases/bpoz251/is-error-pay
 local/bpoz251-is-any-schema	local:cases/bpoz251/is-any-schema.xsh	[]
 local/bpoz251-is-any-nominal-diagnostics	local:cases/bpoz251/is-any-nominal-diagnostics.xsh	[]
 local/bpoz251-is-any-collections	local:cases/bpoz251/is-any-collections.xsh	[]
+local/bpoz251-match-ok-literal-statement	local:cases/bpoz251/match-ok-literal-statement.xsh	[]
+local/bpoz251-match-err-facet-statement	local:cases/bpoz251/match-err-facet-statement.xsh	[]
