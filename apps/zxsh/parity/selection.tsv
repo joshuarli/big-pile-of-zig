@@ -4,7 +4,9 @@
 # Optional columns set JSON environment overrides and, for an authored case,
 # a mode. missing-module also compares module search paths. xsht-trace runs
 # xsht trace and zxsht trace and compares any trace summary exactly. xsht-test
-# stages the file as tests/NAME and runs xsht test and zxsht test with ARGS.
+# stages the file as tests/NAME and runs xsht test and zxsht test with ARGS;
+# their reports are compared without the `running N tests` line, each test's
+# wall time or the order concurrent tests finished in.
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
@@ -4228,3 +4230,4 @@ local/bpoz247/mock-result-contract	local:cases/bpoz247/mock-result-contract.xsh	
 local/bpoz247/mock-arguments	local:cases/bpoz247/mock-arguments.xsh	[]
 local/bpoz247/mock-failed-statement	local:cases/bpoz247/mock-failed-statement.xsh	[]
 local/bpoz247/mock-argument-types	local:cases/bpoz247/mock-argument-types.xsh	[]
+local/bpoz247/mock-scope	local:cases/bpoz247/mock-scope.xsh	["tests/mock-scope.xsh"]	{}	xsht-test
