@@ -9538,7 +9538,7 @@ const Checker = struct {
 
     const RunPropagation = enum { statement, status, capture };
 
-    fn checkRunFailure(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
+    fn checkRunFailure(self: *Checker, span: Span, message: []const u8, note: ?[]const u8, needs_result: bool) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt) |attempt| {
             _ = try self.joinRetryFailure(attempt, try self.facts.table.processError(self.arena), span);
             return;
@@ -9548,7 +9548,7 @@ const Checker = struct {
             return;
         }
         if (self.ctx.inferred_proc and self.ctx.return_reachable and !self.ctx.in_default) self.ctx.inferred_process_failure = true;
-        try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .note = note });
+        try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
     }
 
     fn checkCommand(self: *Checker, span: Span, cmd: ast.Command, propagation: RunPropagation) error{OutOfMemory}!void {
@@ -9575,12 +9575,14 @@ const Checker = struct {
         if (cmd.kind == .run and !self.command_spawned) {
             try self.requireEffect(.process, span, "`run` requires the `process` effect");
             switch (propagation) {
-                .statement => try self.checkRunFailure(span, "statement failure propagation requires the `error` effect", null),
+                .statement => try self.checkRunFailure(span, "statement failure propagation requires the `error` effect", null, false),
                 .status => {},
                 .capture => if (self.ctx.kind == .pure)
                     try self.requireResultPropagation(span, "`?` requires the `error` effect", null)
-                else
-                    try self.checkRunFailure(span, "`?` requires the `error` effect", "a capturing run form propagates a failed command as `?` does; write `try run...` to keep the failure as a value"),
+                else {
+                    const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
+                    try self.checkRunFailure(span, "`?` requires the `error` effect", "a capturing run form propagates a failed command as `?` does; write `try run...` to keep the failure as a value", returned != .result and returned != .typed_result and !inferred_proc_result);
+                },
             }
         }
         if (cmd.kind == .run) {
@@ -9590,7 +9592,7 @@ const Checker = struct {
             if (cmd.timeout) |limit| try self.checkArgAs(limit, .duration);
             if (cmd.accept) |accept| {
                 if (propagation == .status or self.command_spawned) {
-                    try self.checkRunFailure(accept.span, "explicit process completion validation requires the `error` effect", null);
+                    try self.checkRunFailure(accept.span, "explicit process completion validation requires the `error` effect", null, false);
                     if (self.ctx.retry_attempt == null and !self.ctx.in_recovery) try self.requireEffect(.@"error", accept.span, "statement failure propagation requires the `error` effect");
                 }
                 try self.checkAcceptPolicy(accept);
