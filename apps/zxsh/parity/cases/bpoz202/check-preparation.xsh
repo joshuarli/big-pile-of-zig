@@ -1,17 +1,17 @@
-test dns_net { |ctx|
-  let source = test.temp_file(ctx, contents: b"proc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+test refused_net { |ctx|
+  let source = test.temp_file(ctx, contents: b"proc good() [net, error] { let _ = crypto.ed25519_verify(b\"\", b\"\", b\"\")? }\n")?
   let checked = run.capture --text --accept=[0, 2] "xsht" check $source
   assert checked.status.exited_with(0)
 }
 
-test dns_io { |ctx|
-  let source = test.temp_file(ctx, contents: b"proc good() [io, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+test refused_io { |ctx|
+  let source = test.temp_file(ctx, contents: b"proc good() [io, error] { let _ = crypto.ed25519_verify(b\"\", b\"\", b\"\")? }\n")?
   let checked = run.capture --text --accept=[0, 2] "xsht" check $source
   assert checked.status.exited_with(0)
 }
 
-test dns_inferred { |ctx|
-  let source = test.temp_file(ctx, contents: b"proc legacy() { let _ = dns.lookup(\"g.com\"); run echo hi }\n")?
+test refused_inferred { |ctx|
+  let source = test.temp_file(ctx, contents: b"proc legacy() { let _ = crypto.ed25519_verify(b\"\", b\"\", b\"\"); run echo hi }\n")?
   let checked = run.capture --text --accept=[0, 2] "xsht" check $source
   assert checked.status.exited_with(0)
 }
@@ -44,14 +44,14 @@ test mixed_diagnostics { |ctx|
 }
 
 test mixed_diagnostics_refused { |ctx|
-  let source = test.temp_file(ctx, contents: b"let n: Int = \"bad\"\nproc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let source = test.temp_file(ctx, contents: b"let n: Int = \"bad\"\nproc good() [net, error] { let _ = crypto.ed25519_verify(b\"\", b\"\", b\"\")? }\n")?
   let checked = run.capture --text --accept=[2] "xsht" check $source
   assert checked.status.exited_with(2)
   assert "err[check.type-mismatch]" in checked.stderr
 }
 
 test mixed_files { |ctx|
-  let unsupported = test.temp_file(ctx, name: "lookup.xsh", contents: b"proc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let unsupported = test.temp_file(ctx, name: "refused.xsh", contents: b"proc good() [net, error] { let _ = crypto.ed25519_verify(b\"\", b\"\", b\"\")? }\n")?
   let invalid = test.temp_file(ctx, name: "invalid.xsh", contents: b"let n: Int = \"bad\"\n")?
   let checked = run.capture --text --accept=[2] "xsht" check $unsupported $invalid
   assert checked.status.exited_with(2)
@@ -60,14 +60,14 @@ test mixed_files { |ctx|
 
 test mixed_files_refusal_last { |ctx|
   let invalid = test.temp_file(ctx, name: "invalid.xsh", contents: b"let n: Int = \"bad\"\n")?
-  let unsupported = test.temp_file(ctx, name: "lookup.xsh", contents: b"proc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let unsupported = test.temp_file(ctx, name: "refused.xsh", contents: b"proc good() [net, error] { let _ = crypto.ed25519_verify(b\"\", b\"\", b\"\")? }\n")?
   let checked = run.capture --text --accept=[2] "xsht" check $invalid $unsupported
   assert checked.status.exited_with(2)
   assert "err[check.type-mismatch]" in checked.stderr
 }
 
 test unreadable_and_refused_files { |ctx|
-  let unsupported = test.temp_file(ctx, name: "lookup.xsh", contents: b"proc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let unsupported = test.temp_file(ctx, name: "refused.xsh", contents: b"proc good() [net, error] { let _ = crypto.ed25519_verify(b\"\", b\"\", b\"\")? }\n")?
   let checked = run.capture --text --accept=[2] "xsht" check missing.xsh $unsupported
   assert checked.status.exited_with(2)
 }
@@ -78,7 +78,7 @@ test unreadable_file { |ctx|
 }
 
 test command_plan_refusal_via_path { |ctx|
-  let source = test.temp_file(ctx, name: "lookup.xsh", contents: b"proc lookup() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let source = test.temp_file(ctx, name: "refused.xsh", contents: b"proc refused() [net, error] { let _ = crypto.ed25519_verify(b\"\", b\"\", b\"\")? }\n")?
   let command = process.command_argv("xsh", ["xsh", source.display()], timeout: 3s)
   let status = process.run(command)?
   assert status.exited_with(0)
