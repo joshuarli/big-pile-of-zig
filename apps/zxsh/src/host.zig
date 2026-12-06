@@ -145,6 +145,7 @@ pub const Call = enum(u32) {
     linux_sample,
     linux_open_files,
     linux_chroot,
+    linux_run_in_namespaces,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -297,7 +298,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, user_record, group_record, unix_id, int_list, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files };
+pub const Output = enum { unit, process_status, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, user_record, group_record, unix_id, int_list, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -333,12 +334,14 @@ pub const Failure = enum {
     untyped,
     archive,
     ssh,
+    process,
 
     pub fn resultType(failure: Failure, payload: types.Type, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
         return switch (failure) {
             .untyped => table.result(arena, payload),
             .archive => table.typedResult(arena, payload, try archive_codec.errorType(table, arena)),
             .ssh => table.typedResult(arena, payload, try host_ssh.family(table, arena)),
+            .process => table.typedResult(arena, payload, try table.processError(arena)),
         };
     }
 
@@ -347,6 +350,7 @@ pub const Failure = enum {
             .untyped => false,
             .archive => archive_codec.isErrorFamily(view, ty),
             .ssh => isSshError(view, ty),
+            .process => view.desc(ty) == .error_family and types.isProcessErrorFamily(view.desc(ty).error_family),
         };
     }
 };
@@ -517,6 +521,20 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .linux_sample = .{ .owner = .module, .module = "linux", .name = "sample", .output = .linux_sample, .effects = fs, .params = &.{.{ .name = "proc_root", .arg = .optional_path, .optional = true }} },
     .linux_open_files = .{ .owner = .module, .module = "linux", .name = "open_files", .output = .linux_open_files, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .linux_chroot = .{ .owner = .module, .module = "linux", .name = "chroot", .output = .unit, .effects = process, .params = &.{.{ .name = "path", .arg = .path }} },
+    .linux_run_in_namespaces = .{ .owner = .module, .module = "linux", .name = "run_in_namespaces", .output = .process_status, .failure = .process, .effects = process, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "unshare", .arg = .str_list, .optional = true },
+        .{ .name = "join", .arg = .path_list, .optional = true },
+        .{ .name = "map_root_user", .arg = .bool, .optional = true },
+        .{ .name = "propagation", .arg = .str, .optional = true },
+        .{ .name = "mount_proc", .arg = .optional_path, .optional = true },
+        .{ .name = "fork", .arg = .bool, .optional = true },
+        .{ .name = "root", .arg = .optional_path, .optional = true },
+        .{ .name = "cwd", .arg = .optional_path, .optional = true },
+        .{ .name = "uid", .arg = .optional_int, .optional = true },
+        .{ .name = "gid", .arg = .optional_int, .optional = true },
+        .{ .name = "drop_groups", .arg = .bool, .optional = true },
+    } },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "environment", .arg = .exec_environment },
@@ -1218,7 +1236,7 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job => |scalar| @field(types.Type, @tagName(scalar)),
         .measured_command => shapeType(&measured_command_fields, table, arena),
         .ssh_sessions => table.list(arena, try table.typedResult(arena, .ssh_session, try host_ssh.family(table, arena))),
         .ssh_info => shapeType(&ssh_info_fields, table, arena),
@@ -1266,7 +1284,7 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .measured_command => matchesShape(&measured_command_fields, view, ty),
         .ssh_sessions => view.desc(ty) == .list and isSshResult(view, view.desc(ty).list),
         .ssh_info => matchesShape(&ssh_info_fields, view, ty),
