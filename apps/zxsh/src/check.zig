@@ -9700,7 +9700,7 @@ const Checker = struct {
                 try self.err("check.try-context", message, span, message);
             }
         }
-        if (cmd.kind == .run and self.ctx.in_defer) return self.unsupported(span, "a command in a defer block");
+        if (cmd.kind == .run and self.ctx.in_defer and !self.command_spawned) return self.unsupported(span, "a command in a defer block");
         if (cmd.kind == .run and !self.command_spawned) {
             try self.requireEffect(.process, span, "`run` requires the `process` effect");
             switch (propagation) {
