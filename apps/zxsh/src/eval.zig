@@ -7854,6 +7854,7 @@ const Machine = struct {
             },
             .system_hostname, .system_memory, .system_os_release, .system_execution_units, .cpu_count, .time_boottime, .time_clock_resolution, .time_duration_compact => return self.systemCall(scratch, call, args, result_type, span),
             .tui_reset, .tui_bold, .tui_dim, .tui_red, .tui_green, .tui_yellow, .tui_blue, .tui_magenta, .tui_cyan, .tui_white, .tui_gray, .tui_clear, .tui_home, .tui_erase_line, .tui_hide_cursor, .tui_show_cursor => return staticText(host_tui.escape(call.signature().name)),
+            .system_locale_numeric_info, .system_locale_time_info, .system_parse_long_double, .system_format_long_double => return self.localeNumericCall(scratch, call, args, result_type, span),
             .process_signals, .process_group_id, .process_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
             .io_write_stderr_bytes => {
                 try self.host.err.writeAll(args.get(0).?.bytes.bytes);
@@ -7940,6 +7941,77 @@ const Machine = struct {
         return switch (outcome) {
             .value => |value| self.successValue(.{ .int = value }),
             .errno => |code| self.hostFailure(kind, null, code, span),
+        };
+    }
+
+    fn localeNumericCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const text = args.get(0).?.str.bytes;
+        switch (call) {
+            .system_locale_numeric_info, .system_locale_time_info => {
+                if (call == .system_locale_numeric_info) {
+                    const info = datetime.locale.numericInfo(scratch, text) catch |err| return self.localeFailure(scratch, err, text, span);
+                    const decimal = try self.ownStr(try self.heap.dupe(u8, info.decimal_point));
+                    defer self.release(decimal);
+                    const thousands = try self.ownStr(try self.heap.dupe(u8, info.thousands_separator));
+                    defer self.release(thousands);
+                    return self.rootObservationRecord(result_type, &.{ .{ .bytes = decimal.str }, .{ .bytes = thousands.str } });
+                }
+                const info = datetime.locale.timeInfo(scratch, text) catch |err| return self.localeFailure(scratch, err, text, span);
+                const months = try self.newList(&.{}, info.abbreviated_months.len);
+                const list: Slot = .{ .list = months };
+                defer self.release(list);
+                for (info.abbreviated_months) |month| months.items.appendAssumeCapacity(.{ .bytes = (try self.ownStr(try self.heap.dupe(u8, month))).str });
+                return self.rootObservationRecord(result_type, &.{list});
+            },
+            .system_parse_long_double => {
+                const parsed = datetime.numeric.parse(scratch, text) catch |err| return self.numericFailure(err, false, span);
+                const key = try self.ownStr(try self.heap.dupe(u8, parsed.order_key));
+                defer self.release(key);
+                const consumed = std.math.cast(i64, parsed.consumed) orelse return self.failureValue("consumed input exceeds Int", "numeric-long-double", span);
+                return self.rootObservationRecord(result_type, &.{ .{ .int = consumed }, key, .{ .boolean = parsed.range_error } });
+            },
+            .system_format_long_double => {
+                const conversion = args.get(1).?.str.bytes;
+                if (conversion.len != 1) return self.numericFailure(error.InvalidConversion, false, span);
+                const precision = args.optionalInt(2);
+                const formatted = datetime.numeric.format(scratch, text, conversion[0], precision, args.flag(3, false)) catch |err| return self.numericFailure(err, precision != null and precision.? >= 0, span);
+                const output = try self.ownStr(try self.heap.dupe(u8, formatted.text));
+                defer self.release(output);
+                const consumed = std.math.cast(i64, formatted.consumed) orelse return self.failureValue("consumed input exceeds Int", "numeric-long-double", span);
+                return self.rootObservationRecord(result_type, &.{ .{ .int = consumed }, .{ .boolean = formatted.range_error }, output });
+            },
+            else => unreachable,
+        }
+    }
+
+    fn localeFailure(self: *Machine, scratch: std.mem.Allocator, err: datetime.locale.LocaleError, name: []const u8, span: u32) Error!Slot {
+        const code = std.posix.errno(@as(c_int, -1));
+        switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.InvalidName => return self.failureValue("locale name must be explicit and contain no NUL", "locale-name", span),
+            error.Unavailable => {
+                var message: std.Io.Writer.Allocating = .init(scratch);
+                message.writer.writeAll("cannot load locale ") catch return error.OutOfMemory;
+                writeDebugString(&message.writer, name) catch return error.OutOfMemory;
+                message.writer.print(": {s}", .{try osErrorMessage(scratch, code)}) catch return error.OutOfMemory;
+                return self.failureValue(message.written(), "locale-unavailable", span);
+            },
+        }
+    }
+
+    fn numericFailure(self: *Machine, err: datetime.numeric.NumericError, precision_too_large: bool, span: u32) Error!Slot {
+        const kind = "numeric-long-double";
+        return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.InvalidConversion => self.failureValue("conversion must be f, F, e, E, g, G, a, or A", kind, span),
+            error.InvalidPrecision => self.failureValue(if (precision_too_large) "precision exceeds C int" else "precision must be nonnegative", kind, span),
+            error.OutputUnstable => self.failureValue("numeric formatting length changed", kind, span),
+            error.KeyTooLong => self.failureValue("numeric order key exceeds capacity", kind, span),
+            error.HostFailure => {
+                const message = try osErrorMessage(self.heap, std.posix.errno(@as(c_int, -1)));
+                defer self.heap.free(message);
+                return self.failureValue(message, kind, span);
+            },
         };
     }
 

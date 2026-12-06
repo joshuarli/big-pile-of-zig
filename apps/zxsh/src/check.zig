@@ -17212,6 +17212,12 @@ const Checker = struct {
     }
 
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        if (call == .system_format_long_double and named.len != 0) {
+            for (args) |arg| try self.checkUnsupportedApiArg(arg);
+            for (named) |arg| try self.checkUnsupportedApiArg(arg.value);
+            try self.unsupported(e.span, "`system.format_long_double` with named arguments");
+            return .poison;
+        }
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
         const written = @min(args.len, signature.params.len);

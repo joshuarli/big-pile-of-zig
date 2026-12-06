@@ -232,6 +232,10 @@ pub const Call = enum(u32) {
     process_priority,
     process_nice,
     io_write_stderr_bytes,
+    system_locale_numeric_info,
+    system_locale_time_info,
+    system_parse_long_double,
+    system_format_long_double,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -395,7 +399,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units, signals };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -915,6 +919,15 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .process_priority = .{ .owner = .module, .module = "process", .name = "priority", .output = .int, .effects = process, .params = &.{ .{ .name = "pid", .arg = .int, .optional = true }, .{ .name = "which", .arg = .str, .optional = true } } },
     .process_nice = .{ .owner = .module, .module = "process", .name = "nice", .output = .int, .effects = process, .params = &.{.{ .name = "increment", .arg = .int }} },
     .io_write_stderr_bytes = .{ .owner = .module, .module = "io", .name = "write_stderr_bytes", .output = .unit, .effects = &.{.io}, .params = &.{.{ .name = "data", .arg = .bytes }} },
+    .system_locale_numeric_info = .{ .owner = .module, .module = "system", .name = "locale_numeric_info", .output = .locale_numeric, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
+    .system_locale_time_info = .{ .owner = .module, .module = "system", .name = "locale_time_info", .output = .locale_time, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
+    .system_parse_long_double = .{ .owner = .module, .module = "system", .name = "parse_long_double", .output = .long_double_parsed, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
+    .system_format_long_double = .{ .owner = .module, .module = "system", .name = "format_long_double", .output = .long_double_formatted, .effects = &.{}, .params = &.{
+        .{ .name = "text", .arg = .str },
+        .{ .name = "conversion", .arg = .str },
+        .{ .name = "precision", .arg = .optional_int, .optional = true },
+        .{ .name = "alternate", .arg = .bool, .optional = true },
+    } },
     .time_duration_compact = .{ .owner = .module, .module = "time", .name = "duration_compact", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -1381,6 +1394,27 @@ const linux_accepted_socket_fields = [_]ShapeField{
 };
 
 /// `FsStat`, with its fields in record order.
+pub const locale_numeric_fields = [_]ShapeField{
+    .{ .name = "decimal_point", .item = .bytes },
+    .{ .name = "thousands_separator", .item = .bytes },
+};
+
+pub const locale_time_fields = [_]ShapeField{
+    .{ .name = "abbreviated_months", .item = .bytes, .wrap = .list },
+};
+
+pub const long_double_parsed_fields = [_]ShapeField{
+    .{ .name = "consumed", .item = .int },
+    .{ .name = "order_key", .item = .str },
+    .{ .name = "range_error", .item = .bool },
+};
+
+pub const long_double_formatted_fields = [_]ShapeField{
+    .{ .name = "consumed", .item = .int },
+    .{ .name = "range_error", .item = .bool },
+    .{ .name = "text", .item = .str },
+};
+
 pub const signal_fields = [_]ShapeField{
     .{ .name = "name", .item = .str },
     .{ .name = "number", .item = .int },
@@ -1761,6 +1795,10 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .system_os_release => shapeType(&system_os_release_fields, table, arena),
         .system_execution_units => shapeType(&system_execution_units_fields, table, arena),
         .signals => table.list(arena, try shapeType(&signal_fields, table, arena)),
+        .locale_numeric => shapeType(&locale_numeric_fields, table, arena),
+        .locale_time => shapeType(&locale_time_fields, table, arena),
+        .long_double_parsed => shapeType(&long_double_parsed_fields, table, arena),
+        .long_double_formatted => shapeType(&long_double_formatted_fields, table, arena),
     };
 }
 
@@ -1828,6 +1866,10 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .system_os_release => matchesShape(&system_os_release_fields, view, ty),
         .system_execution_units => matchesShape(&system_execution_units_fields, view, ty),
         .signals => view.desc(ty) == .list and matchesShape(&signal_fields, view, view.desc(ty).list),
+        .locale_numeric => matchesShape(&locale_numeric_fields, view, ty),
+        .locale_time => matchesShape(&locale_time_fields, view, ty),
+        .long_double_parsed => matchesShape(&long_double_parsed_fields, view, ty),
+        .long_double_formatted => matchesShape(&long_double_formatted_fields, view, ty),
     };
 }
 
