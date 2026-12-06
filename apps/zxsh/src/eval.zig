@@ -2920,7 +2920,16 @@ const Machine = struct {
                 copy.* = .{ .root = null, .temporary_path = null };
                 break :blk .{ .fs_root = copy };
             },
-            .stream, .net_job, .module_handle, .module_callable => self.fail(.{ .dynamic_unsupported = .{
+            .net_job => |job| blk: {
+                if (self.shares_resources) break :blk share(value);
+                if (self.exporting) return self.fail(.{ .dynamic_unsupported = .{
+                    .message = "returning a NetJob from a multi-worker par-map callback is not supported by zxsh yet", .span = span,
+                } });
+                const copy = try self.heap.create(NetJobs.Job);
+                copy.* = .{ .id = job.id, .reserved = 0, .outcome = null };
+                break :blk .{ .net_job = copy };
+            },
+            .stream, .module_handle, .module_callable => self.fail(.{ .dynamic_unsupported = .{
                 .message = "sharing a resource with a multi-worker par-map callback is not supported by zxsh yet", .span = span,
             } }),
         };
