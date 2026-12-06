@@ -663,7 +663,7 @@ tests/xsh/ergonomics-extended.xsh	0
 tests/xsh/ergonomics.xsh	0
 tests/xsh/errdefer.xsh	2	test: FAIL without a diagnostic	test: defer in a pure function
 tests/xsh/error-context-blocks.xsh	0
-tests/xsh/error-families.xsh	1	this `is` pattern
+tests/xsh/error-families.xsh	2	ERR check.unknown-type	this error constructor
 tests/xsh/error-resource-ownership.xsh	0
 tests/xsh/exit.xsh	2	test: FAIL without a diagnostic	test: `xsht desugar`
 tests/xsh/exported-effects.xsh	6	test: FAIL without a diagnostic	test: a module contract with an inferred signature	test: a module type in this position	test: a module used as a value	test: calling a stream before stream execution is supported	test: this dynamic module signature
@@ -850,7 +850,7 @@ tests/xsh/parser-diagnostics.xsh	2	test: child xsht preparation	test: this `$` e
 tests/xsh/parser-forms.xsh	1	this regex pattern
 tests/xsh/pattern-aliases.xsh	4	ERR parse.expected-token	`match`	this `is` pattern	this list pattern element
 tests/xsh/pattern-conditionals.xsh	4	test: FAIL without a diagnostic	test: this `if let` binding	test: this `if let` pattern	test: this stream producer body
-tests/xsh/pattern-tests.xsh	2	`match`	this `is` pattern
+tests/xsh/pattern-tests.xsh	2	ERR check.stream-item	this `is` pattern
 tests/xsh/private-error-alias.xsh	0
 tests/xsh/private-proc-effects.xsh	2	test: `json.read`	test: calling a stream before stream execution is supported
 tests/xsh/private-proc-returns.xsh	6	ERR check.assert-message	ERR check.membership-type	ERR check.pattern-type	ERR check.type-mismatch	a proc call in a try block	an inferred return type
@@ -882,7 +882,7 @@ tests/xsh/retry-no-completion.xsh	0
 tests/xsh/retry.xsh	2	ERR check.type-mismatch	`test.run_xsht_trace`
 tests/xsh/root-binding-publication.xsh	0
 tests/xsh/run-accept-cross-feature.xsh	1	`test.run_xsht_trace`
-tests/xsh/run-accept-stream-capture.xsh	3	ERR parse.line-continuation	`match`	`run`
+tests/xsh/run-accept-stream-capture.xsh	2	`match`	`run`
 tests/xsh/run-accept.xsh	3	ERR check.unresolved-name	the `accept` option of `process.command_argv`	this error match pattern
 tests/xsh/run-argv.xsh	1	`run`
 tests/xsh/run-cpumax.xsh	1	pipeline count on this input
@@ -901,7 +901,7 @@ tests/xsh/slicing.xsh	0
 tests/xsh/socket-effects.xsh	17	test: `linux.connect`	test: `linux.genl_family_id`	test: `linux.getpeername`	test: `linux.getsockname`	test: `linux.getsockopt_bytes`	test: `linux.getsockopt_int`	test: `linux.ioctl`	test: `linux.netlink_open`	test: `linux.netlink_request`	test: `linux.netlink_route_request`	test: `linux.network_dump`	test: `linux.set_socket_timeout`	test: `linux.setsockopt_bytes`	test: `linux.setsockopt_int`	test: `linux.shutdown`	test: `linux.socket`	test: `unix.notify_close`
 tests/xsh/ssh-argv.xsh	1	`shlex.join`
 tests/xsh/ssh-connect.xsh	0
-tests/xsh/ssh-exec.xsh	2	`wait`	this `is` pattern
+tests/xsh/ssh-exec.xsh	1	`wait`
 tests/xsh/ssh-session.xsh	0
 tests/xsh/stage-engine-oracles.xsh	0
 tests/xsh/stage-functions.xsh	5	test: FAIL without a diagnostic	test: a function used as a value	test: calling a stream before stream execution is supported	test: the `|>` operator	test: this method
@@ -1033,7 +1033,7 @@ tests/xsh/string-patterns.xsh	3	`match`	this `is` pattern	this text pattern
 tests/xsh/sugar-conditionals.xsh	0
 tests/xsh/system-report-collect.xsh	1	this dynamic module signature
 tests/xsh/system-report.xsh	10	ERR check.local-inference	ERR check.type-mismatch	`==` on an inferred type	a record field of this type	an empty list without a declared type	this FsRoot method	this dynamic module signature	this schema argument	this stage before pipeline first	this type
-tests/xsh/target-typed-variants.xsh	9	test: ERR check.inferred-variant	test: ERR check.non-exhaustive-match	test: ERR check.type-mismatch	test: FAIL without a diagnostic	test: `Err`	test: this `if let` pattern	test: this `is` pattern	test: this constant form	test: this qualified enum match pattern
+tests/xsh/target-typed-variants.xsh	12	test: ERR check.inferred-variant	test: ERR check.match-value-exhaustive	test: ERR check.non-exhaustive-match	test: ERR check.type-mismatch	test: FAIL without a diagnostic	test: `Err`	test: a union of these types	test: this `if let` pattern	test: this `is` pattern	test: this constant form	test: this match pattern	test: this qualified enum match pattern
 tests/xsh/tempdir-scopes.xsh	1	pipeline count on this input
 tests/xsh/tempdir.xsh	1	`tempdir`
 tests/xsh/test-declarations.xsh	0
