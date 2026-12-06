@@ -227,6 +227,11 @@ pub const Call = enum(u32) {
     tui_show_cursor,
     tui_left_pad,
     tui_right_pad,
+    process_signals,
+    process_group_id,
+    process_priority,
+    process_nice,
+    io_write_stderr_bytes,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -390,7 +395,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, system_memory, system_os_release, system_execution_units, signals };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -905,6 +910,11 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .tui_show_cursor = .{ .owner = .module, .module = "tui", .name = "show_cursor", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
     .tui_left_pad = .{ .owner = .module, .module = "tui", .name = "left_pad", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
     .tui_right_pad = .{ .owner = .module, .module = "tui", .name = "right_pad", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
+    .process_signals = .{ .owner = .module, .module = "process", .name = "signals", .output = .signals, .fallible = false, .effects = &.{}, .params = &.{} },
+    .process_group_id = .{ .owner = .module, .module = "process", .name = "group_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_priority = .{ .owner = .module, .module = "process", .name = "priority", .output = .int, .effects = process, .params = &.{ .{ .name = "pid", .arg = .int, .optional = true }, .{ .name = "which", .arg = .str, .optional = true } } },
+    .process_nice = .{ .owner = .module, .module = "process", .name = "nice", .output = .int, .effects = process, .params = &.{.{ .name = "increment", .arg = .int }} },
+    .io_write_stderr_bytes = .{ .owner = .module, .module = "io", .name = "write_stderr_bytes", .output = .unit, .effects = &.{.io}, .params = &.{.{ .name = "data", .arg = .bytes }} },
     .time_duration_compact = .{ .owner = .module, .module = "time", .name = "duration_compact", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -1371,6 +1381,11 @@ const linux_accepted_socket_fields = [_]ShapeField{
 };
 
 /// `FsStat`, with its fields in record order.
+pub const signal_fields = [_]ShapeField{
+    .{ .name = "name", .item = .str },
+    .{ .name = "number", .item = .int },
+};
+
 pub const system_memory_fields = [_]ShapeField{
     .{ .name = "available", .item = .int },
     .{ .name = "free", .item = .int },
@@ -1745,6 +1760,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .system_memory => shapeType(&system_memory_fields, table, arena),
         .system_os_release => shapeType(&system_os_release_fields, table, arena),
         .system_execution_units => shapeType(&system_execution_units_fields, table, arena),
+        .signals => table.list(arena, try shapeType(&signal_fields, table, arena)),
     };
 }
 
@@ -1811,6 +1827,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .system_memory => matchesShape(&system_memory_fields, view, ty),
         .system_os_release => matchesShape(&system_os_release_fields, view, ty),
         .system_execution_units => matchesShape(&system_execution_units_fields, view, ty),
+        .signals => view.desc(ty) == .list and matchesShape(&signal_fields, view, view.desc(ty).list),
     };
 }
 

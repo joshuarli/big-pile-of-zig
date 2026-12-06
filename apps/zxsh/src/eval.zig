@@ -34,6 +34,7 @@ const host_process = @import("host_process.zig");
 const host_identity = @import("host_identity.zig");
 const host_system = @import("host_system.zig");
 const host_tui = @import("host_tui.zig");
+const host_process_control = @import("host_process_control.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_dns = @import("host_dns.zig");
@@ -7784,7 +7785,7 @@ const Machine = struct {
                 const kind = "io.stdin_read";
                 const limit = args.int(0);
                 if (limit <= 0) return self.failureValue("max_bytes must be positive", "io-stdin-read", span);
-                const data = try scratch.alloc(u8, @intCast(limit));
+                const data = scratch.alloc(u8, @intCast(limit)) catch return self.failureValue("memory allocation failed because the memory allocator returned an error", "io-stdin-read", span);
                 if (self.host.stdin_closed) return self.hostFailure(kind, null, .BADF, span);
                 const stdin: std.posix.fd_t = 0;
                 var fds = [_]std.posix.pollfd{.{ .fd = stdin, .events = std.posix.POLL.IN, .revents = 0 }};
@@ -7853,6 +7854,11 @@ const Machine = struct {
             },
             .system_hostname, .system_memory, .system_os_release, .system_execution_units, .cpu_count, .time_boottime, .time_clock_resolution, .time_duration_compact => return self.systemCall(scratch, call, args, result_type, span),
             .tui_reset, .tui_bold, .tui_dim, .tui_red, .tui_green, .tui_yellow, .tui_blue, .tui_magenta, .tui_cyan, .tui_white, .tui_gray, .tui_clear, .tui_home, .tui_erase_line, .tui_hide_cursor, .tui_show_cursor => return staticText(host_tui.escape(call.signature().name)),
+            .process_signals, .process_group_id, .process_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
+            .io_write_stderr_bytes => {
+                try self.host.err.writeAll(args.get(0).?.bytes.bytes);
+                return self.successValue(.unit);
+            },
             .tui_left_pad, .tui_right_pad => return self.ownStr(try host_tui.pad(self.heap, args.get(0).?.str.bytes, args.int(1), call == .tui_left_pad)),
             .applet_current_exe => {
                 if (builtin.os.tag.isDarwin()) {
@@ -7886,6 +7892,66 @@ const Machine = struct {
             .system_execution_units => return self.systemObservation(host_system.ExecutionUnits, host_system.executionUnits(), result_type, span),
             else => unreachable,
         }
+    }
+
+    fn processControl(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const outcome: host_process_control.Outcome, const kind: []const u8 = switch (call) {
+            .process_signals => {
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(result_type).list).record;
+                const signals = try host_process_control.signalTable(scratch);
+                const entries = try self.newList(&.{}, signals.len);
+                errdefer self.release(.{ .list = entries });
+                for (signals) |signal| {
+                    entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &[_]Slot{ staticText(signal.name), .{ .int = signal.number } }) });
+                }
+                return .{ .list = entries };
+            },
+            .process_group_id => blk: {
+                const pid = switch (try self.pidOperand(args.optionalInt(0) orelse 0, "process.group_id", span)) {
+                    .pid => |pid| pid,
+                    .failure => |failure| return failure,
+                };
+                break :blk .{ host_process_control.groupId(pid), "process-group-id" };
+            },
+            .process_priority => blk: {
+                const id = args.optionalInt(0) orelse 0;
+                const which_text = if (args.get(1)) |value| value.str.bytes else "process";
+                const which = host_process_control.parseWhich(which_text) orelse {
+                    const message = try std.fmt.allocPrint(scratch, "which must be `process`, `group`, or `user`, found `{s}`", .{which_text});
+                    return self.failureValue(message, "invalid-argument", span);
+                };
+                const who: u32 = switch (which) {
+                    .process, .group => switch (try self.pidOperand(id, "process.priority", span)) {
+                        .pid => |pid| @intCast(pid),
+                        .failure => |failure| return failure,
+                    },
+                    .user => if (id == 0) std.c.getuid() else std.math.cast(u32, id) orelse return self.failureValue("uid is out of range", "invalid-argument", span),
+                };
+                if (which == .user and who == std.math.maxInt(u32)) return self.failureValue("uid is out of range", "invalid-argument", span);
+                break :blk .{ host_process_control.priority(which, who), "process-priority" };
+            },
+            .process_nice => blk: {
+                const increment = std.math.cast(i32, args.int(0)) orelse return self.failureValue("priority is out of range", "invalid-argument", span);
+                break :blk .{ host_process_control.niceBy(increment), "process-nice" };
+            },
+            else => unreachable,
+        };
+        return switch (outcome) {
+            .value => |value| self.successValue(.{ .int = value }),
+            .errno => |code| self.hostFailure(kind, null, code, span),
+        };
+    }
+
+    const PidOperand = union(enum) { pid: std.posix.pid_t, failure: Slot };
+
+    fn pidOperand(self: *Machine, pid: i64, operation: []const u8, span: u32) Error!PidOperand {
+        if (pid == 0) return .{ .pid = 0 };
+        const value = std.math.cast(std.posix.pid_t, pid) orelse 0;
+        if (value > 0) return .{ .pid = value };
+        var message: [64]u8 = undefined;
+        const text = std.fmt.bufPrint(&message, "{s}: pid is out of range", .{operation}) catch unreachable;
+        return .{ .failure = try self.failureValue(text, "pid-range", span) };
     }
 
     fn systemObservation(self: *Machine, comptime T: type, observation: host_system.Observation(T), result_type: ir.Type, span: u32) Error!Slot {
