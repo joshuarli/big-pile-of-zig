@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 269
+Next: 271
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -153,6 +153,24 @@ Next: 269
 - **Where:** vendor/zio/src/os/fs.zig errnoToFileOpenError, apps/zxsh/src fs adapter and check.zig argv conversion
 - **Problem:** Native run on main 4b49ad47. (1) 24 core applet test files have ids that now run and differ: creating a file whose name is not valid UTF-8 fails in vendor/zio createat with an errno that errnoToFileOpenError sends to unexpectedError, so XSH sees "Unexpected" without an errno where the tests assert errno 84 or 92 (EILSEQ), and a debug build prints a stack trace on stderr. Files: core/tests/test-base32.xsh (1), core/tests/test-base64.xsh (1), core/tests/test-cat.xsh (1), core/tests/test-cut.xsh (1), core/tests/test-expand.xsh (1), core/tests/test-fmt.xsh (1), core/tests/test-join.xsh (1), core/tests/test-md5sum.xsh (1), core/tests/test-more.xsh (1), core/tests/test-nl.xsh (1), core/tests/test-paste.xsh (1), core/tests/test-readlink.xsh (1), core/tests/test-realpath.xsh (1), core/tests/test-shuf.xsh (1), core/tests/test-sum.xsh (1), core/tests/test-tac.xsh (2), core/tests/test-touch.xsh (1), core/tests/test-truncate.xsh (2), core/tests/test-tsort.xsh (1), core/tests/test-unexpand.xsh (1), core/tests/test-unlink.xsh (2), core/tests/test-uu-base64.xsh (1), core/tests/test-uu-dircolors.xsh (1), core/tests/test-uu-unlink.xsh (1). (2) core/tests/test-head.xsh (16 ids) is rejected: check.argv-conversion "splice item cannot convert to argv" at `run.text @args` (lines 189 and 200), which Rust accepts.
 - **Recommendation:** Map EILSEQ in the zio open and create paths to a named error and carry the errno to the XSH failure as Rust does, with a unit test in the library and a paired case; find every other fs call that can meet EILSEQ. For test-head, reduce the splice to a paired case under --diagnostics exact and implement the conversion rule. End with 0 differ and 0 rejected on every listed file.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-269 · P1 · zxsht takes 58 s on checker-boundaries.xsh where Rust takes 1.6 s
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src check.zig, types.zig (type size limit, commit 80662033)
+- **Problem:** On ee0d8406 `zxsht test tests/xsh/checker-boundaries.xsh` runs 58.4 s (57 s user) against 1.6 s for the Rust reference (its two wide-type tests take 220 ms and 562 ms). The frontier run stops with "zxsht crashed on tests/xsh/checker-boundaries.xsh: CRASH timed out after 60s" and cannot write frontier.tsv, which blocks the Z3 gate. The file ran for the first time after the second Z4 batch; the type size limit rule arrived in 80662033.
+- **Recommendation:** Profile the file per test, find the superlinear step (type size counted by re-walking shared types, or wide record types rebuilt per field) and make it linear with a memo, keeping the limit and its diagnostics exact. Add a unit test that bounds the work, not the wall time.
+- **Fix with:** make-it-fast
+- **Effort:** M
+
+### BPOZ-270 · P1 · zxsh no longer cross-builds for Linux
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src archive_extract.zig, archive_list.zig, compression.zig, eval.zig, host_http.zig and other Z4 adapter files; apps/zxsh/build.zig
+- **Problem:** `cd apps/zxsh && ../../zig build -Dtarget=aarch64-linux-musl` succeeded at b5a77b70 and fails on main 40123098: "type 'void' does not support field access" and "type 'void' not a function" in archive_extract.zig, archive_list.zig, compression.zig, eval.zig:15786 and host_http.zig, and std/crypto/aes/soft.zig "variable of type comptime_int must be const or comptime". The Z4 adapters are the portable-adapters milestone, and no gate cross-builds zxsh, so the break went unseen.
+- **Recommendation:** Restore the aarch64-linux-musl and x86_64-linux-musl builds: use the portable descriptors and zio calls the libraries already use on Linux, and select the AES path the way libs/tls does. Add the two cross builds to a gate step that runs in the static check so the build cannot break silently again.
 - **Fix with:** root-cause
 - **Effort:** M
 
