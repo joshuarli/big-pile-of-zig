@@ -660,7 +660,7 @@ pub const Listing = struct {
     fn verifyChecksum(self: *Listing, header: *const [block]u8, offset: u64) Error!void {
         const stored = octal(header[148..156]) catch |err| {
             const message = try self.fieldMessage(header, err, "cksum");
-            return self.failText(.Io, null, "header checksum field: {s}", .{message});
+            return self.failOffset(.Io, offset, "header checksum field: {s}", .{message});
         };
         var computed: u64 = 8 * 32;
         for (header[0..148]) |byte| computed += byte;

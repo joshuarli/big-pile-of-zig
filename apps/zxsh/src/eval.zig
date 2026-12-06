@@ -5688,19 +5688,23 @@ const Machine = struct {
         }
     }
 
-    /// An `ArchiveError` whose message is "Kind: detail", as XSH displays it.
+    /// An `ArchiveError` shown as "Kind: detail", as XSH displays it; its
+    /// message field holds the detail alone.
     fn archiveCodecFailure(self: *Machine, failure: archive_codec.Failure, result_type: ir.Type) Error!Slot {
         defer failure.deinit(self.heap);
         var buffer = std.heap.ArenaAllocator.init(self.heap);
         defer buffer.deinit();
         const detail = if (failure.os) |err| try fileErrorDetail(buffer.allocator(), err) else null;
-        const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ @tagName(failure.kind), if (detail) |host_error| host_error.message else failure.message }));
+        const raw = if (detail) |host_error| host_error.message else failure.message;
+        const shown = try self.ownStr(try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ @tagName(failure.kind), raw }));
+        errdefer self.release(shown);
+        const message = try self.ownStr(try self.heap.dupe(u8, raw));
         errdefer self.release(message);
         const view: ir.types.View = .{ .descs = self.p.types };
         const fields = try self.heap.dupe(Slot, &.{ message, .none, .none, .none });
         errdefer self.heap.free(fields);
         const typed = try self.heap.create(TypedError);
-        typed.* = .{ .refs = 1, .family = view.desc(result_type).typed_result.failure, .variant = @intFromEnum(failure.kind), .fields = fields };
+        typed.* = .{ .refs = 1, .family = view.desc(result_type).typed_result.failure, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = shown.str };
         defer self.release(.{ .typed_error = typed });
         const result = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(result);
@@ -9151,9 +9155,10 @@ const Machine = struct {
         return self.archiveError(failure, entries.failure, entries.format);
     }
 
-    /// An ArchiveError. Its message field holds what XSH shows for the
-    /// error, "Kind: message", as archive_codec's failures do; errno selects
-    /// the facets of an Open or Io failure.
+    /// An ArchiveError. Its message field holds the archive's own message;
+    /// the error itself shows "Kind: message" and the offset, as
+    /// archive_codec's failures do. errno selects the facets of an Open or Io
+    /// failure.
     fn archiveError(self: *Machine, failure: archive_list.Failure, family_type: ir.Type, format: archive_list.Format) Error!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
         const family = view.desc(family_type).error_family;
@@ -9164,7 +9169,7 @@ const Machine = struct {
         } else shown;
         const contextual = try self.ownStr(display);
         errdefer self.release(contextual);
-        const text = try self.ownStr(try self.heap.dupe(u8, display));
+        const text = try self.ownStr(try self.heap.dupe(u8, failure.message));
         errdefer self.release(text);
         const format_type = view.present(family.variants[0].fields[1].ty);
         const entry: Slot = if (failure.entry) |bytes| .{ .path = (try self.ownStr(try self.heap.dupe(u8, bytes))).str } else .none;
