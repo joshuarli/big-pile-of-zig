@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 257
+Next: 259
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -729,6 +729,24 @@ Next: 257
 - **Where:** apps/zxsh/src checker, lowering and host tables; core/curl.xsh, core/wget.xsh, core/lib/monotonic.xsh, core/lib/http_transfer.xsh
 - **Problem:** core/tests/test-curl.xsh (39 IDs) and core/tests/test-wget.xsh (21 IDs) are in the Z4 closing set. With net.* bound (BPOZ-246) they match 6 of 60. After `export nominal` (BPOZ-254), core/curl.xsh and core/wget.xsh still refuse: time.monotonic, Float.round, Float.format, Str.words, time.from_calendar, io.stdin_line, io.stdin_text, `if let Err(_) = path.mkdir()` and `path.write()` subjects, and a constructor match on an fs write result ("constructor patterns require a Result value").
 - **Recommendation:** Implement each rule from the Rust source with paired cases, then drive both test files to 60 of 60 with the TLS fixture tools the runner now names. Record TLS 1.2, h2 or trust-policy needs only if a test measures them.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-257 · P2 · Type-alias calls, module-contract is tests and optional scalar annotations are refused
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src checker and lowering; tests/xsh/runtime-type-contracts.xsh, core/curl.xsh
+- **Problem:** tests/xsh/runtime-type-contracts.xsh (Z4 closing set) still refuses `loaded is <module contract type>` (lines 123-126, "a module type in this position") and test.mock with a typed failure (line 94, "erasing a typed error or Result"). Calling a type alias as a constructor (curl.xsh:895 `Request(...)`, resource-ownership `ResourceJobHolder(null)`) and `let b: UInt? = 2` are refused too. In Rust test mode `stats is Record` is false where zxsh says true.
+- **Recommendation:** Implement each rule from the Rust source with paired cases and drive runtime-type-contracts.xsh to all IDs matching. Decide the `is Record` case from the Rust source: match what Rust does, and write the reproduction down if it is a Rust defect.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-258 · P2 · resource-ownership.xsh is refused by stream, schema and handle forms
+
+- **Area:** XSH campaign Z4
+- **Where:** apps/zxsh/src checker, lowering, evaluator; tests/xsh/resource-ownership.xsh and fixtures/runtime/resource_producers.xsh
+- **Problem:** tests/xsh/resource-ownership.xsh (29 Z4 closing IDs) matches 0 of 29 after net jobs (BPOZ-248) and the BPOZ-254 forms. The file and its fixture still refuse: non-scalar stream items and stream yields of resources (yield @children(), @roots(), fs.lock, net.start), a non-scalar error field (FsRoot), .require() with a handle type schema (ProcessHandle, NetJob), handle.cancel, a command in a defer block, calling a stream before stream execution, a proc call in a try block, a match subject at line 388, process.wait_any and process.wait_ready, and == on an inferred type.
+- **Recommendation:** Take the refusals in file order. For each, implement the Rust rule with paired cases; a form Z5 owns is recorded with its owner only if no resource-ownership ID needs it. End with 29 of 29.
 - **Fix with:** reference-parity
 - **Effort:** L
 
