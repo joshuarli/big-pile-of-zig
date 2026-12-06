@@ -206,6 +206,7 @@ pub const Arg = enum {
             .optional_int => ty == .null or view.present(ty) == .int,
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             .uint => ty == .uint or ty == .int,
+            .int => ty == .int or ty == .uint,
             .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, arg.enumeration().?.name),
             .archive_source => ty == .path or ty == .bytes,
             .path_list => view.isList(ty) and view.item(ty) == .path,
