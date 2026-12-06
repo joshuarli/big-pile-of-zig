@@ -25999,6 +25999,20 @@ const Checker = struct {
 
     /// Parentheses are an error unless removing them would change the parse
     /// or break a grouping rule.
+    fn followsOperator(self: *Checker, start: u32) bool {
+        const text = self.source.text[0..start];
+        const trimmed = std.mem.trimEnd(u8, text, " \t");
+        if (trimmed.len == 0) return false;
+        const last = trimmed[trimmed.len - 1];
+        if (last == '=') return trimmed.len >= 2 and std.mem.indexOfScalar(u8, "=!<>", trimmed[trimmed.len - 2]) != null;
+        if (std.mem.indexOfScalar(u8, "!-+*/%<>&|", last) != null) return true;
+        var word = trimmed.len;
+        while (word > 0 and std.ascii.isAlphabetic(trimmed[word - 1])) word -= 1;
+        if (word != 0 and (std.ascii.isAlphanumeric(trimmed[word - 1]) or trimmed[word - 1] == '_' or trimmed[word - 1] == '.')) return false;
+        for ([_][]const u8{ "not", "and", "or", "in" }) |keyword| if (std.mem.eql(u8, trimmed[word..], keyword)) return true;
+        return false;
+    }
+
     fn redundantParens(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
         const inner = switch (e.kind) {
             .paren => |inner| inner,
@@ -26006,6 +26020,7 @@ const Checker = struct {
         };
         if (position == .none and self.ctx.statement_root == e.id and (inner.kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
         if (parensRequired(inner, position)) return;
+        if (inner.kind == .take_stream and position == .postfix and self.followsOperator(e.span.start)) return;
         if (inner.kind == .@"try") {
             const written = std.mem.trimEnd(u8, self.source.slice(.{ .start = e.span.start + 1, .end = e.span.end - 1 }), " \t\r\n");
             if (std.mem.endsWith(u8, written, " ?") or std.mem.endsWith(u8, written, "\t?")) return;
@@ -26346,6 +26361,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or
         inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline or inner.kind == .buffer_adapter or inner.kind == .shape_pipeline) return position != .none;
     if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
+    if (inner.kind == .take_stream) return position != .none and position != .postfix;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
     // A conversion binds looser than a prefix operator and takes no postfix.
     const conversion = inner.kind == .text_conversion or inner.kind == .path_conversion or

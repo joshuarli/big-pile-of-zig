@@ -4591,6 +4591,14 @@ const Parser = struct {
         } });
     }
 
+    fn isStreamStageName(namespace: []const u8, member: []const u8) bool {
+        const stages = [_][2][]const u8{ .{ "table", "print" }, .{ "text", "lines" }, .{ "bytes", "chunks" }, .{ "json", "lines" }, .{ "json", "stream" } };
+        for (stages) |stage| {
+            if (std.mem.eql(u8, stage[0], namespace) and std.mem.eql(u8, stage[1], member)) return true;
+        }
+        return false;
+    }
+
     fn parseValueCallPipeline(self: *Parser, input: *ast.Expr, operator: Span) Error!*ast.Expr {
         const stage = try self.parsePostfix();
         const target = if (stage.kind == .@"try") stage.kind.@"try" else stage;
@@ -4620,6 +4628,9 @@ const Parser = struct {
             const call = target.kind.call;
             const receiver = try self.newExpr(operator, .{ .name = synthetic });
             target.kind = .{ .method = .{ .receiver = receiver, .name = call.callee, .name_span = call.callee_span, .args = call.args, .named = call.named } };
+        } else if (count == 0 and target.kind == .method and target.kind.method.receiver.kind == .name) {
+            const input_arg = try self.newExpr(operator, .{ .name = synthetic });
+            target.kind.method.args = try std.mem.concat(self.arena, *ast.Expr, &.{ &.{input_arg}, target.kind.method.args });
         } else if (count > 1) return self.fail("parse.pipeline-hole", "a value pipeline call requires exactly one whole argument placeholder", first_hole.?, "place `_` as one positional argument or named argument value of the immediate call") else if (count != 1) return self.unsupported(operator, "this value pipeline placeholder");
         const binding = try self.newStmt(input.span, .{ .let = .{ .mutable = false, .constant = false, .pipeline_input = true, .name = synthetic, .name_span = operator, .ty = null, .value = input } });
         const tail = try self.newStmt(stage.span, .{ .expr = stage });
@@ -4759,13 +4770,24 @@ const Parser = struct {
                     self.advance();
                     if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
                     const args = try self.parseArgs(name);
-                    if (args.positional.len != 1 or args.named.len != 0 or self.tok.tag == .dot) return self.unsupported(operator, "the `|>` operator");
+                    if (args.positional.len != 1 or args.named.len != 0) return self.unsupported(operator, "the `|>` operator");
                     lhs = try self.newExpr(lhs.span.join(args.close), .{ .take_stream = .{ .source = lhs, .limit = args.positional[0], .stage = name.join(args.close) } });
+                    if ((self.tok.tag == .question and self.tok.span.start == args.close.end) or self.tok.tag == .lbracket or self.memberFollows()) {
+                        lhs = try self.parsePostfixOn(lhs, .all);
+                    }
                     continue;
                 }
                 if (self.tok.tag == .ident) {
                     var probe = self.lex;
-                    if (probe.next().tag == .lparen) {
+                    const after = probe.next();
+                    if (after.tag == .lparen) {
+                        lhs = try self.parseValueCallPipeline(lhs, operator);
+                        continue;
+                    }
+                    const member = probe.next();
+                    if (after.tag == .dot and after.span.start == self.tok.span.end and member.tag == .ident and member.span.start == after.span.end and
+                        probe.next().tag == .lparen and !isStreamStageName(self.text(self.tok.span), self.text(member.span)))
+                    {
                         lhs = try self.parseValueCallPipeline(lhs, operator);
                         continue;
                     }

@@ -4762,3 +4762,7 @@ local/bpoz286/fallible-stream-input	local:cases/bpoz286/fallible-stream-input.xs
 local/bpoz286/fallible-stream-input-missing-count	local:cases/bpoz286/fallible-stream-input-missing-count.xsh	[]
 local/bpoz286/fallible-stream-input-missing-map	local:cases/bpoz286/fallible-stream-input-missing-map.xsh	[]
 local/bpoz286/lex-multibyte-in-expression	local:cases/bpoz286/lex-multibyte-in-expression.xsh	[]
+local/bpoz286/take-stage-suffix	local:cases/bpoz286/take-stage-suffix.xsh	[]
+local/bpoz286/take-stage-parens	local:cases/bpoz286/take-stage-parens.xsh	[]
+local/bpoz286/take-stage-redundant-parens	local:cases/bpoz286/take-stage-redundant-parens.xsh	[]
+local/bpoz286/value-call-qualified	local:cases/bpoz286/value-call-qualified.xsh	[]
