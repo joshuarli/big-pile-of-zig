@@ -1657,7 +1657,8 @@ const WorkerFault = struct {
             .stream_exit => |failure_exit| .{ .stream_exit = .{ .name = try arena.dupe(u8, failure_exit.name), .code = failure_exit.code, .span = failure_exit.span } },
             .expectation => |expectation| .{ .expectation = .{ .message = try arena.dupe(u8, expectation.message), .span = expectation.span } },
             .nested_refusal => |stderr| .{ .nested_refusal = try arena.dupe(u8, stderr) },
-            .test_stop, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
+            .test_stop => |stop| .{ .test_stop = .{ .skip = stop.skip, .message = try arena.dupe(u8, stop.message) } },
+            .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
@@ -17190,12 +17191,13 @@ const Machine = struct {
         }
         const clock = if (self.host.scripts) |host| host.clock else null;
         const inherited = options.process_group == .inherited;
-        if (clock) |active| if (!(if (inherited) active.beginWorkerLaunch() else active.beginChildLaunch())) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+        const supervised_group = inherited or self.parallel_worker != null;
+        if (clock) |active| if (!(if (supervised_group) active.beginWorkerLaunch() else active.beginChildLaunch())) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         argv.items[0] = executable.?;
         const launched = process.Child.spawn(self.host.gpa, self.host.io, options);
         argv.items[0] = target;
         var child = launched catch |err| {
-            if (clock) |active| if (inherited) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
+            if (clock) |active| if (supervised_group) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
             if (err == error.OutOfMemory) return error.OutOfMemory;
             switch (err) {
                 error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec })),
@@ -17203,12 +17205,12 @@ const Machine = struct {
             }
             return;
         };
-        var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = false, .next = null };
-        if (clock) |active| if (inherited) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
+        var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = !inherited, .next = null };
+        if (clock) |active| if (supervised_group) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
         var transferred = false;
         defer {
             if (!transferred) child.deinit(self.host.io);
-            if (clock) |active| if (inherited) active.removeWorkerGroup(&tracked) else active.finishChild();
+            if (clock) |active| if (supervised_group) active.removeWorkerGroup(&tracked) else active.finishChild();
         }
         const limit: std.Io.Timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
         const scope = self.nearestWithin();
@@ -18025,8 +18027,12 @@ const Machine = struct {
             }
             break :text text.items;
         } else null;
-        try host.records.?.append(self.arena, .{
-            .source = try self.arena.dupe(u8, if (argv.len > 1) argv[1] else argv[0]),
+        const serialized = self.parallel_worker != null;
+        if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
+        defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
+        const record_arena = self.recordArena();
+        try host.records.?.append(record_arena, .{
+            .source = try record_arena.dupe(u8, if (argv.len > 1) argv[1] else argv[0]),
             .argv = &.{},
             .termination = "exit", .status = 2, .stderr_hex = "", .expected_status = null,
             .expected_stderr = &.{}, .preparation_refused = true,
