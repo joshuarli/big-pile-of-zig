@@ -4371,6 +4371,11 @@ const Lowerer = struct {
                 return dst;
             },
             .field => |f| {
+                if (self.facts.builtins[e.id] == .host_call) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .host_call, .a = dst, .b = try self.list(&.{try self.expr(f.target)}), .c = @intFromEnum(self.facts.host_calls.get(e.id).?), .span = try self.spanPair(e.span, e.span) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .path_name) {
                     const dst = try self.temp(.str);
                     try self.emit(.{ .op = .path_name, .a = dst, .b = try self.expr(f.target) });
