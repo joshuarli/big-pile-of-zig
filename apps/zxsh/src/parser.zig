@@ -185,6 +185,16 @@ const Parser = struct {
     }
 
     fn fail(self: *Parser, code: []const u8, message: []const u8, span: Span, label: []const u8) error{ OutOfMemory, Reported } {
+        if (self.tok.tag == .invalid and span.start == self.tok.span.start and self.source.text[span.start] >= 0x80 and std.mem.startsWith(u8, code, "parse.")) {
+            for (self.diags.items.items) |reported| {
+                if (reported.span.start == span.start and std.mem.eql(u8, reported.code, "lex.unexpected-character")) return error.Reported;
+            }
+            _ = self.reportUnexpectedCharacter(span.start, "not valid in source") catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return error.Reported,
+            };
+            return error.Reported;
+        }
         try self.diags.add(.{ .code = code, .message = message, .span = span, .label = label });
         return error.Reported;
     }
@@ -3972,7 +3982,12 @@ const Parser = struct {
             break :blk .flat_map;
         } else return null;
         const next = probe.next();
-        if (next.tag != .dot and !(next.tag == .ident and (operation == .where or probe.next().tag == .lparen))) return null;
+        const operand = switch (next.tag) {
+            .dot, .bang, .string, .fstring, .int => true,
+            .ident => operation == .where or probe.next().tag == .lparen,
+            else => false,
+        };
+        if (!operand) return null;
         const start = self.tok.span;
         for (0..@as(usize, if (operation == .flat_map) 3 else 1)) |_| self.advance();
         var end = start;

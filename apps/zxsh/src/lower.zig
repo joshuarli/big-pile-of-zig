@@ -1004,7 +1004,11 @@ const Lowerer = struct {
         const direct = self.pipelineStream(first.id);
         var input_call = input;
         while (input_call.kind == .paren) input_call = input_call.kind.paren;
-        const files = self.facts.host_calls.get(input_call.id) == .fs_files;
+        const host_call = self.facts.host_calls.get(input_call.id);
+        const files = host_call != null and self.facts.table.desc(self.typeOf(input_call)) == .result and switch (host_call.?) {
+            .fs_files, .fs_children, .fs_walk => true,
+            else => false,
+        };
         const host_stream = direct == null and !files and input.kind != .take_stream and self.facts.table.desc(self.typeOf(input)) == .stream;
         const streaming = direct != null or files or host_stream;
         const where = try self.span(input.span);
@@ -1018,7 +1022,7 @@ const Lowerer = struct {
         const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
         const source = if (direct) |stream| try self.openStream(stream, where) else if (files) blk: {
             const cursor = self.facts.table.desc(self.typeOf(input_call)).result;
-            const slot = try self.hostMethod(input_call, .fs_files, cursor);
+            const slot = try self.hostMethod(input_call, host_call.?, cursor);
             try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
             break :blk slot;
         } else if (host_stream) blk: {
@@ -4493,7 +4497,7 @@ const Lowerer = struct {
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
-                if (m.pipeline_count and self.facts.table.desc(self.typeOf(m.receiver)) == .stream) return self.countStreamValue(m.receiver);
+                if (m.pipeline_count and self.countsStream(self.typeOf(m.receiver))) return self.countStreamValue(m.receiver);
                 if (self.facts.value_collections.contains(e.id) and std.mem.eql(u8, m.name, "collect")) return self.collectValue(e, m.receiver);
                 if (self.facts.method_collections.contains(e.id)) {
                     var receiver = m.receiver;
@@ -5997,9 +6001,21 @@ const Lowerer = struct {
         return rows;
     }
 
+    fn countsStream(self: *Lowerer, ty: ir.Type) bool {
+        return switch (self.facts.table.desc(ty)) {
+            .stream => true,
+            .result => |item| self.facts.table.desc(item) == .stream,
+            else => false,
+        };
+    }
+
     fn countStreamValue(self: *Lowerer, source: *const ast.Expr) Error!u32 {
-        const ty = self.typeOf(source);
-        const cursor = try self.expr(source);
+        var call = source;
+        while (call.kind == .paren) call = call.kind.paren;
+        const host_call = self.facts.host_calls.get(call.id);
+        const fallible = self.facts.table.desc(self.typeOf(source)) == .result;
+        const ty = if (fallible) self.facts.table.desc(self.typeOf(source)).result else self.typeOf(source);
+        const cursor = if (fallible) try self.hostMethod(call, host_call.?, ty) else try self.expr(source);
         const where = try self.span(source.span);
         try self.emit(.{ .op = .scope_enter, .span = where });
         self.cleanup_depth += 1;

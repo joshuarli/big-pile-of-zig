@@ -13538,7 +13538,7 @@ const Checker = struct {
             const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
             const iterable = try self.checkExpr(if (leading) |take| take.source else input);
             if (iterable == .poison) return .poison;
-            if (leading == null and self.facts.host_calls.get(unparen(input).id) == .fs_files) {
+            if (leading == null and self.hostStreamCall(unparen(input)) != null) {
                 const cursor = self.facts.table.desc(iterable).result;
                 const item = self.facts.table.desc(cursor).stream;
                 try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
@@ -15661,9 +15661,10 @@ const Checker = struct {
         }
         if (m.pipeline_count and !self.isList(receiver)) {
             if (receiver == .poison) return .poison;
-            if (self.facts.table.desc(receiver) == .stream and unparen(m.receiver).kind != .name) {
-                const item = self.facts.table.desc(receiver).stream;
-                try self.facts.aggregate_stream_next.put(self.arena, receiver, try self.facts.table.optional(self.arena, item));
+            const counted = if (self.hostStreamCall(unparen(m.receiver)) != null and self.facts.table.desc(receiver) == .result) self.facts.table.desc(receiver).result else receiver;
+            if (self.facts.table.desc(counted) == .stream and unparen(m.receiver).kind != .name) {
+                const item = self.facts.table.desc(counted).stream;
+                try self.facts.aggregate_stream_next.put(self.arena, counted, try self.facts.table.optional(self.arena, item));
                 return .int;
             }
             if (self.facts.table.isOpen(receiver) or self.facts.table.desc(receiver) == .stream) return self.unsupportedTypeExpr(e, "pipeline count on this input");
@@ -20817,6 +20818,14 @@ const Checker = struct {
         if (self.ctx.excluded.len != 0) try self.excluded_calls.append(self.arena, .{ .call = site, .caller = self.ctx.func, .span = iterable.span, .bounds = self.ctx.excluded });
         if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = site });
         return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .named = call.named, .plan = plan, .application = if (info.scheme != null or (provisional and consumer == .delegate)) iterable.id else null, .limit = limit };
+    }
+
+    fn hostStreamCall(self: *Checker, expression: *const ast.Expr) ?host.Call {
+        const call = self.facts.host_calls.get(expression.id) orelse return null;
+        return switch (call) {
+            .fs_files, .fs_children, .fs_walk => call,
+            else => null,
+        };
     }
 
     fn boundStream(self: *Checker, binding: Binding) error{OutOfMemory}!?BoundStream {

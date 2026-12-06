@@ -5993,8 +5993,12 @@ const Machine = struct {
                 const fields = view.desc(view.desc(result_type).result).record;
                 return self.successValue(try self.metadataEntry(fields, path, stat, hostKind(stat.mode, false)));
             },
-            .fs_children => return self.openDirectory(scratch, args, result_type, span),
-            .fs_walk => return self.openWalk(scratch, args, result_type, span),
+            .fs_children, .fs_walk => |stream_call| {
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const value = if (stream_call == .fs_children) try self.openDirectory(scratch, args, result_type, span) else try self.openWalk(scratch, args, result_type, span);
+                if (view.desc(result_type) != .result and value == .result_fail) return self.failDirectory(value, span);
+                return value;
+            },
             .archive_list => return self.archiveList(scratch, args, result_type, span),
             .archive_extract => return self.archiveExtract(scratch, args, result_type, null, span),
             .root_extract => return self.archiveExtract(scratch, args, result_type, args.get(0).?.fs_root.root orelse return self.inactiveRoot(span), span),
@@ -9057,13 +9061,13 @@ const Machine = struct {
             errdefer self.heap.destroy(cursor);
             const copied = try self.heap.dupe(u8, path);
             const view: ir.types.View = .{ .descs = self.p.types };
-            const fields = view.desc(view.desc(view.desc(result_type).result).stream).record;
+            const fields = view.desc(view.desc(directoryStreamType(view, result_type)).stream).record;
             entries.* = .{ .source = .{ .children = handle }, .path = copied, .fields = fields, .stat = args.flag(1, true) };
             cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory = entries } };
             break :directory .{ .stream = cursor };
         };
         const cursor = value.stream;
-        if (!args.flag(2, true)) return self.successValue(value);
+        if (!args.flag(2, true)) return self.directoryValue(result_type, value);
         defer self.release(value);
         const records = try self.newList(&.{}, 0);
         var own_records = true;
@@ -9088,7 +9092,20 @@ const Machine = struct {
         const snapshot = try self.heap.create(StreamCursor);
         snapshot.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
         own_records = false;
-        return self.successValue(.{ .stream = snapshot });
+        return self.directoryValue(result_type, .{ .stream = snapshot });
+    }
+
+    fn directoryStreamType(view: ir.types.View, result_type: ir.Type) ir.Type {
+        return switch (view.desc(result_type)) {
+            .result => |item| item,
+            else => result_type,
+        };
+    }
+
+    fn directoryValue(self: *Machine, result_type: ir.Type, value: Slot) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        if (view.desc(result_type) != .result) return value;
+        return self.successValue(value);
     }
 
     fn openFiles(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, stream_type: ir.Type, span: u32) Error!Slot {
@@ -9155,7 +9172,7 @@ const Machine = struct {
             errdefer self.heap.destroy(cursor);
             const copied = try self.heap.dupe(u8, path);
             const view: ir.types.View = .{ .descs = self.p.types };
-            const fields = view.desc(view.desc(view.desc(result_type).result).stream).record;
+            const fields = view.desc(view.desc(directoryStreamType(view, result_type)).stream).record;
             entries.* = .{ .source = .closed, .path = copied, .fields = fields, .stat = args.flag(2, true), .every_kind = true };
             cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory = entries } };
             break :directory .{ .stream = cursor };
@@ -9174,7 +9191,7 @@ const Machine = struct {
             };
             break :walk .{ .walk = .{ .root = root, .walker = walker, .pending_root = stat } };
         } else .{ .single = stat };
-        return self.successValue(share(value));
+        return self.directoryValue(result_type, share(value));
     }
 
     fn closeDirectory(self: *Machine, cursor: *StreamCursor) void {
