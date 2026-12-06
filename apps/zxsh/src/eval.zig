@@ -25,6 +25,7 @@ const temp_root = @import("temp_root.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
 const host_process = @import("host_process.zig");
+const compression = @import("compression.zig");
 const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
@@ -4414,6 +4415,45 @@ const Machine = struct {
         return null;
     }
 
+    fn compressionTransform(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = "compression-transform";
+        if (try self.flushDescriptor(1, span)) |failure| return failure;
+        var paths: [2]?[:0]const u8 = .{ null, null };
+        for (&paths, 0..) |*path, index| if (args.get(index)) |value| if (value == .path) {
+            path.* = try self.hostPath(scratch, value.path.bytes);
+        };
+        const checked = if (self.host.checked_stdout) |output| if (self.host.out == &output.interface) output else null else null;
+        const outcome = try compression.transform(scratch, .{
+            .source = paths[0],
+            .destination = paths[1],
+            .format = if (args.get(2)) |value| value.str.bytes else "gzip",
+            .decode = args.flag(3, false),
+            .level = if (args.get(4)) |value| value.int else 6,
+            .integrity = args.flag(5, false),
+            .metadata = args.flag(6, true),
+            .overwrite = args.flag(7, false),
+            .pass_through = args.flag(8, false),
+        }, .{ .writer = self.host.out, .absent = if (checked) |output| output.absent else false }, self.host.stdin_closed);
+        const flushed: ?std.posix.E = if (checked) |output| output.flushChecked() else if (self.host.out.flush()) null else |_| .IO;
+        return switch (outcome) {
+            .ok => if (flushed) |code| self.hostFailure(kind, null, code, span) else self.successValue(.unit),
+            .failure => |failure| switch (failure) {
+                .errno => |code| self.hostFailure(kind, null, code, span),
+                .stdout => self.hostFailure(kind, null, flushed orelse .IO, span),
+                .message => |message| self.failureValue(message, kind, span),
+            },
+        };
+    }
+
+    fn compressionGzipName(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "compression-header";
+        return switch (try compression.gzipName(scratch, try self.hostPath(scratch, args.path(0)))) {
+            .errno => |code| self.hostFailure(kind, null, code, span),
+            .invalid_header => self.failureValue("invalid gzip header", kind, span),
+            .name => |name| self.successValue(if (name) |bytes| try self.ownPath(try self.heap.dupe(u8, bytes)) else .none),
+        };
+    }
+
     fn ttyAttrs(self: *Machine, number: i64, result_type: ir.Type, span: u32) Error!Slot {
         const kind = "unix-tty-attrs";
         const fd = switch (try self.hostDescriptor(number, kind, "fd must be non-negative", kind, span)) {
@@ -4832,6 +4872,8 @@ const Machine = struct {
                 return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
             },
             .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
+            .compression_transform => return self.compressionTransform(scratch, args, span),
+            .compression_gzip_name => return self.compressionGzipName(scratch, args, span),
             .io_flush_stderr => return self.flushStderr(span),
             .regex_replace => return self.regexReplace(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, args.get(2).?.str.bytes, span),
             .regex_find_bytes => return self.regexFindBytes(scratch, args, result_type, span),

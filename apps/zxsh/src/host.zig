@@ -68,6 +68,8 @@ pub const Call = enum(u32) {
     path_ext,
     fs_files,
     status_signal_number,
+    compression_transform,
+    compression_gzip_name,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -91,6 +93,7 @@ pub const Arg = enum {
     fs_root,
     fs_lock,
     text_or_bytes,
+    optional_path,
 
     pub fn scalar(arg: Arg) ?types.Type {
         return switch (arg) {
@@ -105,7 +108,7 @@ pub const Arg = enum {
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
             .process_status => .process_status,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word => null,
+            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path => null,
         };
     }
 
@@ -116,6 +119,7 @@ pub const Arg = enum {
             .str_list => view.isList(ty) and view.item(ty) == .str,
             .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
             .optional_str => ty == .null or view.present(ty) == .str,
+            .optional_path => ty == .null or view.present(ty) == .path,
             .text_or_bytes => ty == .str or ty == .bytes,
             else => ty == arg.scalar().?,
         };
@@ -130,7 +134,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, regex_matches, directory_entries, optional_path };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -366,6 +370,20 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
     .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
+    .compression_transform = .{ .owner = .module, .module = "compression", .name = "transform", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .optional_path, .optional = true },
+        .{ .name = "destination", .arg = .optional_path, .optional = true },
+        .{ .name = "format", .arg = .str, .optional = true },
+        .{ .name = "decode", .arg = .bool, .optional = true },
+        .{ .name = "level", .arg = .int, .optional = true },
+        .{ .name = "test", .arg = .bool, .optional = true },
+        .{ .name = "metadata", .arg = .bool, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+        .{ .name = "pass_through", .arg = .bool, .optional = true },
+    } },
+    .compression_gzip_name = .{ .owner = .module, .module = "compression", .name = "gzip_name", .output = .optional_path, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+    } },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
@@ -499,6 +517,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .bytes_list => table.list(arena, .bytes),
         .regex_matches => table.list(arena, try shapeType(&regex_match_fields, table, arena)),
         .directory_entries => table.stream(arena, try fs_root_contract.record(fs_root_contract.MetadataField, table, arena)),
+        .optional_path => table.optional(arena, .path),
     };
 }
 
@@ -515,5 +534,6 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
         .regex_matches => view.desc(ty) == .list and matchesShape(&regex_match_fields, view, view.desc(ty).list),
         .directory_entries => view.desc(ty) == .stream and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, view.desc(ty).stream),
+        .optional_path => view.isOptional(ty) and view.present(ty) == .path,
     };
 }
