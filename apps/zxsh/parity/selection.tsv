@@ -4310,6 +4310,11 @@ local/bpoz246-upload-method-type	local:cases/bpoz246/upload-method-type.xsh	[]
 local/bpoz246-https-trust	local:cases/bpoz246/https-trust.xsh	[]
 local/bpoz246-https-cert-file	local:cases/bpoz246/https-cert-file.xsh	[]	{"SSL_CERT_FILE": "tls/ca.pem"}
 local/bpoz246-https-empty-store	local:cases/bpoz246/https-empty-store.xsh	[]	{"SSL_CERT_DIR": "store", "SSL_CERT_FILE": "store/absent.pem"}
+local/bpoz246-result-net-variant-arms	local:cases/bpoz246/result-net-variant-arms.xsh	[]
+local/bpoz246-error-net-variant-match	local:cases/bpoz246/error-net-variant-match.xsh	[]
+local/bpoz246-net-error-constructor	local:cases/bpoz246/net-error-constructor.xsh	[]
+local/bpoz246-typed-error-as-error-match	local:cases/bpoz246/typed-error-as-error-match.xsh	[]
+local/bpoz246-request-phase-timeouts	local:cases/bpoz246/request-phase-timeouts.xsh	[]
 local/bpoz247/mock-times-and-calls	local:cases/bpoz247/mock-times-and-calls.xsh	[]
 local/bpoz247/mock-result-contract	local:cases/bpoz247/mock-result-contract.xsh	[]
 local/bpoz247/mock-arguments	local:cases/bpoz247/mock-arguments.xsh	[]
