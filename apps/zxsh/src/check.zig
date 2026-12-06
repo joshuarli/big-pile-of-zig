@@ -312,6 +312,7 @@ pub const Builtin = enum {
     sqlite_rollback,
     sqlite_in_transaction,
     test_skip,
+    test_skip_result,
     test_fail,
     test_timeout,
     test_error_kind,
@@ -17790,6 +17791,11 @@ const Checker = struct {
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
             self.facts.builtins[e.id] = .test_skip;
             return .unit;
+        }
+        if (std.mem.eql(u8, module, "test") and self.ctx.kind == .proc and self.ctx.func != null and m.named.len == 0 and m.args.len <= 1 and std.mem.eql(u8, m.name, "skip")) {
+            if (m.args.len == 1) try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
+            self.facts.builtins[e.id] = .test_skip_result;
+            return self.facts.table.result(self.arena, .unit);
         }
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "script_path") and m.args.len == 0) {
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");

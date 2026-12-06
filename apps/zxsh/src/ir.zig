@@ -21,6 +21,8 @@ pub const main_rest_arity: u32 = 1 << 30;
 pub const retry_recovery: u32 = 1;
 /// Result propagation to the current retry attempt's result slot.
 pub const retry_propagation: u32 = 2;
+/// A `result_fail` with this `c` builds XSH's `test-skip` error.
+pub const test_skip_failure: u32 = 1;
 /// A `recovery_end` with this `d` leaves its recovery early. It sits in the
 /// run of scope exits before a loop transfer's jump out of the range.
 pub const recovery_exit: u32 = 1;

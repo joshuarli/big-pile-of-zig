@@ -1812,6 +1812,11 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
                 try host.err.flush();
                 return .{ .skipped = failure.test_stop.message };
             }
+            if (failure == .result_failure and std.mem.eql(u8, failure.result_failure.kindName(), "test-skip")) {
+                try host.out.flush();
+                try host.err.flush();
+                return .{ .skipped = (try failure.result_failure.detail.display(arena)).bytes };
+            }
             try host.out.flush();
             try host.err.writeAll(try m.renderFailure());
             try host.err.flush();
@@ -7944,6 +7949,8 @@ const Machine = struct {
                 try self.captureWorkerFault(active_worker, primary, identity)
             else if (primary == .result_failure and primary.result_failure.cli_stop != null and self.handlesCliStop())
                 .{ .cli_stop = try CliStop.of(self.arena, primary.result_failure.cli_stop.?, primary.result_failure, rendered.?) }
+            else if (primary == .result_failure and std.mem.eql(u8, primary.result_failure.kindName(), "test-skip"))
+                .{ .test_stop = .{ .skip = true, .message = try self.arena.dupe(u8, (try primary.result_failure.detail.display(self.arena)).bytes) } }
             else if (primary == .result_failure)
                 .{ .rendered = rendered.? }
             else
@@ -11180,7 +11187,7 @@ const Machine = struct {
                         failure.* = try self.typedErrorFailure(source.typed_error);
                     } else {
                         const message = share(source).str;
-                        failure.* = .{ .detail = .{ .text = message }, .origin = if (inst.span != ir.none) inst.span else null, .traced_completion = inst.span != ir.none, .refs = 1 };
+                        failure.* = .{ .detail = .{ .text = message }, .kind_label = if (inst.c == ir.test_skip_failure) "test-skip" else null, .origin = if (inst.span != ir.none) inst.span else null, .traced_completion = inst.span != ir.none, .refs = 1 };
                     }
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
