@@ -1168,6 +1168,18 @@ fn ViewFor(comptime Descriptor: type) type {
         return true;
     }
 
+    /// An optional Int or UInt compared with a plain Int or UInt, in either
+    /// order: each integer type matches the other.
+    pub fn optionalIntegerEquality(self: Self, left: Type, right: Type) bool {
+        const pair = [2][2]Type{ .{ left, right }, .{ right, left } };
+        for (pair) |sides| {
+            if (!self.isOptional(sides[0]) or (sides[1] != .int and sides[1] != .uint)) continue;
+            const inner = self.present(sides[0]);
+            if (inner == .int or inner == .uint) return true;
+        }
+        return false;
+    }
+
     pub fn recordNumericEquality(self: Self, left: Type, right: Type) bool {
         return self.recordUintConvertible(left, right) or self.recordUintConvertible(right, left);
     }

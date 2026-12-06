@@ -4474,3 +4474,5 @@ local/bpoz257-uint-optional-global-negative	local:cases/bpoz257/uint-optional-gl
 local/bpoz257-uint-optional-literal-negative	local:cases/bpoz257/uint-optional-literal-negative.xsh	[]
 local/bpoz257-uint-optional-assign-negative	local:cases/bpoz257/uint-optional-assign-negative.xsh	[]
 local/bpoz257-mock-typed-failure	local:cases/bpoz257/mock-typed-failure.xsh	["tests/mock-typed-failure.xsh"]	{}	xsht-test
+local/bpoz105-optional-integer-equality	local:cases/bpoz105/optional-integer-equality.xsh	[]
+local/bpoz105-optional-integer-equality-diagnostics	local:cases/bpoz105/optional-integer-equality-diagnostics.xsh	[]

@@ -19917,6 +19917,7 @@ const Checker = struct {
                     try self.unsupported(e.span, "comparing records of different shapes");
                     return .poison;
                 }
+                if (view.optionalIntegerEquality(lhs, rhs)) return .bool;
                 // Either side may be the optional one.
                 if (!self.facts.table.assignable(lhs, rhs)) try self.mismatch(b.rhs.span, lhs, rhs);
                 return .bool;
