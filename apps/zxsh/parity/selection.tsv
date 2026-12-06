@@ -4916,3 +4916,8 @@ local/bpoz289-inferred-item-into-typed-local-target	local:cases/bpoz289/inferred
 local/bpoz289-membership-inferred-list	local:cases/bpoz289/membership-inferred-list.xsh	[]
 local/bpoz289-membership-inferred-list-store	local:cases/bpoz289/membership-inferred-list-store.xsh	[]
 local/bpoz289-membership-inferred-list-target	local:cases/bpoz289/membership-inferred-list-target.xsh	[]
+local/bpoz289-assertion-error-constructor	local:cases/bpoz289/assertion-error-constructor.xsh	[]
+local/bpoz289-assertion-error-constructor-mismatch	local:cases/bpoz289/assertion-error-constructor-mismatch.xsh	[]
+local/bpoz289-match-arm-exit	local:cases/bpoz289/match-arm-exit.xsh	[]
+local/bpoz289-match-arm-exit-first	local:cases/bpoz289/match-arm-exit-first.xsh	[]
+local/bpoz289-match-arm-exit-mismatch	local:cases/bpoz289/match-arm-exit-mismatch.xsh	[]

@@ -8397,6 +8397,7 @@ const Checker = struct {
         }
         if (expected) |ty| {
             for (match.arms, arm_types) |arm, actual| {
+                if (first_diverges != second_diverges and divergingArm(arm.value)) continue;
                 const expected_desc = self.facts.table.desc(ty);
                 const target = if (completion_item == .unit and actual == .unit)
                     Type.unit
@@ -15164,6 +15165,8 @@ const Checker = struct {
             const binding = self.lookup(m.receiver.kind.name) orelse {
                 if (std.mem.eql(u8, m.receiver.kind.name, host_net.family_name))
                     return self.typedErrorConstructor(e, m, propagated, try host_net.family(&self.facts.table, self.arena));
+                if (std.mem.eql(u8, m.receiver.kind.name, "AssertionError"))
+                    return self.typedErrorConstructor(e, m, propagated, try self.facts.table.assertionError(self.arena));
                 if (std.mem.eql(u8, m.receiver.kind.name, "record") and std.mem.eql(u8, m.name, "require"))
                     return self.removedRecordRequire(e, m);
                 for (m.args) |arg| if (arg.kind == .spread) {
