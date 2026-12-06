@@ -12808,7 +12808,14 @@ const Machine = struct {
             const count = file.readPositionalAll(self.host.io, reason, marker.len) catch return self.propagate("test-observation", "failed to read preparation diagnostic", span);
             if (count != reason.len) return self.propagate("test-observation", "incomplete preparation diagnostic", span);
             if (!std.unicode.utf8ValidateSlice(reason)) return self.propagate("test-observation", "invalid preparation diagnostic text", span);
-            break :text try std.fmt.allocPrint(self.arena, "err[zxsh.unsupported]: {s}\n", .{reason});
+            var text: std.ArrayList(u8) = .empty;
+            var lines = std.mem.splitScalar(u8, reason, '\n');
+            while (lines.next()) |line| {
+                try text.appendSlice(self.arena, "err[zxsh.unsupported]: ");
+                try text.appendSlice(self.arena, line);
+                try text.append(self.arena, '\n');
+            }
+            break :text text.items;
         } else null;
         try host.records.?.append(self.arena, .{
             .source = try self.arena.dupe(u8, if (argv.len > 1) argv[1] else argv[0]),

@@ -50,6 +50,20 @@ pub const Prepared = union(enum) {
             }
             return null;
         }
+
+        fn unsupportedReasons(self: @This(), arena: std.mem.Allocator) error{OutOfMemory}!?[]const u8 {
+            var reasons: std.ArrayList(u8) = .empty;
+            for (self.diagnostics, 0..) |d, index| {
+                if (!std.mem.eql(u8, d.code, "zxsh.unsupported")) continue;
+                const seen = for (self.diagnostics[0..index]) |earlier| {
+                    if (std.mem.eql(u8, earlier.code, d.code) and std.mem.eql(u8, earlier.message, d.message)) break true;
+                } else false;
+                if (seen) continue;
+                if (reasons.items.len != 0) try reasons.append(arena, '\n');
+                try reasons.appendSlice(arena, d.message);
+            }
+            return if (reasons.items.len == 0) null else reasons.items;
+        }
     },
 };
 
@@ -268,7 +282,7 @@ pub fn runScript(options: Options) !u8 {
     switch (script) {
         .rejected => |r| {
             if (options.preparation_observation) |file| {
-                if (r.unsupportedReason()) |reason| {
+                if (try r.unsupportedReasons(options.arena)) |reason| {
                     try eval.markPreparationRefusal(options.io, file, reason);
                     if (options.brief_preparation_refusal) return 2;
                 }
