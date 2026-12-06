@@ -90,6 +90,9 @@ const Error = error{ OutOfMemory, Failed };
 
 const no_fd: posix.fd_t = -1;
 
+/// Directory nesting the publication walks follow; deeper trees fail.
+const max_depth = 4096;
+
 var stage_counter = std.atomic.Value(u64).init(0);
 
 const Target = enum { fresh, existing };
@@ -718,6 +721,7 @@ const Run = struct {
     }
 
     fn checkConflicts(self: *Run, relative: []const u8, depth: usize) Error!void {
+        if (depth > max_depth) return self.failOs(.Io, .NAMETOOLONG, relative, null);
         const stage_path = try joinTwo(self.state(), self.stage_name.?, relative);
         for (try self.children(self.holder, stage_path)) |child| {
             const path = try joinTwo(self.state(), relative, child.name);
@@ -733,6 +737,7 @@ const Run = struct {
     }
 
     fn merge(self: *Run, relative: []const u8, published: *u64, depth: usize) Error!void {
+        if (depth > max_depth) return self.failOs(.Io, .NAMETOOLONG, relative, null);
         const stage_path = try joinTwo(self.state(), self.stage_name.?, relative);
         for (try self.children(self.holder, stage_path)) |child| {
             const path = try joinTwo(self.state(), relative, child.name);
@@ -778,6 +783,7 @@ const Run = struct {
 
     /// Removes path below base and everything in it; the first host error.
     fn removeTree(self: *Run, base: posix.fd_t, path: []const u8, depth: usize) Error!posix.E {
+        if (depth > max_depth) return .NAMETOOLONG;
         const at = self.atPath(base, path) catch |err| return if (err == error.OutOfMemory) error.OutOfMemory else self.failure.errno orelse .IO;
         defer at.close();
         switch (lstat(at.dir, at.leaf)) {
