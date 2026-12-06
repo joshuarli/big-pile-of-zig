@@ -69,6 +69,7 @@ pub const Call = enum(u32) {
     fs_files,
     status_signal_number,
     net_validate_root_bundle,
+    fs_set_times,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -87,6 +88,7 @@ pub const Arg = enum {
     command,
     exec_environment,
     optional_str,
+    optional_int,
     process_word,
     process_status,
     fs_root,
@@ -106,7 +108,7 @@ pub const Arg = enum {
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
             .process_status => .process_status,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word => null,
+            .str_list, .exec_environment, .optional_str, .optional_int, .text_or_bytes, .process_word => null,
         };
     }
 
@@ -117,6 +119,7 @@ pub const Arg = enum {
             .str_list => view.isList(ty) and view.item(ty) == .str,
             .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
             .optional_str => ty == .null or view.present(ty) == .str,
+            .optional_int => ty == .null or view.present(ty) == .int,
             .text_or_bytes => ty == .str or ty == .bytes,
             else => ty == arg.scalar().?,
         };
@@ -367,6 +370,18 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
     .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
+    .fs_set_times = .{ .owner = .module, .module = "fs", .name = "set_times", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "atime_ns", .arg = .optional_int, .optional = true },
+        .{ .name = "mtime_ns", .arg = .optional_int, .optional = true },
+        .{ .name = "atime_now", .arg = .bool, .optional = true },
+        .{ .name = "mtime_now", .arg = .bool, .optional = true },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+        .{ .name = "atime_sec", .arg = .optional_int, .optional = true },
+        .{ .name = "atime_nsec", .arg = .optional_int, .optional = true },
+        .{ .name = "mtime_sec", .arg = .optional_int, .optional = true },
+        .{ .name = "mtime_nsec", .arg = .optional_int, .optional = true },
+    } },
     .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });
 

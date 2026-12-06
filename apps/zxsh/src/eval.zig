@@ -4145,7 +4145,49 @@ const Machine = struct {
         fn flag(arguments: HostOperands, index: usize, default: bool) bool {
             return if (arguments.get(index)) |value| value.boolean else default;
         }
+
+        fn optionalInt(arguments: HostOperands, index: usize) ?i64 {
+            const value = arguments.get(index) orelse return null;
+            return if (value == .int) value.int else null;
+        }
     };
+
+    const TimeRequest = struct { ns: ?i64, sec: ?i64, nsec: ?i64, now: bool };
+
+    /// One timestamp for `utimensat`: nanoseconds since the epoch, whole
+    /// seconds with a nanosecond part, the kernel's current time, or omitted.
+    fn timeSpec(self: *Machine, request: TimeRequest, comptime field: []const u8, span: u32) Error!union(enum) { spec: std.c.timespec, failure: Slot } {
+        const nanos = std.time.ns_per_s;
+        const sources = @as(u8, @intFromBool(request.ns != null)) + @intFromBool(request.sec != null) + @intFromBool(request.now);
+        if (sources > 1) return .{ .failure = try self.failureValue(field ++ "_ns, " ++ field ++ "_sec and " ++ field ++ "_now are mutually exclusive", "fs-set-times", span) };
+        if (request.nsec != null and request.sec == null) return .{ .failure = try self.failureValue(field ++ "_nsec requires " ++ field ++ "_sec", "fs-set-times", span) };
+        if (request.now) return .{ .spec = std.c.UTIME.NOW };
+        if (request.ns) |ns| return .{ .spec = .{ .sec = @divFloor(ns, nanos), .nsec = @mod(ns, nanos) } };
+        if (request.sec) |sec| {
+            const nsec = request.nsec orelse 0;
+            if (nsec < 0 or nsec >= nanos) return .{ .failure = try self.failureValue(field ++ "_nsec must be between 0 and 999999999", "fs-set-times", span) };
+            return .{ .spec = .{ .sec = sec, .nsec = nsec } };
+        }
+        return .{ .spec = std.c.UTIME.OMIT };
+    }
+
+    fn setTimes(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const access = switch (try self.timeSpec(.{ .ns = args.optionalInt(1), .sec = args.optionalInt(6), .nsec = args.optionalInt(7), .now = args.flag(3, false) }, "atime", span)) {
+            .spec => |spec| spec,
+            .failure => |failure| return failure,
+        };
+        const modification = switch (try self.timeSpec(.{ .ns = args.optionalInt(2), .sec = args.optionalInt(8), .nsec = args.optionalInt(9), .now = args.flag(4, false) }, "mtime", span)) {
+            .spec => |spec| spec,
+            .failure => |failure| return failure,
+        };
+        const raw = args.path(0);
+        const path = try self.hostPath(scratch, raw);
+        const times = [2]std.c.timespec{ access, modification };
+        const flags: u32 = if (args.flag(5, false)) 0 else std.c.AT.SYMLINK_NOFOLLOW;
+        const code = std.posix.errno(std.c.utimensat(std.c.AT.FDCWD, path, &times, flags));
+        if (code != .SUCCESS) return self.hostFailure("fs-set-times", try lossyUtf8(scratch, raw), code, span);
+        return self.successValue(.unit);
+    }
 
     const HostStat = struct {
         mode: u32,
@@ -4581,6 +4623,7 @@ const Machine = struct {
                 const flags: c_uint = if (args.flag(2, false)) std.c.AT.SYMLINK_FOLLOW else 0;
                 return self.hostUnit(std.posix.errno(std.c.linkat(std.c.AT.FDCWD, source, std.c.AT.FDCWD, dest, flags)), "fs-hardlink", null, span);
             },
+            .fs_set_times => return self.setTimes(scratch, args, span),
             .fs_mkfifo => {
                 const mode = args.int(1);
                 if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", "fs-mkfifo", span);
