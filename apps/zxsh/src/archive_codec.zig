@@ -329,6 +329,162 @@ const Pending = struct {
     }
 };
 
+/// A compressing writer over output for archive.create: gzip, xz and lzma
+/// stream as they are written; bzip2 and zstd encode the whole input at
+/// finish, as encode does.
+pub const Encoder = struct {
+    gpa: Allocator,
+    output: *std.Io.Writer,
+    state: State,
+
+    const State = union(enum) {
+        gzip: *Gzip,
+        xz: *Resumable(codecs.xz.Compress),
+        lzma: *Resumable(codecs.lzma.Compress),
+        whole: *Whole,
+    };
+
+    const Gzip = struct { writer: codecs.gzip.Writer, buffer: codecs.gzip.Writer.Buffer };
+    const Whole = struct { codec: Codec, level: i32, input: std.Io.Writer.Allocating };
+
+    /// The message Rust XSH's Encode::new refuses a level with, before
+    /// anything is opened.
+    pub fn levelFailure(gpa: Allocator, compression: Compression, level: ?i64) error{OutOfMemory}!?[]const u8 {
+        const codec = Codec.of(compression).?;
+        const wanted = level orelse 6;
+        const range = codec.levelRange();
+        if (wanted >= range[0] and wanted <= range[1]) return null;
+        const message = try std.fmt.allocPrint(gpa, "{s} level must be between {d} and {d}", .{ @tagName(codec), range[0], range[1] });
+        return message;
+    }
+
+    /// The level must have passed levelFailure.
+    pub fn open(gpa: Allocator, compression: Compression, level: ?i64, output: *std.Io.Writer) error{OutOfMemory}!Outcome(Encoder) {
+        const codec = Codec.of(compression).?;
+        const wanted = level orelse 6;
+        const state: State = switch (codec) {
+            .gzip => gzip: {
+                const gzip = try gpa.create(Gzip);
+                gzip.writer.initInPlace(output, &gzip.buffer, .{ .level = @enumFromInt(wanted) });
+                break :gzip .{ .gzip = gzip };
+            },
+            .xz => .{ .xz = Resumable(codecs.xz.Compress).create(gpa, .{ .lzma = .preset(@intCast(wanted), false) }, output) catch |err| return encoderFailure(err) },
+            .lzma => .{ .lzma = Resumable(codecs.lzma.Compress).create(gpa, .{ .lzma = .preset(@intCast(wanted), false), .format = .{ .alone = .{ .size_known = false } } }, output) catch |err| return encoderFailure(err) },
+            .bzip2, .zstd => whole: {
+                const whole = try gpa.create(Whole);
+                whole.* = .{ .codec = codec, .level = @intCast(wanted), .input = .init(gpa) };
+                break :whole .{ .whole = whole };
+            },
+        };
+        return .{ .ok = .{ .gpa = gpa, .output = output, .state = state } };
+    }
+
+    fn encoderFailure(err: anyerror) error{OutOfMemory}!Outcome(Encoder) {
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        return .{ .failed = .{ .kind = .Io, .message = "starting compression: the encoder failed" } };
+    }
+
+    pub fn writer(e: *Encoder) *std.Io.Writer {
+        return switch (e.state) {
+            .gzip => |gzip| &gzip.writer.writer,
+            .xz => |xz| &xz.interface,
+            .lzma => |lzma| &lzma.interface,
+            .whole => |whole| &whole.input.writer,
+        };
+    }
+
+    /// Ends the compressed stream and flushes output.
+    pub fn finish(e: *Encoder) std.Io.Writer.Error!void {
+        switch (e.state) {
+            .gzip => |gzip| try gzip.writer.finish(),
+            .xz => |xz| try xz.finish(),
+            .lzma => |lzma| try lzma.finish(),
+            .whole => |whole| {
+                const encoded = encode(e.gpa, whole.codec, whole.level, whole.input.written()) catch return error.WriteFailed;
+                defer e.gpa.free(encoded);
+                try e.output.writeAll(encoded);
+            },
+        }
+        try e.output.flush();
+    }
+
+    pub fn deinit(e: *Encoder) void {
+        switch (e.state) {
+            .gzip => |gzip| e.gpa.destroy(gzip),
+            .xz => |xz| xz.destroy(),
+            .lzma => |lzma| lzma.destroy(),
+            .whole => |whole| {
+                whole.input.deinit();
+                e.gpa.destroy(whole);
+            },
+        }
+        e.* = undefined;
+    }
+};
+
+/// An Io.Writer over a resumable compressor whose write and finish step
+/// through caller output buffers.
+fn Resumable(comptime Compress: type) type {
+    return struct {
+        const Self = @This();
+
+        gpa: Allocator,
+        state: Compress,
+        output: *std.Io.Writer,
+        interface: std.Io.Writer,
+        buffer: [64 * 1024]u8,
+
+        fn create(gpa: Allocator, options: Compress.Options, output: *std.Io.Writer) !*Self {
+            const self = try gpa.create(Self);
+            errdefer gpa.destroy(self);
+            self.* = .{ .gpa = gpa, .state = try Compress.init(gpa, options), .output = output, .interface = .{ .vtable = &.{ .drain = drain }, .buffer = undefined, .end = 0 }, .buffer = undefined };
+            self.interface.buffer = &self.buffer;
+            return self;
+        }
+
+        fn destroy(self: *Self) void {
+            self.state.deinit();
+            self.gpa.destroy(self);
+        }
+
+        fn feed(self: *Self, input: []const u8) std.Io.Writer.Error!void {
+            var at: usize = 0;
+            var out: [4096]u8 = undefined;
+            while (true) {
+                const step = self.state.write(input[at..], &out) catch return error.WriteFailed;
+                at += step.in_len;
+                try self.output.writeAll(out[0..step.out_len]);
+                if (at == input.len and step.out_len < out.len) return;
+            }
+        }
+
+        fn drain(interface: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
+            const self: *Self = @alignCast(@fieldParentPtr("interface", interface));
+            try self.feed(interface.buffered());
+            interface.end = 0;
+            var written: usize = 0;
+            for (data[0 .. data.len - 1]) |part| {
+                try self.feed(part);
+                written += part.len;
+            }
+            const tail = data[data.len - 1];
+            for (0..splat) |_| try self.feed(tail);
+            return written + tail.len * splat;
+        }
+
+        fn finish(self: *Self) std.Io.Writer.Error!void {
+            try self.feed(self.interface.buffered());
+            self.interface.end = 0;
+            var out: [4096]u8 = undefined;
+            while (true) {
+                const drained = self.state.finish(&out) catch return error.WriteFailed;
+                try self.output.writeAll(out[0..drained.out_len]);
+                if (drained.done) return;
+            }
+        }
+    };
+}
+
 fn encode(gpa: Allocator, codec: Codec, level: i32, input: []const u8) ![]u8 {
     switch (codec) {
         .gzip => {

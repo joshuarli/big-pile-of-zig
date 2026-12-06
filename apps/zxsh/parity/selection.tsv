@@ -4315,3 +4315,4 @@ local/bpoz247/mock-result-contract	local:cases/bpoz247/mock-result-contract.xsh	
 local/bpoz247/mock-arguments	local:cases/bpoz247/mock-arguments.xsh	[]
 local/bpoz247/mock-failed-statement	local:cases/bpoz247/mock-failed-statement.xsh	[]
 local/bpoz247/mock-argument-types	local:cases/bpoz247/mock-argument-types.xsh	[]
+local/bpoz105-create-compressed	local:cases/bpoz105/create-compressed.xsh	[]

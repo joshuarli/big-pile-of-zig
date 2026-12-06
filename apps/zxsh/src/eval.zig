@@ -5126,7 +5126,6 @@ const Machine = struct {
         return switch (outcome) {
             .created => self.successValue(.unit),
             .failed => |failure| self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ failure.kind.name(), failure.message }), failure.kind.label(), span),
-            .compressed => self.fail(.{ .dynamic_unsupported = .{ .message = "a compressed `archive.create` is not supported by zxsh yet", .span = span } }),
         };
     }
 
