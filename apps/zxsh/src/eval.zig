@@ -7461,8 +7461,10 @@ const Machine = struct {
             const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "{s}: {s}: {s}", .{ path, first.code, first.message }));
             return .{ .kind = .module_check, .detail = .{ .text = message.str }, .refs = 1 };
         }
-        if (std.mem.eql(u8, first.code, "check.missing-module-doc") or std.mem.eql(u8, first.code, "check.missing-public-doc")) {
-            const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "loaded module has undocumented exports: {s}", .{first.message}));
+        for (diagnostics) |entry| {
+            if (source.fileAt(entry.span.start).start != source.files[0].start) continue;
+            if (!std.mem.eql(u8, entry.code, "check.missing-module-doc") and !std.mem.eql(u8, entry.code, "check.missing-public-doc")) continue;
+            const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "loaded module has undocumented exports: {s}", .{entry.message}));
             return .{ .kind = .module_load, .detail = .{ .text = message.str }, .refs = 1 };
         }
         var output: std.Io.Writer.Allocating = .init(self.heap);
