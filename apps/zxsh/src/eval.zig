@@ -18,6 +18,7 @@ const posix_regex = @import("posix-regex");
 const process = @import("process");
 const regex = @import("regex");
 const sqlite = @import("sqlite");
+const sqlite_adapter = @import("sqlite_adapter.zig");
 const rootfs = @import("rootfs");
 const file_walk = @import("walk").xsh;
 const Root = rootfs.Root;
@@ -5489,23 +5490,25 @@ const Machine = struct {
         return cleared;
     }
 
-    fn openDatabase(self: *Machine, slots: []Slot, inst: ir.Inst) Error!void {
+    fn openDatabase(self: *Machine, slots: []Slot, inst: ir.Inst) (Error || error{WithinExpired})!void {
         const operation: []const u8 = if (inst.b == ir.none) "memory" else "open";
         var diagnostic: sqlite.Diagnostic = .{};
-        const options: sqlite.OpenOptions = .{ .busy_timeout_ms = 5000, .diagnostic = &diagnostic };
-        var connection = (if (inst.b == ir.none) sqlite.Connection.openMemory(options) else sqlite.Connection.open(slots[inst.b].path.bytes, options)) catch |err| {
+        const options = sqlite_adapter.openOptions(if (inst.c == ir.none) null else slots[inst.c].tag.ordinal, if (inst.d == ir.none) null else slots[inst.d].duration, &diagnostic) orelse {
+            self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_invalid_argument, sqlite_adapter.busy_timeout_limit));
+            return;
+        };
+        const host = if (inst.b == ir.none) null else try self.scopedPath(slots[inst.b].path.bytes);
+        defer if (host) |path| path.deinit(self.heap);
+        var connection = (if (host) |path| sqlite.Connection.open(path.bytes, options) else sqlite.Connection.openMemory(options)) catch |err| {
             const owned_detail = if (diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(diagnostic.code) else null;
             defer if (owned_detail) |detail| self.heap.free(detail);
             const detail = owned_detail orelse @errorName(err);
-            self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_open, detail));
+            self.store(&slots[inst.a], try self.databaseFailure(operation, sqliteFailureKind(err), detail));
             return;
         };
         errdefer connection.close() catch unreachable;
         connection.exec("PRAGMA foreign_keys = ON") catch |err| {
-            const owned_detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else null;
-            defer if (owned_detail) |detail| self.heap.free(detail);
-            const detail = owned_detail orelse @errorName(err);
-            const failure = try self.databaseFailure(operation, .sqlite_open, detail);
+            const failure = try self.databaseEngineFailure(operation, err, &connection);
             connection.close() catch unreachable;
             self.store(&slots[inst.a], failure);
             return;
@@ -5530,17 +5533,32 @@ const Machine = struct {
         } else self.store(&slots[inst.a], try self.databaseFailure("close", .sqlite_closed, "database handle is closed or belongs to another evaluator"));
     }
 
-    fn databaseEngineFailure(self: *Machine, operation: []const u8, err: anyerror, connection: *sqlite.Connection) Error!Slot {
-        const kind: ResultFailureKind = switch (err) {
+    fn sqliteDeadline(self: *Machine) ?std.Io.Clock.Timestamp {
+        const within = if (self.nearestWithin()) |scope| scope.when else null;
+        const clock = if (self.host.scripts) |scripts| scripts.clock else null;
+        const limit = if (clock) |active| switch (active.deadline()) {
+            .deadline => |deadline| deadline,
+            .none, .duration => null,
+        } else null;
+        return sqlite_adapter.earlier(within, limit);
+    }
+
+    fn sqliteFailureKind(err: anyerror) ResultFailureKind {
+        return switch (err) {
             error.Busy, error.Locked => .sqlite_busy,
             error.Constraint => .sqlite_constraint,
             error.ReadOnly, error.CantOpen, error.Permission => .sqlite_open,
             error.Corrupt, error.NotADatabase, error.Mismatch => .sqlite_invalid_data,
             error.TooBig => .sqlite_limit,
             error.Interrupted, error.Canceled, error.DeadlineExceeded => .sqlite_canceled,
-            error.EmptyStatement, error.MultipleStatements, error.StatementTooLong, error.BindingCountMismatch, error.ParameterIndex, error.ValueTooLong => .sqlite_invalid_argument,
+            error.EmptyStatement, error.MultipleStatements, error.StatementTooLong, error.BindingCountMismatch, error.ParameterIndex, error.ValueTooLong, error.InvalidPath => .sqlite_invalid_argument,
             else => .sqlite_engine,
         };
+    }
+
+    fn databaseEngineFailure(self: *Machine, operation: []const u8, err: anyerror, connection: *sqlite.Connection) (Error || error{WithinExpired})!Slot {
+        if (err == error.DeadlineExceeded) try self.checkWithin();
+        const kind = sqliteFailureKind(err);
         const detail: []const u8 = switch (err) {
             error.EmptyStatement => "SQL contains no statement",
             error.MultipleStatements => "SQL contains multiple statements",
@@ -5750,13 +5768,20 @@ const Machine = struct {
         return .{ .result_ok = result };
     }
 
-    fn sqliteTransaction(self: *Machine, slots: []Slot, inst: ir.Inst) Error!void {
-        const operation: []const u8 = switch (inst.op) { .sqlite_begin => "begin", .sqlite_commit => "commit", .sqlite_rollback => "rollback", else => unreachable };
+    fn sqliteTransaction(self: *Machine, slots: []Slot, inst: ir.Inst) (Error || error{WithinExpired})!void {
+        const operation: []const u8 = switch (inst.op) { .sqlite_begin => "begin", .sqlite_commit => "commit", .sqlite_rollback => "rollback", .sqlite_in_transaction => "in_transaction", else => unreachable };
         const db = slots[inst.b].database;
         const connection = if (db.connection) |*value| value else {
             self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_closed, "database handle is closed or belongs to another evaluator"));
             return;
         };
+        if (inst.op == .sqlite_in_transaction) {
+            self.store(&slots[inst.a], try self.successValue(.{ .boolean = connection.inTransaction() }));
+            return;
+        }
+        var watch: sqlite.Watch = .{ .io = self.host.io, .deadline = self.sqliteDeadline() };
+        if (watch.deadline != null) connection.setWatch(&watch);
+        defer if (watch.deadline != null) connection.unwatch();
         const result = switch (inst.op) {
             .sqlite_begin => connection.begin(if (inst.c == ir.none) .deferred else switch (slots[inst.c].tag.ordinal) { 0 => .deferred, 1 => .immediate, 2 => .exclusive, else => unreachable }),
             .sqlite_commit => connection.commit(),
@@ -5770,7 +5795,7 @@ const Machine = struct {
         self.store(&slots[inst.a], .{ .result_ok = null });
     }
 
-    fn sqliteStatement(self: *Machine, slots: []Slot, inst: ir.Inst) Error!void {
+    fn sqliteStatement(self: *Machine, slots: []Slot, inst: ir.Inst) (Error || error{WithinExpired})!void {
         const operation = if (inst.op == .sqlite_query) "query" else "execute";
         const args = self.operands(inst.c);
         const db = slots[inst.b].database;
@@ -5782,6 +5807,9 @@ const Machine = struct {
             self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_invalid_argument, "SQL or path contains NUL"));
             return;
         }
+        var watch: sqlite.Watch = .{ .io = self.host.io, .deadline = self.sqliteDeadline() };
+        if (watch.deadline != null) connection.setWatch(&watch);
+        defer if (watch.deadline != null) connection.unwatch();
         var statement = connection.prepare(slots[args[0]].str.bytes) catch |err| {
             self.store(&slots[inst.a], try self.databaseEngineFailure(operation, err, connection));
             return;
@@ -5836,7 +5864,7 @@ const Machine = struct {
         self.store(&slots[inst.a], value);
     }
 
-    fn sqliteRows(self: *Machine, statement: *sqlite.Statement, connection: *sqlite.Connection, operation: []const u8, fields: []const ir.types.Field) Error!Slot {
+    fn sqliteRows(self: *Machine, statement: *sqlite.Statement, connection: *sqlite.Connection, operation: []const u8, fields: []const ir.types.Field) (Error || error{WithinExpired})!Slot {
         const max_bytes = 16 * 1024 * 1024;
         const max_cells = 1_000_000;
         var size: usize = 0;
@@ -9375,7 +9403,7 @@ const Machine = struct {
                 .sqlite_open => try self.openDatabase(s, inst),
                 .sqlite_close => try self.closeDatabase(s, inst),
                 .sqlite_execute, .sqlite_query => try self.sqliteStatement(s, inst),
-                .sqlite_begin, .sqlite_commit, .sqlite_rollback => try self.sqliteTransaction(s, inst),
+                .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => try self.sqliteTransaction(s, inst),
                 .within_begin => {
                     try self.cleanups.ensureUnusedCapacity(self.heap, 1);
                     const millis = s[inst.c].duration;

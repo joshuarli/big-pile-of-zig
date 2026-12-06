@@ -304,6 +304,7 @@ pub const Builtin = enum {
     sqlite_begin,
     sqlite_commit,
     sqlite_rollback,
+    sqlite_in_transaction,
     test_skip,
     test_fail,
     test_timeout,
@@ -14698,7 +14699,7 @@ const Checker = struct {
             const receiver = try self.checkOperand(m.receiver);
             if (receiver == .sqlite_db and std.mem.eql(u8, m.name, "close") and m.args.len == 0 and m.named.len == 0) {
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 self.facts.builtins[e.id] = .sqlite_close;
                 return self.facts.table.result(self.arena, .unit);
             }
@@ -14719,7 +14720,7 @@ const Checker = struct {
                     try self.mismatch(m.args[1].span, list, actual);
                 }
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 const query = std.mem.eql(u8, m.name, "query");
                 self.facts.builtins[e.id] = if (query) .sqlite_query else .sqlite_execute;
                 const result_type = if (query) try self.sqliteTable() else Type.int;
@@ -14738,15 +14739,21 @@ const Checker = struct {
                     try self.mismatch(arg.value.span, mode, try self.checkExpr(arg.value));
                 }
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 self.facts.builtins[e.id] = .sqlite_begin;
                 return self.facts.table.result(self.arena, .unit);
             }
             if (receiver == .sqlite_db and (std.mem.eql(u8, m.name, "commit") or std.mem.eql(u8, m.name, "rollback")) and m.args.len == 0 and m.named.len == 0) {
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "commit")) .sqlite_commit else .sqlite_rollback;
                 return self.facts.table.result(self.arena, .unit);
+            }
+            if (receiver == .sqlite_db and std.mem.eql(u8, m.name, "in_transaction") and m.args.len == 0 and m.named.len == 0) {
+                if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
+                self.facts.builtins[e.id] = .sqlite_in_transaction;
+                return self.facts.table.result(self.arena, .bool);
             }
         }
         if (!propagated and (std.mem.eql(u8, m.name, "fields") or std.mem.eql(u8, m.name, "wrap"))) {
@@ -17084,13 +17091,20 @@ const Checker = struct {
             self.facts.builtins[e.id] = .bytes_from_text;
             return .bytes;
         }
-        if (std.mem.eql(u8, module, "sqlite") and m.named.len == 0 and
-            ((std.mem.eql(u8, m.name, "memory") and m.args.len == 0) or (std.mem.eql(u8, m.name, "open") and m.args.len == 1)))
-        {
-            if (m.args.len == 1) try self.mismatch(m.args[0].span, .path, try self.checkExpr(m.args[0]));
+        if (std.mem.eql(u8, module, "sqlite") and (std.mem.eql(u8, m.name, "memory") or std.mem.eql(u8, m.name, "open"))) {
+            const open = std.mem.eql(u8, m.name, "open");
+            var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
+            const params = [_]ast.Param{ .{ .name = "path", .span = e.span, .ty = null }, .{ .name = "mode", .span = e.span, .ty = null, .default = &omitted }, .{ .name = "busy_timeout", .span = e.span, .ty = null, .default = &omitted } };
+            const mode = try self.facts.table.enumeration(self.arena, std.math.maxInt(u32), "sqlite.OpenMode", &.{ "ReadOnly", "ReadWrite", "Create" }, null);
+            const wanted = [_]Type{ .path, mode, .duration };
+            const first: usize = if (open) 0 else 2;
+            const before = self.diags.items.items.len;
+            _ = try self.bindNamedArguments(e, params[first..], wanted[first..], .runtime, m.args, m.named);
+            for (m.named) |argument| self.spanNamedArgumentMismatch(before, argument);
+            if (self.diags.items.items.len != before) return .poison;
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
-            try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
-            self.facts.builtins[e.id] = if (m.args.len == 0) .sqlite_memory else .sqlite_open;
+            try self.requireEffect(.fs, e.span, try self.diags.fmt("`sqlite.{s}` requires the `fs` effect", .{m.name}));
+            self.facts.builtins[e.id] = if (open) .sqlite_open else .sqlite_memory;
             return self.facts.table.result(self.arena, .sqlite_db);
         }
         if (std.mem.eql(u8, module, "test")) {
