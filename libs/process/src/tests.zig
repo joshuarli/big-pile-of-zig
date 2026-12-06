@@ -38,6 +38,46 @@ fn openFdCount() usize {
     return count;
 }
 
+fn termBlocked() bool {
+    var current: std.posix.sigset_t = undefined;
+    const none = std.posix.sigemptyset();
+    _ = c.pthread_sigmask(std.posix.SIG.BLOCK, &none, &current);
+    return std.posix.sigismember(&current, .TERM);
+}
+
+const ConcurrentSpawn = struct {
+    blocked: std.atomic.Value(bool) = .init(false),
+    failed: std.atomic.Value(bool) = .init(false),
+
+    fn run(self: *ConcurrentSpawn) void {
+        var threaded: std.Io.Threaded = .init_single_threaded;
+        const io = threaded.io();
+        for (0..25) |_| {
+            var child = process.Child.spawn(std.heap.smp_allocator, io, .{ .argv = &.{"/usr/bin/true"} }) catch {
+                self.failed.store(true, .release);
+                return;
+            };
+            defer child.deinit(io);
+            if (termBlocked()) self.blocked.store(true, .release);
+            _ = child.wait(io, timeout(2000)) catch {
+                self.failed.store(true, .release);
+                return;
+            };
+        }
+    }
+};
+
+test "concurrent spawns leave each thread's signal mask as it was" {
+    try testing.expect(!termBlocked());
+    var state: ConcurrentSpawn = .{};
+    var threads: [4]std.Thread = undefined;
+    for (&threads) |*thread| thread.* = try std.Thread.spawn(.{}, ConcurrentSpawn.run, .{&state});
+    for (threads) |thread| thread.join();
+    try testing.expect(!state.failed.load(.acquire));
+    try testing.expect(!state.blocked.load(.acquire));
+    try testing.expect(!termBlocked());
+}
+
 test "spawn reports exit status and captured streams" {
     const io = testing.io;
     var child = try process.Child.spawn(testing.allocator, io, .{
