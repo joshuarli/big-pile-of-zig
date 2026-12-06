@@ -4415,8 +4415,14 @@ const Parser = struct {
         const start = self.tok.span;
         self.advance();
         self.advance();
+        const member = self.tok.span;
         self.advance();
-        if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
+        if (self.tok.tag != .lparen) {
+            if (kind == .bytes) return self.unsupported(pipe, "the `|>` operator");
+            return self.newExpr(source.span.join(member), .{ .buffer_adapter = .{
+                .source = source, .stage = start.join(member), .kind = if (kind == .json) .json_lines else .text_lines,
+            } });
+        }
         const args = try self.parseArgs(start);
         const stage = start.join(args.close);
         if (kind == .bytes) {
