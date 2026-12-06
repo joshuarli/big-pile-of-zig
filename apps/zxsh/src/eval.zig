@@ -11359,7 +11359,7 @@ const Machine = struct {
                         if (prior.plan_shutdown) self.shutdown_handled = true;
                         return self.fail(.{ .result_failure = failure });
                     } else if (inst.op == .result_unwrap or inst.op == .result_value) {
-                        self.store(&s[inst.a], share(result.result_ok.?.value));
+                        self.store(&s[inst.a], if (result.result_ok) |ok| share(ok.value) else .unit);
                     }
                 },
                 .test_eq, .test_ne => {
