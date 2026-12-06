@@ -4775,8 +4775,8 @@ const CopyMethod = enum { clone, copy_file_range, read_write };
             .{ .boolean = replaced },
             .{ .int = done.holes },
             staticText(@tagName(done.method)),
-            share(errors[0]),
-            share(errors[1]),
+            errors[0],
+            errors[1],
         };
         return self.rootObservationRecord(result_type, &values);
     }
@@ -6747,6 +6747,17 @@ const CopyMethod = enum { clone, copy_file_range, read_write };
             .fs_mknod => return self.makeNode(scratch, args, span),
             .fs_copy_tree => return self.copyTree(scratch, args, result_type, span),
             .fs_copy_file => return self.copyFile(scratch, args, result_type, span),
+            .fs_tempfile => {
+                const made = try self.temporaryRoot(span, null);
+                if (made != .result_ok) return made;
+                defer self.release(made);
+                const root = made.result_ok.?.value;
+                const file = std.c.openat(root.fs_root.root.?.fd, "file", .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true, .CLOEXEC = true }, @as(std.c.mode_t, 0o666));
+                if (file < 0) return self.hostFailure("fs-temp-file", null, std.posix.errno(file), span);
+                _ = std.c.close(file);
+                const values = [_]Slot{ .{ .path = .{ .bytes = "file", .obj = null } }, root };
+                return self.rootObservationRecord(result_type, &values);
+            },
             .fs_statvfs => {
                 const path = try self.hostPath(scratch, args.path(0));
                 var stats: StatVfs = undefined;
