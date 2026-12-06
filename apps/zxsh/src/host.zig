@@ -39,6 +39,7 @@ pub const Call = enum(u32) {
     fs_dev_minor,
     fs_data_ranges,
     fs_set_owner,
+    fs_gitroot,
     path_parse_bytes,
     path_metadata,
     path_is_file,
@@ -470,6 +471,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .fs_data_ranges = .{ .owner = .module, .module = "fs", .name = "data_ranges", .output = .data_ranges, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
+    .fs_gitroot = .{ .owner = .module, .module = "fs", .name = "gitroot", .output = .path, .effects = fs, .params = &.{} },
     .fs_set_owner = .{ .owner = .module, .module = "fs", .name = "set_owner", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "uid", .arg = .optional_int, .optional = true },

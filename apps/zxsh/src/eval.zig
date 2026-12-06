@@ -6012,6 +6012,14 @@ const Machine = struct {
             },
             .fs_sync_path => return self.syncPath(scratch, args, span),
             .fs_mknod => return self.makeNode(scratch, args, span),
+            .fs_gitroot => {
+                var current: []const u8 = self.cwd;
+                while (true) {
+                    const marker = try std.fs.path.joinZ(scratch, &.{ current, ".git" });
+                    if (hostStat(-1, marker, true) == .stat) return self.successValue(try self.ownPath(try self.heap.dupe(u8, current)));
+                    current = std.fs.path.dirname(current) orelse return self.failureValue("not a git repository", "not-a-git-repo", span);
+                }
+            },
             .fs_set_owner => {
                 const kind = "fs-set-owner";
                 var ids: [2]u32 = .{ std.math.maxInt(u32), std.math.maxInt(u32) };
