@@ -13556,6 +13556,7 @@ const Machine = struct {
         };
         const options: process.SpawnOptions = .{
             .argv = argv.items,
+            .sigpipe_ignored = sigpipeIgnored(),
             .process_group = if (values[15] == .boolean and values[15].boolean) .inherited else .new,
             .cwd = cwd,
             .environ_map = &environment,
@@ -14059,6 +14060,7 @@ const Machine = struct {
         argv[0] = executable.path;
         const launched = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
+            .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
             .environ_map = env,
             .stdin = if (stdin_file) |file| .{ .file = file } else .inherit,
@@ -14425,6 +14427,7 @@ const Machine = struct {
         const foreground = foregroundTerminal();
         var child = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
+            .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
             .environ_map = self.activeEnv(),
             .argv0 = .resolved_executable,
@@ -15779,6 +15782,12 @@ extern "c" fn tmpfile() ?*std.c.FILE;
 extern "c" fn fileno(file: *std.c.FILE) std.posix.fd_t;
 extern "c" fn __libc_current_sigrtmin() c_int;
 extern "c" fn __libc_current_sigrtmax() c_int;
+
+fn sigpipeIgnored() bool {
+    var current: std.posix.Sigaction = undefined;
+    if (std.c.errno(std.c.sigaction(.PIPE, null, &current)) != .SUCCESS) return false;
+    return current.handler.handler == std.posix.SIG.IGN;
+}
 
 fn osErrorMessage(allocator: std.mem.Allocator, errno: std.posix.E) std.mem.Allocator.Error![]const u8 {
     const number = @intFromEnum(errno);
