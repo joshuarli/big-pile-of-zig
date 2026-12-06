@@ -3526,9 +3526,11 @@ const Checker = struct {
             return self.err("check.dynamic-boundary", message, span, message);
         }
         if (view.nominal(present)) |nominal_type| if (view.isRecord(found)) {
-            const actual = if (view.nominal(found)) |other| other.name else "Record";
-            const label = try self.diags.fmt("expected {s}, found {s}", .{ nominal_type.name, actual });
-            const note = try self.diags.fmt("`{s}` is a nominal type, so a record with the same fields is not one: build the value with the constructor `{s}(...)`, or convert a record with `.require({s})?`", .{ nominal_type.name, nominal_type.name, nominal_type.name });
+            const expected_name = try self.nominalName(nominal_type);
+            const other = view.nominal(found);
+            const actual = if (other) |found_type| try self.nominalName(found_type) else "Record";
+            const label = try self.diags.fmt("expected {s}, found {s}", .{ expected_name, actual });
+            const note = if (other != null) null else try self.diags.fmt("`{s}` is a nominal type, so a record with the same fields is not one: build the value with the constructor `{s}(...)`, or convert a record with `.require({s})?`", .{ expected_name, nominal_type.name, nominal_type.name });
             try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label, .note = note });
             return;
         };
@@ -4793,14 +4795,19 @@ const Checker = struct {
 
     fn typeName(self: *Checker, t: Type) error{OutOfMemory}![]const u8 {
         const view = self.facts.table.view();
-        if (view.nominal(t)) |nominal_type| return nominal_type.name;
+        if (view.nominal(t)) |nominal_type| return self.nominalName(nominal_type);
         if (view.isRecord(t)) return "Record";
         if (view.desc(t) == .map and view.desc(t).map.key == .str) {
             return self.diags.fmt("Map[{s}]", .{try self.typeName(view.desc(t).map.value)});
         }
         var output: std.Io.Writer.Allocating = .init(self.diags.arena);
-        view.formatWithFamilyNames(&output.writer, t, .{ .current = self.module, .modules = self.module_names }) catch return error.OutOfMemory;
+        view.formatWithFamilyNames(&output.writer, t, .{ .current = self.module, .modules = self.module_names, .paths = self.module_paths }) catch return error.OutOfMemory;
         return output.written();
+    }
+
+    fn nominalName(self: *Checker, nominal_type: types.NominalRecord) error{OutOfMemory}![]const u8 {
+        if (nominal_type.module == self.module or nominal_type.module >= self.module_paths.len) return nominal_type.name;
+        return self.diags.fmt("{s}.{s}", .{ self.module_paths[nominal_type.module], nominal_type.name });
     }
 
     fn genericOrigin(self: *Checker, initial: *const ast.TypeExpr) error{OutOfMemory}!?GenericOrigin {

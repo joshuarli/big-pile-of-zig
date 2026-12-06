@@ -103,6 +103,14 @@ fn batchArgvLimit() i64 {
     return std.math.clamp((if (limit > 0) @as(i64, limit) else @as(i64, 128 * 1024)) - 4096, 1, 128 * 1024);
 }
 
+var monotonic_origin_ns: std.atomic.Value(i64) = .init(std.math.minInt(i64));
+
+fn monotonicNs(io: std.Io) ?i64 {
+    const now = std.math.cast(i64, std.Io.Clock.Timestamp.now(io, .awake).raw.nanoseconds) orelse return null;
+    const origin = monotonic_origin_ns.cmpxchgStrong(std.math.minInt(i64), now, .acq_rel, .acquire) orelse now;
+    return std.math.sub(i64, now, origin) catch null;
+}
+
 fn epochMillis(nanos: i96) i64 {
     const millis = @divTrunc(nanos, std.time.ns_per_ms);
     return @intCast(std.math.clamp(millis, -@as(i96, std.math.maxInt(i64)), std.math.maxInt(i64)));
@@ -5065,6 +5073,10 @@ const Machine = struct {
                     return self.failureValue(message, "time-format", span);
                 };
                 return self.successValue(try self.ownStr(bytes));
+            },
+            .time_monotonic => {
+                const elapsed = monotonicNs(self.host.io) orelse return self.failureValue("monotonic clock exceeds the signed nanosecond range", "time-monotonic", span);
+                return self.successValue(.{ .int = elapsed });
             },
             .system_long_double_precision => return .{ .int = std.math.floatFractionalBits(c_longdouble) + 1 },
             .net_validate_root_bundle => return self.validateRootBundle(args.get(0).?.bytes.bytes, span),

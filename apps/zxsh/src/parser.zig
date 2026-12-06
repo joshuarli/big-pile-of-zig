@@ -1200,8 +1200,8 @@ const Parser = struct {
         const start = self.tok.span;
         self.advance();
         const word = self.text(self.tok.span);
-        if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error", "enum" })) {
-            if (!eqlAny(word, &.{ "on", "nominal" })) {
+        if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error", "enum", "nominal" })) {
+            if (!std.mem.eql(u8, word, "on")) {
                 const message = "`export` applies only to const, let, proc, pure, stream, type, enum, or error definitions";
                 var probe = self.lex;
                 try self.diags.add(.{
