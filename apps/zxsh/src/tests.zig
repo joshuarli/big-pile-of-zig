@@ -5368,7 +5368,7 @@ test "nested constants share record types and values" {
     var source: std.Io.Writer.Allocating = .init(arena);
     try source.writer.writeAll("const leaf = {item: 5}\n");
     var parent: []const u8 = "leaf";
-    const levels = 20;
+    const levels = 14;
     for (0..levels) |index| {
         const name = try std.fmt.allocPrint(arena, "level_{d}", .{index});
         try source.writer.print("const {s} = {{left: {s}, right: {s}}}\n", .{ name, parent, parent });

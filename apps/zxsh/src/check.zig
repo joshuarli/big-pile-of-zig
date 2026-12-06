@@ -4188,6 +4188,9 @@ const Checker = struct {
         }
         if (value.kind == .@"try") try self.requirePropagation(value.span);
         try self.checkBindingName(name, stmt.span);
+        if (!std.mem.eql(u8, name, "_") and self.facts.table.callableExceedsTypeSize(self.facts.funcs[target].params, self.facts.funcs[target].ret)) {
+            try self.reportUnpublishableInference(stmt.span);
+        }
         const ref: Ref = .{ .callable = target };
         try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false, .exported = binding.exported });
         try self.facts.bindings.put(self.arena, stmt, ref);
@@ -7377,6 +7380,12 @@ const Checker = struct {
                 else
                     false;
                 if (ty == .poison and early == .erased_record) return;
+                if (l.ty == null and l.fields == null and l.name != null and !std.mem.eql(u8, l.name.?, "_") and
+                    (initializer.kind != .call or resultConstructor(l.value)) and initializer.kind != .method and self.facts.table.exceedsTypeSize(ty))
+                {
+                    try self.reportUnpublishableInference(stmt.span);
+                    ty = .poison;
+                }
                 const binding_source_type = ty;
                 if (l.ty) |annotation| {
                     const declared = early orelse resolved_annotation orelse try self.resolveType(annotation);
@@ -10888,6 +10897,7 @@ const Checker = struct {
         };
         const before = self.diags.items.items.len;
         const ty = try self.constantValueType(l, declared);
+        if (declared == null and l.value.kind == .record and self.facts.table.exceedsTypeSize(ty)) return self.reportUnpublishableInference(stmt.span);
         if (declared) |want| if (!(self.facts.table.view().present(want) == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
         if (self.rejected_constants.contains(index) and self.diags.items.items.len == before) try self.unsupported(l.value.span, "this constant form");
     }
@@ -12153,7 +12163,12 @@ const Checker = struct {
                     try self.err("check.type-mismatch", message, e.span, message);
                     return .poison;
                 }
-                return self.recordSpreadType(entries, result_expected);
+                const record = try self.recordSpreadType(entries, result_expected);
+                if (!self.constant_initializer and self.facts.table.exceedsTypeSize(record)) {
+                    try self.err("check.type-size", "type exceeds the supported size", e.span, "type exceeds the supported size");
+                    return .poison;
+                }
+                return record;
             },
             .record_update => |entries| return self.recordUpdateType(e.span, entries),
             .map => |entries| {
@@ -14703,8 +14718,16 @@ const Checker = struct {
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
         const ty = try self.methodTypeUnrecorded(e, m, propagated, expected);
+        if (self.facts.table.exceedsTypeSize(self.facts.types[m.receiver.id])) {
+            try self.err("check.type-size", "host inference exceeds the supported size", e.span, "host inference exceeds the supported size");
+            return .poison;
+        }
         try self.noteFsResult(e, ty);
         return ty;
+    }
+
+    fn reportUnpublishableInference(self: *Checker, span: Span) error{OutOfMemory}!void {
+        try self.err("check.local-inference", "type inference cannot publish this contract", span, "inference variables must belong to one bounded checking problem");
     }
 
     fn methodTypeUnrecorded(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
