@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 268
+Next: 269
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -146,6 +146,15 @@ Next: 268
 - **Recommendation:** Bisect each between a62f8f12 and main with --native-only on the file, name the commit, and fix the rule it broke with a paired case that fails before the fix. Z2 867 of 867 and Z3 304 of 304 must hold again; every other id ends passed or unsupported.
 - **Fix with:** root-cause
 - **Effort:** L
+
+### BPOZ-268 · P1 · Non-UTF-8 path creation reports Unexpected, and test-head is rejected for an argv splice
+
+- **Area:** XSH campaign Z4
+- **Where:** vendor/zio/src/os/fs.zig errnoToFileOpenError, apps/zxsh/src fs adapter and check.zig argv conversion
+- **Problem:** Native run on main 4b49ad47. (1) 24 core applet test files have ids that now run and differ: creating a file whose name is not valid UTF-8 fails in vendor/zio createat with an errno that errnoToFileOpenError sends to unexpectedError, so XSH sees "Unexpected" without an errno where the tests assert errno 84 or 92 (EILSEQ), and a debug build prints a stack trace on stderr. Files: core/tests/test-base32.xsh (1), core/tests/test-base64.xsh (1), core/tests/test-cat.xsh (1), core/tests/test-cut.xsh (1), core/tests/test-expand.xsh (1), core/tests/test-fmt.xsh (1), core/tests/test-join.xsh (1), core/tests/test-md5sum.xsh (1), core/tests/test-more.xsh (1), core/tests/test-nl.xsh (1), core/tests/test-paste.xsh (1), core/tests/test-readlink.xsh (1), core/tests/test-realpath.xsh (1), core/tests/test-shuf.xsh (1), core/tests/test-sum.xsh (1), core/tests/test-tac.xsh (2), core/tests/test-touch.xsh (1), core/tests/test-truncate.xsh (2), core/tests/test-tsort.xsh (1), core/tests/test-unexpand.xsh (1), core/tests/test-unlink.xsh (2), core/tests/test-uu-base64.xsh (1), core/tests/test-uu-dircolors.xsh (1), core/tests/test-uu-unlink.xsh (1). (2) core/tests/test-head.xsh (16 ids) is rejected: check.argv-conversion "splice item cannot convert to argv" at `run.text @args` (lines 189 and 200), which Rust accepts.
+- **Recommendation:** Map EILSEQ in the zio open and create paths to a named error and carry the errno to the XSH failure as Rust does, with a unit test in the library and a paired case; find every other fs call that can meet EILSEQ. For test-head, reduce the splice to a paired case under --diagnostics exact and implement the conversion rule. End with 0 differ and 0 rejected on every listed file.
+- **Fix with:** root-cause
+- **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
