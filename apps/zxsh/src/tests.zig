@@ -7201,6 +7201,21 @@ test "an exported value built from an unresolved generic call is rejected in its
     try testing.expectEqualStrings("check.local-inference", result.rejected.diagnostics[0].code);
 }
 
+test "a wide record type sorts its fields in n log n comparisons" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var table = try types.Table.init(arena);
+    const width = types.max_type_size - 1;
+    const fields = try arena.alloc(types.Field, width);
+    for (fields, 0..) |*field, index| field.* = .{ .name = try std.fmt.allocPrint(arena, "f{d}", .{index}), .ty = .int };
+    const wide = (try table.record(arena, fields)).?;
+    try testing.expect(!table.exceedsTypeSize(wide));
+    try testing.expect(table.field_comparisons <= 20 * @as(u64, width));
+    const sorted = table.view().desc(wide).record;
+    for (sorted[1..], sorted[0 .. sorted.len - 1]) |field, previous| try testing.expect(std.mem.order(u8, previous.name, field.name) == .lt);
+}
+
 test "typed error detection stays linear on shared type graphs" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
