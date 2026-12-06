@@ -90,6 +90,7 @@ pub const Op = enum(u16) {
     sqlite_begin,
     sqlite_commit,
     sqlite_rollback,
+    sqlite_in_transaction,
     /// a = dst, b = string pool index
     const_str,
     regex_matches,

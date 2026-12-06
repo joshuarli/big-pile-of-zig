@@ -176,7 +176,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 else => return false,
             },
             .resource_enter, .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
-            .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback,
+            .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction,
             .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_mkdir, .path_is_dir,
             .path_write_atomic, .glob_literal,
             .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
@@ -920,6 +920,14 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .sqlite_open => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
             if (pure or s.table().desc(t) != .result or s.table().desc(t).result != .sqlite_db or (inst.b != ir.none and !s.is(inst.b, .path))) return "bad sqlite open";
+            if ((inst.b == ir.none and inst.c != ir.none) or (inst.d != ir.none and !s.is(inst.d, .duration))) return "bad sqlite open";
+            if (inst.c != ir.none) {
+                const mode = s.typeOf(inst.c) orelse return "bad sqlite mode";
+                if (s.table().desc(mode) != .enumeration) return "bad sqlite mode";
+                const enumeration = s.table().desc(mode).enumeration;
+                if (!std.mem.eql(u8, enumeration.name, "sqlite.OpenMode") or enumeration.variants.len != 3) return "bad sqlite mode";
+                if (!std.mem.eql(u8, enumeration.variants[0], "ReadOnly") or !std.mem.eql(u8, enumeration.variants[1], "ReadWrite") or !std.mem.eql(u8, enumeration.variants[2], "Create")) return "bad sqlite mode";
+            }
         },
         .sqlite_close => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
@@ -995,9 +1003,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const args = operands(p, inst.c) orelse return "bad sqlite operands";
             if (args.len != 2 or !s.is(args[0], .str) or (args[1] != ir.none and !s.list(args[1]))) return "bad sqlite operands";
         },
-        .sqlite_begin, .sqlite_commit, .sqlite_rollback => {
+        .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
-            if (pure or !s.is(inst.b, .sqlite_db) or s.table().desc(t) != .result or s.table().desc(t).result != .unit) return "bad sqlite transaction";
+            if (pure or !s.is(inst.b, .sqlite_db) or s.table().desc(t) != .result or s.table().desc(t).result != (if (inst.op == .sqlite_in_transaction) ir.Type.bool else ir.Type.unit)) return "bad sqlite transaction";
             if (inst.c != ir.none) {
                 const mode = s.typeOf(inst.c) orelse return "bad sqlite mode";
                 if (inst.op != .sqlite_begin or s.table().desc(mode) != .enumeration) return "bad sqlite mode";
@@ -2426,9 +2434,12 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
         },
         .context_register, .scope_entered => &.{},
         .sqlite_open => blk: {
-            if (inst.b == ir.none) break :blk &.{};
-            buffer[0] = inst.b;
-            break :blk buffer[0..1];
+            var count: usize = 0;
+            for ([_]u32{ inst.b, inst.c, inst.d }) |operand| if (operand != ir.none) {
+                buffer[count] = operand;
+                count += 1;
+            };
+            break :blk buffer[0..count];
         },
         .env_get => blk: {
             buffer[0] = inst.b;
@@ -2476,7 +2487,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[2] = args[1];
             break :blk buffer[0..3];
         },
-        .sqlite_begin, .sqlite_commit, .sqlite_rollback => blk: {
+        .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => blk: {
             buffer[0] = inst.b;
             if (inst.c == ir.none) break :blk buffer[0..1];
             buffer[1] = inst.c;
@@ -2696,7 +2707,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_lock_field, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .host_call, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .time_millis, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
         .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_strip_prefix, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant => inst.a,
         .require_uint_record, .list_set, .map_set, .map_merge, .map_push, .map_remove, .field_set, .list_get_result, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .empty_stream => inst.a,
-        .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .regex_captures, .str_replace, .str_split, .str_fields, .str_wrap, .str_transform, .float_pow, .float_atan2, .float_format_number, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_pad, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .field_get_result, .is_type, .contains, .test_script => inst.a,
+        .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .regex_captures, .str_replace, .str_split, .str_fields, .str_wrap, .str_transform, .float_pow, .float_atan2, .float_format_number, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_pad, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .field_get_result, .is_type, .contains, .test_script => inst.a,
         .call, .closed_call => if (inst.a == ir.none) null else inst.a,
         .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable => inst.a,
         else => null,
