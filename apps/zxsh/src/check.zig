@@ -946,6 +946,7 @@ pub const Facts = struct {
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     guard_failure_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     fallback_bindings: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
+    exiting_fallbacks: std.AutoHashMapUnmanaged(u32, void) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     binding_record_types: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
@@ -19139,7 +19140,13 @@ const Checker = struct {
                     const ref = try self.declare(binding.name, ty, false, binding.span);
                     try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
                 }
-                const value = try self.blockValue(b.rhs.kind.block, .expression);
+                const handler = b.rhs.kind.block;
+                const exits_payload: ?Type = if (!inferred and failure != null and diverges(handler)) self.facts.table.view().fallbackPayload(lhs) else null;
+                const value = if (exits_payload) |payload| blk: {
+                    _ = try self.divergingBlockValue(handler, .expression, payload);
+                    try self.facts.exiting_fallbacks.put(self.arena, b.rhs.id, {});
+                    break :blk payload;
+                } else try self.blockValue(handler, .expression);
                 self.facts.types[b.rhs.id] = value;
                 if (inferred) {
                     if (value == .poison) return .poison;
