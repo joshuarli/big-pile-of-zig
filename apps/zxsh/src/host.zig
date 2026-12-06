@@ -39,6 +39,10 @@ pub const Call = enum(u32) {
     path_touch,
     path_relative_to,
     path_components,
+    root_read_bytes,
+    root_mkdir,
+    root_symlink,
+    root_readlink,
     path_hardlink,
     bytes_compare,
     float_sqrt,
@@ -382,6 +386,23 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .root_write = .{ .owner = .root_method, .module = "FsRoot", .name = "write", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "data", .arg = .text_or_bytes },
+    } },
+    .root_read_bytes = .{ .owner = .root_method, .module = "FsRoot", .name = "read_bytes", .output = .bytes, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+    } },
+    .root_mkdir = .{ .owner = .root_method, .module = "FsRoot", .name = "mkdir", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+        .{ .name = "mode", .arg = .int, .optional = true },
+        .{ .name = "parents", .arg = .bool, .optional = true },
+    } },
+    .root_symlink = .{ .owner = .root_method, .module = "FsRoot", .name = "symlink", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "target", .arg = .path, .labeled = true },
+        .{ .name = "path", .arg = .rel_path, .labeled = true },
+        .{ .name = "parents", .arg = .bool, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .root_readlink = .{ .owner = .root_method, .module = "FsRoot", .name = "readlink", .output = .path, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
     } },
     .fs_stat = .{ .owner = .module, .module = "fs", .name = "stat", .output = .stat, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },

@@ -4113,6 +4113,104 @@ const Machine = struct {
         return failure;
     }
 
+    const RootEntry = union(enum) {
+        entry: struct { parent: std.posix.fd_t, name: [std.posix.PATH_MAX - 1:0]u8 },
+        failure: Slot,
+    };
+
+    fn openRootEntry(self: *Machine, root_fd: std.posix.fd_t, path: []const u8, kind: []const u8, span: u32) Error!RootEntry {
+        if (@import("types.zig").relativePathProblem(path)) |problem| {
+            return .{ .failure = try self.failureValue(switch (problem) {
+                .empty => "rooted path cannot be empty",
+                .absolute => "rooted path cannot be absolute",
+                .escapes_start => "rooted path cannot escape the root",
+            }, kind, span) };
+        }
+        if (std.mem.indexOfScalar(u8, path, 0) != null) return .{ .failure = try self.failureValue("rooted path cannot contain an embedded NUL byte", kind, span) };
+        const leaf = rootLeaf(path) orelse return .{ .failure = try self.failureValue("path must name an entry below the root", kind, span) };
+        const name = std.posix.toPosixPath(leaf.name) catch return .{ .failure = try self.hostFailure(kind, null, .NAMETOOLONG, span) };
+        return switch (rootfs.confine.openObservation(root_fd, leaf.parent, .directory)) {
+            .fd => |fd| .{ .entry = .{ .parent = fd, .name = name } },
+            .invalid_path => .{ .failure = try self.failureValue("rooted path cannot escape the root", kind, span) },
+            .errno => |code| .{ .failure = try self.hostFailure(kind, null, code, span) },
+        };
+    }
+
+    fn makeRootDirs(self: *Machine, root_fd: std.posix.fd_t, path: []const u8, mode: std.posix.mode_t, kind: []const u8, span: u32) Error!?Slot {
+        var end: usize = 0;
+        while (end < path.len) {
+            end = if (std.mem.indexOfScalarPos(u8, path, end + 1, '/')) |slash| slash else path.len;
+            if (rootLeaf(path[0..end]) == null) continue;
+            switch (try self.openRootEntry(root_fd, path[0..end], kind, span)) {
+                .failure => |failure| return failure,
+                .entry => |entry| {
+                    defer _ = std.c.close(entry.parent);
+                    const code = std.posix.errno(std.c.mkdirat(entry.parent, &entry.name, mode));
+                    if (code != .SUCCESS and code != .EXIST) return try self.hostFailure(kind, null, code, span);
+                },
+            }
+        }
+        return null;
+    }
+
+    fn rootedEntryCall(self: *Machine, call: host_api.Call, root_fd: std.posix.fd_t, args: HostOperands, span: u32) Error!Slot {
+        switch (call) {
+            .root_mkdir => {
+                const kind = "fs-root-mkdir";
+                const path = args.path(1);
+                const raw_mode = args.optionalInt(2) orelse 0o777;
+                if (raw_mode < 0 or raw_mode > 0o7777) return self.failureValue("mode is out of range", kind, span);
+                const mode: std.posix.mode_t = @intCast(raw_mode);
+                if (args.flag(3, false)) {
+                    if (try self.makeRootDirs(root_fd, path, mode, kind, span)) |failure| return failure;
+                    return .{ .result_ok = null };
+                }
+                const entry = switch (try self.openRootEntry(root_fd, path, kind, span)) {
+                    .failure => |failure| return failure,
+                    .entry => |entry| entry,
+                };
+                defer _ = std.c.close(entry.parent);
+                return self.hostUnit(std.posix.errno(std.c.mkdirat(entry.parent, &entry.name, mode)), kind, null, span);
+            },
+            .root_symlink => {
+                const kind = "fs-root-symlink";
+                const target = std.posix.toPosixPath(args.path(1)) catch return self.hostFailure(kind, null, .NAMETOOLONG, span);
+                const path = args.path(2);
+                if (args.flag(3, true)) if (rootLeaf(path)) |leaf| if (!std.mem.eql(u8, leaf.parent, ".")) {
+                    if (try self.makeRootDirs(root_fd, leaf.parent, 0o777, kind, span)) |failure| return failure;
+                };
+                const entry = switch (try self.openRootEntry(root_fd, path, kind, span)) {
+                    .failure => |failure| return failure,
+                    .entry => |entry| entry,
+                };
+                defer _ = std.c.close(entry.parent);
+                var code = std.posix.errno(std.c.symlinkat(&target, entry.parent, &entry.name));
+                if (code == .EXIST and args.flag(4, true)) {
+                    var probe: [1]u8 = undefined;
+                    if (std.posix.errno(std.c.readlinkat(entry.parent, &entry.name, &probe, probe.len)) == .SUCCESS) {
+                        code = std.posix.errno(std.c.unlinkat(entry.parent, &entry.name, 0));
+                        if (code == .SUCCESS) code = std.posix.errno(std.c.symlinkat(&target, entry.parent, &entry.name));
+                    }
+                }
+                return self.hostUnit(code, kind, null, span);
+            },
+            .root_readlink => {
+                const kind = "fs-root-readlink";
+                const entry = switch (try self.openRootEntry(root_fd, args.path(1), kind, span)) {
+                    .failure => |failure| return failure,
+                    .entry => |entry| entry,
+                };
+                defer _ = std.c.close(entry.parent);
+                var buffer: [std.fs.max_path_bytes]u8 = undefined;
+                const count = std.c.readlinkat(entry.parent, &entry.name, &buffer, buffer.len);
+                const code = std.posix.errno(count);
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                return self.successValue(try self.ownPath(try self.heap.dupe(u8, buffer[0..@intCast(count)])));
+            },
+            else => unreachable,
+        }
+    }
+
     fn rootedHostCall(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) Error!Slot {
         const resource = args.get(0).?.fs_root;
         if (call == .root_close) return self.closeFsRoot(resource, false, span);
@@ -4136,6 +4234,28 @@ const Machine = struct {
                 };
                 file.close(self.host.io);
                 return self.successValue(.{ .boolean = true });
+            },
+            .root_mkdir, .root_symlink, .root_readlink => return self.rootedEntryCall(call, root.fd, args, span),
+            .root_read_bytes => {
+                const kind = "fs-root-read";
+                const fd = switch (rootfs.confine.openObservation(root.fd, path, .read)) {
+                    .fd => |fd| fd,
+                    .invalid_path => return self.failureValue("rooted path cannot escape the root", kind, span),
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                defer _ = std.c.close(fd);
+                var bytes: std.ArrayList(u8) = .empty;
+                defer bytes.deinit(self.heap);
+                var chunk: [65536]u8 = undefined;
+                while (true) {
+                    const count = std.c.read(fd, &chunk, chunk.len);
+                    const code = std.posix.errno(count);
+                    if (code == .INTR) continue;
+                    if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                    if (count == 0) break;
+                    try bytes.appendSlice(self.heap, chunk[0..@intCast(count)]);
+                }
+                return self.successValue(.{ .bytes = (try self.ownStr(try bytes.toOwnedSlice(self.heap))).str });
             },
             .root_read_text => {
                 const bytes = root.readAlloc(self.host.io, self.heap, path, std.math.maxInt(usize)) catch |err| return self.rootFileFailure("fs-root-read", err, span);
@@ -5770,7 +5890,7 @@ const Machine = struct {
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_tempdir => return self.temporaryRoot(span),
-            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write => return self.rootedHostCall(call, args, span),
+            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink => return self.rootedHostCall(call, args, span),
             .fs_stat => {
                 const raw = args.path(0);
                 const stat = switch (hostStat(-1, try self.hostPath(scratch, raw), args.flag(1, false))) {

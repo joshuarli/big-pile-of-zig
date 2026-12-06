@@ -5835,8 +5835,10 @@ const Lowerer = struct {
         const args = try self.argumentsWithMode(method.args, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
         const operands = try std.mem.concat(self.arena, u32, &.{ if (receiver) |*value| value[0..1] else &.{}, args });
         for (operands, 0..) |*operand, index| {
-            if (operand.* == ir.none or self.slots.items[operand.*] != .uint or @import("host.zig").operandArg(call, index) != .int) continue;
-            const widened = try self.temp(.int);
+            if (operand.* == ir.none) continue;
+            const arg = @import("host.zig").operandArg(call, index);
+            const widen: ?ir.Type = if (self.slots.items[operand.*] == .uint and arg == .int) .int else if (self.slots.items[operand.*] == .rel_path and arg == .path) .path else null;
+            const widened = try self.temp(widen orelse continue);
             try self.copyInto(widened, operand.*);
             operand.* = widened;
         }

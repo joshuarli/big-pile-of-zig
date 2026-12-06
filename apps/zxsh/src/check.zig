@@ -17132,10 +17132,14 @@ const Checker = struct {
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
         const written = @min(args.len, signature.params.len);
+        var mislabeled = false;
         for (signature.params[0..written], args[0..written]) |param, argument| {
             if (!param.labeled) continue;
-            for (args) |arg| _ = try self.checkExpr(arg);
-            for (named) |arg| _ = try self.checkExpr(arg.value);
+            if (!mislabeled) {
+                for (args) |arg| _ = try self.checkExpr(arg);
+                for (named) |arg| _ = try self.checkExpr(arg.value);
+            }
+            mislabeled = true;
             try self.diags.add(.{
                 .code = "check.named-arg",
                 .message = try self.diags.fmt("this argument is passed by position; it takes the label `{s}`", .{param.name}),
@@ -17144,8 +17148,8 @@ const Checker = struct {
                 .note = try self.diags.fmt("`{s}:` says which operand this is, so two operands of one type cannot be swapped unnoticed", .{param.name}),
                 .help = try self.diags.fmt("pass `{s}` by name -> {s}: ", .{ param.name, param.name }),
             });
-            return result;
         }
+        if (mislabeled) return result;
         var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
         const params = try self.arena.alloc(ast.Param, signature.params.len);
         const wanted = try self.arena.alloc(Type, signature.params.len);
