@@ -15875,6 +15875,12 @@ const Checker = struct {
                 return receiver;
             }
         }
+        if (!propagated and self.isList(receiver) and std.mem.eql(u8, m.name, "join") and m.args.len == 1 and m.named.len == 0 and
+            self.facts.table.desc(self.itemOf(receiver)) == .variable)
+        {
+            try self.unifyTypes(self.itemOf(receiver), .str, m.receiver.span);
+            receiver = try self.solver.substitute(receiver, &.{}, &.{});
+        }
         const open_list_query = self.isList(receiver) and (std.mem.eql(u8, m.name, "is_empty") or std.mem.eql(u8, m.name, "len"));
         const open_map_query = self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len");
         if (self.facts.table.isOpen(receiver) and !((open_list_query or open_map_query) and m.args.len == 0 and m.named.len == 0 and !propagated)) {
