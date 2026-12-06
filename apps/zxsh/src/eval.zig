@@ -4636,9 +4636,15 @@ const Machine = struct {
     }
 
     fn mockedCall(self: *Machine, call: test_mock.Args, values: []const Slot, span: u32) Error!?Slot {
-        const op = call.op();
-        if (!self.test_mocks.mocked(op)) return null;
+        if (!self.test_mocks.mocked(call.op())) return null;
         const record: Slot = .{ .record = try self.newRecord(call.fields(), values) };
+        defer self.release(record);
+        return self.mockedReply(call.op(), record, span);
+    }
+
+    fn mockedReply(self: *Machine, op: []const u8, args: Slot, span: u32) Error!?Slot {
+        if (!self.test_mocks.mocked(op)) return null;
+        const record = share(args);
         const answer = self.test_mocks.answer(self.heap, op, record, valuesEqual) catch |err| {
             self.release(record);
             return err;
