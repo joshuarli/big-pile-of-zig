@@ -4530,3 +4530,8 @@ local/bpoz258/try-collect-stream-type	local:cases/bpoz258/try-collect-stream-typ
 local/bpoz258/stream-host-yield	local:cases/bpoz258/stream-host-yield.xsh	[]
 local/bpoz258/stream-host-yield-without	local:cases/bpoz258/stream-host-yield-without.xsh	[]
 local/bpoz258/stream-held-any	local:cases/bpoz258/stream-held-any.xsh	[]
+local/bpoz258/stream-list-values	local:cases/bpoz258/stream-list-values.xsh	[]
+local/bpoz258/stream-list-bound	local:cases/bpoz258/stream-list-bound.xsh	[]
+local/bpoz258/stream-list-mixed	local:cases/bpoz258/stream-list-mixed.xsh	[]
+local/bpoz258/producers-try	local:cases/bpoz258/producers/try.xsh	[]
+local/bpoz258/producers-listed	local:cases/bpoz258/producers/listed.xsh	[]

@@ -2091,7 +2091,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const expected = s.item(inst.a);
             for (items) |item| {
                 const actual = s.typeOf(item) orelse return "bad list_new item";
-                if (!s.flows(item, expected) and !s.table().recordListItemFits(actual, expected)) return "list_new item of the wrong type";
+                if (!s.argument(item, expected) and !s.table().recordListItemFits(actual, expected)) return "list_new item of the wrong type";
             }
         },
         .map_new => {
