@@ -15017,6 +15017,7 @@ const Checker = struct {
             if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+            if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
             if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
@@ -15182,6 +15183,7 @@ const Checker = struct {
         if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (!propagated and self.facts.table.desc(receiver) == .map and !self.facts.table.isOpen(receiver)) {
             const map = self.facts.table.desc(receiver).map;
             if (m.args.len == 1 and std.mem.eql(u8, m.name, "remove")) {

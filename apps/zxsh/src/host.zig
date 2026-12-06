@@ -104,6 +104,13 @@ pub const Call = enum(u32) {
     net_start,
     net_job_wait,
     net_job_cancel,
+    time_monotonic,
+    time_from_calendar,
+    io_stdin_text,
+    io_stdin_line,
+    float_round,
+    float_format,
+    str_words,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -246,6 +253,7 @@ pub const Owner = enum {
     regex_method,
     bytes_method,
     float_method,
+    str_method,
     status_method,
     net_job_method,
 
@@ -257,6 +265,7 @@ pub const Owner = enum {
             .regex_method => .regex,
             .bytes_method => .bytes,
             .float_method => .float,
+            .str_method => .str,
             .status_method => .process_status,
             .net_job_method => .net_job,
         };
@@ -624,6 +633,24 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .effects = net, .params = &.{} },
     .net_job_cancel = .{ .owner = .net_job_method, .module = "NetJob", .name = "cancel", .output = .unit, .effects = net, .params = &.{} },
+    .time_monotonic = .{ .owner = .module, .module = "time", .name = "monotonic", .output = .int, .effects = &.{.time}, .params = &.{} },
+    .time_from_calendar = .{ .owner = .module, .module = "time", .name = "from_calendar", .output = .int, .effects = &.{.time}, .params = &.{
+        .{ .name = "year", .arg = .int },
+        .{ .name = "month", .arg = .int },
+        .{ .name = "day", .arg = .int },
+        .{ .name = "hour", .arg = .int, .optional = true },
+        .{ .name = "minute", .arg = .int, .optional = true },
+        .{ .name = "second", .arg = .int, .optional = true },
+        .{ .name = "utc", .arg = .bool, .optional = true },
+        .{ .name = "normalize", .arg = .bool, .optional = true },
+    } },
+    .io_stdin_text = .{ .owner = .module, .module = "io", .name = "stdin_text", .output = .str, .effects = &.{.io}, .params = &.{} },
+    .io_stdin_line = .{ .owner = .module, .module = "io", .name = "stdin_line", .output = .str, .effects = &.{.io}, .params = &.{} },
+    .float_round = .{ .owner = .float_method, .module = "Float", .name = "round", .output = .int, .effects = &.{}, .params = &.{} },
+    .float_format = .{ .owner = .float_method, .module = "Float", .name = "format", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "precision", .arg = .int, .optional = true },
+    } },
+    .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
