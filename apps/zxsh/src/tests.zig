@@ -578,6 +578,7 @@ test {
     _ = @import("host_dns.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
+    _ = @import("compression.zig");
 }
 
 test "CLI stdout discards broken pipes but preserves other write failures" {

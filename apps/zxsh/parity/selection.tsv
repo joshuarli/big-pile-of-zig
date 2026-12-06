@@ -4176,6 +4176,11 @@ local/bpoz238-exact-id-empty	local:cases/bpoz238/exact-ids.xsh	["--exact-id", ""
 local/bpoz238-exact-id-with-filter	local:cases/bpoz238/exact-ids.xsh	["--exact-id", "tests/exact-ids.xsh::selected", "tests/exact-ids.xsh"]	{}	xsht-test
 local/bpoz238-exact-id-invalid-module	local:cases/bpoz238/invalid-module.xsh	["--exact-id", "tests/invalid-module.xsh::selected"]	{}	xsht-test
 local/bpoz238-exact-id-invalid-before-missing	local:cases/bpoz238/invalid-module.xsh	["--exact-id", "tests/invalid-module.xsh::absent"]	{}	xsht-test
+local/bpoz241-roundtrip	local:cases/bpoz241/roundtrip.xsh	[]
+local/bpoz241-errors	local:cases/bpoz241/errors.xsh	[]
+local/bpoz241-stdout-partial	local:cases/bpoz241/stdout-partial.xsh	[]
+local/bpoz241-stdin	local:cases/bpoz241/stdin.xsh	[]
+local/bpoz241-curl-gunzip	local:cases/bpoz241/curl-gunzip.xsh	[]
 local/bpoz239-root-bundle-structure	local:cases/bpoz239/root-bundle-structure.xsh	[]
 local/bpoz239-root-bundle-der	local:cases/bpoz239/root-bundle-der.xsh	[]
 local/bpoz239-root-bundle-errors	local:cases/bpoz239/root-bundle-errors.xsh	[]

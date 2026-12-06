@@ -16,7 +16,9 @@ pub fn build(b: *std.Build) void {
     const posix_regex = b.dependency("posix_regex", args).module("posix-regex");
     const walk = b.dependency("walk", args).module("walk");
     const net = b.dependency("net", args).module("net");
+    const compress = b.dependency("compress", args).module("compress");
     const imports: []const std.Build.Module.Import = &.{
+        .{ .name = "compress", .module = compress },
         .{ .name = "datetime", .module = datetime },
         .{ .name = "json", .module = json },
         .{ .name = "net", .module = net },

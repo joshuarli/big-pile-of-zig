@@ -16529,6 +16529,7 @@ const Checker = struct {
                 .exec_environment => .poison,
                 .process_word => try self.facts.table.@"union"(self.arena, &types.argv_word_types),
                 .optional_str => try self.facts.table.optional(self.arena, .str),
+                .optional_path => try self.facts.table.optional(self.arena, .path),
                 .str_list => try self.facts.table.list(self.arena, .str),
                 .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
                 else => param.arg.scalar().?,
