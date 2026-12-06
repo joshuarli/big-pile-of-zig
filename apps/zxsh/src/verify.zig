@@ -767,7 +767,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         };
     }
     if (f.kind == .stream) switch (inst.op) {
-        .resource_enter, .env_enter, .cwd_enter, .tempdir_enter => return "unsupported stream control flow",
+        .resource_enter, .cwd_enter, .tempdir_enter => return "unsupported stream control flow",
         else => {},
     };
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
@@ -1253,7 +1253,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const dst = s.typeOf(inst.a) orelse return "bad require_uint_record";
             const src = s.typeOf(inst.b) orelse return "bad require_uint_record";
             if (!s.table().recordUintConvertible(src, dst)) return "bad require_uint_record";
-            if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !pure or inst.c == ir.none)) return "bad unsigned argument span";
+            if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !(pure or f.kind == .stream) or inst.c == ir.none)) return "bad unsigned argument span";
             if (inst.c == ir.none) {
                 if (f.ret != dst or f.kind == .entry or f.kind == .@"test") return "bad require_uint_record";
             } else if (inst.c >= p.strings.len) return "bad require_uint_record";
@@ -1503,6 +1503,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .const_bool => if (!s.is(inst.a, .bool) or inst.b > 1) return "bad const_bool",
         .stream_copy => {
             const ty = s.typeOf(inst.a) orelse return "bad stream copy destination";
+            const source = s.typeOf(inst.b) orelse return "bad stream copy source";
+            if (ty == .any and s.table().desc(source) == .stream) return null;
             if (s.table().desc(ty) != .stream or !s.is(inst.b, ty)) return "bad stream copy source";
         },
         .copy => {
@@ -1674,6 +1676,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .stream_next => {
             if (inst.d != ir.none and (inst.d != ir.stream_delegate_pull or f.kind != .stream)) return "bad delegated stream pull";
+            if (inst.c != 0 and (inst.d != ir.stream_delegate_pull or inst.c - 1 >= p.spans.len)) return "bad delegated stream pull";
             const cursor_type = s.typeOf(inst.b) orelse return "bad stream cursor";
             const result_type = s.typeOf(inst.a) orelse return "bad stream result";
             if (inst.span == ir.none or s.table().desc(cursor_type) != .stream or s.table().desc(result_type) != .optional or s.table().desc(result_type).optional != s.table().desc(cursor_type).stream) return "bad stream result";
@@ -2098,7 +2101,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const expected = s.item(inst.a);
             for (items) |item| {
                 const actual = s.typeOf(item) orelse return "bad list_new item";
-                if (!s.flows(item, expected) and !s.table().recordListItemFits(actual, expected)) return "list_new item of the wrong type";
+                if (!s.argument(item, expected) and !s.table().recordListItemFits(actual, expected)) return "list_new item of the wrong type";
             }
         },
         .map_new => {

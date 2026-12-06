@@ -2309,6 +2309,10 @@ const Machine = struct {
                 .producer => |*producer| {
                     for (producer.cleanups.items) |cleanup| switch (cleanup) {
                         .stream => |child| enqueueReleasedStream(&pending, child),
+                        .environment => |saved| {
+                            if (saved.previous) |*map| map.deinit();
+                            self.heap.destroy(saved);
+                        },
                         else => self.releaseCleanup(cleanup),
                     };
                     producer.cleanups.deinit(self.heap);
@@ -9217,8 +9221,27 @@ const Machine = struct {
         producer.pc = state.pc;
         @memcpy(self.slotsOf(producer.*), state.slots);
         @memset(state.slots, .none);
+        self.swapSuspendedEnvironments(state.cleanups.items, .resuming);
         self.cleanups.appendSliceAssumeCapacity(state.cleanups.items);
         state.cleanups.clearRetainingCapacity();
+    }
+
+    fn swapSuspendedEnvironments(self: *Machine, cleanups: []const Cleanup, direction: enum { suspending, resuming }) void {
+        const state = self.host.environment orelse return;
+        var index: usize = 0;
+        while (index < cleanups.len) : (index += 1) {
+            const position = if (direction == .suspending) cleanups.len - 1 - index else index;
+            const saved = switch (cleanups[position]) {
+                .environment => |saved| saved,
+                else => continue,
+            };
+            const active = state.current;
+            const depth = state.parallel_depth;
+            state.current = saved.previous;
+            state.parallel_depth = saved.parallel_depth;
+            saved.previous = active;
+            saved.parallel_depth = depth;
+        }
     }
 
     fn checkContextExit(self: *Machine, index: usize, span: u32) Error!void {
@@ -9236,8 +9259,12 @@ const Machine = struct {
             .timed_out => false,
         };
         if (!escape) return;
-        const location = if (frame.call_span != ir.none) frame.call_span else if (frame.recovery) |scope| if (scope.span != ir.none) scope.span + 1 else span else span;
-        self.failure = .{ .runtime_error = .{ .kind = "context-scope-escape", .message = "a live producer or host handle cannot escape a restored context", .span = location } };
+        const failing = job.mode != .returned and job.mode != .scope and job.mode != .captured_result;
+        const pull = if (failing and frame.stream != null and frame.pc != 0) self.p.code[self.p.functions[frame.func].code.start + frame.pc - 1] else null;
+        const delegated = if (pull) |delegation| delegation.op == .stream_next and delegation.d == ir.stream_delegate_pull and delegation.c != 0 else false;
+        const location = if (delegated) pull.?.c - 1 else if (frame.call_span != ir.none) frame.call_span else if (frame.recovery) |scope| if (scope.span != ir.none) scope.span + 1 else span else span;
+        const message = if (delegated) "a delegated resource-bearing error cannot escape a context" else "a live producer or host handle cannot escape a restored context";
+        self.failure = .{ .runtime_error = .{ .kind = "context-scope-escape", .message = message, .span = location } };
         const fatal = try self.captureFailure();
         if (job.failure) |failure| self.releaseCapturedPayload(failure);
         switch (job.mode) {
@@ -9646,6 +9673,7 @@ const Machine = struct {
                     if (self.owned_hosts != 0) if (self.scopeBefore(frame.cleanup_base)) |caller| try self.transferHosts(value, caller);
                     try stream.source.producer.cleanups.appendSlice(self.heap, self.cleanups.items[frame.cleanup_base..]);
                     self.cleanups.shrinkRetainingCapacity(frame.cleanup_base);
+                    self.swapSuspendedEnvironments(stream.source.producer.cleanups.items, .suspending);
                     _ = self.frames.pop();
                     stream.source.producer.pc = frame.pc;
                     @memcpy(stream.source.producer.slots, self.slotsOf(frame));

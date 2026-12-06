@@ -951,6 +951,8 @@ pub const Facts = struct {
     pipeline_stream_arguments: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     delegated_streams: std.AutoHashMapUnmanaged(u32, DelegatedStream) = .empty,
     stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
+    any_stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
+    stream_values: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
     expression_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     bound_stream_collections: std.AutoHashMapUnmanaged(u32, BoundStream) = .empty,
@@ -2016,6 +2018,8 @@ const Checker = struct {
         while (collected.next()) |stream| used[stream.function] = true;
         var bindings = self.facts.stream_bindings.valueIterator();
         while (bindings.next()) |stream| used[stream.function] = true;
+        var listed = self.facts.stream_values.valueIterator();
+        while (listed.next()) |stream| used[stream.function] = true;
         var stream_arguments = self.facts.pipeline_stream_arguments.valueIterator();
         while (stream_arguments.next()) |stream| used[stream.function] = true;
         var changed = true;
@@ -3944,6 +3948,18 @@ const Checker = struct {
             .deferred, .func, .@"break", .@"continue", .use, .type_decl => &.{},
         };
         for (exprs) |maybe| if (maybe) |e| if (self.callsProc(e)) return true;
+        return false;
+    }
+
+    fn producerArgumentsCallProc(self: *Checker, producer: *const ast.Expr) bool {
+        const call = unparen(producer);
+        const args, const named = switch (call.kind) {
+            .call => |c| .{ c.args, c.named },
+            .method => |m| .{ m.args, m.named },
+            else => return true,
+        };
+        for (args) |arg| if (self.callsProc(arg)) return true;
+        for (named) |arg| if (self.callsProc(arg.value)) return true;
         return false;
     }
 
@@ -7187,7 +7203,8 @@ const Checker = struct {
                 self.stream_annotation = self.ctx.kind == .entry and !l.mutable and !l.exported and l.name != null and l.fields == null and
                     if (l.ty) |annotation| streamResultAnnotation(annotation) else false;
                 const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc or self.facts.funcs[index].decl.kind == .@"test" else false;
-                const can_bind_stream = (in_proc or (self.ctx.kind == .entry and !l.mutable)) and !l.exported and l.fields == null and l.ty == null;
+                const any_annotation = if (l.ty) |annotation| annotation.module == null and !annotation.optional and annotation.args.len == 0 and annotation.record == null and std.mem.eql(u8, annotation.name, "Any") and try self.resolveType(annotation) == .any else false;
+                const can_bind_stream = (in_proc or (self.ctx.kind == .entry and !l.mutable)) and !l.exported and l.fields == null and (l.ty == null or (any_annotation and !l.mutable and l.name != null));
                 const initializer = unparen(l.value);
                 const stream_alias: ?Binding = alias: {
                     if (!can_bind_stream or l.mutable or l.name == null or initializer.kind != .name) break :alias null;
@@ -7206,6 +7223,13 @@ const Checker = struct {
                         if (l.mutable) {
                             const producer = self.facts.funcs[stream.function];
                             for (producer.sites.items) |site| if (site == .call) return self.unsupported(l.value.span, "a mutable stream writer with inferred effects");
+                        }
+                        if (l.ty != null) {
+                            const cursor: Ref = .{ .local = try self.newLocal(stream.cursor) };
+                            try self.facts.bindings.put(self.arena, stmt, cursor);
+                            try self.facts.stream_bindings.put(self.arena, stmt, stream);
+                            try self.facts.any_stream_bindings.put(self.arena, stmt, try self.declare(l.name.?, .any, false, stmt.span));
+                            return;
                         }
                         if (l.name) |name| {
                             const ref = if (self.ctx.kind == .entry) blk: {
@@ -8563,7 +8587,7 @@ const Checker = struct {
         const kind = stmt.kind.env_scope.kind;
         const cwd = kind == .cwd;
         const streaming = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
-        if (streaming or (self.ctx.parallel_worker and kind != .env) or self.ctx.in_defer) {
+        if ((streaming and kind != .env) or (self.ctx.parallel_worker and kind != .env) or self.ctx.in_defer) {
             try self.unsupported(stmt.span, contextScopeMessage(kind, "in a stream, worker or defer"));
             return false;
         }
@@ -11154,7 +11178,7 @@ const Checker = struct {
     }
 
     fn checkExprAt(self: *Checker, e: *const ast.Expr, result_expected: ?Type, position: Position) error{OutOfMemory}!Type {
-        if (self.ctx.in_recovery and e.kind == .collect_stream and self.namedStreamProducer(e.kind.collect_stream) != null and !self.callsProc(e.kind.collect_stream)) {
+        if (self.ctx.in_recovery and e.kind == .collect_stream and self.namedStreamProducer(e.kind.collect_stream) != null and !self.producerArgumentsCallProc(e.kind.collect_stream)) {
             const index = self.namedStreamProducer(e.kind.collect_stream).?;
             if (self.producerMayFail(index)) self.ctx.recovery_broad = true;
         } else if (self.ctx.in_recovery and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
@@ -14330,6 +14354,29 @@ const Checker = struct {
         return if (signature) |item| self.listOf(item) else null;
     }
 
+    fn producerListType(self: *Checker, items: []const *ast.Expr) error{OutOfMemory}!?Type {
+        if (items.len == 0) return null;
+        for (items) |item| {
+            if (item.kind != .call and item.kind != .method) return null;
+            if (self.namedStreamProducer(item) == null) return null;
+        }
+        var cursor: ?Type = null;
+        for (items) |item| {
+            const element = try self.forItemType(null, item.id, item);
+            if (element == .poison) return .poison;
+            const stream = self.facts.collected_streams.fetchRemove(item.id).?.value;
+            if (cursor) |first| if (first != stream.cursor) {
+                try self.mismatch(item.span, first, stream.cursor);
+                return .poison;
+            };
+            cursor = stream.cursor;
+            self.facts.types[item.id] = stream.cursor;
+            try self.facts.stream_values.put(self.arena, item.id, stream);
+        }
+        const listed = try self.facts.table.list(self.arena, cursor.?);
+        return listed;
+    }
+
     fn listType(self: *Checker, e: *const ast.Expr, items: []const *ast.Expr) error{OutOfMemory}!Type {
         if (self.command_words_literal == e.id) {
             const word = self.itemOf(try self.argvListType());
@@ -14354,6 +14401,10 @@ const Checker = struct {
                 first = if (first == null or first == actual) actual else word;
             }
             return self.facts.table.list(self.arena, first orelse word);
+        }
+        if (try self.producerListType(items)) |listed| {
+            self.list_expected = null;
+            return listed;
         }
         const expected = self.list_expected orelse try self.inferClosedPureList(items);
         self.list_expected = null;
@@ -14413,7 +14464,7 @@ const Checker = struct {
                 const found = try self.pathLiteralAs(item, actual, want);
                 if (self.facts.table.isOpen(want) or self.facts.table.isOpen(found)) {
                     try self.unifyTypes(want, found, item.span);
-                } else if ((want != .uint and !optional_uint) or found != .int) try self.mismatch(item.span, want, found);
+                } else if (((want != .uint and !optional_uint) or found != .int) and !self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(item.span, want, found);
             }
             if (nonempty and proof == null) {
                 const message = try self.diags.fmt("this list literal may be empty, so it is not a {s}", .{try self.typeName(t)});
@@ -20264,6 +20315,12 @@ const Checker = struct {
     fn streamFallibleYield(self: *Checker, yielded: @FieldType(ast.Stmt.Kind, "yield")) bool {
         if (yielded.splice) return false;
         const operand = unparen(yielded.value);
+        if (operand.kind == .method and operand.kind.method.receiver.kind == .name) {
+            const module = operand.kind.method.receiver.kind.name;
+            const descriptor = self.facts.table.desc(self.facts.types[operand.id]);
+            if (self.lookup(module) == null and isStandardModule(module) and self.facts.builtins[operand.id] != .none and descriptor != .result and descriptor != .typed_result)
+                return self.streamValueArgs(operand.kind.method.args, operand.kind.method.named, 0);
+        }
         if (operand.kind == .is_result) {
             const tested = unparen(operand.kind.is_result.value);
             return operand.kind.is_result.literal == null and tested.kind == .method and
@@ -20326,6 +20383,11 @@ const Checker = struct {
                 const operand = unparen(yielded.value);
                 if (yielded.splice and self.isList(self.facts.types[operand.id])) {
                     if (operand.kind == .call) continue;
+                    if (operand.kind == .list and for (operand.kind.list) |item| {
+                        const element = unparen(item);
+                        const spawned = element.kind == .@"try" and unparen(element.kind.@"try").kind == .spawn;
+                        if (!spawned and !self.streamSimpleExpr(item, 0)) break false;
+                    } else true) continue;
                     if (operand.kind == .@"try" and operand.kind.@"try".kind == .call) continue;
                 }
                 if (!yielded.splice and operand.kind == .call and self.facts.calls[operand.id] != no_call) {
@@ -20422,6 +20484,17 @@ const Checker = struct {
                 if (expression.kind == .method and self.facts.builtins[expression.id] == .path_write and self.streamValueArgs(expression.kind.method.args, expression.kind.method.named, 0) and self.streamSimpleExpr(expression.kind.method.receiver, 0)) continue;
                 try self.unsupported(part.span, "this stream producer body");
                 return false;
+            },
+            .env_scope => |scope| {
+                const overlay = if (scope.overlay) |head| unparen(head) else null;
+                const simple = scope.kind == .env and overlay != null and (self.streamSimpleExpr(overlay.?, 0) or overlay.?.kind == .map and for (overlay.?.kind.map) |entry| {
+                    if (entry != .pair or !self.streamSimpleExpr(entry.pair.value, 0)) break false;
+                } else true);
+                if (!simple) {
+                    try self.unsupported(part.span, "this stream producer body");
+                    return false;
+                }
+                if (!try self.runnableStreamBlock(scope.body, chain, stream_depth, block_depth + 1)) return false;
             },
             else => {
                 try self.unsupported(part.span, "this stream producer body");
