@@ -10,6 +10,7 @@ const types = @import("types.zig");
 const infer = @import("infer.zig");
 const ir = @import("ir.zig");
 const host = @import("host.zig");
+const host_net = @import("host_net.zig");
 
 const loader = @import("loader.zig");
 const diag = @import("diag.zig");
@@ -6358,7 +6359,8 @@ const Checker = struct {
             .method => |method| direct: {
                 if (method.receiver.kind != .name) break :direct false;
                 const module = method.receiver.kind.name;
-                const returns_result = (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
+                const unit_host_call = if (host.find(.module, module, method.name)) |call| call.signature().fallible and call.signature().output == .unit else false;
+                const returns_result = unit_host_call or (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
                     (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail"));
                 if (!returns_result or self.bindingInScope(module) != null) break :direct false;
                 for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct false;
@@ -9202,7 +9204,10 @@ const Checker = struct {
         const family_type = if (descriptor == .typed_result) descriptor.typed_result.failure else blk: {
             if (match.module == null and std.mem.eql(u8, match.family, "AssertionError"))
                 break :blk try self.facts.table.assertionError(self.arena);
-            const index = self.module_types[module].get(match.family) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
+            const index = self.module_types[module].get(match.family) orelse {
+                if (match.module == null and std.mem.eql(u8, match.family, host_net.family_name)) break :blk try host_net.family(&self.facts.table, self.arena);
+                return self.unsupportedTypeExpr(expression, "this error match pattern");
+            };
             break :blk try self.resolveDecl(index, expression.span);
         };
         const failure_descriptor = self.facts.table.desc(family_type);

@@ -71,6 +71,7 @@ pub const Call = enum(u32) {
     status_signal_number,
     bytes_write_at,
     archive_list,
+    net_validate_root_bundle,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -399,6 +400,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "max_entry", .arg = .optional_uint, .optional = true },
         .{ .name = "max_entries", .arg = .optional_uint, .optional = true },
     } },
+    .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
 });
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
