@@ -4173,3 +4173,4 @@ local/bpoz252-splice-empty-command	local:cases/bpoz252/splice-empty-command.xsh	
 local/bpoz252-splice-nul-argv	local:cases/bpoz252/splice-nul-argv.xsh	[]
 local/bpoz252-run-stream-bytes	local:cases/bpoz252/run-stream-bytes.xsh	[]
 local/bpoz252-fallback-handler-exits	local:cases/bpoz252/fallback-handler-exits.xsh	[]
+local/bpoz252-inferred-proc-family-error-and-result-tail	local:cases/bpoz252/inferred-proc-family-error-and-result-tail.xsh	[]

@@ -5563,7 +5563,7 @@ const Checker = struct {
                         }
                     } else if (self.ctx.inferred_failure == .nominal) {
                         const failure = self.ctx.inferred_nominal_failure.?;
-                        if (result == .result or (result == .typed_result and result.typed_result.failure != failure)) {
+                        if (result == .typed_result and result.typed_result.failure != failure) {
                             try self.unsupported(func.body.span, "inferred mixed Result failure types");
                         } else if (result != .typed_result) info.ret = try self.facts.table.typedResult(self.arena, inferred, failure);
                     } else if (result != .result and result != .typed_result) {
@@ -6409,6 +6409,13 @@ const Checker = struct {
                 self.facts.table.result(self.arena, item)
             else
                 self.facts.table.typedResult(self.arena, item, failure);
+        }
+        if (self.ctx.inferred_proc and ((a == .typed_result and b == .result and self.facts.table.desc(a.typed_result.failure) == .error_family) or
+            (a == .result and b == .typed_result and self.facts.table.desc(b.typed_result.failure) == .error_family)))
+        {
+            const payload = try self.joinReturnTypes(if (a == .result) a.result else a.typed_result.item, if (b == .result) b.result else b.typed_result.item, span);
+            if (payload == .poison) return .poison;
+            return self.facts.table.result(self.arena, payload);
         }
         if (!self.ctx.inferred_proc or (a != .result and b != .result)) return self.joinReturnTypes(first, second, span);
         const payload = try self.joinReturnTypes(if (a == .result) a.result else first, if (b == .result) b.result else second, span);
