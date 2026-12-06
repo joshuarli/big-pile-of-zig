@@ -1796,6 +1796,17 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         ok = found == expected
         print(f'{"ok  " if ok else "FAIL"} control native-binary-detail-{expected}: {found}')
         failures += not ok
+    text_detail_cases = [
+        ('assertion failed: "err[check.type-mismatch]" in checked.stderr: '
+         'err[zxsh.unsupported]: `dns.lookup` is not supported by zxsh yet', 'unsupported'),
+        ('assertion failed: "err[check.type-mismatch]" in checked.stderr: err[check.unknown-name]', 'differ'),
+    ]
+    for detail, expected in text_detail_cases:
+        event = {'case_id': 'control::test', 'outcome': 'failed', 'detail': detail}
+        found = native_case_verdict('passed', event, set())
+        ok = found == expected
+        print(f'{"ok  " if ok else "FAIL"} control native-text-detail-{expected}: {found}')
+        failures += not ok
     interrupted = directory / 'interrupted'
     (interrupted / 'work/tmp/xsh-test-123-456-0-test').mkdir(parents=True)
     path = 'control.xsh'
@@ -1815,7 +1826,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     ok = verdicts == {f'{path}::test': 'differ'}
     print(f'{"ok  " if ok else "FAIL"} control native-case-timeout: {verdicts}')
     failures += not ok
-    return len(cases) + 5 + len(preparation_cases) + len(binary_detail_cases), failures
+    return len(cases) + 5 + len(preparation_cases) + len(binary_detail_cases) + len(text_detail_cases), failures
 
 
 def native_watchdog_controls(directory: Path) -> tuple[int, int]:
@@ -1939,15 +1950,28 @@ def fixture_controls(target: str, directory: Path) -> tuple[int, int]:
     return len(cases) + len(commands) + 1, failures
 
 
-def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple[int, int]:
-    path = 'tests/check-preparation.xsh'
-    case = Case('control/check-preparation', 'local:cases/bpoz202/check-preparation.xsh', [])
-    _, _, source = case.source.partition(':')
+def native_case_controls(reference: Path, tool: Path, base: Path, source: str, controls: dict[str, str]) -> tuple[int, int]:
+    """Runs an authored native test file with zxsht and checks each test's verdict."""
+    name = Path(source).stem
+    path = f'tests/{name}.xsh'
+    case = Case(f'control/{name}', f'local:{source}', [])
     files = {path: (APP / 'parity' / source).read_bytes()}
     events = base / 'events.jsonl'
     observation = observe_tool(tool, ['test', '--keep-temp', '--events-jsonl', str(events), path],
                                case, files, base / 'work', DEFAULT_TIMEOUT, tools={'xsht': tool, 'xsh': tool.with_name('zxsh')})
-    controls = {
+    expected = {f'{path}::{test}': 'passed' for test in controls}
+    verdicts, _, _ = native_file_verdicts(reference, path, expected, base, observation)
+    failures = 0
+    for test, want in controls.items():
+        got = verdicts[f'{path}::{test}']
+        ok = got == want
+        print(f'{"ok  " if ok else "FAIL"} control {name}-{test}: {got}')
+        failures += not ok
+    return len(controls), failures
+
+
+def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple[int, int]:
+    return native_case_controls(reference, tool, base, 'cases/bpoz202/check-preparation.xsh', {
         'dns_net': 'unsupported',
         'dns_io': 'unsupported',
         'dns_inferred': 'unsupported',
@@ -1955,19 +1979,25 @@ def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple
         'checked_only': 'passed',
         'ordinary_error': 'passed',
         'mixed_diagnostics': 'passed',
-        'mixed_files': 'passed',
+        'mixed_diagnostics_refused': 'unsupported',
+        'mixed_files': 'unsupported',
+        'mixed_files_refusal_last': 'unsupported',
+        'unreadable_and_refused_files': 'unsupported',
+        'unreadable_file': 'passed',
         'command_plan_refusal_via_path': 'unsupported',
         'command_plan_exit_two_via_path': 'passed',
-    }
-    expected = {f'{path}::{name}': 'passed' for name in controls}
-    verdicts, _, _ = native_file_verdicts(reference, path, expected, base, observation)
-    failures = 0
-    for name, want in controls.items():
-        got = verdicts[f'{path}::{name}']
-        ok = got == want
-        print(f'{"ok  " if ok else "FAIL"} control check-preparation-{name}: {got}')
-        failures += not ok
-    return len(controls), failures
+    })
+
+
+def preparation_descriptor_controls(reference: Path, tool: Path, base: Path) -> tuple[int, int]:
+    """See docs/roadmap.md, "Progress ratchet", for the descriptor's reach."""
+    return native_case_controls(reference, tool, base, 'cases/bpoz232/preparation-descriptor.xsh', {
+        'via_shell': 'unsupported',
+        'check_via_shell': 'unsupported',
+        'via_grandchild': 'differ',
+        'check_via_grandchild': 'differ',
+        'ordinary_via_grandchild': 'passed',
+    })
 
 
 def preparation_output_control(reference: Path, tool: Path, base: Path) -> bool:
@@ -2015,6 +2045,9 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     expected_missing = Case('control/expected-missing-module', 'local:controls/missing-module.xsh', [], mode='missing-module')
     directory_module = Case('control/directory-module', 'local:cases/bpoz209/blocked-import/entry.xsh', [])
     refusal = 'echo "err[zxsh.unsupported]: refused" >&2; exit 2\n'
+    trace_tool = reference.with_name('xsht')
+    traced = Case('control/trace', 'local:cases/bpoz219/trace-check-error.xsh', [], mode='xsht-trace')
+    retraced = fake(controls, 'retraced', f'"{trace_tool}" "$@" 2>&1 >/dev/null | sed -E \'s/(timed events[^0-9]*)0/\\11/\' >&2\nexit 2\n')
     exited_143 = fake(controls, 'exit143', 'exit 143\n')
     crash = fake(controls, 'crash', 'kill -SEGV $$\n')
     hang = fake(controls, 'hang', 'exec sleep 600\n')
@@ -2067,6 +2100,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
                             'stderr differs'),
         'env-override': (reference, fake(controls, 'env', 'echo "$ZXSH_PARITY_CONTROL"\n'), with_env, False, 'differ',
                          '--- candidate\nset\n'),
+        'trace-identical': (trace_tool, trace_tool, traced, False, 'match', None),
+        'trace-summary': (trace_tool, retraced, traced, False, 'differ', 'stderr differs'),
     }
     failures = 0
     timeout = 3.0
@@ -2101,11 +2136,16 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += provenance_failures
     fixtures, fixture_failures = fixture_controls(target, run_dir)
     failures += fixture_failures
-    count = len(table) + ratchets + captures + watchdogs + selections + provenances + fixtures
+    trace_tools, trace_tool_failures = missing_trace_tool_controls(reference, target, run_dir / 'trace-tools', receipt, traced)
+    failures += trace_tool_failures
+    count = len(table) + ratchets + captures + watchdogs + selections + provenances + fixtures + trace_tools
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations
         failures += preparation_failures
+        descriptors, descriptor_failures = preparation_descriptor_controls(reference, native_tool, run_dir / 'preparation-descriptor')
+        count += descriptors
+        failures += descriptor_failures
         failures += not preparation_output_control(reference, native_tool, run_dir / 'preparation-output')
         count += 1
     receipt.write({'controls': count, 'failed': failures})
@@ -2114,6 +2154,31 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         return 1
     print(f'zxsh-parity: all {count} controls produced their expected verdicts')
     return 0
+
+
+def missing_trace_tool_controls(reference: Path, target: str, directory: Path, receipt: Receipt,
+                                traced: Case) -> tuple[int, int]:
+    """A selection with an xsht-trace case must refuse to run when either trace tool is missing."""
+    directory.mkdir(parents=True)
+    alone = directory / 'alone'
+    alone.mkdir()
+    lone_reference = fake(alone, 'xsh', f'exec "{reference}" "$@"\n')
+    cases = [('candidate', reference, directory / 'absent-zxsht', directory / 'absent-zxsht'),
+             ('reference', lone_reference, reference, reference.with_name('xsht'))]
+    failures = 0
+    for label, ref, candidate, tool in cases:
+        message = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(message):
+                run_selection(ref, candidate, [traced], target, directory / label, 3.0, receipt, tool)
+        except SystemExit as stop:
+            missing = ref.with_name('xsht') if label == 'reference' else tool
+            ok = stop.code == 2 and f'need the trace tool at {missing}' in message.getvalue()
+        else:
+            ok = False
+        print(f'{"ok  " if ok else "FAIL"} control trace-tool-missing-{label}: {message.getvalue().strip() or "ran"}')
+        failures += not ok
+    return len(cases), failures
 
 
 def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:

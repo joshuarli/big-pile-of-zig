@@ -43,12 +43,38 @@ test mixed_diagnostics { |ctx|
   assert "err[check.type-mismatch]" in checked.stderr
 }
 
+test mixed_diagnostics_refused { |ctx|
+  let source = test.temp_file(ctx, contents: b"let n: Int = \"bad\"\nproc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let checked = run.capture --text --accept=[2] "xsht" check $source
+  assert checked.status.exited_with(2)
+  assert "err[check.type-mismatch]" in checked.stderr
+}
+
 test mixed_files { |ctx|
   let unsupported = test.temp_file(ctx, name: "lookup.xsh", contents: b"proc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
   let invalid = test.temp_file(ctx, name: "invalid.xsh", contents: b"let n: Int = \"bad\"\n")?
   let checked = run.capture --text --accept=[2] "xsht" check $unsupported $invalid
   assert checked.status.exited_with(2)
   assert "err[check.type-mismatch]" in checked.stderr
+}
+
+test mixed_files_refusal_last { |ctx|
+  let invalid = test.temp_file(ctx, name: "invalid.xsh", contents: b"let n: Int = \"bad\"\n")?
+  let unsupported = test.temp_file(ctx, name: "lookup.xsh", contents: b"proc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let checked = run.capture --text --accept=[2] "xsht" check $invalid $unsupported
+  assert checked.status.exited_with(2)
+  assert "err[check.type-mismatch]" in checked.stderr
+}
+
+test unreadable_and_refused_files { |ctx|
+  let unsupported = test.temp_file(ctx, name: "lookup.xsh", contents: b"proc good() [net, error] { let _ = dns.lookup(\"g.com\")? }\n")?
+  let checked = run.capture --text --accept=[2] "xsht" check missing.xsh $unsupported
+  assert checked.status.exited_with(2)
+}
+
+test unreadable_file { |ctx|
+  let checked = run.capture --text --accept=[2] "xsht" check missing.xsh
+  assert checked.status.exited_with(2)
 }
 
 test command_plan_refusal_via_path { |ctx|

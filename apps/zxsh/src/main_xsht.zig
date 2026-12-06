@@ -309,20 +309,18 @@ fn discoverTests(arena: std.mem.Allocator, io: std.Io, files: *std.ArrayList([]c
 /// 2 for preparation errors or refusals, and 0 otherwise.
 fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const [:0]const u8, tool: enum { check, lint, lint_dead_code }) !u8 {
     var status: u8 = 0;
-    var only_unsupported = true;
+    var refused = false;
     const purpose: zxsh.Purpose = if (tool == .lint_dead_code) .lint_dead_code else .check;
     for (paths) |path| {
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |e| {
             try err.print("zxsht: cannot read {s}: {s}\n", .{ path, @errorName(e) });
             status = 2;
-            only_unsupported = false;
             continue;
         };
         const preparation = zxsh.prepareScript(arena, io, env, path, text, purpose) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
-                only_unsupported = false;
                 continue;
             },
             else => |other| return other,
@@ -331,7 +329,6 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             .project_error => |message| {
                 try err.print("xsht: {s}\n", .{message});
                 status = 2;
-                only_unsupported = false;
                 continue;
             },
             .prepared => |prepared| prepared,
@@ -341,18 +338,11 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 if (tool == .lint and handler_tools.migrationOnly(r.diagnostics)) {
                     try handler_tools.renderMigrationWarnings(err, r.source, r.diagnostics);
                     status = @max(status, 1);
-                    only_unsupported = false;
                     continue;
                 }
                 try zxsh.diag.renderAll(err, r.source, r.diagnostics);
                 status = 2;
-                if (r.diagnostics.len == 0) only_unsupported = false;
-                for (r.diagnostics) |diagnostic| {
-                    if (!std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) {
-                        only_unsupported = false;
-                        break;
-                    }
-                }
+                if (r.hasUnsupported()) refused = true;
             },
             .program => |p| if (tool != .lint) {
                 try zxsh.diag.renderAll(err, p.source, p.notes);
@@ -364,7 +354,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         }
     }
     if (status == 0 and tool == .lint) return refuse(io, env, err, "`xsht lint` rules are not supported by zxsh yet");
-    if (status == 2 and only_unsupported) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
+    if (refused) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
     return status;
 }
 
