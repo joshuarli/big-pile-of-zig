@@ -198,6 +198,16 @@ zig build test -Dtest-filter="foo" -Dbackend=epoll
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for more details.
 
+## Local changes in big-pile-of-zig
+
+This copy diverges from upstream `5357759` on purpose:
+
+- `EILSEQ` from open, create, mkdir, rename, link, symlink, stat, unlink,
+  rmdir, readlink and access maps to `error.BadPathName`, as `std.Io.Threaded`
+  does. macOS APFS refuses a name that is not valid UTF-8 with `EILSEQ`;
+  upstream sends it to `unexpectedError`, which loses the cause.
+  `SymLinkError`, `ReadLinkError` and `HardLinkError` gain `BadPathName`.
+
 ## License
 
 This project is licensed under the [MIT license].

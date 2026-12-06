@@ -8059,6 +8059,7 @@ const Machine = struct {
             error.IsDir => .{ .message = "Is a directory", .errno = .ISDIR },
             error.SymLinkLoop => .{ .message = "Too many levels of symbolic links", .errno = .LOOP },
             error.NameTooLong => .{ .message = "File name too long", .errno = .NAMETOOLONG },
+            error.BadPathName => .{ .message = std.mem.span(strerror(@intFromEnum(std.posix.E.ILSEQ))), .errno = .ILSEQ },
             else => return .{ .message = @errorName(err), .errno = null },
         };
         const errno = @intFromEnum(detail.errno);
@@ -8479,7 +8480,7 @@ const Machine = struct {
         defer buffer.deinit();
         const scratch = buffer.allocator();
         const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
-        const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ shown, try osErrorMessage(scratch, code) }), kind, span);
+        const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), try osErrorMessage(scratch, code) }), kind, span);
         failure.result_fail.errno = @intFromEnum(code);
         return failure;
     }
@@ -8492,7 +8493,7 @@ const Machine = struct {
         const scratch = buffer.allocator();
         const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
         const detail = try fileErrorDetail(scratch, err);
-        const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ shown, detail.message }), kind, span);
+        const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail.message }), kind, span);
         failure.result_fail.errno = detail.errno;
         return failure;
     }
@@ -10506,7 +10507,7 @@ const Machine = struct {
                         const scratch = buffer.allocator();
                         const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
                         const detail = try fileErrorDetail(scratch, err);
-                        const message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ shown, detail.message });
+                        const message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail.message });
                         const failure = try self.failureValue(message, "fs-read", inst.span);
                         failure.result_fail.errno = detail.errno;
                         self.store(&s[inst.a], failure);
@@ -10597,7 +10598,7 @@ const Machine = struct {
                             const detail = try fileErrorDetail(allocator, err);
                             if (!wraps) try self.propagatePath(kind, detail.message, path, inst.span);
                             const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(allocator, &.{ self.cwd, path });
-                            const failure = try self.failureValue(try std.fmt.allocPrint(allocator, "{s}: {s}", .{ shown, detail.message }), kind, inst.span);
+                            const failure = try self.failureValue(try std.fmt.allocPrint(allocator, "{s}: {s}", .{ try lossyUtf8(allocator, shown), detail.message }), kind, inst.span);
                             failure.result_fail.errno = detail.errno;
                             self.store(&s[inst.a], failure);
                             continue;

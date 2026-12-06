@@ -1833,6 +1833,23 @@ fn renameatPreserveFallback(old_dir: fd_t, old_path: []const u8, new_dir: fd_t, 
     };
 }
 
+test "an illegal byte sequence in a path maps to BadPathName" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+
+    try std.testing.expectEqual(error.BadPathName, errnoToFileOpenError(.ILSEQ, FileOpenFlags{}));
+    try std.testing.expectEqual(error.BadPathName, errnoToFileOpenError(.ILSEQ, FileCreateFlags{}));
+    try std.testing.expectEqual(error.BadPathName, errnoToDirOpenError(.ILSEQ, .{}));
+    try std.testing.expectEqual(error.BadPathName, errnoToDirRenameError(.ILSEQ));
+    try std.testing.expectEqual(error.BadPathName, errnoToDirDeleteFileError(.ILSEQ));
+    try std.testing.expectEqual(error.BadPathName, errnoToDirDeleteDirError(.ILSEQ));
+    try std.testing.expectEqual(error.BadPathName, errnoToDirCreateDirError(.ILSEQ));
+    try std.testing.expectEqual(error.BadPathName, errnoToFileStatError(.ILSEQ));
+    try std.testing.expectEqual(error.BadPathName, errnoToSymLinkError(.ILSEQ));
+    try std.testing.expectEqual(error.BadPathName, errnoToReadLinkError(.ILSEQ));
+    try std.testing.expectEqual(error.BadPathName, errnoToHardLinkError(.ILSEQ));
+    try std.testing.expectEqual(error.BadPathName, errnoToDirAccessError(.ILSEQ));
+}
+
 test renameatPreserveFallback {
     // The fallback is unreachable on Windows (renameatPreserve uses MoveFileExW).
     if (builtin.os.tag == .windows) return error.SkipZigTest;
@@ -2078,6 +2095,7 @@ pub fn errnoToFileOpenError(errno: posix.system.E, flags: anytype) FileOpenError
         .BUSY => error.DeviceBusy,
         .TXTBSY => error.FileBusy,
         .XDEV => if (flags.resolve_beneath) error.AccessDenied else unexpectedError(errno),
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };
@@ -2097,6 +2115,7 @@ pub fn errnoToDirOpenError(errno: posix.system.E, flags: DirOpenFlags) DirOpenEr
         .NOMEM => error.SystemResources,
         .NOTDIR => error.NotDir,
         .XDEV => if (flags.resolve_beneath) error.AccessDenied else unexpectedError(errno),
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };
@@ -2284,6 +2303,7 @@ pub fn errnoToDirRenameError(errno: posix.system.E) DirRenameError {
         .ROFS => error.ReadOnlyFileSystem,
         .XDEV => error.CrossDevice,
         .NOTEMPTY => error.DirNotEmpty,
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };
@@ -2302,6 +2322,7 @@ pub fn errnoToDirDeleteFileError(errno: posix.system.E) DirDeleteFileError {
         .NOTDIR => error.NotDir,
         .NOMEM => error.SystemResources,
         .ROFS => error.ReadOnlyFileSystem,
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };
@@ -2320,6 +2341,7 @@ pub fn errnoToDirDeleteDirError(errno: posix.system.E) DirDeleteDirError {
         .NOMEM => error.SystemResources,
         .ROFS => error.ReadOnlyFileSystem,
         .NOTEMPTY => error.DirNotEmpty,
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };
@@ -2340,6 +2362,7 @@ pub fn errnoToDirCreateDirError(errno: posix.system.E) DirCreateDirError {
         .NOSPC => error.NoSpaceLeft,
         .NOTDIR => error.NotDir,
         .ROFS => error.ReadOnlyFileSystem,
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };
@@ -2617,6 +2640,7 @@ pub fn errnoToFileStatError(errno: posix.system.E) FileStatError {
         .NOTDIR => error.NotDir,
         .LOOP => error.SymLinkLoop,
         .NOMEM => error.SystemResources,
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };
@@ -2959,6 +2983,7 @@ pub const SymLinkError = error{
     ReadOnlyFileSystem,
     NotDir,
     NameTooLong,
+    BadPathName,
     NoSpaceLeft,
     SystemResources,
     Canceled,
@@ -3015,6 +3040,7 @@ pub fn errnoToSymLinkError(errno: posix.system.E) SymLinkError {
         .NAMETOOLONG => error.NameTooLong,
         .NOSPC => error.NoSpaceLeft,
         .NOMEM => error.SystemResources,
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };
@@ -3027,6 +3053,7 @@ pub const ReadLinkError = error{
     NotLink,
     SymLinkLoop,
     NameTooLong,
+    BadPathName,
     NotDir,
     SystemResources,
     Canceled,
@@ -3077,6 +3104,7 @@ pub fn errnoToReadLinkError(errno: posix.system.E) ReadLinkError {
         .NAMETOOLONG => error.NameTooLong,
         .NOTDIR => error.NotDir,
         .NOMEM => error.SystemResources,
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };
@@ -3092,6 +3120,7 @@ pub const HardLinkError = error{
     ReadOnlyFileSystem,
     NotDir,
     NameTooLong,
+    BadPathName,
     NoSpaceLeft,
     SystemResources,
     CrossDevice,
@@ -3150,6 +3179,7 @@ pub fn errnoToHardLinkError(errno: posix.system.E) HardLinkError {
         .NOSPC => error.NoSpaceLeft,
         .NOMEM => error.SystemResources,
         .XDEV => error.CrossDevice,
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };
@@ -3282,6 +3312,7 @@ pub fn errnoToDirAccessError(errno: posix.system.E) DirAccessError {
         .ROFS => error.ReadOnlyFileSystem,
         .NAMETOOLONG => error.NameTooLong,
         .NOTDIR => error.FileNotFound,
+        .ILSEQ => error.BadPathName,
         .CANCELED => error.Canceled,
         else => |e| unexpectedError(e),
     };

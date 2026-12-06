@@ -2775,6 +2775,27 @@ test "Dir: a malformed path reports BadPathName" {
     try std.testing.expectError(error.BadPathName, t.dir.access("bad<name", .{ .read = true }));
 }
 
+test "Dir: a name the filesystem refuses as an illegal byte sequence reports BadPathName" {
+    if (!builtin.os.tag.isDarwin()) return error.SkipZigTest;
+
+    var t = try TestDirFixture.init();
+    defer t.deinit();
+
+    const bad = "bad-\xff";
+    if (t.dir.createFile(bad, .{})) |file| {
+        file.close();
+        return error.SkipZigTest;
+    } else |err| try std.testing.expectEqual(error.BadPathName, err);
+
+    var file = try t.dir.createFile("good", .{});
+    file.close();
+    try std.testing.expectError(error.BadPathName, t.dir.createDir(bad, 0o755));
+    try std.testing.expectError(error.BadPathName, t.dir.symLink("good", bad, .{}));
+    try std.testing.expectError(error.BadPathName, t.dir.hardLink("good", t.dir, bad, .{}));
+    try std.testing.expectError(error.BadPathName, t.dir.rename("good", t.dir, bad));
+    try std.testing.expectError(error.FileNotFound, t.dir.openFile(bad, .{}));
+}
+
 test "Dir: resolve_beneath blocks parent escape" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
 
