@@ -4151,8 +4151,8 @@ const Lowerer = struct {
                     const descriptor = self.facts.table.view().desc(result_type);
                     const payload = switch (descriptor) { .typed_result => |result| result.item, .result => |result| result, else => .unit };
                     var item = if (call.args.len == 0) ir.none else if (payload == .unit) try self.expr(call.args[0]) else try self.dataExpr(call.args[0]);
-                    if (item != ir.none and descriptor == .typed_result and descriptor.typed_result.failure == .str) {
-                        item = try self.convertRecordUint(item, descriptor.typed_result.item, call.args[0].span);
+                    if (item != ir.none and (descriptor == .result or (descriptor == .typed_result and descriptor.typed_result.failure == .str))) {
+                        item = try self.convertRecordUint(item, payload, call.args[0].span);
                     }
                     const where = if (self.facts.table.desc(payload) == .stream) try self.span(e.span) else ir.none;
                     try self.emit(.{ .op = .result_ok, .a = dst, .b = item, .span = where });
