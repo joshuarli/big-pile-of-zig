@@ -175,19 +175,16 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 .bytes_read_at, .bytes_write_at, .env_entries, .env_bool, .process_which, .system_uname, .io_flush_stderr, .time_format, .time_monotonic, .time_to_calendar, .time_seconds, .time_from_calendar, .float_format,
                 .fs_children, .fs_files, .fs_set_times, .path_ext, .process_argv_words, .status_signal_number,
                 .compression_transform, .compression_gzip_name, .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list, .archive_create,
-                .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec => {},
+                .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec, .fs_tempdir => {},
                 else => return false,
             },
-            .process_call => switch (std.enums.fromInt(ir.ProcessCall, inst.c) orelse return false) {
-                .kill, .current_pid => {},
-                else => return false,
-            },
+            .process_call => if (std.enums.fromInt(ir.ProcessCall, inst.c) == null) return false,
             .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
             .io_stdin_bytes, .fs_cwd, .process_script_path, .path_stream, .path_lines_open,
             .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .main_arity,
-            .pure_call, .closed_call, .run_stream, .tempdir_enter, .spawn => return false,
+            .pure_call, .closed_call, .run_stream, .tempdir_enter => return false,
             else => {},
         };
     }

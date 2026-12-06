@@ -612,6 +612,9 @@ const ProcessHandle = struct {
     owner: ?*Machine = null,
     hook_owned: bool = false,
     observation: ?SpawnObservation = null,
+    /// A copy that crossed a multi-worker par-map stage: it names the child
+    /// but cannot act on it.
+    foreign: bool = false,
     node: std.DoublyLinkedList.Node = .{},
 
     fn unlink(self: *ProcessHandle) void {
@@ -2045,6 +2048,10 @@ const Machine = struct {
     /// Rust XSH runs a par-map with one worker in the caller's evaluator, so
     /// resource handles cross that stage without changing owner.
     shares_resources: bool = false,
+    /// Set while a caller takes its workers' results: a worker's own
+    /// resource is closed first, as worker teardown does. Either way the
+    /// receiver gets a foreign copy that cannot act on the resource.
+    exporting: bool = false,
     deadlines: std.ArrayList(Deadline) = .empty,
     inherited_deadline: ?std.Io.Clock.Timestamp = null,
     test_cancel_delivered: bool = false,
@@ -2895,7 +2902,25 @@ const Machine = struct {
                 }
                 break :blk share(value);
             },
-            .stream, .net_job, .fs_root, .module_handle, .module_callable, .process_handle => self.fail(.{ .dynamic_unsupported = .{
+            .process_handle => |handle| blk: {
+                if (self.shares_resources) break :blk share(value);
+                if (self.exporting) self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), 150);
+                const copy = try self.heap.create(ProcessHandle);
+                copy.* = .{
+                    .id = handle.id, .pid = handle.pid, .child = null, .clock = null,
+                    .group = .{ .pid = handle.pid, .group = false, .next = null },
+                    .relay = .{ .io = self.host.io }, .deadline = null, .foreign = true,
+                };
+                break :blk .{ .process_handle = copy };
+            },
+            .fs_root => |root| blk: {
+                if (self.shares_resources) break :blk share(value);
+                if (self.exporting) self.release(try self.closeFsRoot(root, true, span));
+                const copy = try self.heap.create(FsRoot);
+                copy.* = .{ .root = null, .temporary_path = null };
+                break :blk .{ .fs_root = copy };
+            },
+            .stream, .net_job, .module_handle, .module_callable => self.fail(.{ .dynamic_unsupported = .{
                 .message = "sharing a resource with a multi-worker par-map callback is not supported by zxsh yet", .span = span,
             } }),
         };
@@ -3024,6 +3049,8 @@ const Machine = struct {
         const shared_resources = self.shares_resources;
         self.shares_resources = count == 1;
         defer self.shares_resources = shared_resources;
+        self.exporting = true;
+        defer self.exporting = false;
         const cutoff = stage.stop.cutoff.load(.acquire);
         for (workers) |*worker| {
             if (worker.index != cutoff) continue;
@@ -13131,6 +13158,8 @@ const Machine = struct {
             const entry = seen.getOrPutAssumeCapacity(handle);
             const result = if (entry.found_existing)
                 try self.failureValue("process handle was already requested", "unknown", span)
+            else if (handle.foreign)
+                try self.failureValue(try std.fmt.allocPrint(self.arena, "process handle {d} is no longer live", .{handle.id}), "unknown", span)
             else if (handle.owner != self)
                 try self.failureValue("process handle is no longer live", "unknown", span)
             else
@@ -13192,6 +13221,10 @@ const Machine = struct {
             .pid => self.store(&s[inst.a], .{ .int = s[args[0]].process_handle.pid }),
             .cancel => {
                 const handle = s[args[0]].process_handle;
+                if (handle.foreign) {
+                    self.store(&s[inst.a], try self.failureValue("process handle is no longer live", "unknown", inst.span));
+                    return;
+                }
                 var next: usize = 1;
                 var signal: u8 = @intFromEnum(std.posix.SIG.TERM);
                 var grace_ms: u64 = cancel_grace_ms;
