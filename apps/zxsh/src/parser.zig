@@ -1604,11 +1604,14 @@ const Parser = struct {
     }
 
     fn parseResultArmStatement(self: *Parser) Error!*ast.Stmt {
+        const saved = self.match_arm_body;
+        defer self.match_arm_body = saved;
+        self.match_arm_body = .{ .block_depth = self.block_depth, .bracket_depth = self.bracket_depth };
         if (self.tok.tag == .lbrace) {
             var probe = self.lex;
             var next = probe.next();
             while (next.tag == .newline or next.tag == .semicolon) next = probe.next();
-            if (next.tag == .rbrace or (next.tag == .ident and self.braceForm() == .record and self.braceStartsShorthand())) {
+            if (next.tag == .rbrace or self.braceForm() == .set or (next.tag == .ident and self.braceForm() == .record and self.braceStartsShorthand())) {
                 const body = try self.parseBlock();
                 const value = try self.newExpr(body.span, .{ .block = body });
                 return self.newStmt(body.span, .{ .expr = value });
@@ -1816,6 +1819,30 @@ const Parser = struct {
                 const close = try self.expect(.rparen, "`)`");
                 constructor = .{ .side = selected, .span = constructor_start.join(close.span) };
             }
+            var alternative_arms: std.ArrayList(ast.ScalarMatchArm) = .empty;
+            if (constructor != null and self.tok.tag == .pipe) {
+                if (binding != null or alias != null or error_fields != null or type_pattern != null) return self.unsupported(self.tok.span, "this match pattern");
+                while (self.tok.tag == .pipe) {
+                    self.advance();
+                    const head = self.tok.span;
+                    const other: @FieldType(ast.ResultConstructor, "side") = if (self.isIdent("Ok")) .ok else if (self.isIdent("Err")) .err else return self.unsupported(head, "this match pattern");
+                    self.advance();
+                    _ = try self.expect(.lparen, "`(`");
+                    var alternative: ast.ScalarMatchArm = .{ .pattern = null, .value = undefined };
+                    if (self.isIdent("_")) {
+                        alternative.wildcard = true;
+                        self.advance();
+                    } else if (self.isIdent("is")) {
+                        self.advance();
+                        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match facet");
+                        alternative.facet = self.tok.span;
+                        self.advance();
+                    } else return self.unsupported(self.tok.span, "this match pattern");
+                    const close = try self.expect(.rparen, "`)`");
+                    alternative.constructor = .{ .side = other, .span = head.join(close.span) };
+                    try alternative_arms.append(self.arena, alternative);
+                }
+            }
             if (side == null and wildcard and patterns.items.len == 0 and !saw_else and !self.isIdent("if")) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
             const guard = if (self.isIdent("if")) blk: {
                 if (current_else) {
@@ -1828,6 +1855,11 @@ const Parser = struct {
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
             try arms.append(self.arena, .{ .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
+            for (alternative_arms.items) |*alternative| {
+                alternative.guard = guard;
+                alternative.value = arms.items[arms.items.len - 1].value;
+                try arms.append(self.arena, alternative.*);
+            }
             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
             self.skipTerminators();
         }
@@ -2465,9 +2497,14 @@ const Parser = struct {
             var probe = self.lex;
             const after = probe.next();
             break :blk after.tag == .lparen or (after.tag == .dot and probe.next().tag == .ident);
-        }))) return self.parseScalarPatternBranch(start, kind);
+        }) or (self.tok.tag == .dot and blk: {
+            var probe = self.lex;
+            const variant = probe.next();
+            break :blk variant.tag == .ident and std.ascii.isUpper(self.text(variant.span)[0]);
+        }) or self.tok.tag == .int or self.tok.tag == .number_other or self.tok.tag == .string)) return self.parseScalarPatternBranch(start, kind);
         var name_span: Span = undefined;
         var binding_fields: ?[]const ast.BindingField = null;
+        var annotation: ?*ast.TypeExpr = null;
         const pattern: ast.IfPattern = if (self.tok.tag == .lbracket) blk: {
             if (kind == .guard) return self.unsupported(self.tok.span, "this guard list pattern");
             name_span = self.tok.span;
@@ -2549,6 +2586,10 @@ const Parser = struct {
         } else if (self.tok.tag == .ident and !isKeyword(self.text(self.tok.span))) blk: {
             name_span = self.tok.span;
             self.advance();
+            if (kind == .guard and self.tok.tag == .colon) {
+                self.advance();
+                annotation = try self.parseType();
+            }
             if (self.tok.tag != .eq) return self.unsupported(name_span, "this `if let` pattern");
             break :blk .{ .present = let_span };
         } else return self.unsupported(self.tok.span, "this `if let` pattern");
@@ -2585,7 +2626,7 @@ const Parser = struct {
         if (kind == .guard and otherwise == null) return self.unsupported(self.tok.span, "this `guard` form");
         return self.newStmt(start.join(end), .{ .if_let = .{
             .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then,
-            .otherwise = otherwise, .continuation = kind == .guard, .fields = binding_fields,
+            .otherwise = otherwise, .continuation = kind == .guard, .fields = binding_fields, .ty = annotation,
         } });
     }
 
@@ -2611,9 +2652,21 @@ const Parser = struct {
             if (grouped) self.advance();
             while (true) {
                 const saved = self.field_before_block;
+                const saved_item = self.key_item;
+                const saved_explicit = self.explicit_item;
                 self.field_before_block = true;
+                if (self.tok.tag == .dot) {
+                    self.key_item = null;
+                    self.explicit_item = null;
+                }
                 const pattern = try self.parsePostfix();
                 self.field_before_block = saved;
+                self.key_item = saved_item;
+                self.explicit_item = saved_explicit;
+                if (pattern.kind == .variant_payload) {
+                    const payload = pattern.kind.variant_payload;
+                    pattern.kind = .{ .call = .{ .callee = payload.name, .callee_span = pattern.span, .args = payload.args, .named = payload.named } };
+                }
                 try patterns.append(self.arena, pattern);
                 if (self.tok.tag == .lbrace and pattern.kind == .field) {
                     try field_patterns.append(self.arena, (try self.parseBindingFields(null)).fields);
@@ -3091,6 +3144,7 @@ const Parser = struct {
         self.advance();
         switch (self.tok.tag) {
             .newline, .semicolon, .rbrace, .eof => return self.newStmt(start, .{ .@"return" = null }),
+            .comma => if (self.endsMatchArmBody()) return self.newStmt(start, .{ .@"return" = null }),
             else => {},
         }
         const value = if (self.isIdent("when") or self.isIdent("unless")) null else try self.parseExpr();
@@ -3331,7 +3385,8 @@ const Parser = struct {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
             if (pos >= text_all.len) break;
             const c = text_all[pos];
-            if (c == ';' or c == '}') break;
+            if (c == ';' or c == '}' or (c == ',' and pos == end.end and self.endsMatchArmBody())) break;
+            if (c == '{' and self.field_before_block and (mode == .spawn or self.run_capture_head != null)) break;
             if (c == '\n' or (c == '\r' and pos + 1 < text_all.len and text_all[pos + 1] == '\n')) {
                 if (!grouped) break;
                 pos += if (c == '\r') @as(u32, 2) else 1;
@@ -3585,7 +3640,7 @@ const Parser = struct {
                 .paren => |inner| inner,
                 else => typed,
             };
-            if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and t[pos.*] != ')' and t[pos.*] != ']') return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
+            if (pos.* < t.len and !self.commandWordEnds(t[pos.*], mode) and t[pos.*] != ')' and t[pos.*] != ']') return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
             try parts.append(self.arena, .{ .value = e });
             return .{ .span = typed.span, .parts = try parts.toOwnedSlice(self.arena), .bare = .other };
         }
@@ -4967,6 +5022,24 @@ const Parser = struct {
                     lhs = test_expr;
                     continue;
                 }
+                if (self.tok.tag == .int or self.tok.tag == .number_other or self.tok.tag == .string or self.tok.tag == .minus or
+                    (self.tok.tag == .string_other and std.mem.startsWith(u8, self.text(self.tok.span), "b\"")) or
+                    self.isIdent("null") or self.isIdent("true") or self.isIdent("false"))
+                {
+                    const pattern = if (self.tok.tag == .minus) negative: {
+                        const sign = self.tok.span;
+                        self.advance();
+                        if (self.tok.tag != .int and self.tok.tag != .number_other) return self.unsupported(sign, "this `is` pattern");
+                        const literal = try self.parsePrimary();
+                        break :negative try self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
+                    } else try self.parsePrimary();
+                    try self.rejectPatternAlternation(pattern_start);
+                    const arms = try self.arena.alloc(ast.ScalarMatchArm, 2);
+                    arms[0] = .{ .pattern = pattern, .value = try self.newExpr(pattern.span, .{ .boolean = true }) };
+                    arms[1] = .{ .pattern = null, .wildcard = true, .value = try self.newExpr(pattern.span, .{ .boolean = false }) };
+                    lhs = try self.newExpr(lhs.span.join(pattern.span), .{ .scalar_match = .{ .subject = lhs, .arms = arms, .pattern_condition = true, .pattern_test = true } });
+                    continue;
+                }
                 if (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
                     var probe = self.lex;
                     break :blk probe.next().tag == .lparen;
@@ -5139,6 +5212,10 @@ const Parser = struct {
 
     fn parsePostfix(self: *Parser) Error!*ast.Expr {
         return self.parsePostfixOn(try self.parsePrimary(), .all);
+    }
+
+    fn commandWordEnds(self: *const Parser, c: u8, mode: CommandScan) bool {
+        return commandWordEnd(c, mode) or (c == ',' and self.endsMatchArmBody());
     }
 
     fn endsMatchArmBody(self: *const Parser) bool {
@@ -5731,9 +5808,17 @@ const Parser = struct {
             if (brace.next().tag != .lbrace or !self.patternTestBraceIsPayload(brace)) return null;
         }
         const saved = self.field_before_block;
+        const saved_item = self.key_item;
+        const saved_explicit = self.explicit_item;
         self.field_before_block = true;
+        if (self.tok.tag == .dot) {
+            self.key_item = null;
+            self.explicit_item = null;
+        }
         const head = try self.parsePostfix();
         self.field_before_block = saved;
+        self.key_item = saved_item;
+        self.explicit_item = saved_explicit;
         if (head.kind != .variant and head.kind != .field) return self.unsupported(head.span, "this `is` pattern");
         var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
         var fields: ?[]const ast.BindingField = null;
@@ -5824,12 +5909,27 @@ const Parser = struct {
         return .{ .conditional = if (context == .conditional) context.conditional else null, .elements = try elements.toOwnedSlice(self.arena), .rest = rest, .tail = tail, .span = open.join(close) };
     }
 
+    fn literalRecordPattern(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .record => |fields| for (fields) |field| {
+                if (field.path_tail.len != 0 or !literalRecordPattern(field.value)) break false;
+            } else true,
+            .int, .string, .boolean, .null => true,
+            else => false,
+        };
+    }
+
     fn parseResultPatternTest(self: *Parser, value: *ast.Expr) Error!?*ast.Expr {
         const ok = self.isIdent("Ok");
         if (!ok and !self.isIdent("Err")) return null;
         const start = self.tok.span;
         var probe = self.lex;
-        if (probe.next().tag != .lparen) return null;
+        if (probe.next().tag != .lparen) {
+            self.advance();
+            return self.newExpr(value.span.join(start), .{ .is_result = .{
+                .value = value, .payload = if (ok) .{ .ok = null } else .{ .err = null }, .pattern = start, .bare = true,
+            } });
+        }
         const payload = probe.next();
         const bool_literal = payload.tag == .ident and eqlAny(self.text(payload.span), &.{ "true", "false" });
         if (((!ok and payload.tag == .string) or (ok and (payload.tag == .int or bool_literal))) and probe.next().tag == .rparen) {
@@ -5842,6 +5942,16 @@ const Parser = struct {
             } });
         }
         if (!ok and payload.tag == .dot) return self.parseInferredErrorPatternTest(value, start, payload.span, probe);
+        if (ok and payload.tag == .lbrace) {
+            self.advance();
+            self.advance();
+            const literal = try self.parsePrimary();
+            if (!literalRecordPattern(literal)) return self.unsupported(literal.span, "this `is` pattern");
+            const close = try self.expect(.rparen, "`)`");
+            return self.newExpr(value.span.join(close.span), .{ .is_result = .{
+                .value = value, .payload = .{ .ok = null }, .pattern = start.join(close.span), .literal = literal,
+            } });
+        }
         if (payload.tag != .ident) return null;
         if (!ok and std.mem.eql(u8, self.text(payload.span), "is")) {
             const pattern = try self.parseFacetResultPattern(value);

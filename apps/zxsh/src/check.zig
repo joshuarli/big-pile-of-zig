@@ -3762,7 +3762,7 @@ const Checker = struct {
                 const current = self.facts.types[x.value.id];
                 const view = self.facts.table.view();
                 if (!view.isUnion(current) and current != .any) return;
-                const tested = scalarNamed(x.ty) orelse return;
+                const tested = scalarNamed(x.ty) orelse if (current == .any and outcome and !x.ty.optional and x.ty.module == null and std.mem.eql(u8, x.ty.name, "List")) try self.resolveType(x.ty) else return;
                 if (current != .any and !view.within(tested, current)) return;
                 const narrowed_to = if (outcome) tested else blk: {
                     if (current == .any) return;
@@ -8030,6 +8030,7 @@ const Checker = struct {
                         return;
                     }
                     if (self.ctx.in_test and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) return;
+                    if (self.ctx.in_test and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit) return;
                     if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(ty, stmt.span, true);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) {
                         if (self.ctx.bare_unit_return_seen) return self.rejectValueAfterBareReturn(ty, stmt.span);
@@ -11799,7 +11800,7 @@ const Checker = struct {
                     .expr => |inner| {
                         const ty = try self.checkExpr(inner);
                         if (self.facts.table.isOpen(ty)) {
-                            if (e.kind == .fstring and self.facts.table.desc(ty) == .variable and self.ctx.func != null) {
+                            if (self.facts.table.desc(ty) == .variable and self.ctx.func != null) {
                                 try self.recordDisplayRequirement(inner, ty, .format);
                             } else try self.unsupported(inner.span, "display of an inferred type");
                         } else if (ty != .poison and !self.facts.table.view().isDisplayable(ty)) try self.displayConversion(inner.span, ty, "fmt string");
@@ -12317,6 +12318,9 @@ const Checker = struct {
                 if (ty != .result and ty != .typed_result) {
                     const message = "constructor patterns require a Result value";
                     try self.err("check.pattern-type", message, x.pattern, message);
+                } else if (x.bare and (x.payload != .ok or (if (ty == .result) ty.result else ty.typed_result.item) != .unit)) {
+                    const message = "constructor pattern needs an argument for this Result type";
+                    try self.err("check.pattern-arity", message, x.pattern, message);
                 } else if (x.literal) |literal| {
                     const literal_type = try self.checkExpr(literal);
                     const payload = if (x.payload == .ok) (if (ty == .result) ty.result else ty.typed_result.item) else (if (ty == .result) .poison else ty.typed_result.failure);
@@ -12329,7 +12333,7 @@ const Checker = struct {
                     }
                 } else if (x.payload == .err_facet) {
                     const facet = self.source.slice(x.payload.err_facet);
-                    const declared = ty == .typed_result and archive_codec.isErrorFamily(self.facts.table.view(), ty.typed_result.failure) and
+                    const declared = ty == .typed_result and self.facts.table.desc(ty.typed_result.failure) == .error_family and
                         types.ErrorFacet.fromDeclaredName(facet) != null and (try self.errorFacetVariants(self.facts.table.desc(ty.typed_result.failure).error_family, facet)).len != 0;
                     if (!declared and (ty != .result or types.ErrorFacet.fromName(facet) == null)) {
                         return self.unsupportedTypeExpr(e, "this Result error facet");
@@ -19260,7 +19264,15 @@ const Checker = struct {
                     }
                     return self.unsupportedTypeExpr(branch.value, "this `if let` pattern");
                 }
-                const message = "pattern condition cannot fail; bind the subject with `let` instead";
+                const source = unparen(branch.value);
+                const narrowed_name: ?[]const u8 = if (source.kind == .name) narrowed: {
+                    const declared = self.lookup(source.kind.name) orelse break :narrowed null;
+                    break :narrowed if (view.isOptional(declared.ty)) source.kind.name else null;
+                } else null;
+                const message = if (narrowed_name) |name|
+                    try self.diags.fmt("pattern condition cannot fail: `{s}` is already known to be non-null here (an earlier null test narrowed it); bind it with `let {s} = {s}`", .{ name, self.source.slice(branch.name_span), name })
+                else
+                    "pattern condition cannot fail; bind the subject with `let` instead";
                 try self.err("check.irrefutable-pattern-condition", message, let_span.join(branch.value.span), message);
                 break :blk subject;
             },
@@ -19274,6 +19286,7 @@ const Checker = struct {
                 break :blk .str;
             },
         };
+        if (branch.ty) |annotation| if (item != .poison) try self.mismatch(stmt.span, try self.resolveType(annotation), item);
         if (self.facts.table.desc(item) == .stream) return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
         if (branch.continuation) {
             const failure = branch.otherwise.?;

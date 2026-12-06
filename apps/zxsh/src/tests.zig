@@ -9034,12 +9034,21 @@ test "an Err pattern test with an unqualified record variant takes the family fr
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
-test "a literal pattern test is named as unsupported" {
+test "literal and literal record pattern tests prepare and a record payload binding is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let n = 3\nlet matched = n is 3\n", .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    }
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let nested = Ok({answer: 42})\nlet matched = nested is Ok({answer: 42})\n", .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    }
     const source =
-        \\let n = 3
-        \\let matched = n is 3
+        \\let nested = Ok({answer: 42})
+        \\let answer = 42
+        \\let matched = nested is Ok({answer: answer})
         \\
     ;
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
@@ -9593,22 +9602,16 @@ test "iteration over an inferred non-List type is named as unsupported" {
 }
 
 
-test "path interpolation of an inferred type is named as unsupported" {
+test "path interpolation of an inferred parameter requires a displayable argument" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    for ([_][]const u8{
-        "pure f(value) { fp\"{value}\" }\n",
-    }) |source| {
-        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-            .program => return error.TestUnexpectedResult,
-            .rejected => |r| {
-                var found = false;
-                for (r.diagnostics) |d| {
-                    if (std.mem.eql(u8, d.code, "zxsh.unsupported") and std.mem.indexOf(u8, d.message, "display of an inferred type") != null) found = true;
-                }
-                try testing.expect(found);
-            },
-        }
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(value) { fp\"{value}\" }\nlet shown = f(3)\n", .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    }
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(value) { fp\"{value}\" }\nlet shown = f([1])\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code),
     }
 }
 

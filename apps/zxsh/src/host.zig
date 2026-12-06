@@ -73,6 +73,8 @@ pub const Call = enum(u32) {
     root_symlink,
     root_readlink,
     path_hardlink,
+    path_glob,
+    path_rglob,
     bytes_compare,
     bytes_strings,
     float_sqrt,
@@ -643,6 +645,12 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .path_hardlink = .{ .owner = .path_method, .module = "Path", .name = "hardlink", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "at", .arg = .path, .labeled = true },
+    } },
+    .path_glob = .{ .owner = .path_method, .module = "Path", .name = "glob", .output = .path_list, .effects = fs, .params = &.{
+        .{ .name = "pattern", .arg = .str },
+    } },
+    .path_rglob = .{ .owner = .path_method, .module = "Path", .name = "rglob", .output = .path_list, .effects = fs, .params = &.{
+        .{ .name = "pattern", .arg = .str },
     } },
     .path_remove_dir = .{ .owner = .path_method, .module = "Path", .name = "remove_dir", .output = .unit, .effects = fs, .params = &.{} },
     .path_unlink = .{ .owner = .path_method, .module = "Path", .name = "unlink", .output = .unit, .effects = fs, .params = &.{} },
