@@ -4439,6 +4439,11 @@ const Lowerer = struct {
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
+                if (self.facts.method_collections.contains(e.id)) {
+                    var receiver = m.receiver;
+                    while (receiver.kind == .paren) receiver = receiver.kind.paren;
+                    return self.collectStreamValue(e, receiver);
+                }
                 if (self.facts.empty_map_calls.contains(e.id)) {
                     if (self.typeOf(e) == .unit) return ir.none;
                     const dst = try self.temp(self.typeOf(e));
@@ -5141,7 +5146,7 @@ const Lowerer = struct {
                 if (method_builtin == .str_parse_int or method_builtin == .str_parse_uint) {
                     const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
                     const dst = try self.temp(if (guard != null) self.facts.table.view().present(self.typeOf(e)) else self.typeOf(e));
-                    try self.emit(.{ .op = if (method_builtin == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = if (guard) |selection| selection.present else receiver });
+                    try self.emit(.{ .op = if (method_builtin == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = if (guard) |selection| selection.present else receiver, .c = self.integerParseMode(e) });
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (method_builtin == .path_parent or method_builtin == .path_normalize) {
@@ -5257,7 +5262,7 @@ const Lowerer = struct {
                 if (inner.kind == .method and (self.facts.builtins[inner.id] == .str_parse_int or self.facts.builtins[inner.id] == .str_parse_uint)) {
                     const source = try self.expr(inner.kind.method.receiver);
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, propagation_span) });
+                    try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .c = self.integerParseMode(inner), .span = try self.spanPair(inner.span, propagation_span) });
                     return dst;
                 }
                 if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .within_scope or inner.kind == .spawn or inner.kind == .wait or inner.kind == .scope or (self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
@@ -5532,26 +5537,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .list_take, .a = result, .b = source, .c = limit, .span = try self.span(take.stage) });
                 return result;
             },
-            .collect_stream => |iterable| {
-                if (self.facts.value_collections.contains(e.id)) return self.collectValue(e, iterable);
-                if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
-                const where = try self.span(iterable.span);
-                try self.emit(.{ .op = .scope_enter, .span = where });
-                self.cleanup_depth += 1;
-                defer self.cleanup_depth -= 1;
-                const stream: check.BoundStream = if (self.facts.collected_streams.get(e.id)) |direct| .{
-                    .slot = try self.openStream(direct, where),
-                    .cursor = direct.cursor,
-                    .next = direct.next,
-                } else bound: {
-                    const bound = self.facts.bound_stream_collections.get(e.id).?;
-                    try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = where });
-                    break :bound bound;
-                };
-                const rows = try self.collectStream(stream.slot, stream.next, self.typeOf(e), where);
-                try self.leaveWithValue(rows, where);
-                return rows;
-            },
+            .collect_stream => |iterable| return self.collectStreamValue(e, iterable),
             .if_let_expr => |branch| {
                 if (branch.kind.if_let.list_match) {
                     _ = try self.expr(branch.kind.if_let.value);
@@ -6485,6 +6471,31 @@ const Lowerer = struct {
             slot = result;
         }
         try self.emit(.{ .op = .ret, .a = slot });
+    }
+
+    fn collectStreamValue(self: *Lowerer, e: *const ast.Expr, iterable: *const ast.Expr) Error!u32 {
+        if (self.facts.value_collections.contains(e.id)) return self.collectValue(e, iterable);
+        if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
+        const where = try self.span(iterable.span);
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        const stream: check.BoundStream = if (self.facts.collected_streams.get(e.id)) |direct| .{
+            .slot = try self.openStream(direct, where),
+            .cursor = direct.cursor,
+            .next = direct.next,
+        } else bound: {
+            const bound = self.facts.bound_stream_collections.get(e.id).?;
+            try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = where });
+            break :bound bound;
+        };
+        const rows = try self.collectStream(stream.slot, stream.next, self.typeOf(e), where);
+        try self.leaveWithValue(rows, where);
+        return rows;
+    }
+
+    fn integerParseMode(self: *const Lowerer, e: *const ast.Expr) u32 {
+        return if (self.facts.decimal_int_parses.contains(e.id)) ir.parse_decimal else ir.none;
     }
 
     fn canReturnAs(self: *const Lowerer, slot: u32, ret: ir.Type) bool {

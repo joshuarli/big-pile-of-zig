@@ -467,6 +467,8 @@ pub const list_index_from_end: u32 = 0;
 /// The unsigned argument check reports at the enclosing call's use site.
 pub const constraint_caller_span: u32 = 0;
 pub const stream_delegate_pull: u32 = 0;
+/// str_parse_int.c accepts only unsigned decimal digits, as `Str.parse_int_decimal` does.
+pub const parse_decimal: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
 /// scope_enter.c marks the frame's existing owner at function entry.

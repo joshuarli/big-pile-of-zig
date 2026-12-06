@@ -947,6 +947,11 @@ pub const Facts = struct {
     guard_failure_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     fallback_bindings: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
     exiting_fallbacks: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// `Str.parse_int_decimal` calls: plain ASCII digits, no sign, prefix,
+    /// whitespace or leading zero.
+    decimal_int_parses: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// `.collect()` method calls, which collect their receiver as `|> collect` does.
+    method_collections: std.AutoHashMapUnmanaged(u32, void) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     binding_record_types: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
@@ -12357,31 +12362,7 @@ const Checker = struct {
                 try self.checkArgAs(take.limit, .int);
                 return source;
             },
-            .collect_stream => |iterable| {
-                const source = unparen(iterable);
-                if ((source.kind == .pipeline and (source.kind.pipeline.stage.transformsItems() or source.kind.pipeline.stage == .tee)) or source.kind == .sort_pipeline) {
-                    const mapped = try self.checkExpr(iterable);
-                    if (mapped == .poison or self.isList(mapped)) return mapped;
-                    return self.unsupportedTypeExpr(e, "collecting this pipeline value");
-                }
-                if (source.kind == .parallel_pipeline) return self.checkExpr(iterable);
-                if (source.kind == .name) {
-                    if (self.lookup(source.kind.name)) |binding| {
-                        if (try self.boundStream(binding)) |stream| {
-                            try self.redundantParens(iterable, .none);
-                            try self.facts.bound_stream_collections.put(self.arena, e.id, stream);
-                            return (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse .poison;
-                        }
-                    }
-                }
-                const item = try self.forItemType(null, e.id, iterable);
-                if (item == .poison) return .poison;
-                if (!self.facts.collected_streams.contains(e.id) and !self.facts.value_collections.contains(e.id)) {
-                    try self.unsupported(e.span, "the `|>` operator");
-                    return .poison;
-                }
-                return (try self.listOf(item)) orelse .poison;
-            },
+            .collect_stream => |iterable| return self.collectStreamType(e, iterable),
             .pipeline => |p| return self.pipelineType(e, p),
             .aggregate_pipeline => |aggregate| return switch (aggregate.operator) {
                 .sum => self.sumPipelineType(e, aggregate),
@@ -14327,6 +14308,32 @@ const Checker = struct {
         return self.unsupportedTypeExpr(e, "the `as` operator");
     }
 
+    fn collectStreamType(self: *Checker, e: *const ast.Expr, iterable: *const ast.Expr) error{OutOfMemory}!Type {
+        const source = unparen(iterable);
+        if ((source.kind == .pipeline and (source.kind.pipeline.stage.transformsItems() or source.kind.pipeline.stage == .tee)) or source.kind == .sort_pipeline) {
+            const mapped = try self.checkExpr(iterable);
+            if (mapped == .poison or self.isList(mapped)) return mapped;
+            return self.unsupportedTypeExpr(e, "collecting this pipeline value");
+        }
+        if (source.kind == .parallel_pipeline) return self.checkExpr(iterable);
+        if (source.kind == .name) {
+            if (self.lookup(source.kind.name)) |binding| {
+                if (try self.boundStream(binding)) |stream| {
+                    try self.redundantParens(iterable, .none);
+                    try self.facts.bound_stream_collections.put(self.arena, e.id, stream);
+                    return (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse .poison;
+                }
+            }
+        }
+        const item = try self.forItemType(null, e.id, iterable);
+        if (item == .poison) return .poison;
+        if (!self.facts.collected_streams.contains(e.id) and !self.facts.value_collections.contains(e.id)) {
+            try self.unsupported(e.span, "the `|>` operator");
+            return .poison;
+        }
+        return (try self.listOf(item)) orelse .poison;
+    }
+
     fn plainMethodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
         if (std.mem.eql(u8, m.name, "collect") and m.args.len == 0 and m.named.len == 0) {
             const receiver = unparen(m.receiver);
@@ -14334,6 +14341,11 @@ const Checker = struct {
                 try self.redundantParens(m.receiver, .postfix);
                 if (try self.checkRangeBounds(receiver, receiver.kind.call)) |bounds| try self.facts.range_collections.put(self.arena, e.id, bounds);
                 return (try self.listOf(.int)) orelse .poison;
+            }
+            const module_receiver = receiver.kind == .name and if (self.lookup(receiver.kind.name)) |binding| binding.ref == .module else false;
+            if (!module_receiver) {
+                try self.facts.method_collections.put(self.arena, e.id, {});
+                return self.collectStreamType(e, receiver);
             }
         }
         try self.provideReceiverContext(m.receiver, m.name, m.args);
@@ -15295,8 +15307,10 @@ const Checker = struct {
             }
         }
         if (m.args.len == 0 and m.named.len == 0) {
-            const parse_builtin: ?Builtin = if (std.mem.eql(u8, m.name, "parse_int")) .str_parse_int else if (std.mem.eql(u8, m.name, "parse_uint")) .str_parse_uint else null;
+            const decimal = std.mem.eql(u8, m.name, "parse_int_decimal");
+            const parse_builtin: ?Builtin = if (decimal or std.mem.eql(u8, m.name, "parse_int")) .str_parse_int else if (std.mem.eql(u8, m.name, "parse_uint")) .str_parse_uint else null;
             if (parse_builtin) |builtin| {
+                if (decimal) try self.facts.decimal_int_parses.put(self.arena, e.id, {});
                 if (guardedBuiltinReceiver(m)) |source| {
                     const view = self.facts.table.view();
                     if (!propagated and view.isOptional(receiver) and view.present(receiver) == .str and self.facts.types[source.id] == receiver) {

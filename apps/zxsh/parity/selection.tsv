@@ -4176,3 +4176,5 @@ local/bpoz252-fallback-handler-exits	local:cases/bpoz252/fallback-handler-exits.
 local/bpoz252-inferred-proc-family-error-and-result-tail	local:cases/bpoz252/inferred-proc-family-error-and-result-tail.xsh	[]
 local/bpoz252-fs-set-times	local:cases/bpoz252/fs-set-times.xsh	[]
 local/bpoz252-fs-set-times-diagnostics	local:cases/bpoz252/fs-set-times-diagnostics.xsh	[]
+local/bpoz252-str-parse-int-decimal	local:cases/bpoz252/str-parse-int-decimal.xsh	[]
+local/bpoz252-collect-method	local:cases/bpoz252/collect-method.xsh	[]

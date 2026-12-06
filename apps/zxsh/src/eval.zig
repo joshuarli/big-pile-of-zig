@@ -8622,10 +8622,11 @@ const Machine = struct {
                     const text = s[inst.b].str.bytes;
                     const trimmed = trimWhitespace(text);
                     const kind: ResultFailureKind = if (inst.op == .str_parse_int) .parse_int else .parse_uint;
-                    const number = (if (kind == .parse_int) parseSignedInteger(self.heap, trimmed) else parseUnsignedDecimal(trimmed)) catch |err| {
+                    const decimal = inst.c == ir.parse_decimal;
+                    const number = (if (decimal) parseDecimalDigits(text) else if (kind == .parse_int) parseSignedInteger(self.heap, trimmed) else parseUnsignedDecimal(trimmed)) catch |err| {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
                         const signed = trimmed.len != 0 and (trimmed[0] == '+' or trimmed[0] == '-');
-                        const specific: ?[]const u8 = if (err == error.ExpectedDigits) "expected integer" else if (kind == .parse_uint and signed) "expected unsigned integer" else null;
+                        const specific: ?[]const u8 = if (decimal) null else if (err == error.ExpectedDigits) "expected integer" else if (kind == .parse_uint and signed) "expected unsigned integer" else null;
                         if (inst.span != ir.none) {
                             const message = specific orelse try allocNumberError(self.arena, kind, text);
                             return self.propagateOrdinary(kind, message, inst.span);
@@ -13758,6 +13759,11 @@ fn parseSignedInteger(allocator: std.mem.Allocator, text: []const u8) (std.fmt.P
 fn parseUnsignedDecimal(text: []const u8) std.fmt.ParseIntError!i64 {
     for (text) |byte| if (!std.ascii.isDigit(byte)) return error.InvalidCharacter;
     return std.fmt.parseInt(i64, text, 10);
+}
+
+fn parseDecimalDigits(text: []const u8) std.fmt.ParseIntError!i64 {
+    if (text.len == 0 or (text.len > 1 and text[0] == '0')) return error.InvalidCharacter;
+    return parseUnsignedDecimal(text);
 }
 
 fn allocNumberError(allocator: std.mem.Allocator, kind: ResultFailureKind, text: []const u8) error{OutOfMemory}![]u8 {
