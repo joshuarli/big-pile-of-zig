@@ -9939,6 +9939,27 @@ const Checker = struct {
         try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
     }
 
+    /// A command running `xsht test`, `xsht trace` or `xsht profile` as a
+    /// child observes zxsht's own reports and options, which differ from Rust's.
+    fn nestedToolCommand(words: []const ast.Word) ?[]const u8 {
+        if (words.len < 2) return null;
+        const tool = literalWord(words[0]) orelse return null;
+        if (!std.mem.eql(u8, tool, "xsht")) return null;
+        const command = literalWord(words[1]) orelse return null;
+        const labels = [_][2][]const u8{
+            .{ "test", "a nested `xsht test` command" },
+            .{ "trace", "a nested `xsht trace` command" },
+            .{ "profile", "a nested `xsht profile` command" },
+        };
+        for (labels) |entry| if (std.mem.eql(u8, command, entry[0])) return entry[1];
+        return null;
+    }
+
+    fn literalWord(word: ast.Word) ?[]const u8 {
+        if (word.splice or word.parts.len != 1 or word.parts[0] != .text) return null;
+        return word.parts[0].text;
+    }
+
     fn checkCommand(self: *Checker, span: Span, cmd: ast.Command, propagation: RunPropagation) error{OutOfMemory}!void {
         const returned = self.facts.table.desc(self.ctx.ret);
         if (cmd.kind == .run and returned == .typed_result and !self.facts.table.view().isProcessResult(self.ctx.ret)) {
@@ -9975,6 +9996,7 @@ const Checker = struct {
             }
         }
         if (cmd.kind == .run) {
+            if (nestedToolCommand(cmd.words)) |label| return self.unsupported(span, label);
             if (cmd.overlays.len > std.math.maxInt(@FieldType(ir.RunFlags, "overlays"))) {
                 return self.unsupported(span, "this number of command environment overlays");
             }
@@ -17418,10 +17440,12 @@ const Checker = struct {
             _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
             self.finishTextArguments(before, args, named, params);
             try self.checkSocketAddresses(e, signature.params, args, named);
+            try self.checkJsonValues(e, signature.params, args, named);
             for (self.diags.items.items[before..]) |*diagnostic| {
                 const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
                 const missing = method and signature.owner != .root_method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
                 if (duplicate or missing) diagnostic.code = "check.named-arg";
+                try self.spellHostRequireHelp(diagnostic);
             }
         }
         if (self.diags.items.items.len != before) return result;
@@ -17457,6 +17481,35 @@ const Checker = struct {
             const wanted = if (param.arg == .socket_address) "Union[Record, Bytes]" else "Union[Record, Bytes]?";
             const label = try self.diags.fmt("expected {s}, found {s}", .{ wanted, try self.typeName(found) });
             try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = arg.span, .label = label });
+        }
+    }
+
+    /// Rust infers no `.require()` target for a host argument of a generic
+    /// type, so its fix spells the type.
+    fn spellHostRequireHelp(self: *Checker, diagnostic: anytype) error{OutOfMemory}!void {
+        if (!std.mem.eql(u8, diagnostic.code, "check.dynamic-boundary")) return;
+        const help = diagnostic.help orelse return;
+        const prefix = "validate the dynamic value as ";
+        const suffix = " -> .require()?";
+        if (!std.mem.startsWith(u8, help, prefix) or !std.mem.endsWith(u8, help, suffix)) return;
+        const target = help[prefix.len .. help.len - suffix.len];
+        if (std.mem.indexOfScalar(u8, target, '[') == null) return;
+        diagnostic.help = try self.diags.fmt("{s}{s} -> .require({s})?", .{ prefix, target, target });
+    }
+
+    fn checkJsonValues(self: *Checker, e: *const ast.Expr, signature: []const host.Param, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const plan = self.facts.call_plans.get(e.id) orelse return;
+        for (plan, signature) |source, param| {
+            if (param.arg != .json_value) continue;
+            const arg = switch (source) {
+                .positional => |index| args[index],
+                .named => |index| named[index].value,
+                else => continue,
+            };
+            if (self.facts.table.view().isJsonCompatible(self.facts.types[arg.id])) continue;
+            const span = if (source == .named) named[source.named].span else arg.span;
+            const message = "value is not JSON-compatible; convert Path, Bytes, Status, Result, and errors explicitly";
+            try self.err("check.json-compatible", message, span, message);
         }
     }
 
@@ -17689,7 +17742,10 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, module, "hash")) if (host.fileDigest(m.name)) |file_call| return self.checkHashDigest(e, m, file_call);
         if (std.mem.eql(u8, module, "hash") and std.mem.eql(u8, m.name, "verify_file")) return self.checkHashVerify(e, m);
-        if (host.find(if (std.mem.eql(u8, module, "Path")) .path_type else .module, module, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        if (host.find(if (std.mem.eql(u8, module, "Path")) .path_type else .module, module, m.name)) |call| {
+            if (call.signature().output == .any) try self.checkUncheckedJsonOutput(e.span, result_expected, if (propagated) .propagated else .result);
+            return self.checkHostCall(e, call, m.args, m.named);
+        }
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named);
         if (std.mem.eql(u8, module, "process")) if (processBuiltin(m.name)) |builtin| return self.processCall(e, m, builtin);
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "run") and m.args.len == 1 and m.named.len == 0) {

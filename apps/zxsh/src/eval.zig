@@ -37,6 +37,7 @@ const host_tui = @import("host_tui.zig");
 const host_process_control = @import("host_process_control.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
+const host_shlex = @import("host_shlex.zig");
 const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
@@ -3314,6 +3315,47 @@ const Machine = struct {
         };
         if (output.written().len > JsonEncoder.max_output) return self.jsonEncodeFailure("codec output exceeds 128 MiB", .codec_limit, span);
         return self.successValue(try self.ownStr(try output.toOwnedSlice()));
+    }
+
+    fn jsonHostCall(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        switch (call) {
+            .json_read => {
+                const host = try self.scopedPath(args.path(0));
+                defer host.deinit(self.heap);
+                const limit = (json_codec.Options{}).input_limit;
+                const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, self.heap, .limited(limit + 1)) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.StreamTooLong => return self.jsonDecodeFailure("codec input exceeds 64 MiB", .limit, span),
+                    else => {
+                        const failure = try self.stdinFailureAs(err, "fs-read", span);
+                        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+                        return failure;
+                    },
+                };
+                defer self.heap.free(bytes);
+                if (!std.unicode.utf8ValidateSlice(bytes)) return self.failureValue("invalid UTF-8", "CodecError.Encoding", span);
+                return self.decodeJson(bytes, span);
+            },
+            .json_write => {
+                const encoded = try self.encodeJson(args.get(1).?, args.flag(2, false), span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            .json_encode_lines => {
+                var output: std.ArrayList(u8) = .empty;
+                defer output.deinit(self.heap);
+                for (args.get(0).?.list.items.items) |item| {
+                    const encoded = try self.encodeJson(item, false, span);
+                    if (encoded != .result_ok) return encoded;
+                    defer self.release(encoded);
+                    try output.appendSlice(self.heap, encoded.result_ok.?.value.str.bytes);
+                    try output.append(self.heap, '\n');
+                }
+                return self.successValue(try self.ownStr(try output.toOwnedSlice(self.heap)));
+            },
+            else => unreachable,
+        }
     }
 
     fn jsonEncodeFailure(self: *Machine, message: []const u8, kind: ResultFailureKind, span: u32) Error!Slot {
@@ -8210,6 +8252,14 @@ const Machine = struct {
                 return self.ownStr(try self.heap.dupe(u8, text));
             },
             .archive_create => return self.archiveCreate(scratch, args, span),
+            .json_read, .json_write, .json_encode_lines => return self.jsonHostCall(call, args, span),
+            .shlex_quote => return self.ownStr(try host_shlex.quote(self.heap, args.get(0).?.str.bytes)),
+            .shlex_join => {
+                const items = args.get(0).?.list.items.items;
+                const words = try scratch.alloc([]const u8, items.len);
+                for (words, items) |*word, item| word.* = item.str.bytes;
+                return self.ownStr(try host_shlex.join(self.heap, words));
+            },
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_tempdir => return self.temporaryRoot(span, null),

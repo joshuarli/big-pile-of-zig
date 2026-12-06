@@ -11426,3 +11426,25 @@ test "byte comprehensions and list growth do not allocate a list for each elemen
         try testing.expect(allocations[2] < allocations[1] + 64);
     }
 }
+
+test "a nested xsht test, trace or profile command is refused and other nested xsht commands prepare" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const cases = [_]struct { source: []const u8, message: []const u8 }{
+        .{ .source = "let out = run.capture --text \"xsht\" test --cov tests\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
+        .{ .source = "run xsht trace --raw f.xsh\n", .message = "a nested `xsht trace` command is not supported by zxsh yet" },
+        .{ .source = "let out = run.text xsht profile f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
+    };
+    for (cases) |case| switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
+        },
+    };
+    switch (try zxsh.prepare(arena, "t.xsh", "let out = run.capture --text xsht check f.xsh\n", .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    }
+}
