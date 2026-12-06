@@ -38,6 +38,8 @@ const ssh_exec = @import("ssh_exec.zig");
 const host_net = @import("host_net.zig");
 const host_http = @import("host_http.zig");
 const net_job = @import("net_job.zig");
+const net_transport = @import("net_transport.zig");
+const NetJobs = net_job.Jobs(Slot, *net_transport.Operation);
 const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
@@ -1142,7 +1144,7 @@ const Slot = union(enum) {
     regex: Str,
     database: *Database,
     ssh_session: *SshSession,
-    net_job: *net_job.Jobs(Slot).Job,
+    net_job: *NetJobs.Job,
     fs_root: *FsRoot,
     process_handle: *ProcessHandle,
     fs_lock: FsLock,
@@ -1994,9 +1996,9 @@ const Machine = struct {
     /// Reuse one released success box for the next result.
     spare_success: ?*ResultSuccess = null,
     legacy_matches: std.StringHashMapUnmanaged(?bool) = .empty,
-    net_client: ?host_http.Client = null,
+    net_runtime: ?*net_transport.Transport = null,
     test_mocks: test_mock.Registry(Slot) = .{},
-    net_jobs: net_job.Jobs(Slot) = .{},
+    net_jobs: NetJobs = .{},
 
     /// Releases every value still held, by any frame or global.
     fn activeEnv(self: *Machine) *const std.process.Environ.Map {
@@ -2044,7 +2046,7 @@ const Machine = struct {
         var legacy_keys = self.legacy_matches.keyIterator();
         while (legacy_keys.next()) |key| self.heap.free(key.*);
         self.legacy_matches.deinit(self.heap);
-        if (self.net_client) |*client| client.deinit();
+        if (self.net_runtime) |transport| transport.destroy();
         self.test_mocks.deinit(self.heap, self, release);
         self.* = undefined;
     }
@@ -2114,7 +2116,7 @@ const Machine = struct {
                     const signal = shutdown.primary.load(.acquire);
                     self.stopHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), 150);
                 },
-                .net_job => |job| if (self.net_jobs.take(job)) |outcome| self.release(outcome),
+                .net_job => |job| self.dropNetJob(job),
                 .fs_lock => {
                     link = &node.next;
                     continue;
@@ -2339,7 +2341,7 @@ const Machine = struct {
             .net_job => |job| {
                 job.refs -= 1;
                 if (job.refs == 0) {
-                    if (self.net_jobs.take(job)) |outcome| self.release(outcome);
+                    self.dropNetJob(job);
                     self.heap.destroy(job);
                 }
             },
@@ -4535,7 +4537,7 @@ const Machine = struct {
         return self.successValue(.{ .record = try self.newRecord(fields, values) });
     }
 
-    fn netCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+    fn netCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const op = switch (call) {
             .net_request => "net.request",
             .net_download => "net.download",
@@ -4548,12 +4550,160 @@ const Machine = struct {
             .request => |request| request,
             .refused => |refused| return self.netFailure(refused, span),
         };
-        if (self.net_client == null) self.net_client = try host_http.Client.init(self.heap);
-        const outcome = try host_http.perform(&self.net_client.?, scratch, request, options, host_net.rootBundleRejection);
+        const transport = try self.netTransport();
+        const agent = switch (try host_http.prepare(&transport.client, scratch, options, host_net.rootBundleRejection)) {
+            .agent => |agent| agent,
+            .failure => |refused| return self.netFailure(refused, span),
+        };
+        const operation = try transport.submit(agent, request, span) orelse
+            return self.failureValue(net_transport.overload_message, net_transport.overload_kind, span);
+        try self.netAwait(operation);
+        defer transport.release(operation);
+        return self.netOutcome(operation.outcome, result_type, span);
+    }
+
+    fn netTransport(self: *Machine) Error!*net_transport.Transport {
+        if (self.net_runtime == null) self.net_runtime = try net_transport.Transport.create();
+        return self.net_runtime.?;
+    }
+
+    /// Waits for `operation` to finish, giving the evaluator's deadlines and
+    /// signals a turn; one that ends the wait releases, and so cancels, it.
+    fn netAwait(self: *Machine, operation: *net_transport.Operation) error{ Failed, WithinExpired, ShutdownPending }!void {
+        const transport = self.net_runtime.?;
+        while (transport.poll(&.{operation}) == null) {
+            self.checkInputWait() catch |err| {
+                transport.release(operation);
+                return err;
+            };
+        }
+    }
+
+    /// A finished transfer's response or failure; a program that never reads
+    /// a response has no `result_type` for it.
+    fn netOutcome(self: *Machine, outcome: host_http.Outcome, result_type: ?ir.Type, span: u32) Error!Slot {
         return switch (outcome) {
-            .response => |response| self.netResponse(response, result_type),
+            .response => |response| if (result_type) |ty| self.netResponse(response, ty) else self.successValue(.unit),
             .failure => |refused| self.netFailure(refused, span),
         };
+    }
+
+    fn dropNetJob(self: *Machine, job: *NetJobs.Job) void {
+        const outcome = self.net_jobs.take(job) orelse return;
+        switch (outcome) {
+            .done => |value| self.release(value),
+            .running => |operation| self.net_runtime.?.release(operation),
+        }
+    }
+
+    /// `net.request_many` and `net.download_many`: XSH reads every item
+    /// first, then keeps at most `concurrency` transfers in flight, admitting
+    /// the next item as each one finishes, and reports each item's outcome in
+    /// input order. An item the transport refuses waits for a sibling to
+    /// finish; with none in flight the whole batch fails.
+    fn netMany(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const downloads = call == .net_download_many;
+        const op = if (downloads) "net.download_many" else "net.request_many";
+        if (try self.mockedReply(op, args.get(0).?, span)) |reply| return reply;
+        const batch = args.get(0).?.record;
+        const Names = struct { field: []const u8, required: []const u8, kind: []const u8, shape: []const u8 };
+        const names: Names = if (downloads)
+            .{ .field = "downloads", .required = "downloads is required", .kind = "net-download-many", .shape = "downloads must be List[Record]" }
+        else
+            .{ .field = "requests", .required = "requests is required", .kind = "net-request-many", .shape = "requests must be List[Record]" };
+        const value = netField(batch, names.field) orelse return self.failureValue(names.required, names.kind, span);
+        if (value != .list) return self.failureValue(names.shape, "type-error", span);
+        const items = value.list.items.items;
+        const plans = try scratch.alloc(NetPlan, items.len);
+        for (items, plans) |item, *plan| {
+            if (item != .record) return self.netAbort("type-error", "{s}", .{names.shape}, span);
+            plan.* = try self.netRequest(scratch, if (downloads) .net_download else .net_request, item.record, span);
+        }
+        const concurrency: usize = if (netField(batch, "concurrency")) |limit| switch (limit) {
+            .int => |count| if (count > 0) @intCast(count) else return self.failureValue("concurrency must be at least one", "net-concurrency", span),
+            else => return self.failureValue("concurrency must be Int", "type-error", span),
+        } else 16;
+        const options = try self.netOptions(scratch, batch, span);
+        const transport = try self.netTransport();
+        const agent = switch (try host_http.prepare(&transport.client, scratch, options, host_net.rootBundleRejection)) {
+            .agent => |agent| agent,
+            .failure => |refused| return self.netFailure(refused, span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const item_type = view.desc(view.desc(result_type).result).list;
+        const results = try self.heap.alloc(Slot, items.len);
+        @memset(results, .none);
+        defer {
+            for (results) |result| self.release(result);
+            self.heap.free(results);
+        }
+        var active: std.ArrayList(struct { index: usize, operation: *net_transport.Operation }) = .empty;
+        var waiting: std.ArrayList(*net_transport.Operation) = .empty;
+        defer for (active.items) |entry| transport.release(entry.operation);
+        var next: usize = 0;
+        while (next < items.len or active.items.len != 0) {
+            while (active.items.len < concurrency and next < items.len) {
+                switch (plans[next]) {
+                    .refused => |refused| results[next] = try self.netFailure(refused, span),
+                    .request => |request| {
+                        try active.ensureUnusedCapacity(scratch, 1);
+                        const operation = try transport.submit(agent, request, span) orelse {
+                            if (active.items.len != 0) break;
+                            return self.failureValue(net_transport.overload_message, net_transport.overload_kind, span);
+                        };
+                        active.appendAssumeCapacity(.{ .index = next, .operation = operation });
+                    },
+                }
+                next += 1;
+            }
+            if (active.items.len == 0) continue;
+            waiting.clearRetainingCapacity();
+            for (active.items) |entry| try waiting.append(scratch, entry.operation);
+            const finished = while (true) {
+                if (transport.poll(waiting.items)) |index| break index;
+                try self.checkInputWait();
+            };
+            const entry = active.swapRemove(finished);
+            defer transport.release(entry.operation);
+            results[entry.index] = try self.netOutcome(entry.operation.outcome, item_type, span);
+        }
+        const list = try self.newList(&.{}, items.len);
+        for (results) |*result| {
+            list.items.appendAssumeCapacity(result.*);
+            result.* = .none;
+        }
+        return self.successValue(.{ .list = list });
+    }
+
+    /// `net.pool`: the limits a pool name's next connections use. XSH keeps
+    /// no connection of the pool's earlier agents for them.
+    fn netPool(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const name = if (args.get(0)) |value| value.str.bytes else "default";
+        const max_idle = if (args.get(1)) |value| value.int else 8;
+        if (max_idle < 0) return self.failureValue("max_idle_per_host cannot be negative", "net-pool", span);
+        const idle_ms = if (args.get(2)) |value| value.duration else 90 * std.time.ms_per_s;
+        if (idle_ms == 0) return self.failureValue("idle_timeout must be greater than zero", "net-pool", span);
+        const transport = try self.netTransport();
+        try transport.client.configurePool(name, .{ .max_idle_per_host = @intCast(max_idle), .idle_timeout_ms = idle_ms });
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).result).record;
+        const text = try self.ownStr(try self.heap.dupe(u8, name));
+        defer self.release(text);
+        var values: [3]Slot = undefined;
+        for (fields, &values) |entry, *slot| {
+            slot.* = if (std.mem.eql(u8, entry.name, "name")) text else if (std.mem.eql(u8, entry.name, "max_idle_per_host")) .{ .int = max_idle } else .{ .int = std.math.cast(i64, idle_ms) orelse std.math.maxInt(i64) };
+        }
+        return self.successValue(.{ .record = try self.newRecord(fields, &values) });
+    }
+
+    fn netClosePool(self: *Machine, args: HostOperands) Error!Slot {
+        if (self.net_runtime) |transport| try transport.client.retire(if (args.get(0)) |value| value.str.bytes else "default");
+        return self.successValue(.unit);
+    }
+
+    fn netCloseAllPools(self: *Machine) Error!Slot {
+        if (self.net_runtime) |transport| try transport.client.retire(null);
+        return self.successValue(.unit);
     }
 
     fn netOptions(self: *Machine, scratch: std.mem.Allocator, record: *const RecordObj, span: u32) (Error || error{Failed})!host_http.CallOptions {
@@ -4625,8 +4775,8 @@ const Machine = struct {
     }
 
     /// `net.start`: XSH reads and validates the request, then consults a mock
-    /// or admits the job before any transfer. A job completes before `start`
-    /// returns and keeps its outcome until it is consumed.
+    /// or admits the job before any transfer. A job's transfer runs in the
+    /// background and its outcome waits until the job is consumed.
     fn netStart(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
         const record = args.get(0).?.record;
         const request = switch (try self.netRequest(scratch, .net_request, record, span)) {
@@ -4634,27 +4784,38 @@ const Machine = struct {
             .refused => |refused| return self.netFailure(refused, span),
         };
         const reserved = request.max_body_bytes;
-        var outcome: Slot = undefined;
+        var outcome: NetJobs.Outcome = undefined;
         if (try self.mockedReply("net.start", args.get(0).?, span)) |reply| {
             if (reply == .result_fail) return reply;
             if (!self.net_jobs.admit(reserved)) {
                 self.release(reply);
                 return self.failureValue(net_job.overload_message, net_job.overload_kind, span);
             }
-            outcome = reply;
+            outcome = .{ .done = reply };
         } else {
             const options = try self.netOptions(scratch, record, span);
-            if (!self.net_jobs.admit(reserved)) return self.failureValue(net_job.overload_message, net_job.overload_kind, span);
-            errdefer self.net_jobs.unadmit(reserved);
-            if (self.net_client == null) self.net_client = try host_http.Client.init(self.heap);
-            outcome = switch (try host_http.perform(&self.net_client.?, scratch, request, options, host_net.rootBundleRejection)) {
-                .response => |response| if (self.netResponseResult()) |result_type| try self.netResponse(response, result_type) else try self.successValue(.unit),
-                .failure => |refused| try self.netFailure(refused, span),
+            const transport = try self.netTransport();
+            const agent = switch (try host_http.prepare(&transport.client, scratch, options, host_net.rootBundleRejection)) {
+                .agent => |agent| agent,
+                .failure => |refused| return self.netFailure(refused, span),
             };
+            if (!self.net_jobs.admit(reserved)) return self.failureValue(net_job.overload_message, net_job.overload_kind, span);
+            const submitted = transport.submit(agent, request, span) catch |err| {
+                self.net_jobs.unadmit(reserved);
+                return err;
+            };
+            const operation = submitted orelse {
+                self.net_jobs.unadmit(reserved);
+                return self.failureValue(net_transport.overload_message, net_transport.overload_kind, span);
+            };
+            outcome = .{ .running = operation };
         }
         const job = self.net_jobs.create(self.heap, reserved, outcome) catch |err| {
             self.net_jobs.unadmit(reserved);
-            self.release(outcome);
+            switch (outcome) {
+                .done => |value| self.release(value),
+                .running => |operation| self.net_runtime.?.release(operation),
+            }
             return err;
         };
         const value: Slot = .{ .net_job = job };
@@ -4673,13 +4834,25 @@ const Machine = struct {
         return null;
     }
 
-    fn netJobFinish(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) Error!Slot {
+    fn netJobFinish(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const job = args.get(0).?.net_job;
         const outcome = self.net_jobs.take(job) orelse
             return self.failureValue(try net_job.notLiveMessage(self.arena, job.id), net_job.not_live_kind, span);
         self.forgetResource(.{ .net_job = job });
-        if (call == .net_job_wait) return outcome;
-        self.release(outcome);
+        switch (outcome) {
+            .done => |value| {
+                if (call == .net_job_wait) return value;
+                self.release(value);
+            },
+            .running => |operation| {
+                if (call == .net_job_wait) {
+                    try self.netAwait(operation);
+                    defer self.net_runtime.?.release(operation);
+                    return self.netOutcome(operation.outcome, self.netResponseResult(), operation.span);
+                }
+                self.net_runtime.?.release(operation);
+            },
+        }
         return .{ .result_ok = null };
     }
 
@@ -5706,6 +5879,10 @@ const Machine = struct {
             .net_validate_root_bundle => return self.validateRootBundle(args.get(0).?.bytes.bytes, span),
             .net_request, .net_download, .net_upload => return self.netCall(scratch, call, args, result_type, span),
             .net_start => return self.netStart(scratch, args, span),
+            .net_request_many, .net_download_many => return self.netMany(scratch, call, args, result_type, span),
+            .net_pool => return self.netPool(args, result_type, span),
+            .net_close_pool => return self.netClosePool(args),
+            .net_close_all_pools => return self.netCloseAllPools(),
             .net_job_wait, .net_job_cancel => return self.netJobFinish(call, args, span),
             .process_signal_action, .process_set_signal_action => {
                 const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|
