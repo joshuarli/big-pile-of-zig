@@ -6252,10 +6252,22 @@ const Machine = struct {
     /// Rust's `hash.<algorithm>(path)`: the file is read in bounded chunks,
     /// and an open or read failure is a "hash-read" host error.
     fn digestFile(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, path: []const u8, span: u32) Error!Slot {
+        return switch (try self.readFileDigest(scratch, call, path, span)) {
+            .digest => |digest| self.successValue(try self.digestSlot(digest.bytes[0..digest.len])),
+            .failure => |failure| failure,
+        };
+    }
+
+    const FileDigest = union(enum) {
+        digest: struct { bytes: [std.crypto.hash.sha2.Sha512.digest_length]u8, len: usize },
+        failure: Slot,
+    };
+
+    fn readFileDigest(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, path: []const u8, span: u32) Error!FileDigest {
         const kind = "hash-read";
         const fd = switch (hostOpen(try self.hostPath(scratch, path), .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
             .fd => |fd| fd,
-            .errno => |code| return self.hostFailure(kind, null, code, span),
+            .errno => |code| return .{ .failure = try self.hostFailure(kind, null, code, span) },
         };
         defer _ = std.c.close(fd);
         const crypto = std.crypto.hash;
@@ -6267,9 +6279,25 @@ const Machine = struct {
             else => streamDigest(crypto.sha2.Sha512, fd, &out),
         };
         return switch (streamed) {
-            .length => |length| self.successValue(try self.digestSlot(out[0..length])),
-            .errno => |code| self.hostFailure(kind, null, code, span),
+            .length => |length| .{ .digest = .{ .bytes = out, .len = length } },
+            .errno => |code| .{ .failure = try self.hostFailure(kind, null, code, span) },
         };
+    }
+
+    /// Rust's embedded `hash.verify_file`: the file is hashed before the checksum is
+    /// validated, and the comparison ignores ASCII case.
+    fn verifyFile(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, path: []const u8, expected: []const u8, span: u32) Error!Slot {
+        const algorithm = call.signature().params[1].name;
+        const digest = switch (try self.readFileDigest(scratch, host_api.fileDigest(algorithm).?, path, span)) {
+            .digest => |digest| digest,
+            .failure => |failure| return failure,
+        };
+        const actual = try digest_lib.hash.hexLower(scratch, digest.bytes[0..digest.len]);
+        const kind = "checksum-format";
+        if (expected.len != actual.len) return self.failureValue(try std.fmt.allocPrint(scratch, "{s} checksum must be {d} hex characters", .{ algorithm, actual.len }), kind, span);
+        for (expected) |byte| if (!std.ascii.isHex(byte)) return self.failureValue("checksum must be hexadecimal", kind, span);
+        if (std.ascii.eqlIgnoreCase(expected, actual)) return self.successValue(.unit);
+        return self.failureValue(try std.fmt.allocPrint(scratch, "{s} digest mismatch: expected {s}, got {s}", .{ algorithm, expected, actual }), "checksum-mismatch", span);
     }
 
     const HashInput = union(enum) { fd: std.posix.fd_t, stdin };
@@ -7944,6 +7972,7 @@ const Machine = struct {
                 if (self.host.stdin_closed) return self.stdinFailureAs(error.NotOpenForReading, "hash-checksum-stdin", span);
                 return self.numericChecksum(.stdin, args.get(0).?.str.bytes, result_type, span);
             },
+            .hash_verify_md5, .hash_verify_sha1, .hash_verify_sha256, .hash_verify_sha512 => return self.verifyFile(scratch, call, args.path(0), args.get(1).?.str.bytes, span),
             .hash_parse_check_line => return self.parseCheckLine(args.get(0).?.str.bytes, result_type, span),
             .digest_hex => return self.ownStr(try digest_lib.hash.hexLower(self.heap, args.get(0).?.digest.bytes)),
             .digest_base64 => {

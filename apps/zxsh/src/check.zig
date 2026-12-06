@@ -17226,6 +17226,57 @@ const Checker = struct {
         return self.checkHostCall(e, if (memory) host.find(.module, "hash", m.name).? else file_call, m.args, m.named);
     }
 
+    /// Rust's `hash.verify_file` check: the path binds by position or `path:`, the
+    /// other argument is the checksum, and its label names the algorithm.
+    fn checkHashVerify(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        const result = try host.resultType(host.Call.hash_verify_sha256.signature(), &self.facts.table, self.arena);
+        if (m.args.len + m.named.len != 2) {
+            const message = "verify_file requires path and checksum";
+            try self.err("check.arity", message, e.span, message);
+            return result;
+        }
+        const Operand = struct {
+            value: *ast.Expr,
+            span: Span,
+            label: ?[]const u8,
+
+            fn bindsPath(operand: @This()) bool {
+                return operand.label == null or std.mem.eql(u8, operand.label.?, "path");
+            }
+        };
+        var written: [2]Operand = undefined;
+        for (m.args, 0..) |arg, i| written[i] = .{ .value = arg, .span = arg.span, .label = null };
+        for (m.named, m.args.len..) |arg, i| written[i] = .{ .value = arg.value, .span = arg.span, .label = arg.name };
+        if (written[1].span.start < written[0].span.start) std.mem.swap(Operand, &written[0], &written[1]);
+        const swapped = !written[0].bindsPath() and written[1].bindsPath();
+        const path = if (swapped) written[1] else written[0];
+        const checksum = if (swapped) written[0] else written[1];
+        const before = self.diags.items.items.len;
+        const path_type = try self.pathLiteralAs(path.value, try self.checkExprExpected(path.value, .path), .path);
+        try self.mismatch(path.span, .path, path_type);
+        const label = checksum.label orelse {
+            const message = "checksum argument must be named";
+            try self.err("check.named-arg", message, checksum.span, message);
+            _ = try self.checkExprExpected(checksum.value, .str);
+            return result;
+        };
+        const call = host.verifyFile(label);
+        if (call == null) {
+            const message = "unsupported checksum algorithm";
+            try self.err("check.named-arg", message, checksum.span, message);
+        }
+        const checksum_type = try self.checkExprExpected(checksum.value, .str);
+        try self.mismatch(checksum.span, .str, checksum_type);
+        if (call == null or self.diags.items.items.len != before) return result;
+        if (!path.bindsPath()) {
+            try self.unsupported(e.span, "a `hash.verify_file` path passed under a checksum label");
+            return result;
+        }
+        try self.splice_checked.put(self.arena, path.value.id, path_type);
+        try self.splice_checked.put(self.arena, checksum.value.id, checksum_type);
+        return self.checkHostCall(e, call.?, m.args, m.named);
+    }
+
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
@@ -17549,6 +17600,7 @@ const Checker = struct {
             return self.facts.table.typedResult(self.arena, .unit, try self.facts.table.assertionError(self.arena));
         }
         if (std.mem.eql(u8, module, "hash")) if (host.fileDigest(m.name)) |file_call| return self.checkHashDigest(e, m, file_call);
+        if (std.mem.eql(u8, module, "hash") and std.mem.eql(u8, m.name, "verify_file")) return self.checkHashVerify(e, m);
         if (host.find(if (std.mem.eql(u8, module, "Path")) .path_type else .module, module, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named);
         if (std.mem.eql(u8, module, "process")) if (processBuiltin(m.name)) |builtin| return self.processCall(e, m, builtin);

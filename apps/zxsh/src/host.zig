@@ -231,6 +231,10 @@ pub const Call = enum(u32) {
     hash_checksum,
     hash_checksum_stdin,
     hash_parse_check_line,
+    hash_verify_md5,
+    hash_verify_sha1,
+    hash_verify_sha256,
+    hash_verify_sha512,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -1195,6 +1199,22 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .hash_parse_check_line = .{ .owner = .module, .module = "hash", .name = "parse_check_line", .output = .checksum_line, .effects = &.{}, .params = &.{
         .{ .name = "line", .arg = .str },
     } },
+    .hash_verify_md5 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "md5", .arg = .str, .labeled = true },
+    } },
+    .hash_verify_sha1 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "sha1", .arg = .str, .labeled = true },
+    } },
+    .hash_verify_sha256 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "sha256", .arg = .str, .labeled = true },
+    } },
+    .hash_verify_sha512 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "sha512", .arg = .str, .labeled = true },
+    } },
 });
 
 /// The path overload of a `hash` digest function, which shares its name
@@ -1202,6 +1222,13 @@ const signatures = std.EnumArray(Call, Signature).init(.{
 pub fn fileDigest(name: []const u8) ?Call {
     const calls = [_]Call{ .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file };
     for (calls) |call| if (std.mem.eql(u8, call.signature().name, name)) return call;
+    return null;
+}
+
+/// `hash.verify_file` takes its algorithm from the checksum argument's label.
+pub fn verifyFile(label: []const u8) ?Call {
+    const calls = [_]Call{ .hash_verify_md5, .hash_verify_sha1, .hash_verify_sha256, .hash_verify_sha512 };
+    for (calls) |call| if (std.mem.eql(u8, call.signature().params[1].name, label)) return call;
     return null;
 }
 
