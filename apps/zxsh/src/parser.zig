@@ -1809,6 +1809,30 @@ const Parser = struct {
                 const close = try self.expect(.rparen, "`)`");
                 constructor = .{ .side = selected, .span = constructor_start.join(close.span) };
             }
+            var alternative_arms: std.ArrayList(ast.ScalarMatchArm) = .empty;
+            if (constructor != null and self.tok.tag == .pipe) {
+                if (binding != null or alias != null or error_fields != null or type_pattern != null) return self.unsupported(self.tok.span, "this match pattern");
+                while (self.tok.tag == .pipe) {
+                    self.advance();
+                    const head = self.tok.span;
+                    const other: @FieldType(ast.ResultConstructor, "side") = if (self.isIdent("Ok")) .ok else if (self.isIdent("Err")) .err else return self.unsupported(head, "this match pattern");
+                    self.advance();
+                    _ = try self.expect(.lparen, "`(`");
+                    var alternative: ast.ScalarMatchArm = .{ .pattern = null, .value = undefined };
+                    if (self.isIdent("_")) {
+                        alternative.wildcard = true;
+                        self.advance();
+                    } else if (self.isIdent("is")) {
+                        self.advance();
+                        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match facet");
+                        alternative.facet = self.tok.span;
+                        self.advance();
+                    } else return self.unsupported(self.tok.span, "this match pattern");
+                    const close = try self.expect(.rparen, "`)`");
+                    alternative.constructor = .{ .side = other, .span = head.join(close.span) };
+                    try alternative_arms.append(self.arena, alternative);
+                }
+            }
             if (side == null and wildcard and patterns.items.len == 0 and !saw_else and !self.isIdent("if")) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
             const guard = if (self.isIdent("if")) blk: {
                 if (current_else) {
@@ -1821,6 +1845,11 @@ const Parser = struct {
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
             try arms.append(self.arena, .{ .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
+            for (alternative_arms.items) |*alternative| {
+                alternative.guard = guard;
+                alternative.value = arms.items[arms.items.len - 1].value;
+                try arms.append(self.arena, alternative.*);
+            }
             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
             self.skipTerminators();
         }
