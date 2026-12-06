@@ -152,7 +152,7 @@ SWEEP_UNMEASURED = {
 
 
 # Modes whose cases run the reference's xsht and the candidate's zxsht.
-TOOL_MODES = ('xsht-trace', 'xsht-test', 'xsht-lint')
+TOOL_MODES = ('xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check')
 
 
 @dataclass(frozen=True)
@@ -161,7 +161,7 @@ class Case:
     source: str
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
-    mode: Literal['script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint'] = 'script'
+    mode: Literal['script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check'] = 'script'
 
 
 @dataclass(frozen=True)
@@ -289,7 +289,7 @@ def load_selection(path: Path) -> list[Case]:
         if len(fields) == 5:
             mode = fields[4]
             if kind != 'local' or mode not in ('missing-module', *TOOL_MODES):
-                die(f'{path}:{number}: expected missing-module, xsht-trace, xsht-test or xsht-lint on an authored case')
+                die(f'{path}:{number}: expected missing-module, xsht-trace, xsht-test, xsht-lint or xsht-check on an authored case')
         else:
             mode = 'script'
         cases.append(Case(case_id, source, parsed, env, mode))
@@ -931,6 +931,7 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     child = subprocess.Popen(
         [str(binary), 'test', *case.args] if case.mode == 'xsht-test'
         else [str(binary), 'lint', *case.args, operand] if case.mode == 'xsht-lint'
+        else [str(binary), 'check', *case.args, operand] if case.mode == 'xsht-check'
         else [str(binary), *(['trace'] if case.mode == 'xsht-trace' else []), operand, *case.args],
         cwd=workdir,
         env=env,
@@ -1006,6 +1007,16 @@ def diagnostic_skeleton(stderr: bytes) -> tuple[bytes, list[tuple]]:
 # `xsht lint` ends stderr with the files it read and its wall and thread
 # times; zxsht prints no such line. The findings before it are compared.
 LINT_SUMMARY = re.compile(rb'^xsht lint: \d+ files? in [^\n]*\n', re.M)
+# `xsht check` ends stderr with the same line; its file count and stages are
+# compared, its wall and thread times are not.
+CHECK_SUMMARY = re.compile(rb'^xsht check: \d+ files? in [^\n]*$', re.M)
+SECONDS = re.compile(rb'\d+\.\d+s')
+
+
+def check_timing_free(stderr: bytes) -> bytes:
+    return CHECK_SUMMARY.sub(lambda line: SECONDS.sub(b'_s', line.group(0)), stderr)
+
+
 TEST_HEADER = re.compile(rb'^running (\d+) tests?$')
 TEST_RESULT = re.compile(rb'^(\S+ \.\.\. (?:ok|FAILED|skipped: .*?))(?: \d+(?:\.\d+)?(?:ns|\xc2\xb5s|us|ms|s))?$')
 
@@ -1038,7 +1049,7 @@ def test_report(stdout: bytes) -> bytes:
 
 
 def differences(reference: Observation, candidate: Observation, *, trace: bool = False,
-                tests: bool = False, lint: bool = False) -> list[str]:
+                tests: bool = False, lint: bool = False, check: bool = False) -> list[str]:
     found = [f'candidate {problem}' for problem in candidate.problems]
     if reference.termination != candidate.termination:
         found.append(f'termination {reference.termination} != {candidate.termination}')
@@ -1049,6 +1060,10 @@ def differences(reference: Observation, candidate: Observation, *, trace: bool =
             continue
         if name == 'stdout' and tests and test_report(want) == test_report(got):
             continue
+        if name == 'stderr' and check:
+            want, got = check_timing_free(want), check_timing_free(got)
+            if want == got:
+                continue
         if name == 'stderr' and lint:
             want, got = LINT_SUMMARY.sub(b'', want), LINT_SUMMARY.sub(b'', got)
             if want == got:
@@ -1079,14 +1094,14 @@ def module_searches(stderr: bytes) -> list[bytes]:
 
 
 def judge(reference: Observation, candidate: Observation, allow_unsupported: bool, missing_module: bool = False,
-          *, trace: bool = False, tests: bool = False, lint: bool = False) -> Outcome:
+          *, trace: bool = False, tests: bool = False, lint: bool = False, check: bool = False) -> Outcome:
     invalid = reference_invalid(reference, missing_module)
     if missing_module and (not reference.exited(2) or b'err[check.unknown-module]' not in reference.stderr
                            or not module_searches(reference.stderr)):
         invalid.append('reference did not report the expected missing module and search paths')
     if invalid:
         return Outcome('invalid', invalid, reference, candidate)
-    found = differences(reference, candidate, trace=trace, tests=tests, lint=lint)
+    found = differences(reference, candidate, trace=trace, tests=tests, lint=lint, check=check)
     if missing_module and module_searches(reference.stderr) != module_searches(candidate.stderr):
         found.append(f'module search differs: {module_searches(reference.stderr)!r} != {module_searches(candidate.stderr)!r}')
     if not found:
@@ -1115,7 +1130,7 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
     ref = observe(reference, case, operand, files, base / 'reference', timeout, linked)
     cand = observe(candidate, case, operand, files, base / 'candidate', timeout, linked)
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
-                 tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint')
+                 tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint', check=case.mode == 'xsht-check')
 
 
 @dataclass(frozen=True)
@@ -1224,7 +1239,7 @@ def run_selection(reference: Path, candidate: Path, cases: list[Case], target: s
     if any(case.mode in TOOL_MODES for case in cases):
         for tool in trace_binaries:
             if not tool.is_file():
-                die(f'xsht-trace, xsht-test and xsht-lint cases need the trace tool at {tool}')
+                die(f'xsht-trace, xsht-test, xsht-lint and xsht-check cases need the trace tool at {tool}')
         receipt.data['trace_tools'] = {
             label: {'path': str(tool), 'sha256': digest(tool)}
             for label, tool in zip(('reference', 'candidate'), trace_binaries, strict=True)
@@ -2591,6 +2606,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     relinted = lambda name, expression: fake(controls, name,
                                              f'out=$("{trace_tool}" "$@" 2>&1 >/dev/null)\nstatus=$?\n'
                                              f'printf "%s\\n" "$out" | sed -E \'{expression}\' >&2\nexit $status\n')
+    checked = Case('control/check', 'local:cases/bpoz302/check-summary.xsh', ['--summary'], mode='xsht-check')
     retraced = fake(controls, 'retraced', f'"{trace_tool}" "$@" 2>&1 >/dev/null | sed -E \'s/(timed events[^0-9]*)0/\\11/\' >&2\nexit 2\n')
     exited_143 = fake(controls, 'exit143', 'exit 143\n')
     crash = fake(controls, 'crash', 'kill -SEGV $$\n')
@@ -2659,6 +2675,14 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         'lint-without-summary': (trace_tool, relinted('lint-unsummarized', '/^xsht lint: /d'), linted, False, 'match', None),
         'lint-dropped-finding': (trace_tool, relinted('lint-dropped', '/^warn\\[lint.dead-code\\]/,$d'), linted, False, 'differ',
                                  'stderr differs'),
+        'check-identical': (trace_tool, trace_tool, checked, False, 'match', None),
+        'check-times': (trace_tool, relinted('check-retimed', 's/[0-9]+[.][0-9]+s/9.99s/g'), checked, False, 'match', None),
+        'check-dropped-stage': (trace_tool, relinted('check-unstaged', 's/, check [0-9.]+s//'), checked, False,
+                                'match' if DIAGNOSTICS == 'structure' else 'differ',
+                                None if DIAGNOSTICS == 'structure' else 'stderr differs'),
+        'check-without-summary': (trace_tool, relinted('check-unsummarized', '/^xsht check: /d'), checked, False,
+                                  'match' if DIAGNOSTICS == 'structure' else 'differ',
+                                  None if DIAGNOSTICS == 'structure' else 'stderr differs'),
         'test-report-header-count': (trace_tool, retested('test-header', "sed -E 's/^running [0-9]+ /running 9 /'"), tested,
                                      False, 'differ', 'stdout differs'),
     }

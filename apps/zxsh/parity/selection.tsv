@@ -8,7 +8,9 @@
 # their reports are compared without the `running N tests` line, each test's
 # wall time or the order concurrent tests finished in. xsht-lint runs
 # xsht lint ARGS FILE and zxsht lint ARGS FILE and compares the findings
-# without xsht's closing summary line.
+# without xsht's closing summary line. xsht-check runs xsht check ARGS FILE
+# and zxsht check ARGS FILE and compares stderr with every time in the closing
+# summary line masked.
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
@@ -4702,3 +4704,17 @@ local/bpoz296/compile-error	local:cases/bpoz296/compile-error.xsh	[]
 local/bpoz296/find	local:cases/bpoz296/find.xsh	[]
 local/bpoz296/captures-bytes	local:cases/bpoz296/captures-bytes.xsh	[]
 local/bpoz296/captures-bytes-error	local:cases/bpoz296/captures-bytes-error.xsh	[]
+local/bpoz302/check-summary	local:cases/bpoz302/check-summary.xsh	["--summary"]	{}	xsht-check
+local/bpoz302/check-summary-clean	local:cases/bpoz302/check-summary-clean.xsh	["--summary"]	{}	xsht-check
+local/bpoz302/check-missing-file	local:cases/bpoz302/check-missing-file.xsh	["missing.xsh"]	{}	xsht-check
+local/bpoz302/check-strict	local:cases/bpoz302/check-strict.xsh	["--strict"]	{}	xsht-check
+local/bpoz302/check-unknown-option	local:cases/bpoz302/check-unknown-option.xsh	["--bogus"]	{}	xsht-check
+local/bpoz302/check-repeated-file	local:cases/bpoz302/check-repeated-file.xsh	["./check-repeated-file.xsh", "check-repeated-file.xsh"]	{}	xsht-check
+local/bpoz302/check-parse-error	local:cases/bpoz302/check-parse-error.xsh	[]	{}	xsht-check
+local/bpoz302/check-test-names	local:cases/bpoz302/check-test-names/main.xsh	[]	{}	xsht-check
+local/bpoz302/imported-parse-error	local:cases/bpoz302/imported-parse-error/main.xsh	[]	{}	xsht-check
+local/bpoz302/module-test-names	local:cases/bpoz302/module-test-names/main.xsh	[]	{}	xsht-check
+local/bpoz302/imported-errors-once	local:cases/bpoz302/imported-errors-once/main.xsh	["cases/bpoz302/imported-errors-once/other.xsh"]	{}	xsht-check
+local/bpoz302/bool-statement	local:cases/bpoz302/bool-statement.xsh	[]	{}	xsht-check
+local/bpoz302/lint-bool-statement	local:cases/bpoz302/lint-bool-statement.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-imported-errors-once	local:cases/bpoz302/imported-errors-once/main.xsh	["cases/bpoz302/imported-errors-once/other.xsh"]	{}	xsht-lint

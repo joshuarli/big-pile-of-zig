@@ -57,6 +57,10 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     const edits = switch (prepared) {
         .rejected => |r| legacy: {
             if (!migrationOnly(r.diagnostics)) {
+                for (r.diagnostics) |finding| {
+                    const help = finding.help orelse continue;
+                    if (std.mem.indexOf(u8, help, " -> ") != null) return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
+                }
                 try diag.renderAll(err, r.source, r.diagnostics);
                 return .{ .status = .rejected };
             }

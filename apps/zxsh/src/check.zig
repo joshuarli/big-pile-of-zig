@@ -1686,6 +1686,7 @@ const Checker = struct {
                 try self.type_decls.append(self.arena, .{ .stmt = stmt, .module = @intCast(mi), .exported = decl.exported });
             }
         }
+        for (modules) |module| try self.checkTestNameConflicts(module);
         var funcs: std.ArrayList(FuncInfo) = .empty;
         for (modules, 0..) |module, mi| {
             self.module = @intCast(mi);
@@ -1726,7 +1727,8 @@ const Checker = struct {
                             }
                         }
                     } else if (!func.cli and !funcs.items[previous].decl.cli) {
-                        try self.err("check.duplicate-name", "duplicate top-level name", func.span, "duplicate top-level name");
+                        const message = if (module.entry) "duplicate top-level name" else "duplicate module name";
+                        try self.err("check.duplicate-name", message, func.span, message);
                         continue;
                     } else if (!func.cli) continue;
                 } else {
@@ -4144,6 +4146,35 @@ const Checker = struct {
         for (fields) |field| switch (field.target) {
             .name => |target| if (target != null and std.mem.eql(u8, target.?, name)) return true,
             .record => |nested| if (pendingFieldsContain(nested, name, depth + 1)) return true,
+        };
+        return false;
+    }
+
+    fn checkTestNameConflicts(self: *Checker, module: Module) error{OutOfMemory}!void {
+        var tests: std.StringHashMapUnmanaged(void) = .empty;
+        for (module.program.stmts) |stmt| {
+            if (stmt.kind != .func or stmt.kind.func.kind != .@"test") continue;
+            if ((try tests.getOrPut(self.arena, stmt.kind.func.name)).found_existing and !module.entry) {
+                try self.err("check.duplicate-name", "duplicate module test name", stmt.span, "duplicate module test name");
+            }
+        }
+        if (tests.count() == 0) return;
+        for (module.program.stmts) |stmt| {
+            const conflicts = switch (stmt.kind) {
+                .let => |binding| if (binding.fields) |fields| fieldsNameTest(fields, &tests) else binding.name != null and tests.contains(binding.name.?),
+                .use => |u| tests.contains(if (u.alias.len != 0) u.alias else u.segments[u.segments.len - 1]),
+                .type_decl => |t| !module.entry and tests.contains(t.name),
+                .func => |f| !module.entry and f.kind != .@"test" and tests.contains(f.name),
+                else => false,
+            };
+            if (conflicts) try self.err("check.duplicate-name", "name conflicts with a test declaration", stmt.span, "name conflicts with a test declaration");
+        }
+    }
+
+    fn fieldsNameTest(fields: []const ast.BindingField, tests: *const std.StringHashMapUnmanaged(void)) bool {
+        for (fields) |field| switch (field.target) {
+            .name => |name| if (name) |bound| if (tests.contains(bound)) return true,
+            .record => |nested| if (fieldsNameTest(nested, tests)) return true,
         };
         return false;
     }
@@ -6735,7 +6766,7 @@ const Checker = struct {
                 }
                 if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit and ty.isScalar()) {
                     if (ty == .bool) {
-                        try self.boolStatement(stmt.kind.expr.span, .expression);
+                        try self.boolStatement(stmt.kind.expr.span, if (stmt.kind.expr.kind == .paren) .{ .grouped_expression = unparen(stmt.kind.expr).span } else .expression);
                     } else if (stmt.kind.expr.kind == .name) {
                         try self.ignoredValue(stmt.kind.expr.span, ty, if (stmt.spelling == .postfix_guard) .postfix_guard else .plain);
                     } else try self.mismatch(unparen(stmt.kind.expr).span, .unit, ty);
@@ -7096,17 +7127,30 @@ const Checker = struct {
     }
 
     fn boolStatement(self: *Checker, at: Span, source: union(enum) { expression, grouped_expression: Span, named_callback }) error{OutOfMemory}!void {
+        const statement = if (source == .named_callback) at else self.throughLineEnd(at);
+        const arm_comma = statement.end > at.end and self.source.text[statement.end - 1] == ',';
         try self.diags.add(.{
             .code = "check.bool-statement",
             .message = "Bool expression statement is not an assertion",
-            .span = at,
+            .span = statement,
             .label = "use `assert <expr>` to assert it, or `let _ = <expr>` to discard it",
-            .help = switch (source) {
+            .help = if (arm_comma)
+                (if (std.mem.indexOfScalar(u8, self.source.slice(at), '#') == null) try self.diags.fmt("insert `assert` in a braced match arm -> {{ assert {s} }}", .{self.source.slice(at)}) else null)
+            else switch (source) {
                 .expression => "insert `assert` -> assert ",
                 .grouped_expression => |value| try self.diags.fmt("insert `assert` -> assert {s}", .{self.source.slice(value)}),
                 .named_callback => null,
             },
         });
+    }
+
+    fn throughLineEnd(self: *const Checker, expression: Span) Span {
+        const file = self.source.fileAt(expression.start);
+        var end = expression.end;
+        while (end < file.end and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
+        if (end < file.end and self.source.text[end] == ',') return .{ .start = expression.start, .end = end + 1 };
+        if (end == file.end or self.source.text[end] == '\n' or self.source.text[end] == '\r' or self.source.text[end] == '#') return .{ .start = expression.start, .end = end };
+        return expression;
     }
 
     fn checkStmt(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
