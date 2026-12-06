@@ -150,6 +150,13 @@ SWEEP_UNMEASURED = {
     'tests/fixtures/runtime/guarded-requirements-render.xsh': _GUARDED,
 }
 
+# Sweep files that print the wall clock. The reference and the candidate read
+# it a moment apart, so a `date` line is compared as present, not by value.
+SWEEP_WALL_CLOCK = {
+    'docs/snippets/spec/43-env-strings.xsh',
+}
+WALL_CLOCK_LINE = re.compile(rb'^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d [A-Z]{3,5} \d{4}$', re.MULTILINE)
+
 
 # Modes whose cases run the reference's xsht and the candidate's zxsht.
 TOOL_MODES = ('xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check')
@@ -1112,7 +1119,8 @@ def judge(reference: Observation, candidate: Observation, allow_unsupported: boo
 
 
 def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Path, timeout: float,
-             allow_unsupported: bool, fixtures: dict[str, FixtureTool] | None = None) -> Outcome:
+             allow_unsupported: bool, fixtures: dict[str, FixtureTool] | None = None, *,
+             wall_clock: bool = False) -> Outcome:
     script = case_bytes(case, target)
     if script is None:
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
@@ -1129,6 +1137,9 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
     linked = linked_fixture_tools(needed, fixtures)
     ref = observe(reference, case, operand, files, base / 'reference', timeout, linked)
     cand = observe(candidate, case, operand, files, base / 'candidate', timeout, linked)
+    if wall_clock:
+        for observation in (ref, cand):
+            observation.stdout = WALL_CLOCK_LINE.sub(b'<wall clock>', observation.stdout)
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
                  tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint', check=case.mode == 'xsht-check')
 
@@ -1278,9 +1289,13 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
             die(f'unmeasured sweep file {path} is not in the sweep at {target}')
         print(f'unmeasured {path}: {reason}')
         receipt.data['cases'].append({'id': f'xsh/{path.removesuffix(".xsh")}', 'verdict': 'unmeasured', 'reason': reason})
+    for path in SWEEP_WALL_CLOCK:
+        if path not in paths:
+            die(f'wall-clock sweep file {path} is not in the sweep at {target}')
     for path in (p for p in paths if p not in SWEEP_UNMEASURED):
         case = Case(f'xsh/{path.removesuffix(".xsh")}', f'xsh:{path}', [])
-        outcome = run_case(reference, candidate, case, target, run_dir / path.replace('/', '__'), timeout, True)
+        outcome = run_case(reference, candidate, case, target, run_dir / path.replace('/', '__'), timeout, True,
+                           wall_clock=path in SWEEP_WALL_CLOCK)
         verdicts[path] = outcome
         receipt.record(case.case_id, outcome)
         if outcome.verdict in ('differ', 'invalid'):
@@ -2660,8 +2675,17 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
                     f'dd if=/dev/zero of=observed bs=1 count=0 seek={SNAPSHOT_FILE_BYTES} 2>/dev/null && '
                     f'printf {last_byte} >> observed\n')
 
+    def clock(name: str, second: int, rest: str) -> Path:
+        return fake(controls, name, f'echo "Sun Dec  6 19:05:{second} UTC 2026"\necho {rest}\n')
+
+    wall_clock = ('wall-clock-line', 'wall-clock-other-output')
     # label: (reference, candidate, case, sweep rules, expected verdict, text the differences must contain)
     table = {
+        'wall-clock-compared': (clock('clock-22', 22, 'same'), clock('clock-23', 23, 'same'), probe, False, 'differ',
+                                'stdout differs'),
+        'wall-clock-line': (clock('clock-22', 22, 'same'), clock('clock-23', 23, 'same'), probe, False, 'match', None),
+        'wall-clock-other-output': (clock('clock-22', 22, 'same'), clock('clock-24', 24, 'other'), probe, False, 'differ',
+                                    'stdout differs'),
         'identical': (reference, reference, probe, False, 'match', None),
         'file-mode': (file_mode('0600'), file_mode('0755'), probe, False, 'differ', 'effects differ'),
         'file-beyond-bound': (large_file('a'), large_file('b'), probe, False, 'invalid', 'observation limit'),
@@ -2731,7 +2755,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     timeout = 3.0
     for label, (ref, candidate, case, sweep_rules, expected, text) in table.items():
         started = time.monotonic()
-        outcome = run_case(ref, candidate, case, target, run_dir / label, timeout, sweep_rules)
+        outcome = run_case(ref, candidate, case, target, run_dir / label, timeout, sweep_rules,
+                           wall_clock=label in wall_clock)
         elapsed = time.monotonic() - started
         joined = '\n'.join(outcome.differences)
         ok = outcome.verdict == expected and (text is None or text in joined)
