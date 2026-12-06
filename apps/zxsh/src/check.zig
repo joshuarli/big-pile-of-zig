@@ -16699,6 +16699,11 @@ const Checker = struct {
         if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "write")) {
             return self.rejectRemovedFsWrite(e, m.args, m.named, propagated);
         }
+        if (std.mem.eql(u8, module, "fs")) for ([_][]const u8{ "chmod", "copy", "executable", "exists", "metadata", "mkdir", "read_text", "remove", "rename", "write_atomic" }) |removed| {
+            if (!std.mem.eql(u8, removed, m.name)) continue;
+            if (try self.removedFsCall(e, m, propagated, result_expected)) |ty| return ty;
+            break;
+        };
         const removed_test_membership = std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "contains") or std.mem.eql(u8, m.name, "not_contains"));
         if (removed_test_membership or (std.mem.eql(u8, module, "set") and std.mem.eql(u8, m.name, "has"))) {
             const message = "standard membership API was removed; use `in` or `not in`";
@@ -17170,11 +17175,6 @@ const Checker = struct {
     }
 
     fn rejectUnknownFsApi(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
-        for ([_][]const u8{ "chmod", "copy", "exists", "metadata", "mkdir", "read_text", "remove", "rename", "write_atomic" }) |removed| {
-            if (!std.mem.eql(u8, removed, name)) continue;
-            try self.unsupported(span, try self.diags.fmt("the migration diagnostic for `fs.{s}`", .{name}));
-            return true;
-        }
         var APIs = ApiNames.init("module.fs.");
         var nearest: NearestName = .{ .unknown = name };
         while (APIs.next()) |api| {
@@ -17213,19 +17213,21 @@ const Checker = struct {
                 "`write` is a method of `Path`, and this argument is a `Str`; convert it first with `Path(text)`"
             else
                 null,
-            .help = try self.removedFsWriteHelp(e.span, path, path_type),
+            .help = try self.removedFsHelp("write", e.span, path, path_type, null),
         });
         return if (propagated) .unit else self.facts.table.result(self.arena, .unit);
     }
 
-    fn removedFsWriteHelp(self: *Checker, call: Span, receiver: *const ast.Expr, ty: Type) error{OutOfMemory}!?[]const u8 {
-        const open = std.mem.trimStart(u8, self.source.text[call.start..receiver.span.start], " \t");
-        const gap = if (std.mem.startsWith(u8, open, "fs.write(")) open["fs.write(".len..] else return null;
-        if (std.mem.trim(u8, gap, " \t\r\n").len != 0) return null;
+    fn removedFsHelp(self: *Checker, function: []const u8, call: Span, receiver: *const ast.Expr, ty: Type, label: ?[]const u8) error{OutOfMemory}!?[]const u8 {
+        const head = std.mem.trimStart(u8, self.source.text[call.start..receiver.span.start], " \t");
+        if (!std.mem.startsWith(u8, head, "fs.") or !std.mem.startsWith(u8, head["fs.".len..], function)) return null;
+        const open = head["fs.".len + function.len ..];
+        if (open.len == 0 or open[0] != '(' or std.mem.trim(u8, open[1..], " \t\r\n").len != 0) return null;
         const rest = self.source.text[receiver.span.end..call.end];
-        if (rest.len == 0 or rest[0] != ',') return null;
-        const next = std.mem.trimStart(u8, rest[1..], " \t\r\n");
+        const comma = rest.len != 0 and rest[0] == ',';
+        const next = std.mem.trimStart(u8, rest[@intFromBool(comma)..], " \t\r\n");
         if (next.len == 0 or next[0] == '#') return null;
+        if (next[0] != ')' and !comma) return null;
         const written = self.source.slice(receiver.span);
         const shown = switch (receiver.kind) {
             .string => blk: {
@@ -17241,8 +17243,77 @@ const Checker = struct {
             .fpath, .name, .field, .index, .call, .method, .@"try", .paren => if (ty == .path or ty == .rel_path) written else return null,
             else => if (ty == .path or ty == .rel_path) try self.diags.fmt("({s})", .{written}) else return null,
         };
-        const help = try self.diags.fmt("call the `Path` method `write` -> {s}.write({s}", .{ shown, gap });
+        const labeled = if (label) |name| try self.diags.fmt("{s}: ", .{name}) else "";
+        const help = if (next[0] == ')')
+            try self.diags.fmt("call the `Path` method `{s}` -> {s}.{s}(", .{ function, shown, function })
+        else
+            try self.diags.fmt("call the `Path` method `{s}` -> {s}.{s}{s}{s}", .{ function, shown, function, open, labeled });
         return help;
+    }
+
+    fn removedFsCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!?Type {
+        const name = m.name;
+        const executable = std.mem.eql(u8, name, "executable");
+        if (executable and (m.args.len != 1 or m.named.len != 0)) return null;
+        var ty: Type = .poison;
+        var path_type: Type = .poison;
+        const path: ?*ast.Expr = if (m.args.len != 0 and m.args[0].kind != .spread) m.args[0] else null;
+        var label: ?[]const u8 = null;
+        if (path) |receiver| {
+            const before = self.diags.items.items.len;
+            path_type = try self.checkExprExpected(receiver, .path);
+            if (executable and path_type != .path and path_type != .rel_path and path_type != .str) {
+                self.diags.items.shrinkRetainingCapacity(before);
+                return null;
+            }
+            const signature = if (host.find(.path_method, "Path", name)) |call| call.signature() else null;
+            const rest = m.args[1..];
+            if (signature) |sig| if (rest.len != 0 and sig.params.len != 0 and sig.params[0].labeled) {
+                label = sig.params[0].name;
+            };
+            if (path_type == .path or path_type == .rel_path or receiver.kind == .string) {
+                self.diags.items.shrinkRetainingCapacity(before);
+                const subject = if (receiver.kind == .string) literal: {
+                    const converted = try self.arena.create(ast.Expr);
+                    converted.* = .{ .id = receiver.id, .span = receiver.span, .kind = .{ .path = receiver.kind.string } };
+                    break :literal converted;
+                } else receiver;
+                var positional: std.ArrayList(*ast.Expr) = .empty;
+                var named: std.ArrayList(ast.NamedArg) = .empty;
+                for (rest, 0..) |arg, index| {
+                    const param = if (signature) |sig| (if (index < sig.params.len) sig.params[index] else null) else null;
+                    if (param != null and param.?.labeled) {
+                        try named.append(self.arena, .{ .name = param.?.name, .name_span = arg.span, .value = arg, .span = arg.span });
+                    } else try positional.append(self.arena, arg);
+                }
+                try named.appendSlice(self.arena, m.named);
+                const method = try self.arena.create(ast.Expr);
+                method.* = .{ .id = e.id, .span = e.span, .kind = .{ .method = .{ .receiver = subject, .name = name, .name_span = m.name_span, .args = positional.items, .named = named.items } } };
+                ty = try self.methodType(method, method.kind.method, propagated, expected);
+            } else {
+                for (rest) |arg| _ = try self.checkExpr(arg);
+                for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            }
+        } else {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+        }
+        const literal = if (path) |receiver| receiver.kind == .string else false;
+        try self.diags.add(.{
+            .code = "check.removed-fs-function",
+            .message = if (executable)
+                "`fs.executable` no longer takes a path; call the `Path` method `executable`"
+            else
+                try self.diags.fmt("`fs.{s}` was removed; call the `Path` method `{s}`", .{ name, name }),
+            .span = e.span,
+            .label = if (executable) "`fs.executable` takes only a mode" else try self.diags.fmt("`fs.{s}` is no longer a function", .{name}),
+            .note = if (path != null and path_type == .str and !literal)
+                try self.diags.fmt("`{s}` is a method of `Path`, and this argument is a `Str`; convert it first with `Path(text)`", .{name})
+            else
+                null,
+            .help = if (path) |receiver| (if (path_type == .path or path_type == .rel_path or literal) try self.removedFsHelp(name, e.span, receiver, path_type, label) else null) else null,
+        });
+        return ty;
     }
 
     fn rewrappedFailure(self: *Checker, argument: *const ast.Expr) bool {
