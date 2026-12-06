@@ -4723,7 +4723,231 @@ const Machine = struct {
         return self.successValue(share(list));
     }
 
-const CopyMethod = enum { clone, copy_file_range, read_write };
+    const MountSource = struct { filesystem: []const u8, mounted_on: []const u8, fstype: []const u8, device: i64, mount_id: ?u64 = null };
+
+    fn mountSources(self: *Machine, scratch: std.mem.Allocator, span: u32) Error!union(enum) { sources: []const MountSource, failure: Slot } {
+        var sources: std.ArrayList(MountSource) = .empty;
+        if (builtin.os.tag.isDarwin()) {
+            var entries: ?[*]StatFs = null;
+            const count = getmntinfo(&entries, 2);
+            if (count <= 0) return .{ .failure = try self.failureValue(try osErrorMessage(scratch, std.posix.errno(-1)), "fs-mount", span) };
+            const mounted = entries orelse return .{ .failure = try self.failureValue("getmntinfo returned a null mount table", "fs-mount", span) };
+            for (mounted[0..@intCast(count)]) |*entry| {
+                const mounted_on = try scratch.dupe(u8, std.mem.sliceTo(&entry.f_mntonname, 0));
+                const at = try scratch.dupeSentinel(u8, mounted_on, 0);
+                try sources.append(scratch, .{
+                    .filesystem = try lossyUtf8(scratch, std.mem.sliceTo(&entry.f_mntfromname, 0)),
+                    .mounted_on = mounted_on,
+                    .fstype = try lossyUtf8(scratch, std.mem.sliceTo(&entry.f_fstypename, 0)),
+                    .device = switch (hostStat(-1, at, true)) {
+                        .stat => |stat| stat.dev,
+                        .errno => 0,
+                    },
+                });
+            }
+            return .{ .sources = sources.items };
+        }
+        const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, "/proc/self/mountinfo", scratch, .unlimited) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const detail = try fileErrorDetail(scratch, err);
+            const failure = try self.failureValue(detail.message, "fs-mount", span);
+            failure.result_fail.errno = detail.errno;
+            if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+            return .{ .failure = failure };
+        };
+        var lines = std.mem.splitScalar(u8, data, '\n');
+        while (lines.next()) |line| {
+            const separator = std.mem.indexOf(u8, line, " - ") orelse continue;
+            var left: [5][]const u8 = undefined;
+            var left_count: usize = 0;
+            var left_words = std.mem.splitScalar(u8, line[0..separator], ' ');
+            while (left_words.next()) |word| : (left_count += 1) if (left_count < left.len) {
+                left[left_count] = word;
+            };
+            var right_words = std.mem.splitScalar(u8, line[separator + 3 ..], ' ');
+            const fstype = right_words.next() orelse continue;
+            const filesystem = right_words.next() orelse continue;
+            if (left_count < 5) continue;
+            const device: i64 = device: {
+                const colon = std.mem.indexOfScalar(u8, left[2], ':') orelse break :device 0;
+                const major_number = std.fmt.parseInt(u32, left[2][0..colon], 10) catch break :device 0;
+                const minor_number = std.fmt.parseInt(u32, left[2][colon + 1 ..], 10) catch break :device 0;
+                break :device DeviceNumber.make(major_number, minor_number);
+            };
+            try sources.append(scratch, .{
+                .filesystem = try lossyUtf8(scratch, try unescapeMount(scratch, filesystem)),
+                .mounted_on = try unescapeMount(scratch, left[4]),
+                .fstype = try lossyUtf8(scratch, fstype),
+                .device = device,
+                .mount_id = std.fmt.parseInt(u64, left[0], 10) catch null,
+            });
+        }
+        return .{ .sources = sources.items };
+    }
+
+    fn unescapeMount(scratch: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}![]const u8 {
+        var result: std.ArrayList(u8) = .empty;
+        var index: usize = 0;
+        while (index < bytes.len) {
+            if (bytes[index] == '\\' and index + 3 < bytes.len) {
+                const octal = bytes[index + 1 .. index + 4];
+                if (for (octal) |digit| {
+                    if (digit < '0' or digit > '7') break false;
+                } else true) {
+                    const decoded = @as(u16, octal[0] - '0') * 64 + @as(u16, octal[1] - '0') * 8 + (octal[2] - '0');
+                    if (decoded <= 0xff) {
+                        try result.append(scratch, @intCast(decoded));
+                        index += 4;
+                        continue;
+                    }
+                }
+            }
+            try result.append(scratch, bytes[index]);
+            index += 1;
+        }
+        return result.items;
+    }
+
+    fn capacityPercent(used: u64, available: u64) i64 {
+        const denominator = used +| available;
+        if (denominator == 0) return 0;
+        return @bitCast(((used *| 100) +| (denominator - 1)) / denominator);
+    }
+
+    fn mountRecord(self: *Machine, fields: []const ir.types.Field, source: MountSource, stats: StatVfs) Error!Slot {
+        const block_size: u128 = if (stats.f_frsize == 0) stats.f_bsize else stats.f_frsize;
+        const toK = struct {
+            fn of(blocks: u128, size: u128) u64 {
+                return @intCast(@min((blocks *| size) / 1024, std.math.maxInt(u64)));
+            }
+        }.of;
+        const blocks_1k = toK(stats.f_blocks, block_size);
+        const available_1k = toK(stats.f_bavail, block_size);
+        const used_1k = blocks_1k -| toK(stats.f_bfree, block_size);
+        const files: u64 = @intCast(stats.f_files);
+        const files_free: u64 = @intCast(stats.f_ffree);
+        const files_used = files -| files_free;
+        const filesystem = try self.ownStr(try self.heap.dupe(u8, source.filesystem));
+        defer self.release(filesystem);
+        const fstype = try self.ownStr(try self.heap.dupe(u8, source.fstype));
+        defer self.release(fstype);
+        const mounted_on = try self.ownPath(try self.heap.dupe(u8, source.mounted_on));
+        defer self.release(mounted_on);
+        const values = [_]Slot{
+            .{ .int = @bitCast(available_1k) },
+            .{ .int = @bitCast(blocks_1k) },
+            .{ .int = capacityPercent(used_1k, available_1k) },
+            .{ .int = source.device },
+            .{ .int = @bitCast(files) },
+            .{ .int = capacityPercent(files_used, files_free) },
+            .{ .int = @bitCast(files_free) },
+            .{ .int = @bitCast(files_used) },
+            filesystem,
+            fstype,
+            mounted_on,
+            .{ .boolean = stats.f_flag & 1 != 0 },
+            .{ .int = @bitCast(used_1k) },
+        };
+        return .{ .record = try self.newRecord(fields, &values) };
+    }
+
+    fn mountsCall(self: *Machine, scratch: std.mem.Allocator, result_type: ir.Type, span: u32) Error!Slot {
+        const sources = switch (try self.mountSources(scratch, span)) {
+            .sources => |sources| sources,
+            .failure => |failure| return failure,
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).stream).record;
+        const records = try self.newList(&.{}, sources.len);
+        var own_records = true;
+        defer if (own_records) self.release(.{ .list = records });
+        for (sources) |source| {
+            var stats: StatVfs = undefined;
+            if (statvfs(try scratch.dupeSentinel(u8, source.mounted_on, 0), &stats) != 0) {
+                const code = std.posix.errno(-1);
+                if (code == .ACCES or code == .PERM) continue;
+                return self.hostFailure("fs-mount", null, code, span);
+            }
+            const entry = try self.mountRecord(fields, source, stats);
+            errdefer self.release(entry);
+            try records.items.append(self.heap, entry);
+        }
+        const snapshot = try self.heap.create(StreamCursor);
+        snapshot.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+        own_records = false;
+        return self.successValue(.{ .stream = snapshot });
+    }
+
+    fn mountFor(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const target = try self.hostPath(scratch, args.path(0));
+        const sources = switch (try self.mountSources(scratch, span)) {
+            .sources => |sources| sources,
+            .failure => |failure| return failure,
+        };
+        const selected: ?MountSource = selected: {
+            if (builtin.os.tag.isDarwin()) {
+                var stats: StatFs = undefined;
+                if (statfs(target, &stats) == 0) {
+                    const mounted_on = std.mem.sliceTo(&stats.f_mntonname, 0);
+                    for (sources) |source| if (std.mem.eql(u8, source.mounted_on, mounted_on)) break :selected source;
+                }
+            }
+            if (builtin.os.tag == .linux) {
+                var stx: std.os.linux.Statx = undefined;
+                const mnt_id_mask: u32 = 0x1000;
+                const code = std.os.linux.errno(std.os.linux.statx(std.os.linux.AT.FDCWD, target, 0, @bitCast(mnt_id_mask), &stx));
+                if (code == .SUCCESS and @as(u32, @bitCast(stx.mask)) & mnt_id_mask != 0) {
+                    const id = stx.mnt_id;
+                    for (sources) |source| if (source.mount_id == id) break :selected source;
+                    break :selected null;
+                }
+            }
+            var buffer: [std.fs.max_path_bytes]u8 = undefined;
+            const resolved: []const u8 = if (std.c.realpath(target, &buffer)) |found| std.mem.sliceTo(found, 0) else std.mem.sliceTo(target, 0);
+            var best: ?MountSource = null;
+            var best_depth: usize = 0;
+            for (sources) |source| {
+                if (!pathStartsWith(resolved, source.mounted_on)) continue;
+                const depth = pathComponents(source.mounted_on);
+                if (best == null or depth >= best_depth) {
+                    best = source;
+                    best_depth = depth;
+                }
+            }
+            break :selected best;
+        };
+        const source = selected orelse return self.failureValue("mount not found", "fs-mount", span);
+        var stats: StatVfs = undefined;
+        if (statvfs(target, &stats) != 0) return self.hostFailure("fs-mount", null, std.posix.errno(-1), span);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).result).record;
+        return self.successValue(try self.mountRecord(fields, source, stats));
+    }
+
+    fn pathComponents(path: []const u8) usize {
+        var count: usize = if (std.mem.startsWith(u8, path, "/")) 1 else 0;
+        var parts = std.mem.tokenizeScalar(u8, path, '/');
+        while (parts.next()) |part| {
+            if (!std.mem.eql(u8, part, ".")) count += 1;
+        }
+        return count;
+    }
+
+    fn pathStartsWith(path: []const u8, prefix: []const u8) bool {
+        var whole = std.mem.tokenizeScalar(u8, path, '/');
+        var base = std.mem.tokenizeScalar(u8, prefix, '/');
+        if (std.mem.startsWith(u8, prefix, "/") != std.mem.startsWith(u8, path, "/")) return false;
+        while (base.next()) |part| {
+            if (std.mem.eql(u8, part, ".")) continue;
+            const next = while (whole.next()) |candidate| {
+                if (!std.mem.eql(u8, candidate, ".")) break candidate;
+            } else return false;
+            if (!std.mem.eql(u8, next, part)) return false;
+        }
+        return true;
+    }
+
+    const CopyMethod = enum { clone, copy_file_range, read_write };
     const CopyFailure = union(enum) { errno: std.posix.E, message: []const u8 };
     const CopyPolicy = enum { auto, always, never };
     const CopyOutcome = struct { method: CopyMethod, bytes: i64, holes: i64 };
@@ -6769,6 +6993,8 @@ const CopyMethod = enum { clone, copy_file_range, read_write };
                     return self.successValue(try self.ownPath(try std.mem.concat(self.heap, u8, &.{ prefix, name })));
                 }
             },
+            .fs_mounts => return self.mountsCall(scratch, result_type, span),
+            .fs_mount_for => return self.mountFor(scratch, args, result_type, span),
             .fs_tempfile => {
                 const made = try self.temporaryRoot(span, null);
                 if (made != .result_ok) return made;
@@ -16984,8 +17210,27 @@ const StatVfs = if (builtin.os.tag.isDarwin()) extern struct {
 };
 extern "c" fn statvfs(path: [*:0]const u8, stats: *StatVfs) c_int;
 
-const StatFs = extern struct { f_type: c_long, rest: [15]c_long };
+const StatFs = if (builtin.os.tag.isDarwin()) extern struct {
+    f_bsize: u32,
+    f_iosize: i32,
+    f_blocks: u64,
+    f_bfree: u64,
+    f_bavail: u64,
+    f_files: u64,
+    f_ffree: u64,
+    f_fsid: [2]i32,
+    f_owner: u32,
+    f_type: u32,
+    f_flags: u32,
+    f_fssubtype: u32,
+    f_fstypename: [16]u8,
+    f_mntonname: [1024]u8,
+    f_mntfromname: [1024]u8,
+    f_flags_ext: u32,
+    f_reserved: [7]u32,
+} else extern struct { f_type: c_long, rest: [15]c_long };
 extern "c" fn statfs(path: [*:0]const u8, stats: *StatFs) c_int;
+extern "c" fn getmntinfo(entries: *?[*]StatFs, flags: c_int) c_int;
 extern "c" fn mknod(path: [*:0]const u8, mode: std.c.mode_t, dev: i32) c_int;
 extern "c" fn mknodat(dir: c_int, path: [*:0]const u8, mode: std.c.mode_t, dev: u64) c_int;
 

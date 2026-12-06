@@ -50,6 +50,8 @@ pub const Call = enum(u32) {
     fs_copy_file,
     fs_tempfile,
     fs_temp_sibling,
+    fs_mounts,
+    fs_mount_for,
     path_parse_bytes,
     path_metadata,
     path_is_file,
@@ -320,7 +322,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -521,6 +523,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "path", .arg = .path },
     } },
     .fs_sync = .{ .owner = .module, .module = "fs", .name = "sync", .output = .unit, .effects = fs, .params = &.{} },
+    .fs_mounts = .{ .owner = .module, .module = "fs", .name = "mounts", .output = .mounts, .effects = fs, .params = &.{} },
+    .fs_mount_for = .{ .owner = .module, .module = "fs", .name = "mount_for", .output = .mount, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
     .fs_temp_sibling = .{ .owner = .module, .module = "fs", .name = "temp_sibling", .output = .path, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
@@ -1196,6 +1202,22 @@ fn shapeType(fields: []const ShapeField, table: *types.Table, arena: std.mem.All
     return (try table.record(arena, entries)).?;
 }
 
+pub const mount_fields = [_]ShapeField{
+    .{ .name = "available_1k", .item = .int },
+    .{ .name = "blocks_1k", .item = .int },
+    .{ .name = "capacity_percent", .item = .int },
+    .{ .name = "device", .item = .int },
+    .{ .name = "files", .item = .int },
+    .{ .name = "files_capacity_percent", .item = .int },
+    .{ .name = "files_free", .item = .int },
+    .{ .name = "files_used", .item = .int },
+    .{ .name = "filesystem", .item = .str },
+    .{ .name = "fstype", .item = .str },
+    .{ .name = "mounted_on", .item = .path },
+    .{ .name = "readonly", .item = .bool },
+    .{ .name = "used_1k", .item = .int },
+};
+
 const temp_file_fields = [_]ShapeField{
     .{ .name = "path", .item = .path },
     .{ .name = "root", .item = .fs_root },
@@ -1266,6 +1288,10 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
         const entry = try fs_root_contract.record(fs_root_contract.MetadataField, table, arena);
         return entry;
     }
+    if (std.mem.eql(u8, name, "FsMount")) {
+        const mount = try shapeType(&mount_fields, table, arena);
+        return mount;
+    }
     if (std.mem.eql(u8, name, "FsStat")) {
         const stat = try shapeType(&stat_fields, table, arena);
         return stat;
@@ -1292,6 +1318,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .statvfs => shapeType(&statvfs_fields, table, arena),
         .copy_file => copyFileType(table, arena),
         .temp_file => shapeType(&temp_file_fields, table, arena),
+        .mount => shapeType(&mount_fields, table, arena),
+        .mounts => table.stream(arena, try shapeType(&mount_fields, table, arena)),
         .data_ranges => table.list(arena, try shapeType(&data_range_fields, table, arena)),
         .calendar => shapeType(&calendar_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
@@ -1343,6 +1371,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .statvfs => matchesShape(&statvfs_fields, view, ty),
         .copy_file => matchesCopyFile(view, ty),
         .temp_file => matchesShape(&temp_file_fields, view, ty),
+        .mount => matchesShape(&mount_fields, view, ty),
+        .mounts => view.desc(ty) == .stream and matchesShape(&mount_fields, view, view.desc(ty).stream),
         .data_ranges => view.desc(ty) == .list and matchesShape(&data_range_fields, view, view.desc(ty).list),
         .calendar => matchesShape(&calendar_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
