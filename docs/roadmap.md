@@ -213,8 +213,14 @@ The owner set these on 2026-12-05. They hold until the owner changes them.
   that builds and gates still finish: a gate that times out from load proves
   nothing.
 - **Lane checks.** A lane runs its own paired cases, the native files it owns
-  (`--native-only`), the app tests and `./zig build check lint`. It does not
-  run the full gate and does not commit `passing.txt` or `frontier.tsv`.
+  (`--native-only`), the app tests and `./zig build check lint`. It also runs
+  the sweep on its base and final builds, and may not add a divergent file,
+  and the whole native inventory once on its final build: no test may differ,
+  no file may be rejected, and the run may not stop. The Z5 lanes that ran
+  only their own files left 20 divergent swept files and eight failing native
+  files for integration (BPOZ-306, BPOZ-307). A lane does not run
+  `./zig build zxsh-parity` and does not commit `passing.txt` or
+  `frontier.tsv`.
 - **Integration.** The integrator merges finished lanes in batches,
   regenerates both ratchets, and runs `./zig build zxsh-parity` on the clean
   batch head. The batch head is what meets the `zxsh-progress` line of the
@@ -379,6 +385,22 @@ once with a limit of three times Rust's measured wall time. Files that use
 the scaled limit are marked slow in the reference, with both wall times in
 the per-file output and receipt. A second candidate timeout, a fast Rust
 run, or an incomplete Rust run leaves the file rejected.
+
+A test the reference failed when its outcomes were recorded is scored
+against a reference run of the same staged file once the candidate runs it:
+the two outcomes must agree, and a failure must carry the same message. The
+record alone is not enough there. Four `sed` tests are recorded as failed
+because the recording checkout's files were mode 600; staged with the modes
+Git records, the reference passes them.
+
+The sweep compares three kinds of file under a named rule in the runner.
+A file that prints the wall clock (`SWEEP_WALL_CLOCK`) has its `date` line
+compared as present. A file whose children share one stderr
+(`SWEEP_CONCURRENT_STDERR`) has that stream compared as the bytes written,
+in any order, because the reference's own runs order them differently. The
+core commands are not run, since one run with no arguments acts on the host:
+each is checked with the reference's `xsht check` and `zxsht check`, and
+must check the same or be refused as unsupported.
 
 ### Progress ratchet
 
