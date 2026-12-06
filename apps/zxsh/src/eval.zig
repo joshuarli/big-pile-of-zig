@@ -25,6 +25,7 @@ const temp_root = @import("temp_root.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
 const host_process = @import("host_process.zig");
+const host_net = @import("host_net.zig");
 const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
@@ -4265,6 +4266,31 @@ const Machine = struct {
         return failure;
     }
 
+    fn validateRootBundle(self: *Machine, pem: []const u8, span: u32) Error!Slot {
+        const message = try host_net.rootBundleRejection(self.heap, pem) orelse return self.successValue(.unit);
+        defer self.heap.free(message);
+        for (self.p.types, 0..) |desc, family| {
+            if (desc != .error_family or !host_net.isFamily(desc.error_family)) continue;
+            const typed = typed: {
+                const text = try self.ownStr(try self.heap.dupe(u8, message));
+                errdefer self.release(text);
+                const fields = try self.heap.dupe(Slot, &.{ text, .none });
+                errdefer self.heap.free(fields);
+                const payload = try self.heap.create(TypedError);
+                payload.* = .{ .refs = 1, .family = @enumFromInt(family), .variant = host_net.variantIndex("TrustStore"), .fields = fields };
+                break :typed payload;
+            };
+            defer self.release(.{ .typed_error = typed });
+            const failure = try self.heap.create(ResultFailure);
+            errdefer self.heap.destroy(failure);
+            failure.* = try self.typedErrorFailure(typed);
+            failure.kind_label = host_net.trust_store_kind;
+            failure.payload_span = span;
+            return .{ .result_fail = failure };
+        }
+        return self.failureValue(message, host_net.trust_store_kind, span);
+    }
+
     fn hostBytes(self: *Machine, data: []const u8) Error!Slot {
         const value = try self.ownStr(try self.heap.dupe(u8, data));
         return self.successValue(.{ .bytes = value.str });
@@ -4851,6 +4877,7 @@ const Machine = struct {
                 return self.successValue(try self.ownStr(bytes));
             },
             .system_long_double_precision => return .{ .int = std.math.floatFractionalBits(c_longdouble) + 1 },
+            .net_validate_root_bundle => return self.validateRootBundle(args.get(0).?.bytes.bytes, span),
             .process_signal_action, .process_set_signal_action => {
                 const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|
                     return self.failureValue(host_process.signalMessage(err), "invalid-signal", span);
