@@ -4527,3 +4527,5 @@ local/bpoz258/wait-selected-release	local:cases/bpoz258/wait-selected-release.xs
 local/bpoz258/inferred-handle-tail	local:cases/bpoz258/inferred-handle-tail.xsh	[]
 local/bpoz258/try-collect-stream	local:cases/bpoz258/try-collect-stream.xsh	[]
 local/bpoz258/try-collect-stream-type	local:cases/bpoz258/try-collect-stream-type.xsh	[]
+local/bpoz258/stream-host-yield	local:cases/bpoz258/stream-host-yield.xsh	[]
+local/bpoz258/stream-host-yield-without	local:cases/bpoz258/stream-host-yield-without.xsh	[]

@@ -20253,6 +20253,12 @@ const Checker = struct {
     fn streamFallibleYield(self: *Checker, yielded: @FieldType(ast.Stmt.Kind, "yield")) bool {
         if (yielded.splice) return false;
         const operand = unparen(yielded.value);
+        if (operand.kind == .method and operand.kind.method.receiver.kind == .name) {
+            const module = operand.kind.method.receiver.kind.name;
+            const descriptor = self.facts.table.desc(self.facts.types[operand.id]);
+            if (self.lookup(module) == null and isStandardModule(module) and self.facts.builtins[operand.id] != .none and descriptor != .result and descriptor != .typed_result)
+                return self.streamValueArgs(operand.kind.method.args, operand.kind.method.named, 0);
+        }
         if (operand.kind == .is_result) {
             const tested = unparen(operand.kind.is_result.value);
             return operand.kind.is_result.literal == null and tested.kind == .method and
