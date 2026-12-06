@@ -3892,6 +3892,7 @@ const Lowerer = struct {
             return slot;
         }
         switch (e.kind) {
+            .schema_type => unreachable,
             .result_match => |m| {
                 const plan = self.facts.result_value_matches.get(e).?;
                 const value = try self.expr(m.value);

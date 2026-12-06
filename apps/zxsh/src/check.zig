@@ -4061,7 +4061,7 @@ const Checker = struct {
                 else => unreachable,
             },
             .if_let_expr, .error_context, .recovery, .retry_delays, .within_scope => true,
-            .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .glob_literal, .bytes, .boolean, .null, .name, .variant => false,
+            .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .glob_literal, .bytes, .boolean, .null, .name, .variant, .schema_type => false,
         };
     }
 
@@ -5056,6 +5056,7 @@ const Checker = struct {
                 if (try self.refuseDepth(expression.span)) return .poison;
                 return list;
             },
+            .schema_type => |syntax| return try self.resolveType(syntax),
             .@"try" => |inner| {
                 const item = (try self.schemaArgument(inner)) orelse return null;
                 if (item == .poison) return .poison;
@@ -5065,6 +5066,14 @@ const Checker = struct {
             },
             else => return null,
         }
+    }
+
+    fn genericSchema(self: *Checker, args: []const *ast.Expr, present: Type) bool {
+        if (args.len != 1 or args[0].kind != .schema_type) return false;
+        return switch (self.facts.table.desc(present)) {
+            .map, .set, .nonempty => true,
+            else => false,
+        };
     }
 
     fn resolveType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
@@ -7711,6 +7720,12 @@ const Checker = struct {
                         value_ty = try self.solver.substitute(value_ty, &.{}, &.{});
                     }
                 }
+                if (a.op == .set and value_ty == .null and binding.ref == .local and binding.mutable and self.facts.table.isOpen(binding.ty) and self.facts.table.view().isOptional(binding.ty)) {
+                    self.invalidate(binding.ref);
+                    try self.capture(binding.ref);
+                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                    return;
+                }
                 if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
                     if (a.op == .set and binding.ref == .local and self.facts.table.view().isOptional(binding.ty) and
                         try self.recordNullableStore(.{ .destination = binding.ty, .value = value_ty, .span = a.value.span, .kind = .nullable_local }))
@@ -7747,7 +7762,10 @@ const Checker = struct {
                     } else false;
                     const set_replacement = a.op == .set and binding.ref == .local and self.facts.table.desc(binding.ty) == .set and self.facts.table.desc(value_ty) == .set;
                     const list_replacement = a.op == .set and binding.ref == .local and self.isList(binding.ty) and self.isList(value_ty);
-                    if (!list_append and !same_item and !set_replacement and !list_replacement) {
+                    const closed_target = a.op == .set and binding.ref == .local and !self.facts.table.isOpen(binding.ty) and
+                        !self.facts.table.view().isOptional(binding.ty) and self.facts.table.desc(self.solver.resolve(value_ty)) == .variable and
+                        self.declaredSignature();
+                    if (!list_append and !same_item and !set_replacement and !list_replacement and !closed_target) {
                         self.invalidate(binding.ref);
                         return self.unsupported(stmt.span, "a var store involving an inferred type");
                     }
@@ -8379,6 +8397,7 @@ const Checker = struct {
         }
         if (expected) |ty| {
             for (match.arms, arm_types) |arm, actual| {
+                if (first_diverges != second_diverges and divergingArm(arm.value)) continue;
                 const expected_desc = self.facts.table.desc(ty);
                 const target = if (completion_item == .unit and actual == .unit)
                     Type.unit
@@ -10346,8 +10365,13 @@ const Checker = struct {
             for (expression.kind.list, values) |value, *out| {
                 const constant = try self.constExpr(value, depth + 1);
                 if (constant == .failed) return constant;
+                if (item == .path and constant.value == .str and unparen(value).kind == .string and std.mem.indexOfScalar(u8, constant.value.str, 0) != null) {
+                    return .{ .failed = .{ .span = value.span, .message = "constant path contains a NUL byte" } };
+                }
                 out.* = if (item == .uint and constant.value == .int and constant.value.int >= 0)
                     .{ .uint = @intCast(constant.value.int) }
+                else if (item == .path and constant.value == .str and unparen(value).kind == .string)
+                    .{ .path = constant.value.str }
                 else
                     constant.value;
                 if (out.typeOf() != item) return .{ .failed = .{ .span = value.span, .message = "constant value does not match its expected type" } };
@@ -10573,7 +10597,7 @@ const Checker = struct {
             },
             .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn, .wait => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
-            .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
+            .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload, .schema_type => return unsupported_form,
             .call => |call| {
                 if (try self.enumConstructor(call.callee, e.span)) |constructor| {
                     if (call.named.len != 0 or call.args.len != constructor.fields.len) return unsupported_form;
@@ -11222,6 +11246,8 @@ const Checker = struct {
         if (op == .set and target.kind == .index and self.facts.table.desc(root_type) == .map and self.facts.table.isOpen(target_ty)) {
             if (value_ty == .unit or value_ty == .null) return self.unsupported(value.span, "this inferred map value");
             try self.unifyTypes(target_ty, value_ty, value.span);
+        } else if (op == .add and self.isList(target_ty) and self.isList(value_ty) and (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty))) {
+            try self.unifyTypes(target_ty, value_ty, value.span);
         } else if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) {
             if (op != .set or target.kind != .field) return self.unsupported(stmt.span, "a var store involving an inferred type");
             const function = self.ctx.func orelse return self.unsupported(stmt.span, "a var store involving an inferred type");
@@ -11669,6 +11695,7 @@ const Checker = struct {
         }
         switch (e.kind) {
             .result_match => return self.resultMatchValue(e),
+            .schema_type => return self.unsupportedTypeExpr(e, "a generic schema argument"),
             .result_match_values => return self.resultMatchConstructors(e, result_expected),
             .scalar_match => return self.scalarMatchType(e, result_expected),
             .int => return .int,
@@ -15138,6 +15165,8 @@ const Checker = struct {
             const binding = self.lookup(m.receiver.kind.name) orelse {
                 if (std.mem.eql(u8, m.receiver.kind.name, host_net.family_name))
                     return self.typedErrorConstructor(e, m, propagated, try host_net.family(&self.facts.table, self.arena));
+                if (std.mem.eql(u8, m.receiver.kind.name, "AssertionError"))
+                    return self.typedErrorConstructor(e, m, propagated, try self.facts.table.assertionError(self.arena));
                 if (std.mem.eql(u8, m.receiver.kind.name, "record") and std.mem.eql(u8, m.name, "require"))
                     return self.removedRecordRequire(e, m);
                 for (m.args) |arg| if (arg.kind == .spread) {
@@ -15862,6 +15891,12 @@ const Checker = struct {
                 return receiver;
             }
         }
+        if (!propagated and self.isList(receiver) and std.mem.eql(u8, m.name, "join") and m.args.len == 1 and m.named.len == 0 and
+            self.facts.table.desc(self.itemOf(receiver)) == .variable)
+        {
+            try self.unifyTypes(self.itemOf(receiver), .str, m.receiver.span);
+            receiver = try self.solver.substitute(receiver, &.{}, &.{});
+        }
         const open_list_query = self.isList(receiver) and (std.mem.eql(u8, m.name, "is_empty") or std.mem.eql(u8, m.name, "len"));
         const open_map_query = self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len");
         if (self.facts.table.isOpen(receiver) and !((open_list_query or open_map_query) and m.args.len == 0 and m.named.len == 0 and !propagated)) {
@@ -16008,7 +16043,7 @@ const Checker = struct {
             if (wanted == .poison) return .poison;
             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
             const present = self.facts.table.view().present(wanted);
-            if (present != .null and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar()) {
+            if (present != .null and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar() and !self.genericSchema(m.args, present)) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }
@@ -20151,6 +20186,14 @@ const Checker = struct {
             }
         }
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
+            if (b.op.isMembership() and !self.facts.table.isOpen(lhs) and lhs != .poison and lhs != .null and !self.facts.table.view().isOptional(lhs) and self.declaredSignature()) {
+                const container = self.facts.table.desc(rhs);
+                const element: ?Type = if (self.isList(rhs)) self.itemOf(rhs) else if (container == .map) container.map.key else null;
+                if (element) |item| if (self.facts.table.desc(self.solver.resolve(item)) == .variable) {
+                    try self.unifyTypes(item, lhs, b.lhs.span);
+                    return .bool;
+                };
+            }
             if (b.op.isMembership()) if (self.ctx.func) |function| {
                 const info = &self.facts.funcs[function];
                 if (info.signature == .active) {
@@ -20325,6 +20368,7 @@ const Checker = struct {
         const lhs_span = unparen(b.lhs).span;
         const rhs_span = unparen(b.rhs).span;
         const arithmetic = isArithmeticOperator(b.op);
+        if (arithmetic and (lhs == .poison or rhs == .poison) and self.diags.has()) return .poison;
         if (arithmetic) {
             if (lhs == .any or rhs == .any) {
                 var result: Type = .any;
@@ -21128,7 +21172,7 @@ const Checker = struct {
         const ty = value: {
             const saved_stream_iterator = self.stream_result_iterator;
             defer self.stream_result_iterator = saved_stream_iterator;
-            self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and expression.kind == .call) expression.id else null;
+            self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and (expression.kind == .call or fallibleStreamLoop(stmt.?, expression))) expression.id else null;
             const position: Position = if (stmt) |statement| position: {
                 const iteration = statement.kind.@"for";
                 break :position if (iteration.pipeline or iteration.comprehension != null) .none else .for_body;
@@ -21150,7 +21194,7 @@ const Checker = struct {
             return item;
         }
         if (self.isList(ty)) return self.itemOf(ty);
-        if (stmt != null and !stmt.?.kind.@"for".pipeline and expression.kind == .call) {
+        if (stmt != null and !stmt.?.kind.@"for".pipeline and (expression.kind == .call or fallibleStreamLoop(stmt.?, expression))) {
             const desc = self.facts.table.desc(ty);
             const item = switch (desc) { .result => |value| value, .typed_result => |value| value.item, else => .poison };
             if (self.facts.table.desc(item) == .stream) {
@@ -22614,6 +22658,10 @@ const Checker = struct {
                 return self.unsupportedTypeExpr(arg, "an inferred method result passed to a generic function");
             }
             if (self.facts.table.view().isOptional(want) and self.facts.table.isOpen(actual)) {
+                if (site == .parameter and !self.facts.table.isOpen(want) and self.nullableLocalArgument(actual)) {
+                    try self.unifyTypes(self.facts.table.view().present(want), self.facts.table.view().present(actual), arg.span);
+                    return actual;
+                }
                 if (!try self.recordNullableArgument(arg, want, actual, site)) {
                     try self.unsupported(arg.span, if (site == .branch_value or site == .grouped_block_tail) "an inferred value in a nullable branch" else "an open argument to a nullable parameter");
                 }
@@ -25390,6 +25438,17 @@ const Checker = struct {
         return false;
     }
 
+    fn nullableLocalArgument(self: *Checker, actual: Type) bool {
+        const view = self.facts.table.view();
+        if (!view.isOptional(actual) or view.desc(self.solver.resolve(view.present(actual))) != .variable) return false;
+        return self.declaredSignature();
+    }
+
+    fn declaredSignature(self: *const Checker) bool {
+        const function = self.ctx.func orelse return true;
+        return self.facts.funcs[function].signature != .active;
+    }
+
     fn recordNullableStore(self: *Checker, store: StoreRequirement) error{OutOfMemory}!bool {
         const function = self.ctx.func orelse return false;
         const info = &self.facts.funcs[function];
@@ -26342,6 +26401,10 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
         .fs, .net, .process, .env => declared.contains(.io),
         .time, .io, .@"error" => false,
     };
+}
+
+fn fallibleStreamLoop(loop: *const ast.Stmt, iterable: *const ast.Expr) bool {
+    return iterable.kind == .method and loop.kind.@"for".comprehension == null;
 }
 
 fn mapKeyType(t: Type) bool {

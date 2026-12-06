@@ -411,6 +411,7 @@ pub const Expr = struct {
         path_conversion: *Expr,
         text_conversion: *Expr,
         is_type: struct { value: *Expr, ty: *TypeExpr, error_variant: ?[]const u8 = null, pattern_span: ?Span = null },
+        schema_type: *TypeExpr,
         is_result: struct {
             value: *Expr,
             payload: union(enum) { ok: ?Span, err: ?Span, err_facet: Span },
