@@ -6192,6 +6192,51 @@ const Machine = struct {
             .fs_sync_path => return self.syncPath(scratch, args, span),
             .fs_mknod => return self.makeNode(scratch, args, span),
             .fs_copy_tree => return self.copyTree(scratch, args, result_type, span),
+            .fs_statvfs => {
+                const path = try self.hostPath(scratch, args.path(0));
+                var stats: StatVfs = undefined;
+                if (statvfs(path, &stats) != 0) return self.hostFailure("fs-statvfs", try lossyUtf8(scratch, path), std.posix.errno(-1), span);
+                const type_magic: Slot = if (builtin.os.tag == .linux) magic: {
+                    var fs: StatFs = undefined;
+                    break :magic if (statfs(path, &fs) == 0) .{ .int = fs.f_type } else .none;
+                } else .none;
+                const flag = struct {
+                    fn of(flags: c_ulong, bit: c_ulong) Slot {
+                        return .{ .boolean = flags & bit != 0 };
+                    }
+                }.of;
+                const linux = builtin.os.tag == .linux;
+                const values = [_]Slot{
+                    .{ .int = @intCast(stats.f_bsize) },
+                    .{ .int = @intCast(stats.f_blocks) },
+                    .{ .int = @intCast(stats.f_bavail) },
+                    .{ .int = @intCast(stats.f_bfree) },
+                    .{ .int = @intCast(stats.f_files) },
+                    .{ .int = @intCast(stats.f_favail) },
+                    .{ .int = @intCast(stats.f_ffree) },
+                    .{ .int = @intCast(stats.f_flag) },
+                    .{ .int = @intCast(stats.f_frsize) },
+                    .{ .int = @bitCast(@as(u64, stats.f_fsid)) },
+                    .{ .int = @intCast(stats.f_namemax) },
+                    if (linux) flag(stats.f_flag, 4) else .{ .boolean = false },
+                    if (linux) flag(stats.f_flag, 8) else .{ .boolean = false },
+                    flag(stats.f_flag, 2),
+                    flag(stats.f_flag, 1),
+                    type_magic,
+                };
+                return self.rootObservationRecord(result_type, &values);
+            },
+            .fs_fsync => {
+                const path = try self.hostPath(scratch, args.path(0));
+                const fd = std.c.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+                if (fd < 0) return self.hostFailure("fs-fsync", null, std.posix.errno(fd), span);
+                defer _ = std.c.close(fd);
+                return self.hostUnit(std.posix.errno(std.c.fsync(fd)), "fs-fsync", null, span);
+            },
+            .fs_sync => {
+                std.c.sync();
+                return self.successValue(.unit);
+            },
             .fs_gitroot => {
                 var current: []const u8 = self.cwd;
                 while (true) {
@@ -16273,6 +16318,37 @@ extern "c" fn cfgetospeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
 
 extern "c" fn pathconf(path: [*:0]const u8, name: c_int) c_long;
+
+const StatVfs = if (builtin.os.tag.isDarwin()) extern struct {
+    f_bsize: c_ulong,
+    f_frsize: c_ulong,
+    f_blocks: c_uint,
+    f_bfree: c_uint,
+    f_bavail: c_uint,
+    f_files: c_uint,
+    f_ffree: c_uint,
+    f_favail: c_uint,
+    f_fsid: c_ulong,
+    f_flag: c_ulong,
+    f_namemax: c_ulong,
+} else extern struct {
+    f_bsize: c_ulong,
+    f_frsize: c_ulong,
+    f_blocks: u64,
+    f_bfree: u64,
+    f_bavail: u64,
+    f_files: u64,
+    f_ffree: u64,
+    f_favail: u64,
+    f_fsid: c_ulong,
+    f_flag: c_ulong,
+    f_namemax: c_ulong,
+    spare: [6]c_int,
+};
+extern "c" fn statvfs(path: [*:0]const u8, stats: *StatVfs) c_int;
+
+const StatFs = extern struct { f_type: c_long, rest: [15]c_long };
+extern "c" fn statfs(path: [*:0]const u8, stats: *StatFs) c_int;
 extern "c" fn mknod(path: [*:0]const u8, mode: std.c.mode_t, dev: i32) c_int;
 extern "c" fn mknodat(dir: c_int, path: [*:0]const u8, mode: std.c.mode_t, dev: u64) c_int;
 

@@ -41,6 +41,9 @@ pub const Call = enum(u32) {
     fs_set_owner,
     fs_gitroot,
     fs_copy_tree,
+    fs_statvfs,
+    fs_fsync,
+    fs_sync,
     path_parse_bytes,
     path_metadata,
     path_is_file,
@@ -291,7 +294,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -480,6 +483,13 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "overwrite", .arg = .bool, .optional = true },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
+    .fs_statvfs = .{ .owner = .module, .module = "fs", .name = "statvfs", .output = .statvfs, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .fs_fsync = .{ .owner = .module, .module = "fs", .name = "fsync", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .fs_sync = .{ .owner = .module, .module = "fs", .name = "sync", .output = .unit, .effects = fs, .params = &.{} },
     .fs_set_owner = .{ .owner = .module, .module = "fs", .name = "set_owner", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "uid", .arg = .optional_int, .optional = true },
@@ -895,6 +905,25 @@ pub const copy_tree_fields = [_]ShapeField{
     .{ .name = "symlinks", .item = .int },
 };
 
+pub const statvfs_fields = [_]ShapeField{
+    .{ .name = "block_size", .item = .int },
+    .{ .name = "blocks", .item = .int },
+    .{ .name = "blocks_available", .item = .int },
+    .{ .name = "blocks_free", .item = .int },
+    .{ .name = "files", .item = .int },
+    .{ .name = "files_available", .item = .int },
+    .{ .name = "files_free", .item = .int },
+    .{ .name = "flags", .item = .int },
+    .{ .name = "fragment_size", .item = .int },
+    .{ .name = "fsid", .item = .int },
+    .{ .name = "name_max", .item = .int },
+    .{ .name = "nodev", .item = .bool },
+    .{ .name = "noexec", .item = .bool },
+    .{ .name = "nosuid", .item = .bool },
+    .{ .name = "readonly", .item = .bool },
+    .{ .name = "type_magic", .item = .int, .wrap = .optional },
+};
+
 pub const data_range_fields = [_]ShapeField{
     .{ .name = "length", .item = .int },
     .{ .name = "offset", .item = .int },
@@ -1090,6 +1119,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .uname => shapeType(&uname_fields, table, arena),
         .path_limits => shapeType(&path_limits_fields, table, arena),
         .copy_tree => shapeType(&copy_tree_fields, table, arena),
+        .statvfs => shapeType(&statvfs_fields, table, arena),
         .data_ranges => table.list(arena, try shapeType(&data_range_fields, table, arena)),
         .calendar => shapeType(&calendar_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
@@ -1132,6 +1162,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .uname => matchesShape(&uname_fields, view, ty),
         .path_limits => matchesShape(&path_limits_fields, view, ty),
         .copy_tree => matchesShape(&copy_tree_fields, view, ty),
+        .statvfs => matchesShape(&statvfs_fields, view, ty),
         .data_ranges => view.desc(ty) == .list and matchesShape(&data_range_fields, view, view.desc(ty).list),
         .calendar => matchesShape(&calendar_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
