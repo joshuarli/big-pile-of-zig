@@ -4325,3 +4325,5 @@ local/bpoz255-run-try-context-diagnostics	local:cases/bpoz255/run-try-context-di
 local/bpoz255-run-try-statements	local:cases/bpoz255/run-try-statements.xsh	[]
 local/bpoz255-error-variant-inferred-subject	local:cases/bpoz255/error-variant-inferred-subject.xsh	[]
 local/bpoz255-error-variant-inferred-subject-diagnostics	local:cases/bpoz255/error-variant-inferred-subject-diagnostics.xsh	[]
+local/bpoz255-without-nested-regions-diagnostics	local:cases/bpoz255/without-nested-regions-diagnostics.xsh	[]
+local/bpoz255-path-method-fs-effect-diagnostics	local:cases/bpoz255/path-method-fs-effect-diagnostics.xsh	[]

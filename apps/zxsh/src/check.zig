@@ -15162,7 +15162,7 @@ const Checker = struct {
                     if (data != .str and data != .bytes and data != .poison) try self.mismatch(data_expr.span, .str, data);
                     if (mode != .int and mode != .poison) try self.mismatch(mode_expr.span, .int, mode);
                     if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                    try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+                    try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                     try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
                     self.facts.builtins[e.id] = .path_write;
                     return .unit;
@@ -15191,7 +15191,7 @@ const Checker = struct {
                 const data = try self.checkExpr(arg.value);
                 if (data != .str and data != .bytes and data != .poison) try self.mismatch(arg.value.span, .str, data);
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-                try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+                try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
                 self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
                 return .unit;
@@ -15650,7 +15650,7 @@ const Checker = struct {
             if (self.ctx.kind == .pure) {
                 try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             }
-            try self.requireEffect(.fs, e.span, if (std.mem.eql(u8, m.name, "read_lines")) "method `read_lines` requires the `fs` effect" else "path operation requires the `fs` effect");
+            try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
             const read_text = std.mem.eql(u8, m.name, "read_text");
             const read_bytes = std.mem.eql(u8, m.name, "read_bytes");
             const read_lines = std.mem.eql(u8, m.name, "read_lines");
@@ -15678,14 +15678,14 @@ const Checker = struct {
             const data = try self.checkExpr(m.args[0]);
             if (data != .str and data != .bytes and data != .poison) try self.mismatch(m.args[0].span, .str, data);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-            try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+            try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
             try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
             self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
             return .unit;
         }
         if (receiver == .path and m.args.len == 0 and std.mem.eql(u8, m.name, "mkdir")) {
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
-            try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+            try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
             try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
             self.facts.builtins[e.id] = .path_mkdir;
             return .unit;
