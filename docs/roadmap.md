@@ -432,6 +432,26 @@ For a passing native test with a failing nested script, `--native` compares
 the diagnostic codes and primary locations with Rust. When a test depends on
 an unmatched code, its pass is spurious and cannot satisfy the passing ratchet.
 
+A native test whose nested `xsh` or `xsht check` refused any part of its
+subject counts as unsupported, even when another file or diagnostic in the
+same invocation was checked. The refusal reaches the test through any
+non-zxsh process that inherits the observation descriptor, such as `sh -c`;
+a zxsh child does not pass the descriptor on, so a refusal in a zxsh
+grandchild leaves the test failing as a difference, never as a pass.
+
+The ratchets accept three recorded limits:
+
+- Scoring a refusal never consults Rust's exit status. A construct Rust
+  rejects and zxsh refuses scores unsupported, not differ. It never counts
+  as a pass, and the frontier keeps its label until zxsh reports Rust's
+  rejection.
+- The native comparison checks diagnostic codes and primary locations, not
+  message text or span ends. Wording and spans are compared only by paired
+  cases run with `--diagnostics exact`, so a ticket that changes a message
+  pairs it there.
+- Only nested script runs are replayed against Rust. A nested `xsht check`
+  that zxsh fully prepares is trusted to the test's own assertions.
+
 ### Closing sets
 
 A `zxsh` milestone closes on a fixed list of native test files, committed
