@@ -33,6 +33,11 @@ pub const Call = enum(u32) {
     fs_rename_noreplace,
     fs_path_limits,
     fs_tempdir_in,
+    fs_mknod,
+    fs_makedev,
+    fs_dev_major,
+    fs_dev_minor,
+    fs_data_ranges,
     path_parse_bytes,
     path_metadata,
     path_is_file,
@@ -283,7 +288,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -443,6 +448,26 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .fs_tempdir_in = .{ .owner = .module, .module = "fs", .name = "tempdir_in", .output = .fs_root, .effects = fs, .params = &.{
         .{ .name = "directory", .arg = .path },
+    } },
+    .fs_mknod = .{ .owner = .module, .module = "fs", .name = "mknod", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "kind", .arg = .str },
+        .{ .name = "mode", .arg = .int },
+        .{ .name = "major", .arg = .int, .optional = true },
+        .{ .name = "minor", .arg = .int, .optional = true },
+    } },
+    .fs_makedev = .{ .owner = .module, .module = "fs", .name = "makedev", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "major", .arg = .int },
+        .{ .name = "minor", .arg = .int },
+    } },
+    .fs_dev_major = .{ .owner = .module, .module = "fs", .name = "dev_major", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "dev", .arg = .int },
+    } },
+    .fs_dev_minor = .{ .owner = .module, .module = "fs", .name = "dev_minor", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "dev", .arg = .int },
+    } },
+    .fs_data_ranges = .{ .owner = .module, .module = "fs", .name = "data_ranges", .output = .data_ranges, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
     } },
     .path_parse_bytes = .{ .owner = .path_type, .module = "Path", .name = "parse_bytes", .output = .path, .effects = &.{}, .params = &.{
         .{ .name = "bytes", .arg = .bytes },
@@ -847,6 +872,11 @@ pub const path_limits_fields = [_]ShapeField{
     .{ .name = "path_max", .item = .int },
 };
 
+pub const data_range_fields = [_]ShapeField{
+    .{ .name = "length", .item = .int },
+    .{ .name = "offset", .item = .int },
+};
+
 pub const stat_fields = [_]ShapeField{
     .{ .name = "atime_ns", .item = .int },
     .{ .name = "birth_ns", .item = .int, .wrap = .optional },
@@ -1036,6 +1066,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .ssh_certainty => host_ssh.certaintyType(table, arena),
         .uname => shapeType(&uname_fields, table, arena),
         .path_limits => shapeType(&path_limits_fields, table, arena),
+        .data_ranges => table.list(arena, try shapeType(&data_range_fields, table, arena)),
         .calendar => shapeType(&calendar_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
@@ -1076,6 +1107,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .ssh_certainty => view.desc(ty) == .enumeration and host_ssh.isCertainty(view.desc(ty).enumeration.module, view.desc(ty).enumeration.name),
         .uname => matchesShape(&uname_fields, view, ty),
         .path_limits => matchesShape(&path_limits_fields, view, ty),
+        .data_ranges => view.desc(ty) == .list and matchesShape(&data_range_fields, view, view.desc(ty).list),
         .calendar => matchesShape(&calendar_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),

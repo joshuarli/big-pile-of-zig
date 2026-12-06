@@ -4531,6 +4531,91 @@ const Machine = struct {
         }
     }
 
+    fn makeNode(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "fs-mknod";
+        const Kind = enum { file, fifo, socket, char, block };
+        const mode = args.int(2);
+        if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", kind, span);
+        const node = std.meta.stringToEnum(Kind, args.get(1).?.str.bytes) orelse
+            return self.failureValue("kind must be `file`, `fifo`, `socket`, `char`, or `block`", kind, span);
+        const major = if (args.get(3)) |value| value.int else 0;
+        const minor = if (args.get(4)) |value| value.int else 0;
+        const limit = std.math.maxInt(u32);
+        if (major < 0 or major > limit or minor < 0 or minor > limit) return self.failureValue("major and minor must be between 0 and 4294967295", kind, span);
+        if (node != .char and node != .block and (major != 0 or minor != 0)) return self.failureValue("major and minor apply only to `char` and `block`", kind, span);
+        const dev = DeviceNumber.make(major, minor);
+        const path = try self.hostPath(scratch, args.path(0));
+        const shown = try lossyUtf8(scratch, path);
+        const permissions: std.c.mode_t = @intCast(mode);
+        const format: std.c.mode_t = switch (node) {
+            .file => std.posix.S.IFREG,
+            .fifo => std.posix.S.IFIFO,
+            .socket => std.posix.S.IFSOCK,
+            .char => std.posix.S.IFCHR,
+            .block => std.posix.S.IFBLK,
+        };
+        if (builtin.os.tag == .linux) return self.hostUnit(std.posix.errno(mknodat(std.c.AT.FDCWD, path, format | permissions, @bitCast(dev))), kind, shown, span);
+        const code: std.posix.E = switch (node) {
+            .file => code: {
+                const fd = std.c.open(path, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true }, permissions);
+                if (fd < 0) break :code std.posix.errno(fd);
+                _ = std.c.close(fd);
+                break :code .SUCCESS;
+            },
+            .fifo => std.posix.errno(mkfifo(path, permissions)),
+            .socket => .OPNOTSUPP,
+            .char, .block => std.posix.errno(mknod(path, format | permissions, @truncate(dev))),
+        };
+        return self.hostUnit(code, kind, shown, span);
+    }
+
+    /// Rust's data_ranges: the file's data extents by SEEK_DATA and SEEK_HOLE,
+    /// or one extent when the filesystem does not report holes.
+    fn dataRanges(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "fs-data-ranges";
+        const path = try self.hostPath(scratch, args.path(0));
+        const shown = try lossyUtf8(scratch, path);
+        const fd = std.c.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+        if (fd < 0) return self.hostFailure(kind, shown, std.posix.errno(fd), span);
+        defer _ = std.c.close(fd);
+        const size: i64 = switch (hostStat(fd, null, true)) {
+            .stat => |stat| stat.size,
+            .errno => |code| return self.hostFailure(kind, shown, code, span),
+        };
+        const seek_data: c_int = if (builtin.os.tag.isDarwin()) 4 else 3;
+        const seek_hole: c_int = if (builtin.os.tag.isDarwin()) 3 else 4;
+        var extents: std.ArrayList([2]i64) = .empty;
+        var position: i64 = 0;
+        while (position < size) {
+            const start = std.c.lseek(fd, position, seek_data);
+            if (start < 0) {
+                const code = std.posix.errno(start);
+                if (code == .NXIO) break;
+                if (extents.items.len == 0 and (code == .INVAL or code == .OPNOTSUPP or code == .NOSYS)) {
+                    extents.clearRetainingCapacity();
+                    try extents.append(scratch, .{ 0, size });
+                    break;
+                }
+                return self.hostFailure(kind, shown, code, span);
+            }
+            const hole = std.c.lseek(fd, start, seek_hole);
+            if (hole < 0) return self.hostFailure(kind, shown, std.posix.errno(hole), span);
+            if (start >= size) break;
+            const end = @min(hole, size);
+            try extents.append(scratch, .{ start, end - start });
+            position = end;
+        }
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const list: Slot = .{ .list = try self.newList(&.{}, extents.items.len) };
+        defer self.release(list);
+        for (extents.items) |extent| {
+            const values = [_]Slot{ .{ .int = extent[1] }, .{ .int = extent[0] } };
+            try list.list.items.append(self.heap, .{ .record = try self.newRecord(fields, &values) });
+        }
+        return self.successValue(share(list));
+    }
+
     /// Rust's sync_path: a nonblocking open keeps a FIFO without a writer from
     /// hanging, and a write descriptor is tried only when reading is denied.
     fn syncPath(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
@@ -5926,6 +6011,11 @@ const Machine = struct {
                 };
             },
             .fs_sync_path => return self.syncPath(scratch, args, span),
+            .fs_mknod => return self.makeNode(scratch, args, span),
+            .fs_makedev => return .{ .int = DeviceNumber.make(args.int(0), args.int(1)) },
+            .fs_dev_major => return .{ .int = DeviceNumber.major(args.int(0)) },
+            .fs_dev_minor => return .{ .int = DeviceNumber.minor(args.int(0)) },
+            .fs_data_ranges => return self.dataRanges(scratch, args, result_type, span),
             .fs_rename_exchange, .fs_rename_noreplace => {
                 const source = try self.hostPath(scratch, args.path(0));
                 const dest = try self.hostPath(scratch, args.path(1));
@@ -15983,6 +16073,40 @@ extern "c" fn cfgetospeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
 
 extern "c" fn pathconf(path: [*:0]const u8, name: c_int) c_long;
+extern "c" fn mknod(path: [*:0]const u8, mode: std.c.mode_t, dev: i32) c_int;
+extern "c" fn mknodat(dir: c_int, path: [*:0]const u8, mode: std.c.mode_t, dev: u64) c_int;
+
+/// rustix's makedev, major and minor: macOS packs an 8-bit major and a 24-bit
+/// minor into a signed 32-bit dev_t; Linux uses glibc's 64-bit layout.
+const DeviceNumber = struct {
+    fn make(major_number: i64, minor_number: i64) i64 {
+        const high: u64 = @as(u32, @truncate(@as(u64, @bitCast(major_number))));
+        const low: u64 = @as(u32, @truncate(@as(u64, @bitCast(minor_number))));
+        if (builtin.os.tag.isDarwin()) {
+            const packed_dev: u32 = @truncate(((high & 0xff) << 24) | (low & 0xffffff));
+            return @as(i32, @bitCast(packed_dev));
+        }
+        return @bitCast(((high & 0xffff_f000) << 32) | ((high & 0xfff) << 8) | ((low & 0xffff_ff00) << 12) | (low & 0xff));
+    }
+
+    fn major(dev: i64) i64 {
+        if (builtin.os.tag.isDarwin()) {
+            const narrow: i32 = @truncate(dev);
+            return (narrow >> 24) & 0xff;
+        }
+        const wide: u64 = @bitCast(dev);
+        return @as(u32, @truncate(((wide >> 32) & 0xffff_f000) | ((wide >> 8) & 0xfff)));
+    }
+
+    fn minor(dev: i64) i64 {
+        if (builtin.os.tag.isDarwin()) {
+            const narrow: i32 = @truncate(dev);
+            return narrow & 0xffffff;
+        }
+        const wide: u64 = @bitCast(dev);
+        return @as(u32, @truncate(((wide >> 12) & 0xffff_ff00) | (wide & 0xff)));
+    }
+};
 extern "c" fn syncfs(fd: c_int) c_int;
 
 const PathConf = if (builtin.os.tag.isDarwin()) struct {
