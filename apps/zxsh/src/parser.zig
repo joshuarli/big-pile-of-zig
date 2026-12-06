@@ -3341,6 +3341,7 @@ const Parser = struct {
             if (pos >= text_all.len) break;
             const c = text_all[pos];
             if (c == ';' or c == '}' or (c == ',' and pos == end.end and self.endsMatchArmBody())) break;
+            if (c == '{' and self.field_before_block and (mode == .spawn or self.run_capture_head != null)) break;
             if (c == '\n' or (c == '\r' and pos + 1 < text_all.len and text_all[pos + 1] == '\n')) {
                 if (!grouped) break;
                 pos += if (c == '\r') @as(u32, 2) else 1;
