@@ -24,6 +24,7 @@ const Root = rootfs.Root;
 const temp_root = @import("temp_root.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
 const host_api = @import("host.zig");
+const archive_codec = @import("archive_codec.zig");
 const host_process = @import("host_process.zig");
 const unicode_text = @import("text");
 const diag = @import("diag.zig");
@@ -4505,12 +4506,68 @@ const Machine = struct {
         return self.successValue(.{ .list = list });
     }
 
+    fn archiveCodecCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, scratch: std.mem.Allocator) Error!Slot {
+        const io = self.host.io;
+        const source = try self.hostPath(scratch, args.path(0));
+        const compression_at: usize = if (call == .archive_decompress_bytes) 1 else 2;
+        const compression: archive_codec.Compression = if (args.get(compression_at)) |value| @enumFromInt(value.tag.ordinal) else .Auto;
+        const collision_at: usize = if (call == .archive_compress) 4 else 3;
+        const collision: archive_codec.Collision = if (call != .archive_decompress_bytes) if (args.get(collision_at)) |value| @enumFromInt(value.tag.ordinal) else .Refuse else .Refuse;
+        switch (call) {
+            .archive_compress, .archive_decompress => {
+                const dest = try self.hostPath(scratch, args.path(1));
+                const outcome = if (call == .archive_compress)
+                    try archive_codec.compressFile(io, self.heap, source, dest, compression, if (args.get(3)) |level| if (level == .int) level.int else null else null, collision)
+                else
+                    try archive_codec.decompressFile(io, self.heap, source, dest, compression, collision);
+                return switch (outcome) {
+                    .ok => self.successValue(.unit),
+                    .failed => |failure| self.archiveFailure(failure, result_type),
+                };
+            },
+            .archive_decompress_bytes => {
+                const limit: u64 = if (args.get(2)) |value| if (value == .int) @intCast(@max(value.int, 0)) else archive_codec.default_bytes_limit else archive_codec.default_bytes_limit;
+                return switch (try archive_codec.decompressBytes(io, self.heap, source, compression, limit)) {
+                    .ok => |bytes| self.successValue(.{ .bytes = (try self.ownStr(bytes)).str }),
+                    .failed => |failure| self.archiveFailure(failure, result_type),
+                };
+            },
+            else => unreachable,
+        }
+    }
+
+    /// An `ArchiveError` whose message is "Kind: detail", as XSH displays it.
+    fn archiveFailure(self: *Machine, failure: archive_codec.Failure, result_type: ir.Type) Error!Slot {
+        defer failure.deinit(self.heap);
+        var buffer = std.heap.ArenaAllocator.init(self.heap);
+        defer buffer.deinit();
+        const detail = if (failure.os) |err| try fileErrorDetail(buffer.allocator(), err) else null;
+        const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ @tagName(failure.kind), if (detail) |host_error| host_error.message else failure.message }));
+        errdefer self.release(message);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = try self.heap.dupe(Slot, &.{message});
+        errdefer self.heap.free(fields);
+        const typed = try self.heap.create(TypedError);
+        typed.* = .{ .refs = 1, .family = view.desc(result_type).typed_result.failure, .variant = @intFromEnum(failure.kind), .fields = fields };
+        defer self.release(.{ .typed_error = typed });
+        const result = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(result);
+        result.* = try self.typedErrorFailure(typed);
+        result.facets = .empty;
+        if (detail) |host_error| {
+            result.errno = host_error.errno;
+            if (host_error.errno == @intFromEnum(std.posix.E.NOENT)) result.facets.insert(.not_found);
+        }
+        return .{ .result_fail = result };
+    }
+
     fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         var buffer = std.heap.ArenaAllocator.init(self.heap);
         defer buffer.deinit();
         const scratch = buffer.allocator();
         switch (call) {
             .process_argv_words => return self.argvWords(args.get(0).?.str.bytes, span),
+            .archive_compress, .archive_decompress, .archive_decompress_bytes => return self.archiveCodecCall(call, args, result_type, scratch),
             .path_ext => {
                 const extension = std.fs.path.extension(args.path(0));
                 const text = if (extension.len == 0) "" else try lossyUtf8(scratch, extension[1..]);
