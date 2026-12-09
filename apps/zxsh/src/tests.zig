@@ -11536,3 +11536,20 @@ test "Linux procfs zero-sized virtual files and mount_for work" {
     try testing.expectEqualStrings("true true\n", ran.stdout);
     try testing.expectEqualStrings("", ran.stderr);
 }
+
+test "Linux process.list and linux.run_in_namespaces work" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let me = process.current_pid()?
+        \\let found = process.list()? |> where { |row| row.pid == me } |> count()
+        \\let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "exit 7"])
+        \\let st = linux.run_in_namespaces(plan)?
+        \\print "${found == 1} ${st.exit_code()?}"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("true 7\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
