@@ -31,6 +31,7 @@ const archive_list = @import("archive_list.zig");
 const archive_create = @import("archive_create.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
+const host_namespace = @import("host_namespace.zig");
 const host_identity = @import("host_identity.zig");
 const host_system = @import("host_system.zig");
 const host_tui = @import("host_tui.zig");
@@ -8166,31 +8167,168 @@ const Machine = struct {
 
     fn runInNamespaces(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
         const invalid = "invalid-argument";
-        const kinds = [_][]const u8{ "mnt", "uts", "ipc", "net", "pid", "user", "cgroup", "time" };
         var unshare_mnt = false;
         var unshare_user = false;
+        var unshare_flags: u32 = 0;
         if (args.get(1)) |names| for (names.list.items.items) |item| {
             const name = item.str.bytes;
-            for (kinds) |kind| {
-                if (std.mem.eql(u8, kind, name)) break;
-            } else return self.processErrorValue(try std.fmt.allocPrint(scratch, "unshare names a namespace by its /proc/PID/ns name (mnt, uts, ipc, net, pid, user, cgroup, time), found `{s}`", .{name}), invalid, span);
+            const flag = host_namespace.cloneFlag(name) orelse
+                return self.processErrorValue(try std.fmt.allocPrint(scratch, "unshare names a namespace by its /proc/PID/ns name (mnt, uts, ipc, net, pid, user, cgroup, time), found `{s}`", .{name}), invalid, span);
+            unshare_flags |= flag;
             unshare_mnt = unshare_mnt or std.mem.eql(u8, name, "mnt");
             unshare_user = unshare_user or std.mem.eql(u8, name, "user");
         };
         const map_root_user = args.flag(3, false);
-        const propagation = if (args.get(4)) |value| value.str.bytes else "unchanged";
-        for ([_][]const u8{ "private", "shared", "slave", "unchanged" }) |known| {
-            if (std.mem.eql(u8, known, propagation)) break;
-        } else return self.processErrorValue(try std.fmt.allocPrint(scratch, "propagation must be private, shared, slave or unchanged, found `{s}`", .{propagation}), invalid, span);
-        const mount_proc = if (args.get(5)) |value| value == .path else false;
-        for ([_]struct { index: usize, message: []const u8 }{ .{ .index = 9, .message = "uid must be a nonnegative 32-bit ID" }, .{ .index = 10, .message = "gid must be a nonnegative 32-bit ID" } }) |id| {
-            if (args.optionalInt(id.index)) |value| if (std.math.cast(u32, value) == null) return self.processErrorValue(id.message, invalid, span);
-        }
-        if (mount_proc and !unshare_mnt) return self.processErrorValue("mount_proc mounts in the child's mount namespace, so mnt must be in unshare", invalid, span);
-        if (!std.mem.eql(u8, propagation, "unchanged") and !unshare_mnt) return self.processErrorValue("propagation changes the mount tree of a new mount namespace, so mnt must be in unshare", invalid, span);
+        const propagation_name = if (args.get(4)) |value| value.str.bytes else "unchanged";
+        const propagation: host_namespace.Propagation = if (std.mem.eql(u8, propagation_name, "unchanged"))
+            .unchanged
+        else if (std.mem.eql(u8, propagation_name, "private"))
+            .private
+        else if (std.mem.eql(u8, propagation_name, "shared"))
+            .shared
+        else if (std.mem.eql(u8, propagation_name, "slave"))
+            .slave
+        else
+            return self.processErrorValue(try std.fmt.allocPrint(scratch, "propagation must be private, shared, slave or unchanged, found `{s}`", .{propagation_name}), invalid, span);
+        const mount_proc_raw: ?[]const u8 = if (args.get(5)) |value| if (value == .path) value.path.bytes else null else null;
+        const uid: ?u32 = if (args.optionalInt(9)) |value|
+            std.math.cast(u32, value) orelse return self.processErrorValue("uid must be a nonnegative 32-bit ID", invalid, span)
+        else
+            null;
+        const gid: ?u32 = if (args.optionalInt(10)) |value|
+            std.math.cast(u32, value) orelse return self.processErrorValue("gid must be a nonnegative 32-bit ID", invalid, span)
+        else
+            null;
+        if (mount_proc_raw != null and !unshare_mnt) return self.processErrorValue("mount_proc mounts in the child's mount namespace, so mnt must be in unshare", invalid, span);
+        if (propagation != .unchanged and !unshare_mnt) return self.processErrorValue("propagation changes the mount tree of a new mount namespace, so mnt must be in unshare", invalid, span);
         if (map_root_user and !unshare_user) return self.processErrorValue("map_root_user maps a new user namespace, so user must be in unshare", invalid, span);
-        if (builtin.os.tag == .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = "`linux.run_in_namespaces` on Linux is not supported by zxsh yet", .span = span } });
-        return self.processErrorValue("namespaces are only available on Linux", "unsupported-platform", span);
+        if (comptime builtin.os.tag != .linux) return self.processErrorValue("namespaces are only available on Linux", "unsupported-platform", span);
+
+        const command = args.get(0) orelse return self.processErrorValue("linux.run_in_namespaces expected a command", invalid, span);
+        const values = command.command.items.items;
+        const target = commandWordBytes(values[0]);
+        const words = values[1].list.items.items;
+        if (words.len == 0) return self.processErrorValue("argv must include argv[0]", "argv-empty", span);
+        var argv = try scratch.alloc([]const u8, words.len);
+        for (words, 0..) |word, idx| argv[idx] = commandWordBytes(word);
+
+        var environment = try self.activeEnv().clone(self.heap);
+        defer environment.deinit();
+        if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
+            if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) {
+                return self.fail(.{ .runtime_error = .{ .kind = "env-name", .message = "environment names cannot be empty or contain NUL or `=`", .span = span } });
+            }
+            const text = switch (value) {
+                .str => |v| v.bytes,
+                .path => |v| v.bytes,
+                .list => |paths| blk: {
+                    var entries: std.ArrayList([]const u8) = .empty;
+                    for (paths.items.items) |entry| try entries.append(scratch, entry.path.bytes);
+                    break :blk try std.mem.join(scratch, ":", entries.items);
+                },
+                else => return self.processErrorValue("environment value must be text or a path", "env-value", span),
+            };
+            if (std.mem.indexOfScalar(u8, text, 0) != null) {
+                return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values cannot contain NUL", .span = span } });
+            }
+            try environment.put(field.name, text);
+        };
+
+        const plan_cwd = if (values[2] == .path) try self.hostPath(scratch, values[2].path.bytes) else self.childCwd();
+        const resolution = try self.resolveExec(scratch, plan_cwd orelse self.cwd, target, environment.get("PATH"));
+        if (resolution != .path) {
+            return self.successValue(.{ .process_status = .exec });
+        }
+
+        var join_paths: std.ArrayList([]const u8) = .empty;
+        if (args.get(2)) |list| for (list.list.items.items) |entry| {
+            try join_paths.append(scratch, try self.hostPath(scratch, entry.path.bytes));
+        };
+        const mount_proc = if (mount_proc_raw) |path| try self.hostPath(scratch, path) else null;
+        const ns_root = if (args.get(7)) |value| if (value == .path) try self.hostPath(scratch, value.path.bytes) else null else null;
+        const ns_cwd = if (args.get(8)) |value| if (value == .path) try self.hostPath(scratch, value.path.bytes) else null else null;
+        const do_fork = args.flag(6, false);
+        const drop_groups = args.flag(11, false);
+
+        var input_fd: ?std.posix.fd_t = null;
+        defer if (input_fd) |fd| {
+            _ = std.c.close(fd);
+        };
+        if (values[4] == .path) {
+            const p = try self.hostPath(scratch, values[4].path.bytes);
+            const p_z = try scratch.dupeSentinel(u8, p, 0);
+            const fd = std.c.open(p_z.ptr, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+            if (fd < 0) return self.hostFailure("fs-open", values[4].path.bytes, std.posix.errno(fd), span);
+            input_fd = fd;
+        }
+        const stdout_append = values[7] == .boolean and values[7].boolean;
+        const stderr_append = values[8] == .boolean and values[8].boolean;
+        var output_fd: ?std.posix.fd_t = null;
+        defer if (output_fd) |fd| {
+            _ = std.c.close(fd);
+        };
+        if (values[5] == .path) {
+            const p = try self.hostPath(scratch, values[5].path.bytes);
+            const p_z = try scratch.dupeSentinel(u8, p, 0);
+            const fd = std.c.open(p_z.ptr, redirectionFlags(stdout_append), @as(std.c.mode_t, 0o666));
+            if (fd < 0) return self.hostFailure("fs-open", values[5].path.bytes, std.posix.errno(fd), span);
+            output_fd = fd;
+        }
+        const shared_err = output_fd != null and values[6] == .path and stdout_append == stderr_append and std.mem.eql(u8, values[5].path.bytes, values[6].path.bytes);
+        var error_fd: ?std.posix.fd_t = null;
+        defer if (error_fd) |fd| {
+            _ = std.c.close(fd);
+        };
+        if (values[6] == .path and !shared_err) {
+            const p = try self.hostPath(scratch, values[6].path.bytes);
+            const p_z = try scratch.dupeSentinel(u8, p, 0);
+            const fd = std.c.open(p_z.ptr, redirectionFlags(stderr_append), @as(std.c.mode_t, 0o666));
+            if (fd < 0) return self.hostFailure("fs-open", values[6].path.bytes, std.posix.errno(fd), span);
+            error_fd = fd;
+        }
+        if (output_fd == null or (error_fd == null and !shared_err)) {
+            try self.host.out.flush();
+            try self.host.err.flush();
+        }
+
+        const outcome = try host_namespace.run(scratch, .{
+            .executable = resolution.path,
+            .argv = argv,
+            .environ = &environment,
+            .plan_cwd = plan_cwd,
+            .stdin_fd = input_fd,
+            .stdout_fd = output_fd,
+            .stderr_fd = if (error_fd) |fd| fd else if (shared_err) output_fd else null,
+            .sigpipe_ignored = sigpipeIgnored(),
+            .unshare_flags = unshare_flags,
+            .join = join_paths.items,
+            .map_root_user = map_root_user,
+            .propagation = if (unshare_mnt) propagation else .unchanged,
+            .mount_proc = mount_proc,
+            .fork = do_fork,
+            .root = ns_root,
+            .cwd = ns_cwd,
+            .drop_groups = drop_groups,
+            .uid = uid,
+            .gid = gid,
+        });
+        switch (outcome) {
+            .exited => |code| return self.successValue(.{ .process_status = .{ .exited = code } }),
+            .signaled => |sig| return self.successValue(.{ .process_status = .{ .signal = sig } }),
+            .exec_failed => return self.successValue(.{ .process_status = .exec }),
+            .open_failed => |info| {
+                const msg = try host_namespace.formatOpenMessage(scratch, info.path, info.errno);
+                return self.processErrorValue(msg, "spawn", span);
+            },
+            .step_failed => |info| {
+                const msg = try host_namespace.formatStepMessage(scratch, info.step, info.errno, mount_proc);
+                return self.processErrorValue(msg, "spawn", span);
+            },
+            .nul_in_path => |path| {
+                const msg = try std.fmt.allocPrint(scratch, "{s}: path contains NUL", .{path});
+                return self.processErrorValue(msg, "spawn", span);
+            },
+        }
     }
 
     fn processErrorValue(self: *Machine, message: []const u8, kind: []const u8, span: u32) Error!Slot {
@@ -11661,6 +11799,27 @@ const Machine = struct {
         try self.setUp();
         try self.newFrame(0, ir.none, ir.none);
         return self.drive();
+    }
+
+    fn fsCwdValue(self: *Machine, span: u32) Error!Slot {
+        if (!std.mem.eql(u8, self.cwd, self.process_cwd)) {
+            return self.successValue(try self.ownPath(try self.heap.dupe(u8, self.cwd)));
+        }
+        var stack_buf: [std.fs.max_path_bytes]u8 = undefined;
+        std.c._errno().* = 0;
+        if (std.c.getcwd(&stack_buf, stack_buf.len)) |_| {
+            return self.successValue(try self.ownPath(try self.heap.dupe(u8, std.mem.sliceTo(&stack_buf, 0))));
+        }
+        const code: std.posix.E = @enumFromInt(std.c._errno().*);
+        if (code == .RANGE) {
+            const path = std.process.currentPathAlloc(self.host.io, self.heap) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return self.hostFailure("fs-cwd", null, .NOENT, span),
+            };
+            errdefer self.heap.free(path);
+            return self.successValue(try self.ownPath(path));
+        }
+        return self.hostFailure("fs-cwd", null, code, span);
     }
 
     fn setUp(self: *Machine) Error!void {
@@ -15299,10 +15458,7 @@ const Machine = struct {
                         try self.failureValue("environment value is unset", "env-missing", inst.span);
                     self.store(&s[inst.a], result);
                 },
-                .fs_cwd => self.store(&s[inst.a], try self.successValue(if (std.mem.eql(u8, self.cwd, self.process_cwd))
-                    .{ .path = .{ .bytes = self.cwd, .obj = null } }
-                else
-                    try self.ownPath(try self.heap.dupe(u8, self.cwd)))),
+                .fs_cwd => self.store(&s[inst.a], try self.fsCwdValue(inst.span)),
                 .fs_lock_field => {
                     const lock = s[inst.b].fs_lock;
                     const ty = self.p.slot_types[f.slots.start + inst.a];

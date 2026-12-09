@@ -230,10 +230,34 @@ fn darwinArguments(arena: std.mem.Allocator, raw: []const u8) error{OutOfMemory}
 /// USER_HZ, which Linux fixes at 100 for every stat field it reports in ticks.
 const linux_ticks_per_second = 100;
 
-fn linuxBootTimeMs(arena: std.mem.Allocator, io: std.Io, proc: std.Io.Dir) error{ OutOfMemory, Unexpected }!i64 {
-    const text = proc.readFileAlloc(io, "stat", arena, .limited(1 << 20)) catch |err| switch (err) {
+fn readProcFile(arena: std.mem.Allocator, dir_fd: std.posix.fd_t, rel_path: []const u8, max_bytes: usize) error{ OutOfMemory, ReadFailed }![]u8 {
+    var path_buf: [128]u8 = undefined;
+    if (rel_path.len >= path_buf.len) return error.ReadFailed;
+    @memcpy(path_buf[0..rel_path.len], rel_path);
+    path_buf[rel_path.len] = 0;
+    const fd = std.c.openat(dir_fd, path_buf[0..rel_path.len :0], .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+    if (fd < 0) return error.ReadFailed;
+    defer _ = std.c.close(fd);
+    var data: std.ArrayList(u8) = .empty;
+    var chunk: [4096]u8 = undefined;
+    while (true) {
+        const count = std.c.read(fd, &chunk, chunk.len);
+        if (count < 0) {
+            if (std.posix.errno(count) == .INTR) continue;
+            return error.ReadFailed;
+        }
+        if (count == 0) break;
+        const n: usize = @intCast(count);
+        if (data.items.len + n > max_bytes) return error.ReadFailed;
+        try data.appendSlice(arena, chunk[0..n]);
+    }
+    return data.items;
+}
+
+fn linuxBootTimeMs(arena: std.mem.Allocator, dir_fd: std.posix.fd_t) error{ OutOfMemory, Unexpected }!i64 {
+    const text = readProcFile(arena, dir_fd, "stat", 1 << 20) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => return error.Unexpected,
+        error.ReadFailed => return error.Unexpected,
     };
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| if (std.mem.startsWith(u8, line, "btime ")) {
@@ -289,7 +313,7 @@ fn linuxTtyName(arena: std.mem.Allocator, number: i64) error{OutOfMemory}![]cons
 fn linuxList(arena: std.mem.Allocator, io: std.Io) error{ OutOfMemory, Unexpected }![]Row {
     var dir = std.Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true }) catch return error.Unexpected;
     defer dir.close(io);
-    const boot_time_ms = try linuxBootTimeMs(arena, io, dir);
+    const boot_time_ms = try linuxBootTimeMs(arena, dir.handle);
     const page_size: i64 = @intCast(std.heap.pageSize());
     var rows: std.ArrayList(Row) = .empty;
     var entries = dir.iterate();
@@ -297,9 +321,15 @@ fn linuxList(arena: std.mem.Allocator, io: std.Io) error{ OutOfMemory, Unexpecte
         const pid = std.fmt.parseInt(i64, entry.name, 10) catch continue;
         var buffer: [64]u8 = undefined;
         const status_path = std.fmt.bufPrint(&buffer, "{s}/status", .{entry.name}) catch continue;
-        const status = dir.readFileAlloc(io, status_path, arena, .limited(1 << 20)) catch continue;
+        const status = readProcFile(arena, dir.handle, status_path, 1 << 20) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.ReadFailed => continue,
+        };
         const stat_path = std.fmt.bufPrint(&buffer, "{s}/stat", .{entry.name}) catch continue;
-        const stat_text = dir.readFileAlloc(io, stat_path, arena, .limited(1 << 16)) catch continue;
+        const stat_text = readProcFile(arena, dir.handle, stat_path, 1 << 16) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.ReadFailed => continue,
+        };
         const stat = parseLinuxStat(stat_text, page_size) orelse continue;
         var row: Row = .{ .pid = pid, .parent_pid = 0, .uid = 0, .command = "", .argv0 = "", .argv = "", .user = "", .status = stat.status, .start_time_ms = boot_time_ms +| @divTrunc(stat.counters[3] *| 1000, linux_ticks_per_second), .sampling = .{ .counters = stat.counters, .tty = try linuxTtyName(arena, stat.counters[9]) } };
         var lines = std.mem.splitScalar(u8, status, '\n');
@@ -312,7 +342,10 @@ fn linuxList(arena: std.mem.Allocator, io: std.Io) error{ OutOfMemory, Unexpecte
             }
         }
         const cmdline_path = std.fmt.bufPrint(&buffer, "{s}/cmdline", .{entry.name}) catch continue;
-        const cmdline = dir.readFileAlloc(io, cmdline_path, arena, .limited(1 << 20)) catch "";
+        const cmdline = readProcFile(arena, dir.handle, cmdline_path, 1 << 20) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.ReadFailed => "",
+        };
         var joined: std.ArrayList(u8) = .empty;
         if (cmdline.len != 0) {
             var words = std.mem.splitScalar(u8, std.mem.trimEnd(u8, cmdline, "\x00"), 0);
