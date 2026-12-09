@@ -4430,7 +4430,7 @@ const Lowerer = struct {
                     return widened;
                 }
                 const target = try self.expr(f.target);
-                if (f.access == .guarded) return self.guardedField(target, f.name, self.typeOf(e), f.target.span);
+                if (f.access == .guarded) return self.guardedField(target, f.name, self.typeOf(e), f.target.span, e.span);
                 if (self.facts.builtins[e.id] == .path_parent) {
                     const result = try self.temp(.path);
                     try self.emit(.{ .op = .path_parent, .a = result, .b = target });
@@ -5557,7 +5557,7 @@ const Lowerer = struct {
                 var value = if (self.facts.guarded_recoveries.get(e.id)) |selection| value: {
                     const field = selection.kind.field;
                     const item = if (result_type == .typed_result) result_type.typed_result.item else result_type.result;
-                    break :value try self.guardedField(try self.expr(field.target), field.name, item, field.target.span);
+                    break :value try self.guardedField(try self.expr(field.target), field.name, item, field.target.span, selection.span);
                 } else try self.blockValue(b);
                 if (result_type == .result and result_type.result == .unit and value != ir.none and self.slots.items[value] == self.typeOf(e)) {
                     value = try self.propagateResult(value, .unit, try self.spanPair(b.span, b.span), b.span);
@@ -5789,10 +5789,16 @@ const Lowerer = struct {
         completion: union(enum) { optional: struct { dst: u32, skip: u32 }, propagated },
     };
 
-    fn guardedField(self: *Lowerer, target: u32, name: []const u8, returned: ir.Type, at: Span) Error!u32 {
+    fn guardedField(self: *Lowerer, target: u32, name: []const u8, returned: ir.Type, at: Span, selection: Span) Error!u32 {
         const view = self.facts.table.view();
         const guard = try self.beginGuardedSelection(target, returned, at);
         const record = self.slots.items[guard.present];
+        if (record == .erased_record) {
+            const key = try self.constStr(name);
+            const selected = try self.temp(.any);
+            try self.emit(.{ .op = .record_read, .a = selected, .b = guard.present, .c = key, .span = try self.span(selection) });
+            return self.finishGuardedSelection(guard, selected);
+        }
         const index = view.field(record, name).?;
         const selected = try self.temp(view.desc(record).record[index].ty);
         try self.emit(.{ .op = .field_get, .a = selected, .b = guard.present, .c = index, .span = try self.span(at) });

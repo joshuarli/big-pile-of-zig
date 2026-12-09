@@ -37,6 +37,11 @@ const host_tui = @import("host_tui.zig");
 const host_process_control = @import("host_process_control.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
+const host_shlex = @import("host_shlex.zig");
+const host_mime = @import("host_mime.zig");
+const patch_lib = @import("patch");
+const ini_lib = @import("ini");
+const host_csv = @import("host_csv.zig");
 const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
@@ -3221,19 +3226,8 @@ const Machine = struct {
 
         fn number(self: *JsonEncoder, value: f64) EncodeError!void {
             if (!std.math.isFinite(value)) return self.unsupported("non-finite Float values are not JSON-compatible");
-            // The oracle uses shortest round-trip digits with fixed notation
-            // for decimal exponents from -5 through 15, and retains .0.
-            var buffer: [64]u8 = undefined;
-            const sci = std.fmt.bufPrint(&buffer, "{e}", .{value}) catch unreachable;
-            const e = std.mem.indexOfScalar(u8, sci, 'e').?;
-            const exponent = std.fmt.parseInt(i16, sci[e + 1 ..], 10) catch unreachable;
-            if (exponent < -5 or exponent > 15) {
-                try self.json.print("{s}e{s}{d}", .{ sci[0..e], if (exponent >= 0) "+" else "", exponent });
-            } else {
-                var fixed: [64]u8 = undefined;
-                const decimal = std.fmt.bufPrint(&fixed, "{d}", .{value}) catch unreachable;
-                try self.json.print("{s}{s}", .{ decimal, if (std.mem.indexOfScalar(u8, decimal, '.') == null) ".0" else "" });
-            }
+            var buffer: [80]u8 = undefined;
+            try self.json.print("{s}", .{codecFloat(&buffer, value)});
         }
 
         fn write(self: *JsonEncoder, value: Slot, depth: usize) EncodeError!void {
@@ -3293,6 +3287,20 @@ const Machine = struct {
         }
     };
 
+    /// A finite Float as the codecs write it: shortest round-trip digits in
+    /// fixed notation for decimal exponents -5 through 15 with a kept `.0`,
+    /// and `e+N` or `e-N` notation outside that range.
+    fn codecFloat(buffer: *[80]u8, value: f64) []const u8 {
+        var scientific: [64]u8 = undefined;
+        const sci = std.fmt.bufPrint(&scientific, "{e}", .{value}) catch unreachable;
+        const e = std.mem.indexOfScalar(u8, sci, 'e').?;
+        const exponent = std.fmt.parseInt(i16, sci[e + 1 ..], 10) catch unreachable;
+        if (exponent < -5 or exponent > 15) return std.fmt.bufPrint(buffer, "{s}e{s}{d}", .{ sci[0..e], if (exponent >= 0) "+" else "", exponent }) catch unreachable;
+        var fixed: [64]u8 = undefined;
+        const decimal = std.fmt.bufPrint(&fixed, "{d}", .{value}) catch unreachable;
+        return std.fmt.bufPrint(buffer, "{s}{s}", .{ decimal, if (std.mem.indexOfScalar(u8, decimal, '.') == null) ".0" else "" }) catch unreachable;
+    }
+
     fn encodeJson(self: *Machine, value: Slot, pretty: bool, span: u32) Error!Slot {
         var output: std.Io.Writer.Allocating = .init(self.heap);
         defer output.deinit();
@@ -3314,6 +3322,504 @@ const Machine = struct {
         };
         if (output.written().len > JsonEncoder.max_output) return self.jsonEncodeFailure("codec output exceeds 128 MiB", .codec_limit, span);
         return self.successValue(try self.ownStr(try output.toOwnedSlice()));
+    }
+
+    fn diffUnified(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const context = args.optionalInt(2) orelse 3;
+        if (context < 0) return self.failureValue("context cannot be negative", "diff", span);
+        var texts: [2][]const u8 = undefined;
+        for (&texts, 0..) |*text, index| {
+            const host = try self.hostPath(scratch, args.path(index));
+            text.* = std.Io.Dir.cwd().readFileAlloc(self.host.io, host, scratch, .unlimited) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return self.stdinFailureAs(err, "diff-read", span),
+            };
+            if (!std.unicode.utf8ValidateSlice(text.*)) return self.failureValue("stream did not contain valid UTF-8", "diff-read", span);
+        }
+        var names: [2][]const u8 = .{ "original", "modified" };
+        for (&names, 0..) |*name, index| {
+            const leaf = std.fs.path.basename(args.path(index));
+            if (leaf.len == 0 or std.mem.eql(u8, leaf, "..")) continue;
+            if (!std.unicode.utf8ValidateSlice(leaf)) return self.failureValue("path is not UTF-8", "diff-path", span);
+            name.* = leaf;
+        }
+        const diff = patch_lib.diffUnified(scratch, texts[0], texts[1], context, .{ .old_name = names[0], .new_name = names[1] }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.failureValue(@errorName(err), patch_lib.errorKind(err), span),
+        };
+        const text = try self.ownStr(try self.heap.dupe(u8, diff.text));
+        defer self.release(text);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const values = [_]Slot{ .{ .int = @intCast(diff.files) }, .{ .int = @intCast(diff.hunks) }, text };
+        return self.successValue(.{ .record = try self.newRecord(view.desc(view.desc(result_type).result).record, &values) });
+    }
+
+    fn patchApply(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const strip = args.optionalInt(2) orelse 0;
+        if (strip < 0) return self.failureValue("strip_components cannot be negative", "patch", span);
+        const root = try self.hostPath(scratch, args.path(0));
+        switch (hostStat(-1, root, false)) {
+            .errno => |code| return self.hostFailure("patch-root", null, code, span),
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFDIR) return self.failureValue("root must be a directory", "patch-root", span),
+        }
+        var failure: patch_lib.xsh.Failure = .{};
+        const applied = patch_lib.applyPath(scratch, self.host.io, root, args.get(1).?.str.bytes, .{
+            .strip_components = @intCast(strip),
+            .overwrite = args.flag(3, false),
+            .failure = &failure,
+        }) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const message = if (failure.hunk) |hunk|
+                try std.fmt.allocPrint(scratch, "error applying hunk #{d}", .{hunk})
+            else if (failure.message.len != 0) failure.message else switch (err) {
+                error.Root => "root must be a directory",
+                else => @errorName(err),
+            };
+            return self.failureValue(message, patch_lib.errorKind(err), span);
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const values = [_]Slot{ .{ .int = @intCast(applied.files) }, .{ .int = @intCast(applied.hunks) } };
+        return self.successValue(.{ .record = try self.newRecord(view.desc(view.desc(result_type).result).record, &values) });
+    }
+
+    fn mimeCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        if (call == .mime_parse) {
+            const parsed = try host_mime.parse(scratch, args.get(0).?.str.bytes) orelse return self.failureValue("malformed media type", "mime-parse", span);
+            const params = try self.newList(&.{}, 2 * parsed.params.len);
+            defer self.release(.{ .map = params });
+            for (parsed.params) |param| {
+                params.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, param.name)));
+                params.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, param.value)));
+            }
+            const mime = try self.ownStr(try self.heap.dupe(u8, parsed.mime));
+            defer self.release(mime);
+            const values = [_]Slot{ .{ .map = params }, mime };
+            return self.successValue(.{ .record = try self.newRecord(view.desc(view.desc(result_type).result).record, &values) });
+        }
+        const read = std.Io.Dir.cwd().readFileAlloc(self.host.io, host_mime.overlay_path, scratch, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        };
+        const overlay = if (read) |text| (if (std.unicode.utf8ValidateSlice(text)) text else null) else null;
+        const found = if (call == .mime_lookup_ext)
+            try host_mime.lookupExt(scratch, args.get(0).?.str.bytes, overlay)
+        else
+            try host_mime.lookupPath(scratch, try lossyUtf8(scratch, args.path(0)), overlay);
+        const entry = found orelse return .none;
+        const exts = try self.newList(&.{}, entry.exts.len);
+        defer self.release(.{ .list = exts });
+        for (entry.exts) |ext| exts.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, ext)));
+        const mime = try self.ownStr(try self.heap.dupe(u8, entry.mime));
+        defer self.release(mime);
+        const values = [_]Slot{ .{ .list = exts }, mime };
+        return .{ .record = try self.newRecord(view.desc(view.present(result_type)).record, &values) };
+    }
+
+    fn iniCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        switch (call) {
+            .ini_decode => return self.iniDecode(scratch, args.get(0).?.str.bytes, span),
+            .ini_read => {
+                const host = try self.scopedPath(args.path(0));
+                defer host.deinit(self.heap);
+                const limit = (json_codec.Options{}).input_limit;
+                const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .limited(limit + 1)) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.StreamTooLong => return self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span),
+                    else => return self.pathFailure("fs-read", err, args.path(0), span),
+                };
+                return self.iniDecode(scratch, bytes, span);
+            },
+            .ini_encode => return self.iniEncode(scratch, args.get(0).?, span),
+            .ini_write => {
+                const encoded = try self.iniEncode(scratch, args.get(1).?, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                if (!args.flag(2, true)) switch (hostStat(-1, try self.hostPath(scratch, args.path(0)), false)) {
+                    .stat => return self.failureValue("destination exists", "ini-write", span),
+                    .errno => {},
+                };
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn csvCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const offset: usize = switch (call) {
+            .csv_decode, .csv_read, .csv_encode => 1,
+            else => 2,
+        };
+        const delimiter = if (args.get(offset + 1)) |text| host_csv.parseDelimiter(text.str.bytes) orelse
+            return self.failureValue(host_csv.delimiter_message, "CodecError.Options", span) else ',';
+        const headers = args.flag(offset, true);
+        switch (call) {
+            .csv_decode => return self.tableDecode(scratch, args.get(0).?.str.bytes, .csv, delimiter, headers, span),
+            .csv_read => {
+                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                    .text => |text| text,
+                    .failed => |failed| return failed,
+                };
+                return self.tableDecode(scratch, text, .csv, delimiter, headers, span);
+            },
+            .csv_encode, .csv_write => {
+                const columns: ?[]const []const u8 = if (args.get(offset + 2)) |list| blk: {
+                    const names = try scratch.alloc([]const u8, list.list.items.items.len);
+                    for (names, list.list.items.items) |*name, item| name.* = item.str.bytes;
+                    break :blk names;
+                } else null;
+                const encoded = try self.tableEncode(scratch, args.get(offset - 1).?, .{
+                    .format = .csv,
+                    .delimiter = delimiter,
+                    .headers = headers,
+                    .columns = columns,
+                    .escape_formulas = args.flag(offset + 3, false),
+                }, span);
+                if (call == .csv_encode or encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                if (!args.flag(offset + 4, false)) switch (hostStat(-1, try self.hostPath(scratch, args.path(0)), false)) {
+                    .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(0), span),
+                    .errno => {},
+                };
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    const CodecFormat = enum { json, yaml, toml, ini, csv, tsv };
+
+    fn codecCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        if (call == .codec_formats) {
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const fields = view.desc(view.desc(result_type).list).record;
+            const names = [_][]const u8{ "json", "yaml", "toml", "ini", "csv", "tsv" };
+            const list = try self.newList(&.{}, names.len);
+            errdefer self.release(.{ .list = list });
+            for (names) |name| {
+                const sequence = !std.mem.eql(u8, name, "toml") and !std.mem.eql(u8, name, "ini");
+                const lexical = std.mem.eql(u8, name, "ini") or std.mem.eql(u8, name, "csv") or std.mem.eql(u8, name, "tsv");
+                const identifier = try self.ownStr(try self.heap.dupe(u8, name));
+                defer self.release(identifier);
+                const values = [_]Slot{ identifier, .{ .boolean = lexical }, .{ .boolean = sequence }, .{ .boolean = true } };
+                list.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &values) });
+            }
+            return .{ .list = list };
+        }
+        const name = args.get(0).?.str.bytes;
+        const format = std.meta.stringToEnum(CodecFormat, name) orelse
+            return self.failureValue(try std.fmt.allocPrint(scratch, "unsupported codec format `{s}`", .{name}), "CodecError.UnsupportedFormat", span);
+        switch (call) {
+            .codec_decode => return self.codecDecode(scratch, format, args.get(1).?.str.bytes, span),
+            .codec_decode_bytes => {
+                const bytes = args.get(1).?.bytes.bytes;
+                if (!std.unicode.utf8ValidateSlice(bytes)) return self.failureValue("invalid UTF-8", "CodecError.Encoding", span);
+                return self.codecDecode(scratch, format, bytes, span);
+            },
+            .codec_read => {
+                const text = switch (try self.readCodecText(scratch, args.path(1), span)) {
+                    .text => |text| text,
+                    .failed => |failed| return failed,
+                };
+                return self.codecDecode(scratch, format, text, span);
+            },
+            .codec_encode, .codec_encode_bytes => {
+                const encoded = try self.codecEncode(scratch, format, args.get(1).?, span);
+                if (call == .codec_encode or encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                return self.successValue(.{ .bytes = (try self.ownStr(try self.heap.dupe(u8, encoded.result_ok.?.value.str.bytes))).str });
+            },
+            .codec_encode_all, .codec_encode_all_bytes => {
+                const items = args.get(1).?.list.items.items;
+                const text: Slot = switch (format) {
+                    .toml, .ini => return self.failureValue("format does not support this sequence operation", "CodecError.UnsupportedValue", span),
+                    .yaml => return self.codecFormatRefusal(format, span),
+                    .csv, .tsv => try self.tableEncode(scratch, args.get(1).?, .{ .format = if (format == .csv) .csv else .tsv, .delimiter = host_csv.defaultDelimiter(if (format == .csv) .csv else .tsv) }, span),
+                    .json => blk: {
+                        var output: std.ArrayList(u8) = .empty;
+                        for (items) |item| {
+                            const encoded = try self.encodeJson(item, false, span);
+                            if (encoded != .result_ok) return encoded;
+                            defer self.release(encoded);
+                            try output.appendSlice(scratch, encoded.result_ok.?.value.str.bytes);
+                            try output.append(scratch, '\n');
+                        }
+                        break :blk try self.successValue(try self.ownStr(try self.heap.dupe(u8, output.items)));
+                    },
+                };
+                if (call == .codec_encode_all or text != .result_ok) return text;
+                defer self.release(text);
+                return self.successValue(.{ .bytes = (try self.ownStr(try self.heap.dupe(u8, text.result_ok.?.value.str.bytes))).str });
+            },
+            .codec_write => {
+                const encoded = try self.codecEncode(scratch, format, args.get(2).?, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                if (!args.flag(3, false)) switch (hostStat(-1, try self.hostPath(scratch, args.path(1)), false)) {
+                    .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(1), span),
+                    .errno => {},
+                };
+                return self.writePath(args.path(1), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn codecFormatRefusal(self: *Machine, format: CodecFormat, span: u32) (Error || error{Failed})!Slot {
+        return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "the `{s}` codec format is not supported by zxsh yet", .{@tagName(format)}), .span = span } });
+    }
+
+    fn codecDecode(self: *Machine, scratch: std.mem.Allocator, format: CodecFormat, text: []const u8, span: u32) (Error || error{Failed})!Slot {
+        return switch (format) {
+            .json => self.decodeJson(text, span),
+            .ini => self.iniDecode(scratch, text, span),
+            .csv => self.tableDecode(scratch, text, .csv, ',', true, span),
+            .tsv => self.tableDecode(scratch, text, .tsv, '\t', true, span),
+            .yaml, .toml => self.codecFormatRefusal(format, span),
+        };
+    }
+
+    fn codecEncode(self: *Machine, scratch: std.mem.Allocator, format: CodecFormat, value: Slot, span: u32) (Error || error{Failed})!Slot {
+        return switch (format) {
+            .json => self.encodeJson(value, false, span),
+            .ini => switch (value) {
+                .record, .map => self.iniEncode(scratch, value, span),
+                .list, .set => self.failureValue("INI cannot represent sequences", "CodecError.UnsupportedValue", span),
+                .bytes => self.failureValue("Bytes is not representable in ini", "CodecError.UnsupportedValue", span),
+                else => self.failureValue("INI files hold maps (like structs)", "CodecError.UnsupportedValue", span),
+            },
+            .csv => self.tableEncode(scratch, value, .{ .format = .csv, .delimiter = ',' }, span),
+            .tsv => self.tableEncode(scratch, value, .{ .format = .tsv, .delimiter = '\t' }, span),
+            .yaml, .toml => self.codecFormatRefusal(format, span),
+        };
+    }
+
+    const CodecText = union(enum) { text: []const u8, failed: Slot };
+
+    fn readCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) Error!CodecText {
+        const host = try self.scopedPath(path);
+        defer host.deinit(self.heap);
+        const limit = (json_codec.Options{}).input_limit;
+        const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .limited(limit + 1)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.StreamTooLong => return .{ .failed = try self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span) },
+            else => return .{ .failed = try self.pathFailure("fs-read", err, path, span) },
+        };
+        if (!std.unicode.utf8ValidateSlice(bytes)) return .{ .failed = try self.failureValue("invalid UTF-8", "CodecError.Encoding", span) };
+        return .{ .text = bytes };
+    }
+
+    fn tableField(self: *Machine, field: host_csv.Field) Error!Slot {
+        const text = field orelse return .none;
+        return self.ownStr(try self.heap.dupe(u8, text));
+    }
+
+    fn tableDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, format: host_csv.Format, delimiter: u8, headers: bool, span: u32) Error!Slot {
+        if (text.len > (json_codec.Options{}).input_limit) return self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span);
+        const decoded = try host_csv.decode(scratch, text, format, delimiter, headers);
+        const rows = switch (decoded) {
+            .failed => |problem| return self.failureValue(problem.message, problem.kind, span),
+            .rows => |rows| rows,
+            .records => |records| records.rows,
+        };
+        const list = try self.newList(&.{}, rows.len);
+        errdefer self.release(.{ .list = list });
+        for (rows) |row| {
+            if (decoded == .rows) {
+                const items = try self.newList(&.{}, row.len);
+                errdefer self.release(.{ .list = items });
+                for (row) |field| items.items.appendAssumeCapacity(try self.tableField(field));
+                list.items.appendAssumeCapacity(.{ .list = items });
+                continue;
+            }
+            const entries = try scratch.alloc(JsonEntry, row.len);
+            var filled: usize = 0;
+            defer for (entries[0..filled]) |entry| self.release(entry.value);
+            for (entries, decoded.records.columns, row) |*entry, name, field| {
+                entry.* = .{ .name = name, .value = try self.tableField(field) };
+                filled += 1;
+            }
+            list.items.appendAssumeCapacity(.{ .record = try self.newJsonRecord(entries) });
+        }
+        return self.successValue(.{ .list = list });
+    }
+
+    fn codecTableCell(scratch: std.mem.Allocator, slot: Slot) Error!host_csv.Cell {
+        var buffer: [80]u8 = undefined;
+        return switch (slot) {
+            .str => |text| .{ .text = text.bytes },
+            .none => .null,
+            .int => |number| .{ .text = try std.fmt.allocPrint(scratch, "{d}", .{number}) },
+            .float => |number| .{ .text = try scratch.dupe(u8, codecFloat(&buffer, number)) },
+            .boolean => |value| .{ .text = if (value) "true" else "false" },
+            .bytes => .bytes,
+            else => .nested,
+        };
+    }
+
+    fn tableEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, options: host_csv.EncodeOptions, span: u32) Error!Slot {
+        const rows: ?[]const host_csv.Row = switch (value) {
+            .list, .set => |list| blk: {
+                const rows = try scratch.alloc(host_csv.Row, list.items.items.len);
+                for (rows, list.items.items) |*row, item| row.* = switch (item) {
+                    .list, .set => |cells| cells: {
+                        const converted = try scratch.alloc(host_csv.Cell, cells.items.items.len);
+                        for (converted, cells.items.items) |*cell, slot| cell.* = try codecTableCell(scratch, slot);
+                        break :cells .{ .list = converted };
+                    },
+                    .record, .map => record: {
+                        var names: std.ArrayList([]const u8) = .empty;
+                        var cells: std.ArrayList(host_csv.Cell) = .empty;
+                        var fields = RecordFields.of(item);
+                        while (fields.next()) |field| {
+                            try names.append(scratch, field.name);
+                            try cells.append(scratch, try codecTableCell(scratch, field.value));
+                        }
+                        break :record .{ .record = .{ .names = names.items, .cells = cells.items } };
+                    },
+                    else => .scalar,
+                };
+                break :blk rows;
+            },
+            else => null,
+        };
+        return switch (try host_csv.encode(scratch, rows, options)) {
+            .failed => |problem| self.failureValue(problem.message, problem.kind, span),
+            .text => |text| self.successValue(try self.ownStr(try self.heap.dupe(u8, text))),
+        };
+    }
+
+    fn iniFailureKind(err: ini_lib.xsh.Error) []const u8 {
+        return switch (err) {
+            error.Syntax, error.LineTooLong, error.ReadFailed => "CodecError.Syntax",
+            error.DuplicateKey => "CodecError.DuplicateKey",
+            error.UnsupportedValue, error.WriteFailed => "CodecError.UnsupportedValue",
+            error.Limit => "CodecError.Limit",
+            error.Encoding => "CodecError.Encoding",
+            error.OutOfMemory => unreachable,
+        };
+    }
+
+    fn iniDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!Slot {
+        var failure: ini_lib.xsh.Failure = .{};
+        const limit = (json_codec.Options{}).input_limit;
+        const doc = ini_lib.xsh.decode(scratch, text, .{ .max_line_bytes = limit, .max_document_bytes = limit, .failure = &failure }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.failureValue(if (failure.message.len != 0) failure.message else @errorName(err), iniFailureKind(err), span),
+        };
+        var entries: std.ArrayList(JsonEntry) = .empty;
+        defer entries.deinit(self.heap);
+        defer for (entries.items) |entry| self.release(entry.value);
+        for (doc.globals.keys(), doc.globals.values()) |name, value| {
+            try entries.append(self.heap, .{ .name = name, .value = try self.ownStr(try self.heap.dupe(u8, value.string)) });
+        }
+        for (doc.sections.keys(), doc.sections.values()) |name, section| {
+            var fields: std.ArrayList(JsonEntry) = .empty;
+            defer fields.deinit(self.heap);
+            defer for (fields.items) |entry| self.release(entry.value);
+            for (section.fields.keys(), section.fields.values()) |field, value| {
+                try fields.append(self.heap, .{ .name = field, .value = try self.ownStr(try self.heap.dupe(u8, value.string)) });
+            }
+            const record = try self.newJsonRecord(fields.items);
+            try entries.append(self.heap, .{ .name = name, .value = .{ .record = record } });
+        }
+        return self.successValue(.{ .record = try self.newJsonRecord(entries.items) });
+    }
+
+    fn iniValue(slot: Slot, nested: bool) ini_lib.xsh.Value {
+        return switch (slot) {
+            .str => |text| .{ .string = text.bytes },
+            .list, .set => .{ .sequence = &.{} },
+            .bytes => |bytes| .{ .bytes = bytes.bytes },
+            .record, .map => if (nested) .table else .null,
+            else => .null,
+        };
+    }
+
+    fn iniEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, span: u32) Error!Slot {
+        var doc: ini_lib.xsh.Document = .{};
+        var top = RecordFields.of(value);
+        while (top.next()) |entry| switch (entry.value) {
+            .record, .map => {
+                const section = try doc.sections.getOrPut(scratch, entry.name);
+                if (!section.found_existing) section.value_ptr.* = .{};
+                var fields = RecordFields.of(entry.value);
+                while (fields.next()) |field| try section.value_ptr.fields.put(scratch, field.name, iniValue(field.value, true));
+            },
+            else => try doc.globals.put(scratch, entry.name, iniValue(entry.value, false)),
+        };
+        var failure: ini_lib.xsh.Failure = .{};
+        const text = ini_lib.xsh.encodeReporting(scratch, &doc, &failure) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.failureValue(if (failure.message.len != 0) failure.message else @errorName(err), iniFailureKind(err), span),
+        };
+        return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
+    }
+
+    const RecordFields = struct {
+        slot: Slot,
+        index: usize = 0,
+
+        fn of(slot: Slot) RecordFields {
+            return .{ .slot = slot };
+        }
+
+        fn next(self: *RecordFields) ?struct { name: []const u8, value: Slot } {
+            switch (self.slot) {
+                .record => |record| {
+                    if (self.index >= record.values.len) return null;
+                    defer self.index += 1;
+                    return .{ .name = record.names[self.index].name, .value = record.values[self.index] };
+                },
+                .map => |map| {
+                    if (self.index + 1 >= map.items.items.len) return null;
+                    defer self.index += 2;
+                    return .{ .name = map.items.items[self.index].str.bytes, .value = map.items.items[self.index + 1] };
+                },
+                else => return null,
+            }
+        }
+    };
+
+    fn jsonHostCall(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        switch (call) {
+            .json_read => {
+                const host = try self.scopedPath(args.path(0));
+                defer host.deinit(self.heap);
+                const limit = (json_codec.Options{}).input_limit;
+                const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, self.heap, .limited(limit + 1)) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.StreamTooLong => return self.jsonDecodeFailure("codec input exceeds 64 MiB", .limit, span),
+                    else => {
+                        const failure = try self.stdinFailureAs(err, "fs-read", span);
+                        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+                        return failure;
+                    },
+                };
+                defer self.heap.free(bytes);
+                if (!std.unicode.utf8ValidateSlice(bytes)) return self.failureValue("invalid UTF-8", "CodecError.Encoding", span);
+                return self.decodeJson(bytes, span);
+            },
+            .json_write => {
+                const encoded = try self.encodeJson(args.get(1).?, args.flag(2, false), span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            .json_encode_lines => {
+                var output: std.ArrayList(u8) = .empty;
+                defer output.deinit(self.heap);
+                for (args.get(0).?.list.items.items) |item| {
+                    const encoded = try self.encodeJson(item, false, span);
+                    if (encoded != .result_ok) return encoded;
+                    defer self.release(encoded);
+                    try output.appendSlice(self.heap, encoded.result_ok.?.value.str.bytes);
+                    try output.append(self.heap, '\n');
+                }
+                return self.successValue(try self.ownStr(try output.toOwnedSlice(self.heap)));
+            },
+            else => unreachable,
+        }
     }
 
     fn jsonEncodeFailure(self: *Machine, message: []const u8, kind: ResultFailureKind, span: u32) Error!Slot {
@@ -8210,6 +8716,20 @@ const Machine = struct {
                 return self.ownStr(try self.heap.dupe(u8, text));
             },
             .archive_create => return self.archiveCreate(scratch, args, span),
+            .json_read, .json_write, .json_encode_lines => return self.jsonHostCall(call, args, span),
+            .diff_unified => return self.diffUnified(scratch, args, result_type, span),
+            .patch_apply => return self.patchApply(scratch, args, result_type, span),
+            .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
+            .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
+            .csv_decode, .csv_encode, .csv_read, .csv_write => return self.csvCall(call, scratch, args, span),
+            .codec_decode, .codec_decode_bytes, .codec_encode, .codec_encode_bytes, .codec_encode_all, .codec_encode_all_bytes, .codec_read, .codec_write, .codec_formats => return self.codecCall(call, scratch, args, result_type, span),
+            .shlex_quote => return self.ownStr(try host_shlex.quote(self.heap, args.get(0).?.str.bytes)),
+            .shlex_join => {
+                const items = args.get(0).?.list.items.items;
+                const words = try scratch.alloc([]const u8, items.len);
+                for (words, items) |*word, item| word.* = item.str.bytes;
+                return self.ownStr(try host_shlex.join(self.heap, words));
+            },
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_tempdir => return self.temporaryRoot(span, null),
@@ -11503,6 +12023,7 @@ const Machine = struct {
             error.AccessDenied => .{ .message = "Permission denied", .errno = .ACCES },
             error.NotDir => .{ .message = "Not a directory", .errno = .NOTDIR },
             error.IsDir => .{ .message = "Is a directory", .errno = .ISDIR },
+            error.PathAlreadyExists => .{ .message = "File exists", .errno = .EXIST },
             error.SymLinkLoop => .{ .message = "Too many levels of symbolic links", .errno = .LOOP },
             error.NameTooLong => .{ .message = "File name too long", .errno = .NAMETOOLONG },
             error.BadPathName => .{ .message = std.mem.span(strerror(@intFromEnum(std.posix.E.ILSEQ))), .errno = .ILSEQ },

@@ -10,6 +10,7 @@ const archive_extract = @import("archive_extract.zig");
 const host_ssh = @import("host_ssh.zig");
 const host_http = @import("host_http.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
+const host_mime = @import("host_mime.zig");
 
 pub const Call = enum(u32) {
     fs_stat,
@@ -336,6 +337,33 @@ pub const Call = enum(u32) {
     unix_tty_table,
     unix_tty_mode,
     unix_set_tty_attrs,
+    json_read,
+    json_write,
+    json_encode_lines,
+    shlex_quote,
+    shlex_join,
+    mime_lookup_ext,
+    mime_lookup_path,
+    mime_parse,
+    diff_unified,
+    patch_apply,
+    ini_decode,
+    ini_encode,
+    ini_read,
+    ini_write,
+    csv_decode,
+    csv_encode,
+    csv_read,
+    csv_write,
+    codec_decode,
+    codec_decode_bytes,
+    codec_encode,
+    codec_encode_bytes,
+    codec_encode_all,
+    codec_encode_all_bytes,
+    codec_read,
+    codec_write,
+    codec_formats,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -386,6 +414,8 @@ pub const Arg = enum {
     group_record,
     digest,
     int_list,
+    json_value,
+    any_list,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
@@ -421,6 +451,8 @@ pub const Arg = enum {
             .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list => null,
             .uint => .uint,
             .digest => .digest,
+            .json_value => .any,
+            .any_list => null,
         };
     }
 
@@ -441,6 +473,8 @@ pub const Arg = enum {
             .user_record => shapeType(&user_record_fields, table, arena),
             .group_record => shapeType(&group_record_fields, table, arena),
             .int_list => table.list(arena, .int),
+            .any_list => table.list(arena, .any),
+            .record => .erased_record,
             else => arg.scalar().?,
         };
     }
@@ -469,6 +503,8 @@ pub const Arg = enum {
             .user_record => matchesShape(&user_record_fields, view, ty),
             .group_record => matchesShape(&group_record_fields, view, ty),
             .int_list => view.isList(ty) and view.item(ty) == .int,
+            .any_list => view.isList(ty) and view.item(ty) == .any,
+            .json_value => view.isJsonCompatible(ty),
             .any => true,
             else => ty == arg.scalar().?,
         };
@@ -504,7 +540,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -1507,6 +1543,77 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .linux_halt = .{ .owner = .module, .module = "linux", .name = "halt", .output = .unit, .effects = process, .params = &.{} },
     .linux_poweroff = .{ .owner = .module, .module = "linux", .name = "poweroff", .output = .unit, .effects = process, .params = &.{} },
     .linux_reboot = .{ .owner = .module, .module = "linux", .name = "reboot", .output = .unit, .effects = process, .params = &.{} },
+    .json_read = .{ .owner = .module, .module = "json", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .json_write = .{ .owner = .module, .module = "json", .name = "write", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "value", .arg = .json_value },
+        .{ .name = "pretty", .arg = .bool, .optional = true },
+    } },
+    .shlex_quote = .{ .owner = .module, .module = "shlex", .name = "quote", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .str }} },
+    .shlex_join = .{ .owner = .module, .module = "shlex", .name = "join", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "argv", .arg = .str_list }} },
+    .diff_unified = .{ .owner = .module, .module = "diff", .name = "unified", .output = .diff_result, .effects = fs, .params = &.{
+        .{ .name = "original", .arg = .path },
+        .{ .name = "modified", .arg = .path },
+        .{ .name = "context", .arg = .int, .optional = true },
+    } },
+    .patch_apply = .{ .owner = .module, .module = "patch", .name = "apply", .output = .patch_result, .effects = fs, .params = &.{
+        .{ .name = "root", .arg = .path },
+        .{ .name = "text", .arg = .str },
+        .{ .name = "strip_components", .arg = .int, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .mime_lookup_ext = .{ .owner = .module, .module = "mime", .name = "lookup_ext", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "ext", .arg = .str }} },
+    .mime_lookup_path = .{ .owner = .module, .module = "mime", .name = "lookup_path", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .mime_parse = .{ .owner = .module, .module = "mime", .name = "parse", .output = .mime_parse, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .str }} },
+    .json_encode_lines = .{ .owner = .module, .module = "json", .name = "encode_lines", .output = .str, .effects = &.{}, .params = &.{.{ .name = "values", .arg = .any_list }} },
+    .ini_decode = .{ .owner = .module, .module = "ini", .name = "decode", .output = .record, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
+    .ini_encode = .{ .owner = .module, .module = "ini", .name = "encode", .output = .str, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .record }} },
+    .ini_read = .{ .owner = .module, .module = "ini", .name = "read", .output = .record, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .ini_write = .{ .owner = .module, .module = "ini", .name = "write", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "value", .arg = .record },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .csv_decode = .{ .owner = .module, .module = "csv", .name = "decode", .output = .any, .effects = &.{}, .params = &.{
+        .{ .name = "text", .arg = .str },
+        .{ .name = "headers", .arg = .bool, .optional = true, .labeled = true },
+        .{ .name = "delimiter", .arg = .str, .optional = true, .labeled = true },
+    } },
+    .csv_encode = .{ .owner = .module, .module = "csv", .name = "encode", .output = .str, .effects = &.{}, .params = &.{
+        .{ .name = "value", .arg = .any },
+        .{ .name = "headers", .arg = .bool, .optional = true, .labeled = true },
+        .{ .name = "delimiter", .arg = .str, .optional = true, .labeled = true },
+        .{ .name = "columns", .arg = .str_list, .optional = true, .labeled = true },
+        .{ .name = "escape_formulas", .arg = .bool, .optional = true, .labeled = true },
+    } },
+    .csv_read = .{ .owner = .module, .module = "csv", .name = "read", .output = .any, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "headers", .arg = .bool, .optional = true, .labeled = true },
+        .{ .name = "delimiter", .arg = .str, .optional = true, .labeled = true },
+    } },
+    .csv_write = .{ .owner = .module, .module = "csv", .name = "write", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "value", .arg = .any },
+        .{ .name = "headers", .arg = .bool, .optional = true, .labeled = true },
+        .{ .name = "delimiter", .arg = .str, .optional = true, .labeled = true },
+        .{ .name = "columns", .arg = .str_list, .optional = true, .labeled = true },
+        .{ .name = "escape_formulas", .arg = .bool, .optional = true, .labeled = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true },
+    } },
+    .codec_decode = .{ .owner = .module, .module = "codec", .name = "decode", .output = .any, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
+    .codec_decode_bytes = .{ .owner = .module, .module = "codec", .name = "decode_bytes", .output = .any, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
+    .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
+    .codec_encode_bytes = .{ .owner = .module, .module = "codec", .name = "encode_bytes", .output = .bytes, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
+    .codec_encode_all = .{ .owner = .module, .module = "codec", .name = "encode_all", .output = .str, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
+    .codec_encode_all_bytes = .{ .owner = .module, .module = "codec", .name = "encode_all_bytes", .output = .bytes, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
+    .codec_read = .{ .owner = .module, .module = "codec", .name = "read", .output = .any, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
+    .codec_write = .{ .owner = .module, .module = "codec", .name = "write", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "format", .arg = .str },
+        .{ .name = "path", .arg = .path },
+        .{ .name = "value", .arg = .any },
+        .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true },
+    } },
+    .codec_formats = .{ .owner = .module, .module = "codec", .name = "formats", .output = .codec_formats, .fallible = false, .effects = &.{}, .params = &.{} },
 });
 
 /// The path overload of a `hash` digest function, which shares its name
@@ -2255,8 +2362,42 @@ fn matchesShape(fields: []const ShapeField, view: anytype, ty: types.Type) bool 
     return true;
 }
 
+const diff_result_fields = [_]ShapeField{
+    .{ .name = "files", .item = .int },
+    .{ .name = "hunks", .item = .int },
+    .{ .name = "text", .item = .str },
+};
+
+const codec_format_fields = [_]ShapeField{
+    .{ .name = "identifier", .item = .str },
+    .{ .name = "lexical_typing", .item = .bool },
+    .{ .name = "sequence", .item = .bool },
+    .{ .name = "single", .item = .bool },
+};
+
+const patch_result_fields = [_]ShapeField{
+    .{ .name = "files", .item = .int },
+    .{ .name = "hunks", .item = .int },
+};
+
 /// A standard record named in a type position, such as `NetResponse`.
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "DiffResult")) {
+        const record = try shapeType(&diff_result_fields, table, arena);
+        return record;
+    }
+    if (std.mem.eql(u8, name, "PatchResult")) {
+        const record = try shapeType(&patch_result_fields, table, arena);
+        return record;
+    }
+    if (std.mem.eql(u8, name, "MimeInfo")) {
+        const record = try host_mime.infoType(table, arena);
+        return record;
+    }
+    if (std.mem.eql(u8, name, "MimeParse")) {
+        const record = try host_mime.parseType(table, arena);
+        return record;
+    }
     if (std.mem.eql(u8, name, "MeasuredCommand")) {
         const measured = try shapeType(&measured_command_fields, table, arena);
         return measured;
@@ -2372,6 +2513,13 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .unix_pty => shapeType(&unix_pty_fields, table, arena),
         .unix_window_size => shapeType(&unix_window_size_fields, table, arena),
         .unix_tty_table => shapeType(&unix_tty_table_fields, table, arena),
+        .any => .any,
+        .mime_info => table.optional(arena, try host_mime.infoType(table, arena)),
+        .mime_parse => host_mime.parseType(table, arena),
+        .diff_result => shapeType(&diff_result_fields, table, arena),
+        .patch_result => shapeType(&patch_result_fields, table, arena),
+        .record => .erased_record,
+        .codec_formats => table.list(arena, try shapeType(&codec_format_fields, table, arena)),
     };
 }
 
@@ -2465,6 +2613,13 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .unix_pty => matchesShape(&unix_pty_fields, view, ty),
         .unix_window_size => matchesShape(&unix_window_size_fields, view, ty),
         .unix_tty_table => matchesShape(&unix_tty_table_fields, view, ty),
+        .any => ty == .any,
+        .mime_info => view.isOptional(ty) and host_mime.matchesInfo(view, view.present(ty)),
+        .mime_parse => host_mime.matchesParse(view, ty),
+        .diff_result => matchesShape(&diff_result_fields, view, ty),
+        .patch_result => matchesShape(&patch_result_fields, view, ty),
+        .record => ty == .erased_record,
+        .codec_formats => view.desc(ty) == .list and matchesShape(&codec_format_fields, view, view.desc(ty).list),
     };
 }
 

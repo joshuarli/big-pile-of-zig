@@ -46,14 +46,18 @@ pub fn build(b: *std.Build) void {
     const http = b.dependency("http", args).module("http");
     const stdx = b.dependency("stdx", args).module("stdx");
     const tls = b.dependency("tls", args).module("tls");
+    const patch = b.dependency("patch", args).module("patch");
+    const ini = b.dependency("ini", args).module("ini");
     const imports: []const std.Build.Module.Import = &.{
         .{ .name = "compress", .module = compress },
         .{ .name = "archive", .module = archive },
         .{ .name = "cpio", .module = cpio },
         .{ .name = "datetime", .module = datetime },
         .{ .name = "digest", .module = digest },
+        .{ .name = "ini", .module = ini },
         .{ .name = "json", .module = json },
         .{ .name = "net", .module = net },
+        .{ .name = "patch", .module = patch },
         .{ .name = "http", .module = http },
         .{ .name = "stdx", .module = stdx },
         .{ .name = "tls", .module = tls },
