@@ -1,5 +1,4 @@
 // Property-test corpus comparing zlob's gitignore behavior to git itself (mostly vibed)
-#![cfg(not(windows))] // windows CI is too slow for this
 
 use std::collections::BTreeSet;
 use std::fs;

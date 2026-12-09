@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const testing = std.testing;
 const zlob = @import("zlob");
 const zlob_flags = @import("zlob_flags");
@@ -333,10 +332,8 @@ const c_lib = @import("c_lib");
 
 /// Helper to create test directory structure for brace tests
 fn createBraceTestFiles(allocator: std.mem.Allocator, base_path: []const u8) !void {
-    // These fixtures use libc mkdir(2) and shell out to `rm -rf` for cleanup,
-    // both of which are POSIX-only. The cross-platform-friendly equivalent is
-    // zlobIsomorphicTest in test_utils.zig. Skip these tests on Windows.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    // These fixtures use libc mkdir(2) and shell out to `rm -rf` for cleanup.
+    // The tmpDir-based equivalent is zlobIsomorphicTest in test_utils.zig.
 
     const dirs = [_][]const u8{
         "test_brace",
@@ -1440,9 +1437,7 @@ test "combined flags - BRACE and NOCHECK" {
 // `zlobIsomorphicTest` runs each pattern against BOTH zlob modes:
 //   1. matchPaths  - in-memory string matching (zlob_match_paths)
 //   2. filesystem  - real directory walking via zlob()
-// The pattern uses only forward slashes and ASCII filenames, so it is
-// portable across Linux, macOS and Windows (per README's "windows users
-// should use forward slashes" guidance).
+// The pattern uses only forward slashes and ASCII filenames.
 // ============================================================================
 
 test "ZLOB_BRACE - opencode.json{,c} matches both extensions" {

@@ -7,8 +7,8 @@ are what consumers import.
 
 ## Supported targets
 
-macOS arm64 and Linux (glibc and musl) POSIX targets. Other targets, including
-Windows, fail at compile time rather than compiling a partial implementation.
+macOS arm64 and Linux x86_64 and aarch64. Other targets fail at compile time
+rather than compiling a partial implementation.
 
 ## Contract
 

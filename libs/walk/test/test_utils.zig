@@ -47,18 +47,6 @@ pub const TestResult = struct {
 
 pub const AssertFn = *const fn (result: TestResult) anyerror!void;
 
-/// Convert backslashes to forward slashes in-place. zlob's parser accepts
-/// either separator on Windows (per README.md:17), but its assertion-side
-/// outputs are normalised to whatever the OS produced. Tests in this suite
-/// always assert against forward-slash literals, so we normalise both the
-/// absolute prefix used in the pattern and any result paths returned by zlob.
-fn normalizeSlashes(buf: []u8) void {
-    if (builtin.os.tag != .windows) return;
-    for (buf) |*ch| {
-        if (ch.* == '\\') ch.* = '/';
-    }
-}
-
 /// Run a glob test against both matchPaths (in-memory) and filesystem match.
 ///
 /// This helper:
@@ -117,7 +105,7 @@ pub fn zlobIsomorphicTest(
     {
         const io = std.Io.Threaded.global_single_threaded.io();
 
-        // Cross-platform tmp dir: /tmp/... on POSIX, %TEMP%\... on Windows.
+        // Per-test tmp dir (/tmp/... on Linux, /var/folders/... on macOS).
         // Cleanup is automatic on scope exit.
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
@@ -126,7 +114,6 @@ pub fn zlobIsomorphicTest(
         const tmp_path_z = try tmp.dir.realPathFileAlloc(io, ".", allocator);
         defer allocator.free(tmp_path_z);
         const tmp_path = tmp_path_z[0..tmp_path_z.len];
-        normalizeSlashes(tmp_path);
 
         // Create test files relative to the tmp dir. createDirPath handles
         // arbitrary depth and is portable across separators.
@@ -163,7 +150,6 @@ pub fn zlobIsomorphicTest(
             const prefix_len = tmp_path.len + 1; // +1 for the '/'
             for (0..result_len) |i| {
                 owned_paths[i] = try allocator.dupe(u8, fs_result.get(i));
-                normalizeSlashes(owned_paths[i]);
                 if (owned_paths[i].len > prefix_len and std.mem.startsWith(u8, owned_paths[i], tmp_path)) {
                     stripped_paths[i] = owned_paths[i][prefix_len..];
                 } else {

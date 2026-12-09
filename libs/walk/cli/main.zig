@@ -208,11 +208,11 @@ pub fn main(init: std.process.Init) !void {
         std.process.exit(1);
     };
 
-    const sep_chars = if (builtin.os.tag == .windows) "/\\" else "/";
+    const sep_chars = "/";
 
     var full_pattern: []const u8 = undefined;
     if (opts.path) |path| {
-        // Combine path and pattern: trim trailing separators (/ on all platforms, \ on Windows)
+        // Combine path and pattern: trim trailing separators
         const trimmed_path = std.mem.trimEnd(u8, path, sep_chars);
         // Joining adds a separator, which would turn off ZLOB_MATCH_BASENAME
         // for the pattern; spell the equivalent recursive form out instead.
