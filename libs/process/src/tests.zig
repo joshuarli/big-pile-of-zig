@@ -38,6 +38,46 @@ fn openFdCount() usize {
     return count;
 }
 
+fn termBlocked() bool {
+    var current: std.posix.sigset_t = undefined;
+    const none = std.posix.sigemptyset();
+    _ = c.pthread_sigmask(std.posix.SIG.BLOCK, &none, &current);
+    return std.posix.sigismember(&current, .TERM);
+}
+
+const ConcurrentSpawn = struct {
+    blocked: std.atomic.Value(bool) = .init(false),
+    failed: std.atomic.Value(bool) = .init(false),
+
+    fn run(self: *ConcurrentSpawn) void {
+        var threaded: std.Io.Threaded = .init_single_threaded;
+        const io = threaded.io();
+        for (0..25) |_| {
+            var child = process.Child.spawn(std.heap.smp_allocator, io, .{ .argv = &.{ "/bin/sh", "-c", ":" } }) catch {
+                self.failed.store(true, .release);
+                return;
+            };
+            defer child.deinit(io);
+            if (termBlocked()) self.blocked.store(true, .release);
+            _ = child.wait(io, timeout(2000)) catch {
+                self.failed.store(true, .release);
+                return;
+            };
+        }
+    }
+};
+
+test "concurrent spawns leave each thread's signal mask as it was" {
+    try testing.expect(!termBlocked());
+    var state: ConcurrentSpawn = .{};
+    var threads: [4]std.Thread = undefined;
+    for (&threads) |*thread| thread.* = try std.Thread.spawn(.{}, ConcurrentSpawn.run, .{&state});
+    for (threads) |thread| thread.join();
+    try testing.expect(!state.failed.load(.acquire));
+    try testing.expect(!state.blocked.load(.acquire));
+    try testing.expect(!termBlocked());
+}
+
 test "spawn reports exit status and captured streams" {
     const io = testing.io;
     var child = try process.Child.spawn(testing.allocator, io, .{
@@ -190,6 +230,65 @@ test "spawn under descriptor exhaustion reports the descriptor quota and leaks n
     }
 }
 
+test "cancelling a child in an inherited process group signals only its pid" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{ .argv = &.{ "/bin/sleep", "2" }, .process_group = .inherited });
+    defer child.deinit(io);
+    const term = (try child.cancelGroup(io, .fromMilliseconds(100))).?;
+    try testing.expect(term == .signal);
+    try testing.expectEqual(@intFromEnum(std.posix.SIG.TERM), term.signal);
+}
+
+fn startedDescendant(child: *process.Child) !c.pid_t {
+    var buffer: [32]u8 = undefined;
+    var len: usize = 0;
+    while (std.mem.indexOfScalar(u8, buffer[0..len], '\n') == null) {
+        if (len == buffer.len) return error.StreamTooLong;
+        const count = c.read(child.stdout.?.handle, buffer[len..].ptr, buffer.len - len);
+        if (count <= 0) return error.EndOfStream;
+        len += @intCast(count);
+    }
+    return std.fmt.parseInt(c.pid_t, buffer[0..std.mem.indexOfScalar(u8, buffer[0..len], '\n').?], 10);
+}
+
+fn awaitGone(io: std.Io, pid: c.pid_t) !bool {
+    for (0..500) |_| {
+        if (c.kill(pid, @enumFromInt(0)) != 0) return true;
+        try io.sleep(.fromMilliseconds(10), .awake);
+    }
+    return false;
+}
+
+test "a group whose leader exits within the grace is not killed" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "trap '' TERM; sleep 30 >/dev/null 2>&1 & trap 'exit 0' TERM; echo $!; while :; do :; done" },
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    const descendant = try startedDescendant(&child);
+    defer _ = c.kill(descendant, .KILL);
+    const term = (try child.cancelGroup(io, .fromSeconds(5))).?;
+    try testing.expectEqual(@as(u32, 0), term.exited);
+    try io.sleep(.fromMilliseconds(100), .awake);
+    try testing.expectEqual(@as(c_int, 0), c.kill(descendant, @enumFromInt(0)));
+}
+
+test "a group whose leader outlives the grace is killed" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "trap '' TERM; sleep 30 >/dev/null 2>&1 & echo $!; while :; do :; done" },
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    const descendant = try startedDescendant(&child);
+    defer _ = c.kill(descendant, .KILL);
+    const term = (try child.cancelGroup(io, .fromMilliseconds(100))).?;
+    try testing.expect(term == .signal);
+    try testing.expectEqual(@intFromEnum(std.posix.SIG.KILL), term.signal);
+    try testing.expect(try awaitGone(io, descendant));
+}
+
 test "exit status 255 and an unexpired deadline are reported as such" {
     const io = testing.io;
     var child = try process.Child.spawn(testing.allocator, io, .{ .argv = &.{ "/bin/sh", "-c", "printf done; exit 255" } });
@@ -290,4 +389,70 @@ test "allocation failure while arming capture settles every descriptor" {
     try testing.expectEqual(baseline, openFdCount());
     try testing.expect(failing_state.has_induced_failure);
     try testing.expectEqual(@as(usize, 0), failing_state.allocated_bytes);
+}
+
+const TermOnce = struct {
+    calls: usize = 0,
+
+    fn checkpoint(self: *TermOnce) process.Checkpoint {
+        return .{ .context = self, .run = run };
+    }
+
+    fn run(context: *anyopaque, status: *process.Status) void {
+        const self: *TermOnce = @ptrCast(@alignCast(context));
+        self.calls += 1;
+        if (self.calls == 1) _ = status.signalGroup(@intFromEnum(std.posix.SIG.TERM));
+    }
+};
+
+test "a wait checkpoint can signal the child it awaits" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "exec sleep 30" },
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    var relay: TermOnce = .{};
+    const term = (try child.waitChecking(io, timeout(5000), relay.checkpoint())).?;
+    try testing.expectEqual(@as(u8, @intFromEnum(std.posix.SIG.TERM)), term.signal);
+    try testing.expect(relay.calls >= 1);
+}
+
+test "a capture checkpoint can signal the child it collects" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "exec sleep 30" },
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    var relay: TermOnce = .{};
+    var output = try child.output(testing.allocator, io, .{ .timeout = timeout(5000), .end = .child_exit, .checkpoint = relay.checkpoint() });
+    defer output.deinit(testing.allocator);
+    try testing.expect(!output.timed_out);
+    try testing.expectEqual(@as(u8, @intFromEnum(std.posix.SIG.TERM)), output.term.signal);
+}
+
+test "interrupting an exchange leaves its child and open pipes owned" {
+    const Pause = struct {
+        fn run(_: *anyopaque, _: *process.Status) void {}
+        fn requested(_: *anyopaque) bool {
+            return true;
+        }
+    };
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/cat" },
+        .stdin = .pipe,
+    });
+    defer child.deinit(io);
+    try testing.expectError(error.Interrupted, child.exchange(testing.allocator, io, "first", .{
+        .checkpoint = .{ .context = &child, .run = Pause.run, .interrupted = Pause.requested },
+        .timeout = timeout(5000),
+    }));
+    var output = try child.exchange(testing.allocator, io, "second", .{ .timeout = timeout(5000) });
+    defer output.deinit(testing.allocator);
+    try testing.expect(!output.timed_out);
+    try testing.expect(output.term.succeeded());
+    try testing.expectEqualStrings("second", output.stdout);
 }

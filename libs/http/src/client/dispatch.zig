@@ -64,6 +64,8 @@ pub const RequestOptions = struct {
     /// The request method.
     method: Method,
     headers: []const Header = &.{},
+    /// See `Request.caller_host`.
+    caller_host: bool = false,
     /// The whole body, sent in one call. Empty when `body_reader` is used.
     body: []const u8 = "",
     /// The body is read from here until end of stream. On h1 the request is
@@ -73,6 +75,10 @@ pub const RequestOptions = struct {
     deadline: time.OptionalTimestamp = .none,
     /// Dial budget for this exchange, overriding the client's.
     connect_deadline: time.OptionalTimestamp = .none,
+    /// Budget from writing the request to receiving the response head, after
+    /// which body reads fall back to `deadline`. Only `Pool` honors it, and
+    /// only on h1; `Client` and h2 exchanges are bounded by `deadline` alone.
+    head_timeout: time.OptionalDuration = .none,
     /// Runs during resolve and between connect poll slices.
     progress: ?transport.Progress = null,
     /// Connect here instead of resolving the URL's host.
@@ -258,6 +264,7 @@ pub const Client = struct {
             .authority = url.authority,
             .target = url.target,
             .headers = options.headers,
+            .caller_host = options.caller_host,
             .body = options.body,
         };
         if (options.body_reader) |reader| return self.requestStream(value, reader);

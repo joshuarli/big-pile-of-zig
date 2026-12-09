@@ -35,6 +35,7 @@ const std = @import("std");
 const Io = std.Io;
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
+const time = @import("stdx").time;
 
 const Header = @import("../header.zig").Header;
 const Method = @import("../method.zig").Method;
@@ -65,11 +66,14 @@ pub const Request = struct {
     authority: []const u8,
     /// The origin-form path and query. h2 sends it as `:path`.
     target: []const u8,
-    /// Regular fields only, in wire order. Never include Host or an h2
-    /// pseudo-field. A caller targeting both protocols must send lowercase
-    /// names: h1 forwards them as-is, while h2 rejects uppercase as
-    /// `InvalidHeader`.
+    /// Regular fields only, in wire order. Never include Host, unless
+    /// `caller_host` allows it, or an h2 pseudo-field. A caller targeting both
+    /// protocols must send lowercase names: h1 forwards them as-is, while h2
+    /// rejects uppercase as `InvalidHeader`.
     headers: []const Header = &.{},
+    /// h1 sends a Host field among `headers` where it stands, in place of
+    /// the one derived from `authority`. h2 still refuses a Host field.
+    caller_host: bool = false,
     /// The whole request body, sent in one call. h1 sends it with
     /// Content-Length; h2 sends DATA inside the request stream. Empty is the
     /// common case. Use `Client.begin` and its `BodyWriter` when the body does
@@ -231,6 +235,9 @@ pub const Body = struct {
         /// the stream. Use `close` to finish a response and `abort` when the
         /// peer may never send the rest.
         abort: *const fn (ptr: *anyopaque) void,
+        /// Move the absolute deadline for later body reads. Null when the
+        /// body cannot re-arm its transport.
+        set_deadline: ?*const fn (ptr: *anyopaque, deadline: time.OptionalTimestamp) error{DeadlineUnsupported}!void = null,
     };
 
     pub fn outcome(self: Body) ?Outcome {
@@ -243,6 +250,13 @@ pub const Body = struct {
 
     pub fn abort(self: Body) void {
         self.vtable.abort(self.ptr);
+    }
+
+    /// Bound the next reads by `deadline` instead of the exchange's. Pool h1
+    /// bodies support it; other bodies return `error.DeadlineUnsupported`.
+    pub fn setDeadline(self: Body, deadline: time.OptionalTimestamp) error{DeadlineUnsupported}!void {
+        const hook = self.vtable.set_deadline orelse return error.DeadlineUnsupported;
+        return hook(self.ptr, deadline);
     }
 };
 

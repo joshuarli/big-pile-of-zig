@@ -1,0 +1,5 @@
+local/bpoz216-fmt-destructuring	local:cases/bpoz216/fmt/destructuring.xsh	[]
+local/bpoz216-fmt-grouped-run	local:cases/bpoz216/fmt/grouped-run.xsh	[]
+local/bpoz216-fmt-multiline-match	local:cases/bpoz216/fmt/multiline-match.xsh	[]
+local/bpoz216-fmt-bytes-stdin	local:cases/bpoz216/fmt/bytes-stdin.xsh	[]
+local/bpoz216-fmt-mixed-layout	local:cases/bpoz216/fmt/mixed-layout.xsh	[]

@@ -135,6 +135,7 @@ pub const Source = struct {
     pub fn lineText(self: Source, index: usize) []const u8 {
         const start = self.line_starts[index];
         var end: usize = if (index + 1 < self.line_starts.len) self.line_starts[index + 1] - 1 else self.text.len;
+        if (index + 1 == self.line_starts.len and end > start and self.text[end - 1] == '\n') end -= 1;
         if (end > start and self.text[end - 1] == '\r') end -= 1;
         return self.text[start..end];
     }
@@ -150,4 +151,40 @@ pub fn scalarCount(bytes: []const u8) usize {
         if (byte & 0xC0 != 0x80) count += 1;
     }
     return count;
+}
+
+pub fn invalidUtf8Offset(data: []const u8) usize {
+    var index: usize = 0;
+    while (index < data.len) {
+        const length = std.unicode.utf8ByteSequenceLength(data[index]) catch return index;
+        if (length > data.len - index) return index;
+        _ = std.unicode.utf8Decode(data[index..][0..length]) catch return index;
+        index += length;
+    }
+    unreachable;
+}
+
+pub fn lossyUtf8(allocator: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}![]u8 {
+    var output: std.ArrayList(u8) = .empty;
+    errdefer output.deinit(allocator);
+    var i: usize = 0;
+    while (i < bytes.len) {
+        const length = std.unicode.utf8ByteSequenceLength(bytes[i]) catch 1;
+        const available = @min(length, bytes.len - i);
+        if ((bytes[i] < 0x80 or (bytes[i] >= 0xc2 and bytes[i] <= 0xf4)) and
+            available == length and (std.unicode.utf8Decode(bytes[i..][0..length]) catch null) != null) {
+            try output.appendSlice(allocator, bytes[i..][0..length]);
+            i += length;
+            continue;
+        }
+        var consumed: usize = 1;
+        while (bytes[i] >= 0xc2 and bytes[i] <= 0xf4 and consumed < available) : (consumed += 1) {
+            const next = bytes[i + consumed];
+            if (next < 0x80 or next > 0xbf) break;
+            if (consumed == 1 and ((bytes[i] == 0xe0 and next < 0xa0) or (bytes[i] == 0xed and next >= 0xa0) or (bytes[i] == 0xf0 and next < 0x90) or (bytes[i] == 0xf4 and next >= 0x90))) break;
+        }
+        try output.appendSlice(allocator, "\xef\xbf\xbd");
+        i += consumed;
+    }
+    return output.toOwnedSlice(allocator);
 }

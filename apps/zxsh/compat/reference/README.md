@@ -33,6 +33,11 @@ The `2c92eebef` receipt uses umask `022`, Python 3.15, and default signal
 handlers. Nine failures are in `dev/tests/test-gates.xsh`, four in the
 `sed` corpus, and one in `tests/xsh/stdlib/process_prims.xsh` (setting a
 resource limit returned `EINVAL`). They are recorded as failures, not skips.
+The four `sed` failures describe the recording checkout, not XSH: its files
+were mode 600, and the `sed` tables expect the fixtures' mode 644. In a tree
+with the modes Git records, the reference passes all four. The parity runner
+therefore scores a test recorded as failed against a reference run of the
+same staged file (`live_failure_verdicts` in `scripts/zxsh-parity.py`).
 
 ## Reproducing
 

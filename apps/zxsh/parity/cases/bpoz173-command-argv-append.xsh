@@ -1,0 +1,25 @@
+p"in".write("from file\n")
+p"out".write("kept\n")
+p"err".write("kept err\n")
+let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "cat; echo problem >&2"], p".", {}, b"piped\n", p"out", p"err", true, true)
+print (process.run(plan)?.exit_code()?)
+print (p"out".read_text()?)
+print (p"err".read_text()?)
+let fresh = process.command_argv(p"/bin/sh", ["sh", "-c", "cat; echo again >&2"], p".", {}, p"in", p"out", p"err", false, false)
+print (process.run(fresh)?.exit_code()?)
+print (p"out".read_text()?)
+print (p"err".read_text()?)
+let missing = process.command_argv(p"/bin/sh", ["sh", "-c", "cat"], p".", {}, p"nowhere", p"out", p"err")
+match process.run(missing) {
+  Ok(status) => print (status.exit_code()?)
+  Err(e) => print (f"missing stdin: {e.message}")
+}
+print (p"out".read_text()?)
+let mixed = process.command_argv(p"/bin/sh", ["sh", "-c", "echo mixed; echo both >&2"], p".", {}, b"", p"out", p"out", true, false)
+print (process.run(mixed)?.exit_code()?)
+print (p"out".read_text()?)
+let unwritable = process.command_argv(p"/bin/sh", ["sh", "-c", "true"], p".", {}, b"", p"absent/out", p"err")
+match process.run(unwritable) {
+  Ok(status) => print (status.exit_code()?)
+  Err(e) => print (f"unwritable: {e.message}")
+}

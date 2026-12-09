@@ -1,0 +1,3 @@
+enum Empty {
+}
+print "never"

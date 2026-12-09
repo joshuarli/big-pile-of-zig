@@ -1,0 +1,1 @@
+proc outer() { test nested {} }

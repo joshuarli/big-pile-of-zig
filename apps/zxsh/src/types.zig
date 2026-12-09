@@ -19,6 +19,7 @@ pub const Type = enum(u32) {
     path,
     sqlite_db,
     fs_root,
+    fs_lock,
     command,
     process_status,
     float,
@@ -31,12 +32,20 @@ pub const Type = enum(u32) {
     pure_handle,
     proc_handle,
     env_path_list,
+    process_handle,
+    ssh_session,
+    net_job,
+    digest,
     _,
 
     pub const builtin_count = @typeInfo(Type).@"enum".field_names.len;
 
     pub fn isScalar(t: Type) bool {
-        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .rel_path or t == .float or t == .regex;
+        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .rel_path or t == .float or t == .regex or t == .digest;
+    }
+
+    pub fn isOwnedHandle(t: Type) bool {
+        return t == .process_handle or t == .fs_root or t == .fs_lock or t == .net_job;
     }
 
     pub fn isSetItem(t: Type) bool {
@@ -86,6 +95,36 @@ pub const ErrorFamily = struct {
 
 pub const ErrorVariant = struct { name: []const u8, fields: []const Field, facets: []const []const u8 = &.{}, implicit_message: bool = false };
 
+const process_error_variants = [_]struct { name: []const u8, facets: []const []const u8, kinds: []const []const u8 }{
+    .{ .name = "NotFound", .facets = &.{"NotFound"}, .kinds = &.{"not-found"} },
+    .{ .name = "PermissionDenied", .facets = &.{"PermissionDenied"}, .kinds = &.{ "permission-denied", "not-executable" } },
+    .{ .name = "NonzeroExit", .facets = &.{"NonzeroExit"}, .kinds = &.{"nonzero-exit"} },
+    .{ .name = "UnexpectedExit", .facets = &.{"ProcessFailure"}, .kinds = &.{"unexpected-exit"} },
+    .{ .name = "Signal", .facets = &.{"Signal"}, .kinds = &.{"signal"} },
+    .{ .name = "Timeout", .facets = &.{"Timeout"}, .kinds = &.{"timeout"} },
+    .{ .name = "Canceled", .facets = &.{"Canceled"}, .kinds = &.{"canceled"} },
+    .{ .name = "CaptureLimit", .facets = &.{"CaptureLimit"}, .kinds = &.{"capture-limit"} },
+    .{ .name = "InvalidUtf8", .facets = &.{"InvalidData"}, .kinds = &.{"invalid-utf8"} },
+    .{ .name = "PipelineFailure", .facets = &.{"ProcessFailure"}, .kinds = &.{"pipeline-failure"} },
+    .{ .name = "ExecFailure", .facets = &.{"ProcessFailure"}, .kinds = &.{ "exec-failure", "exec-format" } },
+    .{ .name = "Spawn", .facets = &.{"ProcessFailure"}, .kinds = &.{"spawn"} },
+    .{ .name = "Io", .facets = &.{"HostIo"}, .kinds = &.{"io"} },
+    .{ .name = "Redirection", .facets = &.{"HostIo"}, .kinds = &.{"redirection"} },
+    .{ .name = "InvalidTarget", .facets = &.{"InvalidData"}, .kinds = &.{ "nul-target", "empty-command" } },
+    .{ .name = "Unknown", .facets = &.{}, .kinds = &.{} },
+};
+
+pub fn isProcessErrorFamily(family: ErrorFamily) bool {
+    return family.module == null and std.mem.eql(u8, family.name, "ProcessError");
+}
+
+pub fn processErrorVariant(kind: []const u8) u32 {
+    for (process_error_variants, 0..) |variant, index| {
+        for (variant.kinds) |name| if (std.mem.eql(u8, kind, name)) return @intCast(index);
+    }
+    return process_error_variants.len - 1;
+}
+
 pub fn isAssertionErrorFamily(family: ErrorFamily) bool {
     if (family.module != null or !std.mem.eql(u8, family.name, "AssertionError") or family.variants.len != 1) return false;
     const variant = family.variants[0];
@@ -104,15 +143,25 @@ pub const TypedResult = struct { item: Type, failure: Type };
 pub const NominalRecord = struct { module: u32, name: []const u8, base: Type };
 pub const ModuleMethod = struct { contract: u32, index: u32 };
 pub const ErrorFacet = enum {
+    not_found,
     missing_export,
     mismatched_export,
     unexpected_export,
+    timeout,
+    invalid_data,
 
     pub fn fromName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "NotFound")) return .not_found;
+        if (std.mem.eql(u8, name, "Timeout")) return .timeout;
         if (std.mem.eql(u8, name, "MissingExport")) return .missing_export;
         if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
         if (std.mem.eql(u8, name, "UnexpectedExport")) return .unexpected_export;
         return null;
+    }
+
+    pub fn fromDeclaredName(name: []const u8) ?ErrorFacet {
+        if (std.mem.eql(u8, name, "InvalidData")) return .invalid_data;
+        return fromName(name);
     }
 };
 
@@ -121,6 +170,18 @@ pub const Callable = struct {
     ret: Type,
     effects: ?u8,
     pure: bool,
+};
+
+pub const CliResetList = struct {
+    members: *const [2]Type,
+
+    pub fn list(self: CliResetList) Type {
+        return self.members[0];
+    }
+
+    fn storage(self: CliResetList, comptime Descriptor: type) Descriptor {
+        return if (self.members[1] == .null) .{ .optional = self.list() } else .{ .@"union" = self.members };
+    }
 };
 
 pub const Desc = union(enum) {
@@ -143,6 +204,8 @@ pub const Desc = union(enum) {
     /// `T?`, whose `T` is not `Null`. `T` is optional only where a type
     /// argument bound to an optional fills a `T?` (see `nestedOptional`).
     optional: Type,
+    /// GNU conflicts reset lists of values to Null and lists of flags to false.
+    cli_reset_list: CliResetList,
     nominal_record: NominalRecord,
     /// An anonymous record; fields sorted by name, names unique.
     record: []const Field,
@@ -154,6 +217,7 @@ pub const Desc = union(enum) {
 };
 
 pub const RuntimeDesc = union(enum) {
+    cli_reset_list: CliResetList,
     scalar,
     module_handle: u32,
     loaded_module,
@@ -186,6 +250,8 @@ pub const first_compound: usize = predefined.len;
 /// table owns none of it and is never deinitialized. Types stay valid as
 /// long as that arena.
 pub const max_type_depth: usize = 256;
+/// XSH's bound on a type's size expanded as a tree, counted in nodes.
+pub const max_type_size: u32 = 65_536;
 
 const open_bit: u32 = 1 << 31;
 
@@ -194,6 +260,9 @@ pub const Table = struct {
     open_descs: std.ArrayList(Desc) = .empty,
     depths: std.ArrayList(u16) = .empty,
     open_depths: std.ArrayList(u16) = .empty,
+    sizes: std.ArrayList(u32) = .empty,
+    open_sizes: std.ArrayList(u32) = .empty,
+    field_comparisons: u64 = 0,
     typed_errors: std.ArrayList(bool) = .empty,
     unit_data: std.ArrayList(bool) = .empty,
     open_typed_errors: std.ArrayList(bool) = .empty,
@@ -203,15 +272,15 @@ pub const Table = struct {
         var table: Table = .{};
         try table.descs.appendSlice(arena, &predefined);
         try table.depths.appendNTimes(arena, 0, predefined.len);
+        try table.sizes.appendNTimes(arena, 1, predefined.len);
+        table.sizes.items[@intFromEnum(Type.rel_path)] = 2;
         try table.typed_errors.appendNTimes(arena, false, predefined.len);
         try table.unit_data.appendNTimes(arena, false, predefined.len);
         return table;
     }
 
     pub fn desc(self: Table, t: Type) Desc {
-        const index = @intFromEnum(t);
-        const raw = if (index & open_bit != 0) self.open_descs.items[index & ~open_bit] else self.descs.items[index];
-        return if (raw == .nominal_record) self.desc(raw.nominal_record.base) else raw;
+        return self.view().desc(t);
     }
 
     pub fn containsUnitData(self: Table, t: Type) bool {
@@ -222,6 +291,7 @@ pub const Table = struct {
     fn descriptorUsesUnitData(self: Table, d: Desc) bool {
         return switch (d) {
             .nominal_record => |nominal_type| self.containsUnitData(nominal_type.base),
+            .cli_reset_list => |option| self.containsUnitData(option.list()),
             .list, .nonempty, .optional => |child| self.containsUnitData(child),
             .result => |child| self.containsUnitData(child),
             .typed_result => |pair| self.containsUnitData(pair.item),
@@ -247,9 +317,51 @@ pub const Table = struct {
         return if (index & open_bit != 0) self.open_depths.items[index & ~open_bit] else self.depths.items[index];
     }
 
+    fn sizeOf(self: Table, t: Type) u32 {
+        const index = @intFromEnum(t);
+        return if (index & open_bit != 0) self.open_sizes.items[index & ~open_bit] else self.sizes.items[index];
+    }
+
+    pub fn exceedsTypeSize(self: Table, t: Type) bool {
+        if (t == .poison) return false;
+        return self.sizeOf(t) > max_type_size;
+    }
+
+    pub fn callableExceedsTypeSize(self: Table, params: []const Type, ret: Type) bool {
+        var size: u32 = 1 +| self.sizeOf(ret);
+        for (params) |param| size +|= self.sizeOf(param);
+        return size > max_type_size;
+    }
+
+    fn descriptorSize(self: Table, d: Desc) u32 {
+        var size: u32 = 1;
+        switch (d) {
+            .cli_reset_list => |option| size +|= self.sizeOf(option.list()),
+            .list, .set, .stream, .optional => |t| size +|= self.sizeOf(t),
+            .nonempty => |t| size +|= self.sizeOf(t) +| 1,
+            .result => |t| size +|= self.sizeOf(t) +| 1,
+            .nominal_record => |nominal_type| size = self.sizeOf(nominal_type.base),
+            .map => |m| size +|= self.sizeOf(m.key) +| self.sizeOf(m.value),
+            .callable => |callable| {
+                size +|= self.sizeOf(callable.ret);
+                for (callable.params) |param| size +|= self.sizeOf(param.ty);
+            },
+            .typed_result => |r| size +|= self.sizeOf(r.item) +| self.sizeOf(r.failure),
+            .record => |fields| for (fields) |f| {
+                size +|= self.sizeOf(f.ty);
+            },
+            .@"union" => |members| for (members) |t| {
+                size +|= self.sizeOf(t);
+            },
+            else => {},
+        }
+        return size;
+    }
+
     fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
         var depth: usize = 0;
         switch (d) {
+            .cli_reset_list => |option| depth = self.depthOf(option.list()) + 1,
             .list, .nonempty, .set, .stream, .result, .optional => |t| {
                 if (t == .poison) return .poison;
                 depth = self.depthOf(t) + 1;
@@ -329,6 +441,7 @@ pub const Table = struct {
             std.debug.assert(index < open_bit);
             try appendViewed(Desc, &self.open_descs, arena, d);
             try self.open_depths.append(arena, @intCast(depth));
+            try self.open_sizes.append(arena, self.descriptorSize(d));
             try appendViewed(bool, &self.open_typed_errors, arena, typed_error);
             return @enumFromInt(open_bit | index);
         }
@@ -339,6 +452,7 @@ pub const Table = struct {
         std.debug.assert(index < open_bit);
         try appendViewed(Desc, &self.descs, arena, d);
         try self.depths.append(arena, @intCast(depth));
+        try self.sizes.append(arena, self.descriptorSize(d));
         try appendViewed(bool, &self.typed_errors, arena, typed_error);
         try self.unit_data.append(arena, self.descriptorUsesUnitData(d));
         return @enumFromInt(index);
@@ -407,6 +521,12 @@ pub const Table = struct {
         return self.errorFamily(arena, .{ .module = null, .name = "AssertionError", .variants = &.{.{ .name = "Failed", .fields = &.{.{ .name = "message", .ty = .str }} }} });
     }
 
+    pub fn processError(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
+        const variants = try arena.alloc(ErrorVariant, process_error_variants.len);
+        for (variants, process_error_variants) |*variant, entry| variant.* = .{ .name = entry.name, .fields = &.{.{ .name = "message", .ty = .str }}, .facets = entry.facets };
+        return self.errorFamily(arena, .{ .module = null, .name = "ProcessError", .variants = variants });
+    }
+
     pub fn errorFamily(self: *Table, arena: std.mem.Allocator, family: ErrorFamily) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .error_family = family });
     }
@@ -432,6 +552,14 @@ pub const Table = struct {
     }
 
     /// `t?`. Optionality is idempotent, and `Null?` is `Null`.
+    pub fn cliResetList(self: *Table, arena: std.mem.Allocator, list_type: Type, reset_type: Type) error{OutOfMemory}!Type {
+        std.debug.assert(!self.isOpen(list_type) and self.desc(list_type) == .list);
+        std.debug.assert(reset_type == .bool or reset_type == .null);
+        const members = try arena.create([2]Type);
+        members.* = .{ list_type, reset_type };
+        return self.intern(arena, .{ .cli_reset_list = .{ .members = members } });
+    }
+
     pub fn optional(self: *Table, arena: std.mem.Allocator, t: Type) error{OutOfMemory}!Type {
         if (t == .null or t == .poison or self.desc(t) == .optional) return t;
         return self.intern(arena, .{ .optional = t });
@@ -455,8 +583,9 @@ pub const Table = struct {
     /// fields share a name.
     pub fn record(self: *Table, arena: std.mem.Allocator, fields: []const Field) error{OutOfMemory}!?Type {
         const sorted = try arena.dupe(Field, fields);
-        std.sort.insertion(Field, sorted, {}, struct {
-            fn lessThan(_: void, a: Field, b: Field) bool {
+        std.mem.sort(Field, sorted, self, struct {
+            fn lessThan(table: *Table, a: Field, b: Field) bool {
+                table.field_comparisons += 1;
                 return std.mem.order(u8, a.name, b.name) == .lt;
             }
         }.lessThan);
@@ -508,6 +637,7 @@ fn ViewFor(comptime Descriptor: type) type {
     fn asDesc(d: Descriptor) Desc {
         if (Descriptor == Desc) return d;
         return switch (d) {
+            .cli_reset_list => |option| .{ .cli_reset_list = option },
             .scalar => .scalar,
             .failure => .failure,
             .module_handle => |contract| .{ .module_handle = contract },
@@ -528,6 +658,13 @@ fn ViewFor(comptime Descriptor: type) type {
             .nominal_record => |record| .{ .nominal_record = record },
             .@"union" => |members| .{ .@"union" = members },
             .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants, .wire_values = e.wire_values, .payloads = e.payloads } },
+        };
+    }
+
+    fn isOptionalErrorField(self: Self, ty: Type) bool {
+        return switch (self.desc(ty)) {
+            .optional => |inner| inner.isScalar() or self.desc(inner) == .enumeration,
+            else => false,
         };
     }
 
@@ -611,7 +748,9 @@ fn ViewFor(comptime Descriptor: type) type {
                         if (variant.name.len == 0) return "an unnamed error variant";
                         for (family.variants[0..vi]) |previous| if (std.mem.eql(u8, previous.name, variant.name)) return "a repeated error variant";
                         for (variant.fields, 0..) |entry, fi| {
-                            if (!earlier(entry.ty, i) or !entry.ty.isScalar()) return "an error field of an invalid type";
+                            const builtin_optional = family.module == null and self.isOptionalErrorField(entry.ty);
+                            const builtin_enum = family.module == null and self.descs[@intFromEnum(entry.ty)] == .enumeration;
+                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty.isOwnedHandle() or builtin_optional or builtin_enum)) return "an error field of an invalid type";
                             for (variant.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
                         }
                     }
@@ -621,6 +760,8 @@ fn ViewFor(comptime Descriptor: type) type {
                 .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
+                .cli_reset_list => |option| if (!earlier(option.list(), i) or self.desc(option.list()) != .list or
+                    (option.members[1] != .null and option.members[1] != .bool)) return "invalid resettable CLI list",
                 .optional => |t| {
                     if (!earlier(t, i) or t == .null) return "an optional of an invalid type";
                     if (self.descs[@intFromEnum(t)] == .module_handle or self.descs[@intFromEnum(t)] == .loaded_module) return "an optional module handle";
@@ -661,6 +802,11 @@ fn ViewFor(comptime Descriptor: type) type {
         return if (index & open_bit != 0) self.open_descs[index & ~open_bit] else self.descs[index];
     }
 
+    pub fn methodReceiver(self: Self, t: Type) Type {
+        const raw = self.rawDesc(t);
+        return if (raw == .cli_reset_list) raw.cli_reset_list.list() else t;
+    }
+
     pub fn nominal(self: Self, t: Type) ?NominalRecord {
         const raw = self.rawDesc(t);
         return if (raw == .nominal_record) raw.nominal_record else null;
@@ -668,6 +814,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn desc(self: Self, t: Type) Descriptor {
         const raw = self.rawDesc(t);
+        if (raw == .cli_reset_list) return raw.cli_reset_list.storage(Descriptor);
         return if (raw == .nominal_record) self.rawDesc(raw.nominal_record.base) else raw;
     }
 
@@ -677,6 +824,25 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn isOptional(self: Self, t: Type) bool {
         return self.desc(t) == .optional;
+    }
+
+    pub fn observesFailure(self: Self, t: Type) bool {
+        return self.observesAssertionFailure(t) or self.isProcessResult(t);
+    }
+
+    pub fn observesAssertionFailure(self: Self, t: Type) bool {
+        const result = self.desc(t);
+        if (result == .result) return true;
+        if (result != .typed_result) return false;
+        const failure = self.desc(result.typed_result.failure);
+        return failure == .error_family and isAssertionErrorFamily(failure.error_family);
+    }
+
+    pub fn isProcessResult(self: Self, t: Type) bool {
+        const result = self.desc(t);
+        if (result != .typed_result) return false;
+        const failure = self.desc(result.typed_result.failure);
+        return failure == .error_family and isProcessErrorFamily(failure.error_family);
     }
 
     pub fn isJsonCompatible(self: Self, ty: Type) bool {
@@ -745,7 +911,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isStreamItem(self: Self, ty: Type) bool {
-        if (ty.isScalar() or ty == .erased_record) return true;
+        if (ty.isScalar() or ty.isOwnedHandle() or ty == .erased_record) return true;
         return switch (self.desc(ty)) {
             .list, .record, .result, .typed_result => true,
             else => false,
@@ -776,6 +942,46 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.pureHandleArgumentFits(ty, 0);
     }
 
+    pub fn supportsProcHandleArgument(self: Self, ty: Type) bool {
+        return self.desc(ty) == .stream or self.supportsPureHandleArgument(ty);
+    }
+
+    pub fn supportsPureErasure(self: Self, signature: Callable) bool {
+        if (!signature.pure or !self.assignable(signature.ret, .any)) return false;
+        for (signature.params) |param| if (!self.supportsPureHandleArgument(param.ty)) return false;
+        return true;
+    }
+
+    fn supportsProcErasure(self: Self, signature: Callable) bool {
+        if (signature.pure) return false;
+        const payload = switch (self.desc(signature.ret)) {
+            .result => |success| success,
+            .typed_result => |result| result.item,
+            else => signature.ret,
+        };
+        if (!self.assignable(payload, .any)) return false;
+        for (signature.params) |param| if (!self.supportsPureHandleArgument(param.ty)) return false;
+        return true;
+    }
+
+    pub fn isArgvItem(self: Self, ty: Type) bool {
+        return switch (ty) {
+            .str, .path, .int, .uint, .bool, .duration => true,
+            else => switch (self.desc(ty)) {
+                .@"union" => |members| for (members) |member| {
+                    if (!self.isArgvItem(member)) break false;
+                } else true,
+                else => false,
+            },
+        };
+    }
+
+    pub fn isDisplayable(self: Self, ty: Type) bool {
+        if (ty.isDisplayable()) return true;
+        const descriptor = self.desc(ty);
+        return descriptor == .enumeration and descriptor.enumeration.wire_values != null;
+    }
+
     fn pureHandleArgumentFits(self: Self, ty: Type, depth: usize) bool {
         if (depth > max_type_depth) return false;
         if (ty.isScalar() or ty == .null or ty == .pure_handle or ty == .any or ty == .erased_record) return true;
@@ -800,8 +1006,10 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isArgvWordList(self: Self, t: Type) bool {
-        if (!self.isList(t)) return false;
-        const ty = self.item(t);
+        return self.isList(t) and self.isArgvWord(self.item(t));
+    }
+
+    pub fn isArgvWord(self: Self, ty: Type) bool {
         if (!self.isUnion(ty)) return std.mem.indexOfScalar(Type, &argv_word_types, ty) != null;
         const members = self.desc(ty).@"union";
         if (members.len != argv_word_types.len) return false;
@@ -901,9 +1109,16 @@ fn ViewFor(comptime Descriptor: type) type {
         const target = self.desc(to);
         const wanted = if (target == .optional) self.desc(target.optional) else target;
         if (from == .null and target == .optional) return true;
-        if (source == .result and target == .result and self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
+        if (source == .result and target == .result) {
+            if (self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
+            if (target.result == .erased_record and self.isRecord(source.result) and !self.containsTypedError(source.result)) return true;
+        }
+        if (source == .typed_result and target == .result and
+            source.typed_result.item == target.result and self.desc(source.typed_result.failure) == .error_family) return true;
         if (source == .typed_result and target == .typed_result and source.typed_result.failure == target.typed_result.failure and
             self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
+        if (source == .callable and self.present(to) == .pure_handle) return self.supportsPureErasure(source.callable);
+        if (source == .callable and self.present(to) == .proc_handle) return self.supportsProcErasure(source.callable);
         if (source == .callable and wanted == .callable) {
             const actual = source.callable;
             const expected = wanted.callable;
@@ -915,6 +1130,8 @@ fn ViewFor(comptime Descriptor: type) type {
             return true;
         }
         if (self.desc(from) == .error_family and self.desc(to) == .failure) return true;
+        if (source == .failure and target == .optional and wanted == .failure) return true;
+        if (to == .any and self.desc(from) == .loaded_module) return true;
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
         if (self.desc(from) == .module_callable or self.desc(to) == .module_callable) return false;
         if ((from == .uint and to == .int) or self.fitsValidatedBase(from, to)) return true;
@@ -963,6 +1180,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn descriptorContainsTypedError(self: Self, descriptor: Descriptor) bool {
         return switch (asDesc(descriptor)) {
+            .cli_reset_list => |option| self.containsTypedError(option.list()),
             .nominal_record => |nominal_type| self.containsTypedError(nominal_type.base),
             .error_family, .typed_result, .failure => true,
             .list, .nonempty, .set, .stream, .result, .optional => |child| self.containsTypedError(child),
@@ -1002,6 +1220,37 @@ fn ViewFor(comptime Descriptor: type) type {
             if (source[index].ty != field_value.ty) return false;
         }
         return true;
+    }
+
+    /// A structural record can enter a list with a narrower concrete record shape.
+    /// Its runtime fields are preserved, including extra fields in nested records.
+    pub fn recordListItemFits(self: Self, from: Type, to: Type) bool {
+        return self.isRecord(from) and self.isRecord(to) and self.recordListItemFitsAt(from, to, 0);
+    }
+
+    fn recordListItemFitsAt(self: Self, from: Type, to: Type, depth: usize) bool {
+        if (from == to) return true;
+        if (depth > max_type_depth or !self.isRecord(from) or !self.isRecord(to)) return false;
+        const source = self.desc(from).record;
+        const target = self.desc(to).record;
+        if (target.len == 0) return false;
+        for (target) |field_value| {
+            const index = self.field(from, field_value.name) orelse return false;
+            if (!self.recordListItemFitsAt(source[index].ty, field_value.ty, depth + 1)) return false;
+        }
+        return true;
+    }
+
+    /// An optional Int or UInt compared with a plain Int or UInt, in either
+    /// order: each integer type matches the other.
+    pub fn optionalIntegerEquality(self: Self, left: Type, right: Type) bool {
+        const pair = [2][2]Type{ .{ left, right }, .{ right, left } };
+        for (pair) |sides| {
+            if (!self.isOptional(sides[0]) or (sides[1] != .int and sides[1] != .uint)) continue;
+            const inner = self.present(sides[0]);
+            if (inner == .int or inner == .uint) return true;
+        }
+        return false;
     }
 
     pub fn recordNumericEquality(self: Self, left: Type, right: Type) bool {
@@ -1055,7 +1304,7 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.formatWithFamilyNames(w, t, null);
     }
 
-    pub fn formatWithFamilyNames(self: Self, w: *std.Io.Writer, t: Type, names: ?struct { current: u32, modules: []const []const u8 }) std.Io.Writer.Error!void {
+    pub fn formatWithFamilyNames(self: Self, w: *std.Io.Writer, t: Type, names: ?struct { current: u32, modules: []const []const u8, paths: []const []const u8 = &.{} }) std.Io.Writer.Error!void {
         const Part = union(enum) { ty: Type, text: []const u8, byte: u8, effects: u8 };
         var nodes: usize = 1;
         for ([_][]const Descriptor{ self.descs, self.open_descs }) |descs| {
@@ -1089,7 +1338,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const scalar: ?[]const u8 = switch (ty) {
                         .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
-                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .command => "Command", .process_status => "Status", .float => "Float",
+                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .command => "Command", .process_status => "Status", .process_handle => "ProcessHandle", .ssh_session => "SshSession", .net_job => "NetJob", .digest => "Digest", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
                         .any => "Any", .erased_record => "Record", .pure_handle => "Pure", .proc_handle => "Proc", .env_path_list => "EnvPathList", _ => null,
                     };
@@ -1098,12 +1347,16 @@ fn ViewFor(comptime Descriptor: type) type {
                         continue;
                     }
                     if (self.nominal(ty)) |nominal_type| {
+                        if (names) |context| if (nominal_type.module != context.current and nominal_type.module < context.paths.len) {
+                            try w.writeAll(context.paths[nominal_type.module]);
+                            try w.writeByte('.');
+                        };
                         try w.writeAll(nominal_type.name);
                         continue;
                     }
                     const descriptor = asDesc(self.desc(ty));
                     switch (descriptor) {
-                        .scalar, .nominal_record => unreachable,
+                        .scalar, .nominal_record, .cli_reset_list => unreachable,
                         .failure => try w.writeAll("Error"),
                         .variable => try w.writeAll("<type needs an annotation>"),
                         .module_handle, .loaded_module => try w.writeAll("Module"),
@@ -1241,6 +1494,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
         .error_family => |e| e.module == b.error_family.module and std.mem.eql(u8, e.name, b.error_family.name),
         .enumeration => |e| e.module == b.enumeration.module and std.mem.eql(u8, e.name, b.enumeration.name),
         .optional => |t| t == b.optional,
+        .cli_reset_list => |option| std.mem.eql(Type, option.members, b.cli_reset_list.members),
         .nominal_record => |record| record.module == b.nominal_record.module and std.mem.eql(u8, record.name, b.nominal_record.name),
         .record => |fields| fields.len == b.record.len and for (fields, b.record) |x, y| {
             if (x.ty != y.ty or !std.mem.eql(u8, x.name, y.name)) break false;

@@ -41,6 +41,8 @@ const Fake = struct {
     b_dials: usize = 0,
     /// Which dial number (1-based) serves a failed read instead of a response.
     stale_at: usize = 0,
+    /// The most recent connection, for tests that inspect what it was armed with.
+    last: ?*State = null,
 
     const State = struct {
         allocator: std.mem.Allocator,
@@ -52,6 +54,8 @@ const Fake = struct {
         stale_at: usize = 0,
         uses: usize = 0,
         stale: bool = false,
+        deadlines: [4]time.OptionalTimestamp = undefined,
+        deadline_count: usize = 0,
     };
 
     fn handle(self: *Fake) transport.Connector {
@@ -80,6 +84,7 @@ const Fake = struct {
         };
         state.dial_index = index;
         state.stale_at = self.stale_at;
+        self.last = state;
         {
             const letter: u8 = if (std.mem.eql(u8, context.url.host, "b.test")) 'B' else 'A';
             const text = std.fmt.bufPrint(&state.response,
@@ -139,7 +144,11 @@ fn connectionDeinit(ptr: *anyopaque) void {
     state.allocator.destroy(state);
 }
 
-fn connectionSetDeadline(_: *anyopaque, _: time.OptionalTimestamp) error{DeadlineUnsupported}!void {}
+fn connectionSetDeadline(ptr: *anyopaque, deadline: time.OptionalTimestamp) error{DeadlineUnsupported}!void {
+    const state: *Fake.State = @ptrCast(@alignCast(ptr));
+    if (state.deadline_count < state.deadlines.len) state.deadlines[state.deadline_count] = deadline;
+    state.deadline_count += 1;
+}
 
 fn connectionReadCause(_: *const anyopaque) ?anyerror {
     return null;
@@ -222,6 +231,49 @@ test "an expired idle connection is retired before reuse" {
     try expectGet(&pool, "https://a.test/after-idle", "A");
     try testing.expectEqual(@as(usize, 2), fake.dials);
     try testing.expectEqual(@as(usize, 1), pool.stats().idle_connections);
+}
+
+test "a head timeout bounds the response head, then reads return to the exchange deadline" {
+    var fake: Fake = .{ .allocator = testing.allocator };
+    var pool = try fakePool(&fake, .{}, 5 * std.time.ns_per_ms);
+    defer pool.deinit();
+
+    const exchange = try deadlineAfter(60 * std.time.ns_per_s);
+    const before = time.now(.awake).nanoseconds;
+    var response = try pool.fetch("https://a.test/head", .{
+        .method = .GET,
+        .deadline = exchange,
+        .head_timeout = try time.OptionalDuration.init(.fromNanoseconds(std.time.ns_per_s)),
+    });
+    const state = fake.last.?;
+    try testing.expectEqual(@as(usize, 2), state.deadline_count);
+    const head = state.deadlines[0].get().?.nanoseconds;
+    try testing.expect(head >= before + std.time.ns_per_s);
+    try testing.expect(head < exchange.get().?.nanoseconds);
+    try testing.expectEqual(exchange.nanoseconds, state.deadlines[1].nanoseconds);
+
+    const idle = try deadlineAfter(std.time.ns_per_s);
+    try response.body.setDeadline(idle);
+    try testing.expectEqual(@as(usize, 3), state.deadline_count);
+    try testing.expectEqual(idle.nanoseconds, state.deadlines[2].nanoseconds);
+
+    const body = try readBody(response.body);
+    defer testing.allocator.free(body);
+    try testing.expectEqualStrings("A", body);
+    response.body.close();
+}
+
+test "without a head timeout one deadline covers the exchange" {
+    var fake: Fake = .{ .allocator = testing.allocator };
+    var pool = try fakePool(&fake, .{}, 5 * std.time.ns_per_ms);
+    defer pool.deinit();
+
+    const exchange = try deadlineAfter(60 * std.time.ns_per_s);
+    var response = try pool.fetch("https://a.test/plain", .{ .method = .GET, .deadline = exchange });
+    const state = fake.last.?;
+    try testing.expectEqual(@as(usize, 1), state.deadline_count);
+    try testing.expectEqual(exchange.nanoseconds, state.deadlines[0].nanoseconds);
+    response.body.close();
 }
 
 test "sequential requests to one origin reuse one connection" {
@@ -550,6 +602,21 @@ const App = struct {
 
     fn handle(_: *anyopaque, exchange: *http.h2.engine.Exchange) anyerror!void {
         const path = exchange.request.head.path orelse return error.MissingPath;
+        if (std.mem.eql(u8, path, "/stall")) {
+            if (!exchange.response_started) try exchange.beginResponse(.{ .status = .ok, .content_type = "text/plain" });
+            if (exchange.reset_code == null) exchange.waitForProgress();
+            return;
+        }
+        if (std.mem.eql(u8, path, "/echo")) {
+            var probe: []const u8 = "";
+            for (exchange.request.head.headers.items) |field| {
+                if (std.mem.eql(u8, field.name, "x-probe")) probe = field.value;
+                if (std.ascii.eqlIgnoreCase(field.name, "connection")) probe = "connection";
+            }
+            const echoed = try std.fmt.allocPrint(exchange.arena, "{s} {s}", .{ exchange.request.head.authority orelse "", probe });
+            try exchange.respond(.{ .status = .ok, .content_type = "text/plain" }, echoed);
+            return;
+        }
         const body = try std.fmt.allocPrint(exchange.arena, "response for {s}", .{path});
         try exchange.respond(.{ .status = .ok, .content_type = "text/plain" }, body);
     }
@@ -775,6 +842,92 @@ test "cancelling one pooled h2 stream leaves siblings and the pool usable" {
     var second_buffer: [128]u8 = undefined;
     const second_url = try harness.url(&second_buffer, "/after-cancel");
     try expectH2(&pool, second_url, "response for /after-cancel", harness.address);
+    try testing.expectEqual(@as(usize, 1), harness.accepted.load(.acquire));
+    try testing.expectEqual(@as(usize, 1), pool.stats().shared_muxes);
+}
+
+test "a request written for h1 reaches an h2 origin in h2 form" {
+    var harness: Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var connector = http.tls.client.Connector.init(.{
+        .insecure_no_chain_anchor = true,
+        .now_sec = now_sec,
+    });
+    var pool = try harness.pool(&connector);
+    defer pool.deinit();
+
+    var buffer: [128]u8 = undefined;
+    const url = try harness.url(&buffer, "/echo");
+    const deadline = try deadlineAfter(10 * std.time.ns_per_s);
+    const headers = [_]http.Header{
+        .{ .name = "Host", .value = "alias.test" },
+        .{ .name = "X-Probe", .value = "lowered" },
+        .{ .name = "Connection", .value = "keep-alive" },
+    };
+    var response = try pool.fetch(url, .{
+        .method = .GET,
+        .headers = &headers,
+        .caller_host = true,
+        .address = harness.address,
+        .deadline = deadline,
+        .connect_deadline = deadline,
+    });
+    const body = try readBody(response.body);
+    defer testing.allocator.free(body);
+    response.body.close();
+    try testing.expectEqual(http.client.Protocol.h2, response.head.protocol);
+    try testing.expectEqualStrings("alias.test lowered", body);
+}
+
+const Stop = struct {
+    stopped: atomic.Value(bool) = .init(false),
+
+    fn progress(self: *Stop) transport.Progress {
+        return .{ .context = self, .step = step };
+    }
+
+    fn step(context: *anyopaque, _: transport.Phase) bool {
+        const self: *Stop = @ptrCast(@alignCast(context));
+        return !self.stopped.load(.acquire);
+    }
+};
+
+test "a stopped progress hook resets its own h2 stream and leaves the connection" {
+    var harness: Harness = undefined;
+    try harness.init();
+    defer harness.deinit();
+
+    var connector = http.tls.client.Connector.init(.{
+        .insecure_no_chain_anchor = true,
+        .alpn = &.{"h2"},
+        .now_sec = now_sec,
+    });
+    var pool = try harness.pool(&connector);
+    defer pool.deinit();
+
+    var stop: Stop = .{};
+    var buffer: [128]u8 = undefined;
+    const url = try harness.url(&buffer, "/stall");
+    const deadline = try deadlineAfter(10 * std.time.ns_per_s);
+    var response = try pool.fetch(url, .{
+        .method = .GET,
+        .address = harness.address,
+        .deadline = deadline,
+        .connect_deadline = deadline,
+        .progress = stop.progress(),
+    });
+    stop.stopped.store(true, .release);
+    var chunk: [16]u8 = undefined;
+    try testing.expectError(error.ReadFailed, response.body.reader.readSliceShort(&chunk));
+    try testing.expectEqual(http.client.Outcome{ .local = .canceled }, response.body.outcome().?);
+    try testing.expect(time.now(.awake).nanoseconds < deadline.get().?.nanoseconds);
+    response.body.abort();
+
+    var after_buffer: [128]u8 = undefined;
+    const after_url = try harness.url(&after_buffer, "/after-stop");
+    try expectH2(&pool, after_url, "response for /after-stop", harness.address);
     try testing.expectEqual(@as(usize, 1), harness.accepted.load(.acquire));
     try testing.expectEqual(@as(usize, 1), pool.stats().shared_muxes);
 }

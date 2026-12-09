@@ -1,0 +1,9 @@
+assert bytes.unpack_float(b"x\x3c\x00", 1, "binary16", "big")? == 1.0
+assert bytes.unpack_float(b"\x80\x3f", 0, "bfloat16", "little")? == 1.0
+assert bytes.unpack_float(b"\x00\x00\x20\xc0", 0, "binary32", "little")? == -2.5
+assert bytes.unpack_float(b"\x3f\xf0\x00\x00\x00\x00\x00\x00", 0, "binary64", "big")? == 1.0
+assert bytes.unpack_float(b"\x00\x01", 0, "binary16", "big")? == 5.960464477539063e-8
+assert bytes.unpack_float(b"", 0, "binary32", "big") is Err(_)
+assert bytes.unpack_float(b"", 0, "binary128", "big") is Err(_)
+assert bytes.unpack_float(b"", -1, "binary32", "little") is Err(_)
+assert bytes.unpack_float(b"", 0, "binary32", "middle") is Err(_)

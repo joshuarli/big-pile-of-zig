@@ -1,0 +1,16 @@
+# Proposed Z4 closing set at XSH 2c92eebef. See docs/roadmap.md.
+# 14 files, 161 macOS-reference IDs, 0 matching at proposal.
+core/tests/test-curl.xsh
+core/tests/test-host.xsh
+core/tests/test-tar.xsh
+core/tests/test-wget.xsh
+showcase/tests/test-archive-unpack.xsh
+showcase/tests/test-wait-for.xsh
+tests/xsh/duration-arithmetic.xsh
+tests/xsh/lexical-effect-bounds.xsh
+tests/xsh/resource-ownership.xsh
+tests/xsh/runtime-type-contracts.xsh
+tests/xsh/stdlib/archive.xsh
+tests/xsh/stdlib/compression.xsh
+tests/xsh/stdlib/net_redirects.xsh
+tests/xsh/stdlib/net_trust.xsh

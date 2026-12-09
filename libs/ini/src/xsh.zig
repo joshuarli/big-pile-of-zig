@@ -21,7 +21,45 @@ pub const Error = error{
 pub const DecodeOptions = struct {
     max_line_bytes: usize = ini.default_max_line_bytes,
     max_document_bytes: usize = 64 * 1024 * 1024,
+    failure: ?*Failure = null,
 };
+
+/// The reason a decode or encode failed, in the words XSH reports. The
+/// message is allocated with the call's allocator.
+pub const Failure = struct {
+    message: []const u8 = "",
+};
+
+fn fail(alloc: Allocator, failure: ?*Failure, err: Error, comptime format: []const u8, args: anytype) Error {
+    if (failure) |out| out.message = try std.fmt.allocPrint(alloc, format, args);
+    return err;
+}
+
+fn quotedName(alloc: Allocator, text: []const u8) Allocator.Error![]const u8 {
+    var out: std.ArrayListUnmanaged(u8) = .empty;
+    errdefer out.deinit(alloc);
+    try out.append(alloc, '"');
+    const view = std.unicode.Utf8View.init(text) catch return alloc.dupe(u8, text);
+    var points = view.iterator();
+    while (points.nextCodepointSlice()) |slice| {
+        const point = std.unicode.utf8Decode(slice) catch unreachable;
+        switch (point) {
+            '\\' => try out.appendSlice(alloc, "\\\\"),
+            '"' => try out.appendSlice(alloc, "\\\""),
+            '\n' => try out.appendSlice(alloc, "\\n"),
+            '\r' => try out.appendSlice(alloc, "\\r"),
+            '\t' => try out.appendSlice(alloc, "\\t"),
+            0 => try out.appendSlice(alloc, "\\0"),
+            0x01...0x08, 0x0b, 0x0c, 0x0e...0x1f, 0x7f...0x9f, 0xad, 0x200b...0x200f, 0x2028...0x202e, 0x2060...0x2064, 0xfeff => {
+                var buffer: [16]u8 = undefined;
+                try out.appendSlice(alloc, std.fmt.bufPrint(&buffer, "\\u{{{x}}}", .{point}) catch unreachable);
+            },
+            else => try out.appendSlice(alloc, slice),
+        }
+    }
+    try out.append(alloc, '"');
+    return out.toOwnedSlice(alloc);
+}
 
 pub const Value = union(enum) {
     string: []const u8,
@@ -61,8 +99,12 @@ pub const Document = struct {
     }
 
     pub fn putGlobal(self: *Document, alloc: Allocator, name: []const u8, value: Value) Error!void {
-        if (self.sections.contains(name)) return error.DuplicateKey;
-        if (self.globals.contains(name)) return error.DuplicateKey;
+        return self.putGlobalReporting(alloc, name, value, null);
+    }
+
+    fn putGlobalReporting(self: *Document, alloc: Allocator, name: []const u8, value: Value, failure: ?*Failure) Error!void {
+        if (self.sections.contains(name)) return fail(alloc, failure, error.DuplicateKey, "`{s}` is a key and a section", .{name});
+        if (self.globals.contains(name)) return fail(alloc, failure, error.DuplicateKey, "duplicate key `{s}`", .{name});
         try self.globals.put(alloc, name, value);
     }
 
@@ -73,10 +115,20 @@ pub const Document = struct {
         name: []const u8,
         value: Value,
     ) Error!void {
-        if (self.globals.contains(name)) return error.DuplicateKey;
+        return self.putSectionFieldReporting(alloc, section_name, name, value, null);
+    }
+
+    fn putSectionFieldReporting(
+        self: *Document,
+        alloc: Allocator,
+        section_name: []const u8,
+        name: []const u8,
+        value: Value,
+        failure: ?*Failure,
+    ) Error!void {
         const entry = try self.sections.getOrPut(alloc, section_name);
         if (!entry.found_existing) entry.value_ptr.* = .{};
-        if (entry.value_ptr.fields.contains(name)) return error.DuplicateKey;
+        if (entry.value_ptr.fields.contains(name)) return fail(alloc, failure, error.DuplicateKey, "duplicate key `{s}`", .{name});
         try entry.value_ptr.fields.put(alloc, name, value);
     }
 };
@@ -154,13 +206,13 @@ fn parseValue(alloc: Allocator, raw: []const u8) ![]const u8 {
     return alloc.dupe(u8, std.mem.trimEnd(u8, raw[start..end], " \t"));
 }
 
-fn finish(alloc: Allocator, doc: *Document, pending: *Pending) Error!void {
+fn finish(alloc: Allocator, doc: *Document, pending: *Pending, failure: ?*Failure) Error!void {
     const text = try pending.value.toOwnedSlice(alloc);
     const value: Value = .{ .string = text };
     if (pending.section) |section_name| {
-        try doc.putSectionField(alloc, section_name, pending.name, value);
+        try doc.putSectionFieldReporting(alloc, section_name, pending.name, value, failure);
     } else {
-        try doc.putGlobal(alloc, pending.name, value);
+        try doc.putGlobalReporting(alloc, pending.name, value, failure);
     }
     pending.* = undefined;
 }
@@ -180,10 +232,10 @@ fn continueValue(alloc: Allocator, pending: *Pending, content: []const u8) !void
 /// `text` and the caller's allocator, so deinitialize the document before
 /// freeing that storage.
 pub fn decode(alloc: Allocator, text: []const u8, options: DecodeOptions) Error!Document {
-    if (text.len > options.max_document_bytes) return error.Limit;
-    if (!std.unicode.utf8ValidateSlice(text)) return error.Encoding;
+    if (text.len > options.max_document_bytes) return fail(alloc, options.failure, error.Limit, "codec input exceeds 64 MiB", .{});
+    if (!std.unicode.utf8ValidateSlice(text)) return fail(alloc, options.failure, error.Encoding, "invalid UTF-8", .{});
 
-    var reader = std.Io.Reader.fixed(text);
+    var reader = std.Io.Reader.fixed(if (std.mem.startsWith(u8, text, "\xef\xbb\xbf")) text[3..] else text);
     var line_writer: std.Io.Writer.Allocating = .init(alloc);
     defer line_writer.deinit();
     var doc: Document = .{};
@@ -217,24 +269,27 @@ pub fn decode(alloc: Allocator, text: []const u8, options: DecodeOptions) Error!
                 continue;
             }
             const completed = open.*;
-            try finish(alloc, &doc, open);
+            try finish(alloc, &doc, open, options.failure);
             pending = null;
             _ = completed;
         }
 
         if (content[0] == '[') {
-            const close = sectionClose(content) orelse return error.Syntax;
+            const close = sectionClose(content) orelse {
+                if (std.mem.indexOfScalar(u8, content, ']') != null) return fail(alloc, options.failure, error.Syntax, "unexpected text after the section header", .{});
+                return fail(alloc, options.failure, error.Syntax, "missing `]` of the section header", .{});
+            };
             const name = try alloc.dupe(u8, content[1..close]);
-            if (doc.globals.contains(name)) return error.DuplicateKey;
+            if (doc.globals.contains(name)) return fail(alloc, options.failure, error.DuplicateKey, "`{s}` is a key and a section", .{name});
             const new_section = try doc.sections.getOrPut(alloc, name);
             if (!new_section.found_existing) new_section.value_ptr.* = .{};
             section_name = name;
             continue;
         }
 
-        const delimiter = std.mem.indexOfAny(u8, content, "=:") orelse return error.Syntax;
+        const delimiter = std.mem.indexOfAny(u8, content, "=:") orelse return fail(alloc, options.failure, error.Syntax, "expected `=` or `:` after the key", .{});
         const key = std.mem.trimEnd(u8, content[0..delimiter], " \t");
-        if (key.len == 0) return error.Syntax;
+        if (key.len == 0) return fail(alloc, options.failure, error.Syntax, "missing key before the delimiter", .{});
         pending = .{
             .section = section_name,
             .name = try alloc.dupe(u8, key),
@@ -245,7 +300,7 @@ pub fn decode(alloc: Allocator, text: []const u8, options: DecodeOptions) Error!
         try pending.?.value.appendSlice(alloc, value);
     }
 
-    if (pending) |*open| try finish(alloc, &doc, open);
+    if (pending) |*open| try finish(alloc, &doc, open, options.failure);
     return doc;
 }
 
@@ -293,29 +348,29 @@ pub fn writeFile(
     try dir.writeFile(io, .{ .sub_path = path, .data = text });
 }
 
-fn checkKey(key: []const u8) Error!void {
-    if (key.len == 0) return error.UnsupportedValue;
-    if (!std.mem.eql(u8, std.mem.trim(u8, key, " \t"), key)) return error.UnsupportedValue;
-    if (key[0] == '[' or key[0] == ';' or key[0] == '#') return error.UnsupportedValue;
-    if (std.mem.startsWith(u8, key, "\xef\xbb\xbf")) return error.UnsupportedValue;
-    if (std.mem.indexOfAny(u8, key, "=:\n\r") != null) return error.UnsupportedValue;
+fn writableKey(key: []const u8) bool {
+    if (key.len == 0) return false;
+    if (!std.mem.eql(u8, std.mem.trim(u8, key, " \t"), key)) return false;
+    if (key[0] == '[' or key[0] == ';' or key[0] == '#') return false;
+    if (std.mem.startsWith(u8, key, "\xef\xbb\xbf")) return false;
+    return std.mem.indexOfAny(u8, key, "=:\n\r") == null;
 }
 
-fn checkSection(name: []const u8) Error!void {
-    if (std.mem.indexOfAny(u8, name, "\n\r") != null) return error.UnsupportedValue;
+fn writableSection(name: []const u8) bool {
+    if (std.mem.indexOfAny(u8, name, "\n\r") != null) return false;
     for (name, 0..) |byte, index| {
         if (byte != ']') continue;
         const rest = std.mem.trimStart(u8, name[index + 1 ..], " \t");
-        if (rest.len > 0 and (rest[0] == ';' or rest[0] == '#')) return error.UnsupportedValue;
+        if (rest.len > 0 and (rest[0] == ';' or rest[0] == '#')) return false;
     }
+    return true;
 }
 
 fn needsQuotes(value: []const u8) bool {
     if (value.len == 0) return false;
     return !std.mem.eql(u8, std.mem.trim(u8, value, " \t"), value) or
         commentStart(value) < value.len or
-        value[0] == '"' or value[0] == '\'' or
-        value[value.len - 1] == '\\';
+        value[0] == '"' or value[0] == '\'';
 }
 
 fn quoted(alloc: Allocator, value: []const u8) ![]const u8 {
@@ -353,16 +408,22 @@ fn continuation(alloc: Allocator, value: []const u8) Error![]const u8 {
     return out.toOwnedSlice(alloc);
 }
 
-fn writeEntry(alloc: Allocator, out: *std.Io.Writer, key: []const u8, value: Value) Error!void {
-    try checkKey(key);
+fn writeEntry(alloc: Allocator, out: *std.Io.Writer, key: []const u8, value: Value, failure: ?*Failure) Error!void {
     const text = switch (value) {
         .string => |string| string,
-        else => return error.UnsupportedValue,
+        .sequence => return fail(alloc, failure, error.UnsupportedValue, "INI cannot represent sequences", .{}),
+        .table => return fail(alloc, failure, error.UnsupportedValue, "INI supports globals and one level of sections", .{}),
+        .bytes => return fail(alloc, failure, error.UnsupportedValue, "Bytes is not representable in ini", .{}),
+        .int, .boolean, .null => return fail(alloc, failure, error.UnsupportedValue, "INI fields must be strings", .{}),
     };
+    if (!writableKey(key)) return fail(alloc, failure, error.UnsupportedValue, "key {s} cannot be written", .{try quotedName(alloc, key)});
     try out.print("{s} =", .{key});
     var rendered: []const u8 = undefined;
     if (std.mem.indexOfAny(u8, text, "\n\r") != null) {
-        rendered = try continuation(alloc, text);
+        rendered = continuation(alloc, text) catch |err| switch (err) {
+            error.UnsupportedValue => return fail(alloc, failure, err, "value {s} cannot be written as continuation lines", .{try quotedName(alloc, text)}),
+            else => return err,
+        };
     } else if (needsQuotes(text)) {
         rendered = try quoted(alloc, text);
     } else {
@@ -403,22 +464,45 @@ fn sortedSections(alloc: Allocator, map: std.StringArrayHashMapUnmanaged(Section
 /// Emit XSH's INI form: sorted globals, then sorted sections, with one blank
 /// line between groups. The caller owns the returned slice.
 pub fn encode(alloc: Allocator, doc: *const Document) Error![]u8 {
+    return encodeReporting(alloc, doc, null);
+}
+
+/// Encode as `encode` does, recording why a document cannot be written.
+pub fn encodeReporting(alloc: Allocator, doc: *const Document, failure: ?*Failure) Error![]u8 {
     const globals = try sortedFields(alloc, doc.globals);
     defer alloc.free(globals);
     const sections = try sortedSections(alloc, doc.sections);
     defer alloc.free(sections);
 
+    var discard: std.Io.Writer.Discarding = .init(&.{});
+    var global_index: usize = 0;
+    var section_index: usize = 0;
+    while (global_index < globals.len or section_index < sections.len) {
+        if (section_index == sections.len or (global_index < globals.len and std.mem.order(u8, globals[global_index].name, sections[section_index].name) == .lt)) {
+            const field = globals[global_index];
+            try writeEntry(alloc, &discard.writer, field.name, field.value, failure);
+            global_index += 1;
+            continue;
+        }
+        const entry = sections[section_index];
+        if (!writableSection(entry.name)) return fail(alloc, failure, error.UnsupportedValue, "section {s} cannot be written", .{try quotedName(alloc, entry.name)});
+        const fields = try sortedFields(alloc, entry.section.fields);
+        defer alloc.free(fields);
+        for (fields) |field| try writeEntry(alloc, &discard.writer, field.name, field.value, failure);
+        section_index += 1;
+    }
+
     var out: std.Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
-    for (globals) |field| try writeEntry(alloc, &out.writer, field.name, field.value);
+    for (globals) |field| try writeEntry(alloc, &out.writer, field.name, field.value, failure);
     if (globals.len > 0 and sections.len > 0) try out.writer.writeByte('\n');
     for (sections, 0..) |entry, index| {
         if (index > 0) try out.writer.writeByte('\n');
-        try checkSection(entry.name);
+        if (!writableSection(entry.name)) return fail(alloc, failure, error.UnsupportedValue, "section {s} cannot be written", .{try quotedName(alloc, entry.name)});
         try out.writer.print("[{s}]\n", .{entry.name});
         const fields = try sortedFields(alloc, entry.section.fields);
         defer alloc.free(fields);
-        for (fields) |field| try writeEntry(alloc, &out.writer, field.name, field.value);
+        for (fields) |field| try writeEntry(alloc, &out.writer, field.name, field.value, failure);
     }
     return out.toOwnedSlice();
 }

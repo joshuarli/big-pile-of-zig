@@ -21,16 +21,27 @@ pub const main_rest_arity: u32 = 1 << 30;
 pub const retry_recovery: u32 = 1;
 /// Result propagation to the current retry attempt's result slot.
 pub const retry_propagation: u32 = 2;
+/// A `result_fail` with this `c` builds XSH's `test-skip` error.
+pub const test_skip_failure: u32 = 1;
+/// A `recovery_end` with this `d` leaves its recovery early. It sits in the
+/// run of scope exits before a loop transfer's jump out of the range.
+pub const recovery_exit: u32 = 1;
 /// A `defer_register` that runs its action only when the scope exits with an error.
 pub const defer_on_error: u32 = 1;
 /// Result propagation that fails the program even where the enclosing pure function returns no Result.
 pub const fatal_propagation: u32 = 3;
+/// A `process_command` operand list: target, argv, cwd, env, stdin, stdout,
+/// stderr, stdout_append, stderr_append and timeout; `none` marks an omitted one.
+pub const process_command_operands = 16;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 
 pub const IntBitset = enum(u32) { bit_and, bit_or, clear_bits };
 
+pub const HookSignal = enum(u32) { interrupt, terminate };
+
 pub const Op = enum(u16) {
+    register_hook,
     /// a = dst, b = int pool index
     const_int,
     enum_new,
@@ -58,11 +69,16 @@ pub const Op = enum(u16) {
     result_value,
     scope_enter,
     scope_leave,
+    /// Registers action instructions a through b. When d is present, the action owns
+    /// temporary slots from d up to the exclusive bound in defer_end.a.
     defer_register,
     defer_end,
     resource_enter,
-    resource_leave,
     env_enter,
+    cwd_enter,
+    tempdir_enter,
+    scope_entered,
+    context_register,
     stream_open,
     /// a = parameter slot, b = target when supplied, c = target when omitted.
     stream_default,
@@ -76,6 +92,7 @@ pub const Op = enum(u16) {
     sqlite_begin,
     sqlite_commit,
     sqlite_rollback,
+    sqlite_in_transaction,
     /// a = dst, b = string pool index
     const_str,
     regex_matches,
@@ -88,6 +105,10 @@ pub const Op = enum(u16) {
     str_fields,
     str_wrap,
     str_transform,
+    int_float,
+    float_ceil,
+    float_pow,
+    str_parse_float,
     float_atan2,
     int_bitset,
     float_format_number,
@@ -100,6 +121,8 @@ pub const Op = enum(u16) {
     str_starts_with,
     str_replace,
     str_trim,
+    /// a = dst Str, b = displayed Str, c = int pool index of the width, d = `ast.Pad` kind
+    str_pad,
     str_upper,
     str_lower,
     const_unit,
@@ -111,6 +134,18 @@ pub const Op = enum(u16) {
     process_command,
     process_run,
     process_exit_code,
+    /// `spawn`: a = Result[ProcessHandle], b = operands (argv words, or
+    /// the plan when c is 1).
+    /// a = Result[ProcessHandle] destination, b = operands as for `run`,
+    /// c = RunFlags, or `none` when b holds a single Command operand
+    spawn,
+    /// a = operand value, b = SpawnOperandCheck
+    spawn_operand_check,
+    /// a = Str destination, b = List[Path]
+    spawn_env_paths,
+    /// A ProcessHandle or `process` module operation: a = result, b =
+    /// operands, c = ProcessCall, d = which optional operands are present.
+    process_call,
     map_new,
     map_collect,
     map_get,
@@ -129,15 +164,20 @@ pub const Op = enum(u16) {
     path_normalize,
     path_name,
     path_basename,
+    glob_literal,
     process_script_path,
     env_path_value,
     env_path_change,
     env_get,
+    env_set,
     fs_cwd,
     fs_open_root,
+    fs_lock_field,
     fs_root_read,
     fs_root_metadata,
     fs_root_readlink,
+    /// a = dst Result, b = operand list of the receiver and arguments (`host.operandCount`), c = `host.Call`
+    host_call,
     path_read_text,
     path_read_bytes,
     path_read_lines,
@@ -154,14 +194,16 @@ pub const Op = enum(u16) {
     path_mkdir,
     /// a = dst, b = 0 or 1
     const_bool,
-    /// a = dst, b = src (same type)
+    /// a = dst, b = src (same type), c = lexical scopes crossed to dst
     copy,
+    /// Same operands and ownership transfer as copy, for a stream.
     stream_copy,
     /// a = dst, b = global. Fails when the global's initializer has not run
     /// yet, which a function called before it can observe.
     load_global,
     /// a = global, b = src
     store_global,
+    check_global_write,
     /// a = dst, b = lhs, c = rhs; all Int; fails on overflow
     add,
     sub,
@@ -226,7 +268,8 @@ pub const Op = enum(u16) {
     jump,
     /// a = cond (Bool), b = target if true, c = target if false
     branch,
-    /// a = dst (callee return type, or `none` for Unit), b = function, c = extra
+    /// a = dst (callee return type, `none` for Unit, or `Result[Unit]` for
+    /// a proc's observed Unit completion), b = function, c = extra
     /// pool index of the argument count followed by argument slots, d =
     /// `call_observe_result` when the caller uses a Result without immediate propagation
     call,
@@ -242,10 +285,19 @@ pub const Op = enum(u16) {
     io_write_stdout_bytes,
     io_flush_stdout,
     /// a = extra index (count, slots): the Str argv, then the Duration
-    /// timeout when b = 1
+    /// timeout, the List[Int] accepted exit codes and the Str stdin, stdout
+    /// and stderr redirection paths that the RunFlags in b mark present
     run,
-    /// a = dst Bytes, b = extra index laid out as `run`'s, timeout when c = 1
+    /// a = dst, b = extra index laid out as `run`'s, c = RunFlags,
+    /// d = ast.RunForm
     run_capture,
+    /// a = dst Bool, b = Status, c = StatusTest, d = the Int exit code for
+    /// `exited_with`
+    status_test,
+    /// a = dst Str, b = Status: "exit", "signal" or "exec"
+    status_kind,
+    /// a = dst Stream[Str], b = extra index (count, Str slots): argv
+    run_stream,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
     /// lowering reaches it only on the path where the condition was false.
     assert,
@@ -267,8 +319,8 @@ pub const Op = enum(u16) {
     /// `span + 1` (the `?`).
     list_get_try,
     list_get_result,
-    /// `list[index]`: a = dst (item), b = list, c = index (Int). A negative
-    /// index counts from the end; one outside the list fails.
+    /// `list[index]`: a = dst (item), b = list, c = index (Int).
+    /// d = list_index_from_end for a negative literal. An out-of-range index fails.
     list_index,
     list_place_get,
     list_set,
@@ -290,6 +342,7 @@ pub const Op = enum(u16) {
     record_new,
     /// a = dst (field type), b = record, c = field position
     field_get,
+    field_get_result,
     record_get,
     record_read,
     field_set,
@@ -297,7 +350,7 @@ pub const Op = enum(u16) {
     list_concat,
     /// a = list slot, read and written; b = list of the same type, whose
     /// items are appended. Appends in place when nothing else holds the
-    /// list, and copies it first otherwise.
+    /// list, and copies it first otherwise. c = lexical scopes crossed to a.
     list_extend,
     /// a = global, b = list slot: `list_extend` on a global
     list_extend_global,
@@ -306,6 +359,7 @@ pub const Op = enum(u16) {
     /// with the same pair of spans.
     env_int,
     time_now,
+    time_millis,
     retry_sleep,
     /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters;
     /// fails on overflow
@@ -323,9 +377,11 @@ pub const Op = enum(u16) {
     /// a = slot whose type identifies the callable declaration.
     const_function_ref,
     const_pure_handle,
+    const_proc_handle,
     const_closed_callable,
     closed_call,
     pure_call,
+    proc_call,
     list_sort,
     table_print,
     str_ends_with,
@@ -345,6 +401,7 @@ pub const Op = enum(u16) {
     failure_message,
     stream_limit,
     stream_propagate,
+    within_begin,
     /// For retry recovery, d = 1 preserves the attempt origin for an
     /// immediately propagated retry; otherwise d = none.
     recovery_begin,
@@ -380,8 +437,10 @@ pub const Op = enum(u16) {
     failure_errno,
     path_bytes,
     path_strip_prefix,
+    path_starts_with,
     test_eq,
     test_ne,
+    test_ok,
 };
 
 /// A reduce-by fold. The `dynamic_` operations fold values whose type the
@@ -409,13 +468,77 @@ pub const ReduceOp = enum(u32) {
 };
 
 pub const call_observe_result: u32 = 0;
+pub const unwrap_method_receiver: u32 = 1;
+pub const list_index_from_end: u32 = 0;
 /// The unsigned argument check reports at the enclosing call's use site.
 pub const constraint_caller_span: u32 = 0;
 pub const stream_delegate_pull: u32 = 0;
+/// str_parse_int.c accepts only unsigned decimal digits, as `Str.parse_int_decimal` does.
+pub const parse_decimal: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
+
+/// scope_enter.c marks the frame's existing owner at function entry.
+pub const frame_scope = 1;
+/// scope_leave.b transfers resources in slot d without catching cleanup failure in it.
+pub const scope_value = 1;
+pub const scope_transfer = 1;
+
+pub const RunFlags = packed struct(u32) {
+    timeout: bool = false,
+    accept: bool = false,
+    stdin: Redirect = .none,
+    stdout: Redirect = .none,
+    stderr: Redirect = .none,
+    cpumax: bool = false,
+    /// Each overlay is a name operand and a value operand after the redirections.
+    overlays: u8 = 0,
+    redirect_order: u6 = 0,
+    unused: u9 = 0,
+
+    pub const Redirect = enum(u2) { none, file, append, bytes };
+    pub const Stream = enum(u2) { none, stdin, stdout, stderr };
+
+    pub fn redirectMode(self: RunFlags, stream: Stream) Redirect {
+        return switch (stream) {
+            .none => .none,
+            .stdin => self.stdin,
+            .stdout => self.stdout,
+            .stderr => self.stderr,
+        };
+    }
+
+    pub fn redirectStream(self: RunFlags, index: u2) Stream {
+        const shift: u3 = @as(u3, index) * 2;
+        return @enumFromInt(@as(u2, @truncate(self.redirect_order >> shift)));
+    }
+
+    /// How many operands follow the argv.
+    pub fn trailing(self: RunFlags) usize {
+        return @as(usize, @intFromBool(self.timeout)) + @intFromBool(self.accept) + @intFromBool(self.cpumax) + @intFromBool(self.stdin != .none) +
+            @intFromBool(self.stdout != .none) + @intFromBool(self.stderr != .none) + 2 * @as(usize, self.overlays);
+    }
+};
+
+pub const StatusTest = enum(u32) { condition, ok, exited, signaled, exited_with };
+
+/// `env_get` operand `d`: `none` reads `Str`; these read `env.Path.NAME` and `env.PathList.NAME`.
+pub const EnvRead = enum(u32) { path, path_list };
+
+pub const SpawnOperandCheck = enum(u32) { accept, cpumax, word, argv_item, argv_splice, command_splice };
+
+/// What `run_capture` produces: a Status, stdout as Str or Bytes, or a
+/// record of the status and both streams.
+pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes };
+
+
+pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, list, wait, wait_any, wait_ready };
+
+pub const process_signal_given: u32 = 1;
+pub const process_grace_given: u32 = 2;
 
 pub const Inst = struct {
     op: Op,
+    checkpoint: bool = false,
     a: u32 = 0,
     b: u32 = 0,
     c: u32 = 0,
@@ -442,6 +565,7 @@ pub const Function = struct {
     /// The first `params` slots hold the arguments.
     params: u32,
     ret: Type,
+    explicit_plain_return: bool = false,
     slots: Range,
     code: Range,
     /// Into `Program.captures`: the globals the function may access, each

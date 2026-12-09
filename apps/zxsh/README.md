@@ -5,7 +5,8 @@ compatibility target in `compat/pins.json`. The campaign, its milestones and
 its completion claims are in `docs/roadmap.md`.
 
 `zxsh` is an application. It depends on public BPOZ libraries (`json`,
-`process`, `regex`, `sqlite`, `text`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
+`process`, `regex`, `sqlite`, `text`, `trust`, `zio`, `archive`, `cpio`, `compress`,
+`net`) and no library depends on it. It owns syntax, checking, indexed IR,
 verification, evaluation, values and XSH diagnostics.
 
 ## Commands
@@ -13,13 +14,26 @@ verification, evaluation, values and XSH diagnostics.
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
 `args: List[Str]`.
 
+Debug builds of `zxsh` and `zxsht` detect leaks and writes after free.
+Allocator reports omit the stack frames recorded at allocation and free
+by default. Set `ZXSH_ALLOC_STACK_TRACES=1` to restore those frames.
+
 If the CLI's stdout pipe closes, script output is discarded and execution
 continues, including deferred actions. Other output errors remain errors;
 embedded writers retain their own error behavior.
 
-`zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
+`zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [--jobs N] [FILE...]` runs the
 native tests the files declare, each in a fresh evaluator after its file's
-top level. `--events-jsonl` creates a new file and writes each event as it
+top level. As in XSH, a file's tests run at once: `--jobs N` workers, or one
+per CPU up to 32, and at most half of them, kept within 8 to 16, on one
+file; a file is finished before the next starts. Each worker is a `zxsht`
+process that prepares the file itself and runs one test at a time, because
+the evaluator owns process-wide state (the working directory, signal
+dispositions, the test clock's process group). XSH prints each result as its
+test finishes; zxsht prints results, events and the `failures:` entries in
+declaration order, and numbers temporary roots in that order. A failure entry
+shows the test's captured stdout and stderr, then an error value as
+`KIND: MESSAGE` or a runtime error's report. `--events-jsonl` creates a new file and writes each event as it
 occurs. An existing path is refused before the tests start. The default test
 deadline is 120 seconds. Use `--timeout` to set a whole number of
 milliseconds, seconds, minutes or hours. The limit must fit in an unsigned
@@ -28,15 +42,51 @@ With a deadline enabled, `test.timeout(ctx, duration)` replaces the limit
 measured from the start of that test. Calls and loop back-edges check the
 deadline. It also bounds waits for commands and nested scripts, which are
 cancelled with their process groups. Expiry reports `timed_out`.
-A test blocked in an OS operation has six seconds to finish cancellation. If it still holds the evaluator, the runner writes the timeout event and exits before starting the next test.
+A timed-out test's report shows where the harness canceled it: the test body's
+call or statement then running. XSH reports a test canceled while it waits for
+a command as `canceled: process work was canceled by signal 15`, and one
+canceled in a loop of the test body at the file's first item; zxsh reports both
+at the statement. A test blocked in an OS operation has six seconds to finish cancellation. If it still holds the evaluator, its worker reports the timeout and exits, no further test starts, and zxsht reports the tests already running before it exits with status 1.
 
-`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht check FILE...` checks files without running them. Discovery
-through `xsht-config.ini` and xsht's other options are not implemented.
+The parity runner uses `--stop-on-unsupported` to finish a native case on its
+first observed child preparation refusal and continue with the next case.
+For a refused child script, the case result reports the first unsupported
+diagnostic and suppresses the child's diagnostic list. This option
+also observes a launcher that replaces itself with the same zxsh through
+`unix.exec_env`. A program's own exit status 2 and stderr retain their usual
+meaning.
+
+`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht test` without explicit files walks `tests/` when the starting directory has no project config. Configured discovery and ignore rules remain unsupported, and so does `--list`.
+
+`zxsht check [--summary] FILE...` checks files without running them, in path
+order, prints a diagnostic that several files reach through one imported
+module once, and ends with Rust XSH's timing line (`xsht check: N files in
+...`). `--summary` adds Rust XSH's per-code summary. `--strict` and unknown
+options fail with Rust XSH's messages; `--annotate`, `--compare-with`,
+`--candidate-root` and directory arguments are refused as unsupported.
+`zxsht lint FILE...` reports source and checker errors and flags legacy
+error-handler headers with `lint.block-header`. The full lint ruleset is
+unsupported.
+`zxsht lint --fix FILE` moves legacy guard error-handler parameters after the
+opening brace and rechecks the rewritten file before replacing it.
+`zxsht fmt FILE` normalizes single-parameter guard error-handler headers in
+simple procedures whose surrounding layout already follows the default
+formatter. It refuses files outside that subset and files governed by a project
+configuration. Directory discovery and edits to imported files remain
+unsupported. `zxsht lint FILE...` and `--only lint.dead-code` end with the same
+timing line as `zxsht check`.
+`zxsht lint --only lint.dead-code FILE...` also reports unreachable statements:
+one finding for each statement sequence, at its first statement after one that
+cannot complete, including a `match` whose arms all exit. It exits 1 when it reports a warning and 2 when preparation rejects a file.
+`zxsht trace FILE` reports preparation errors with exit 2. A checker error
+includes the empty trace summary. A script that prepares successfully receives
+`zxsh.unsupported` before execution, including scripts that would fail at runtime.
 
 `Regex.captures` returns the full match followed by its capture groups, with
-empty strings for unmatched groups and an empty list for no match. Capture
-patterns use `libs/regex`. Some Unicode scalar patterns, such as `^.$`, are
-available only to `Regex.matches`; inline flags remain unsupported.
+empty strings for unmatched groups and an empty list for no match. Captures
+and replacements use `libs/regex`. Dot and bracket classes match Unicode
+scalar values, including negated classes and ranges such as
+`[\x{300}-\x{36f}]`. Inline flags in zxsh regex literals remain unsupported.
 
 | Exit status | Meaning |
 | --- | --- |
@@ -135,7 +185,7 @@ and 8,192 items) and nothing is live at the end.
   The `args:` lists for `test.run_script` and `test.expect` can contain Str and Path
   values. Both pass each argument as a single word, preserving Path bytes.
   They write the source to the test's temporary root and run it with the
-  `zxsh` beside `zxsht`. Relative paths resolve from the runner's working
+  `zxsh` beside `zxsht`, with `--` between the script and its arguments. Relative paths resolve from the runner's working
   directory. The result contains the child's status, stdout and stderr. When a nested script exits
   with only `zxsh.unsupported` diagnostics and no stdout, the enclosing test
   fails with those diagnostics instead of treating the refusal as a script
@@ -162,6 +212,12 @@ and 8,192 items) and nothing is live at the end.
   applies the exact mode before truncating an existing file. A mode outside
   that range fails without changing the file. Native test contexts expose
   `file` and `temp_root` as paths.
+- Filesystem resources: `fs.open_root(path)` and `fs.tempdir()` return
+  `FsRoot` handles, and `fs.lock(path, shared:, nonblocking:)` returns an
+  `FsLock`. A `with` scope acquires bindings in order and releases them in
+  reverse order after the body defers. A release failure becomes the scope's
+  error after normal completion. On early exit, it is printed as a cleanup
+  error and the original control transfer continues.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
   including early return and failure; aliases observe the same close state.
@@ -172,6 +228,30 @@ and 8,192 items) and nothing is live at the end.
   back when the handle closes. The vendored SQLite build lacks Rust XSH's FTS3,
   FTS5, RTree, `dbstat`, `soundex` and `sqlite_stat4`; it rejects double-quoted
   string literals and treats blobs differently under `LIKE`.
+- Archive creation: `archive.create(dest, root, entries, format, compression:,
+  level:, collision:)` writes the named entries under `root` (`p"."` is
+  every child) as a TAR with the Rust `tar` crate's GNU headers (zero times
+  and owners) or a newc CPIO with the host's owners and times. It walks
+  without following symlinks, orders directory children by bytes, refuses a
+  symlink in a file's path, leaves the destination out of its own archive,
+  and publishes a temporary file beside `dest` by rename; `.Refuse` fails
+  with `Collision` when `dest` exists. Failures are `ArchiveError` variants
+  with Rust's messages. A compressed destination (an explicit codec, or
+  `.Auto` with a compression suffix) is not supported yet.
+- Archive extraction: `archive.extract(source, dest, format, compression:,
+  members:, strip_components:, collision:, links:, special:, modes:,
+  ownership:, max_output:, max_entry:, max_entries:)` reads a TAR or CPIO
+  from a path or Bytes, plain or behind gzip, bzip2, xz, lzma or zstd, or a
+  ZIP from a path or Bytes. Entries are staged in a private
+  `.xsh-archive-*` directory, every parent opened without following a
+  symlink, and published only after the archive, its checksums and its
+  outer decoder have been read to their ends: a new destination by one
+  no-replace rename, an existing one by a conflict check and per-entry
+  merge. A failure removes the stage and any parent directories it created.
+  The outer decoder runs over the whole compressed input before the TAR or
+  CPIO reader sees it; the reader sees the decoded bytes and then the
+  decoder's failure, as it would reading a stream. `archive.list` uses the
+  same decoding. A `Stream[Bytes]` source is not supported yet.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `loop`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an
@@ -266,16 +346,33 @@ and 8,192 items) and nothing is live at the end.
   `f"..."` and unspaced calls; `run` with the same words, which asserts success.
   `run --timeout=DURATION WORDS` fails with `timeout` at the deadline. In an
   expression, `run.bytes WORDS` (also with `--timeout=`) is the child's
-  stdout as `Bytes`; past 16 MiB it fails with `capture-limit`. A file the
+  stdout as `Bytes`, and `run.text WORDS` returns stdout as UTF-8 text.
+  Capture fails with `capture-limit` past 16 MiB. `run.status WORDS` and
+  plain `run WORDS` in value position return the child's `Status`.
+  `run.capture --text WORDS` and `run.capture --bytes WORDS` return
+  `{status, stdout, stderr}`. `--accept=[...]` validates exit statuses,
+  and `NAME=WORD` sets a value in the child's environment. File redirections
+  are `<`, `>`, `>>`, `2>` and `2>>`. A `b"..."` word is a typed `Bytes`
+  argument, unsupported in `run` words and redirections. On macOS, `--cpumax=` checks
+  that its value is positive. zxsh refuses the option on Linux.
+  `run.stream --text WORDS`, with an optional trailing `?`, is a
+  `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
+  line ends at `\n`, one `\r` before it is dropped, and a final unterminated
+  line is still a row. A nonzero exit or signal fails on the pull after the
+  last row, a line that is not UTF-8 fails with `invalid-utf8`, and more
+  than 16 MiB of stdout fails with `capture-limit`. A file the
   kernel refuses to execute, such as a script without `#!`, fails with
   `exec-format` and is never run through `/bin/sh`.
-- Environment scopes: `env ({NAME: value, ...}) { ... }?` sets each listed
-  name for the body and restores the previous environment on exit, including
-  early return and failure. A value is a `Str`, a `Path` or a `List[Path]`,
-  whose entries join with `:`; an entry containing `:` or a value containing
-  NUL fails at entry. A repeated name is refused. A body ending in a value
-  makes the scope a value at the tail of a function body. An inferred
-  parameter can supply a value after a null check.
+- Context scopes: `cd (path) { ... }` changes the working directory for the
+  body, and `env (overlay) { ... }` applies environment overrides. Both
+  contexts apply to children launched within the body and are restored on
+  exit. Environment overrides accept strings, paths, path lists and scalar
+  values. `tempdir name { ... }` owns a temporary directory and removes it
+  after the body defers run. In a value position, including a callable
+  tail, `with`, `cd`, `env`, and `tempdir` produce a `Result` whose
+  success value comes from the body. A trailing `?` unwraps that result.
+  An early `return` exits the enclosing callable and leaves the scope
+  with no inferred success type when the body always exits.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
   and `T?`. A `Unit` value can be bound, passed, returned, compared, held
   in a list, `Unit?` or `Ok`, and read as `Any`; a record field, map value,
@@ -288,8 +385,10 @@ and 8,192 items) and nothing is live at the end.
 - Lists: literals (an empty one takes its type from a declaration or a
   sibling list item, including through nested lists and record fields),
   `+`, `+=`, `==`, `xs[i]` with negative indexes from
-  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. On a typed
-  list, `.push(item)` returns a new list with the item appended. A string
+  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. An inferred
+  list can use the narrower of two compatible concrete record shapes as its
+  item type. Wider values keep their extra fields, including nested fields.
+  On a typed list, `.push(item)` returns a new list with the item appended. A string
   list's `.join()` concatenates its items. Supply a positional separator
   or use `separator:` to put text between items. Lists are values: changing
   one never changes an alias of it. Slices `value[start..end]` accept List,
@@ -407,6 +506,33 @@ and 8,192 items) and nothing is live at the end.
   global `var`s, and a loop ends the facts its body could end.
   An immutable Boolean can carry a non-null field proof into a later
   top-level statement.
+- Process replacement: `unix.exec_env(command, environment, argv0:, block_signals:)`
+  uses a `Map[Str, Str]` or `Map[Str, Bytes]` to replace the entire environment.
+  It resolves bare commands through the replacement `PATH`, applies the
+  command's working directory and redirections, and replaces the process
+  image. The optional `argv0` overrides the first argument and
+  `block_signals` sets which signals are blocked in the new image.
+  Validation, executable lookup and OS failures return an `Err`.
+- Descriptor I/O: `unix.dup_fd` flushes buffered standard output or error
+  before replacing the target descriptor. `unix.poll_fd` returns readiness,
+  hangup, error and invalid-descriptor events and accepts a timeout in
+  milliseconds. `io.flush_stderr` makes buffered output visible before the
+  next read or wait. `unix.isatty` reports false for invalid descriptors.
+- Terminals: `unix.tty_attrs(fd)` returns the descriptor's termios flag
+  words, speeds, control characters and the `echo`, `raw` and `crnl`
+  summaries; `unix.tty()` names the terminal on standard input. A
+  descriptor that is not a terminal returns the OS error as an `Err`.
+  The `UnixTtyAttrs` type name is not supported yet.
+- Trust: `net.validate_root_bundle(pem)` checks a PEM root bundle with
+  `trust.bundle.check` and returns `Err(NetError.TrustStore {message, status})`
+  with XSH's message, or kind `net-ca-certificate` when the script names no
+  `NetError` pattern. It needs no effect and runs in `par-map` workers.
+  `NetError` is recognized only as a match pattern family so far. A proc
+  without a return annotation whose last statement is a fallible Unit host
+  call, such as this one or `unix.close_fd`, returns that `Result`.
+- `Regex.replace(text, with:)` substitutes all nonoverlapping matches with a
+  replacement template. `system.long_double_precision()` reports the number
+  of significand bits in the host C `long double` type.
 - Results: private callables can return `Result[T]` or `Result[T, Error]`.
   A `Result` annotation in a public signature or module contract spells out
   its error type. Calls
@@ -419,11 +545,17 @@ and 8,192 items) and nothing is live at the end.
   `error.fail(message)` constructs a failed `Result[Unit]` that can be stored,
   returned, or propagated.
   A `try` block can capture an assertion failure, an explicitly propagated
-  Result failure, or an aggregate producer failure as a Result. It accepts
-  local bindings, assertions and expressions, with a scalar, Unit or Result
-  success value. A called procedure runs its deferred cleanup before an
-  enclosing `try` captures its propagated error. Fatal runtime
-  errors still escape the block.
+  Result failure, a failed `Result[Unit]` statement, a called procedure's
+  implicit error, or an aggregate producer failure as a Result. It accepts
+  local bindings, assignments, assertions, expressions, `if`, `while`, `for`
+  and match statements, and nested `try` blocks, with a scalar, Unit or
+  Result success value. `break` and `continue` leave the block for their
+  loop after running its cleanup. The captured error keeps the error family
+  its failures share and is `Error` when they differ. A called procedure
+  runs its deferred cleanup before an enclosing `try` captures its
+  propagated error. Fatal runtime errors still escape the block. A typed
+  failure cannot yet join a called procedure whose implicit error is
+  inferred later in the file.
   A single-expression `try { proc_call(args)? }` also handles a
   `Result[T, Str]`, with direct positional literal or binding arguments.
   The block handles the call's error effect and retains the string in its
@@ -460,11 +592,13 @@ and 8,192 items) and nothing is live at the end.
   including a Unit success. The subject runs once.
   `retry [delay, ...] { ... }` evaluates its Duration expressions once in
   source order. A nonempty list requires the `time` effect. Each attempt
-  gets its own cleanup scope. Explicit Result propagation fails the attempt,
-  and exhaustion keeps the final error payload and type.
+  gets its own cleanup scope. Explicit Result propagation and a called
+  procedure's implicit error fail the attempt, and exhaustion keeps the final
+  error payload. Failures of one error family keep that type; mixed failures
+  join as `Error`.
   Selection patterns, backoff, nested retry or try, stream attempts,
-  implicit failures, evaluated omitted argument defaults, and control transfers
-  inside attempts remain unsupported.
+  evaluated omitted argument defaults, and control transfers inside attempts
+  remain unsupported.
   Empty schedules support one attempt and preserve outer narrowings for
   read-only use. Mutating an outer narrowed place with an empty schedule is
   unsupported because the pinned verifier can reject that combination. [XSH issue 52](https://github.com/laputa-systems/xsh/issues/52)
@@ -492,10 +626,13 @@ and 8,192 items) and nothing is live at the end.
   exits on the first failed match. Its bindings are local to the loop body.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
   infer Result return types. Private procs with inferred parameters can infer
-  Result returns; inferred failure declarations and Result conditions remain
-  unsupported. A failed command or assertion
-  that leaves a call whose result is used is reported with XSH's
-  `runtime.error` header.
+  Result returns. A propagating `run` contributes a `ProcessError` to a
+  private proc's inferred return. A caller can inspect a failed command
+  as `Err` after the proc's scopes and deferred actions have exited.
+  `try { ... }` and `retry` capture a failed command and infer `ProcessError`
+  when commands are the sole source of failure. A command failure inside
+  `within` continues through the enclosing Result boundary.
+  An unchecked `run.status` reports a nonzero child exit as `Status`.
 - Effect clauses on `proc`, with inference over the call graph: `run`
   needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
   `io` implies the host effects, and a clause bounds the body and its
@@ -542,10 +679,21 @@ and 8,192 items) and nothing is live at the end.
 - `cli.parse`, `cli.applet`, `cli.parse_full` and `cli.commands` read option
   and command descriptors. A constant descriptor types the result and is
   rejected with `check.cli-descriptor` when it is invalid. Any other
-  descriptor yields an open `Record` and fails at run time. A `?` that carries
-  a usage or help failure out of the script prints it and exits `2` or `0`.
-  GNU mode (`gnu`) and the `exists`, `file` and `dir` constraints are
-  unsupported, as are `cli.usage` and `cli.tokens`.
+  descriptor yields an open `Record` and is validated at run time. In the
+  default mode, a `?` that carries a usage or help failure out of the script
+  prints it and exits `2` or `0`.
+  A top-level `gnu` record on the three parsers selects GNU option scanning.
+  It accepts clustered short options and unambiguous long prefixes. Options
+  may follow operands until `--`, unless `permute: false` or the presence of
+  `POSIXLY_CORRECT` ends scanning at the first operand. A declared stop
+  option returns immediately, before assigning operands. GNU usage errors
+  print the program name and help hint to stderr and exit with `gnu.status`
+  (default `1`). Clearing a repeated value option with no explicit default
+  sets its field to `null`. A cleared repeated flag holds `false`.
+  List methods such as `.len()` resolve on the
+  declared option and report a runtime type error when called on a cleared
+  field. The `exists`, `file` and `dir` constraints, `cli.usage` and
+  `cli.tokens` are unsupported.
 - `cli main` accepts `Str`, `Path`, `Int`, `UInt` and `Bool` parameters and defaulted
   lists of those types as options, and a final rest list of strings or paths.
   A constant `with` record can set the entry's displayed name and help.
@@ -556,6 +704,13 @@ and 8,192 items) and nothing is live at the end.
   Each entry parses its own arguments. Help at the root or at a group
   lists the commands below it. Parsing and help run before top-level
   statements. Omitted defaults run afterward.
+  As in XSH, when the last argument is a help word or the script's leading
+  comments include `# xsh: selected-cli`, an entry script whose top level
+  holds only imports, `cli main` entries, constants and type declarations is
+  first prepared as its interface, without entry bodies or imports. Declared
+  help it answers is printed without loading the imports. Under
+  `# xsh: selected-cli`, the entry the arguments select is prepared with only
+  the imports its body names, in their source order.
   Test files cannot declare a CLI entry.
 
 Anything else is refused at check time with `zxsh.unsupported` and exit
@@ -803,8 +958,14 @@ integers toward the exclusive end without pulling the source.
 `shuffle(seed: Int)` returns a deterministic permutation.
 The `text.lines()` and `bytes.lines()` methods split Str and Bytes values
 into lines without their line endings. `bytes.concat(chunks)` joins a list of byte strings in order.
+`bytes.squeeze(data, byte)` returns the bytes with consecutive copies of the
+selected byte collapsed. Values outside 0 through 255 return a `bytes-squeeze` error.
 `Bytes.slice(offset, length:)` takes a byte range and reports invalid offsets
 and negative lengths; `Bytes.base64()` encodes with standard padding.
+`Bytes.lower()` changes ASCII uppercase bytes and preserves other bytes.
+`Bytes.chunks(size)` returns consecutive chunks up to the given positive size.
+`bytes.zero(length)` returns zero-filled bytes. `bytes.unpack_float` reads
+binary16, bfloat16, binary32, or binary64 from a byte offset in the selected byte order.
 `bytes.chunks(size)` splits Bytes into pieces of up to the
 given positive size. `json.lines()` and `json.stream()` decode
 newline-delimited JSON into `List[Any]`. These adapters begin a
@@ -921,8 +1082,9 @@ items in input order. A runtime fault stops the remaining workers and
 discards buffered worker diagnostics. Returning an `Err` as an item
 preserves the value and forwards buffered diagnostics. An explicit callback
 `return` returns from its enclosing function. A callback that applies `?` to
-a failed Result propagates that error to the enclosing function. Workers
-currently support callbacks whose effects stay inside the evaluator.
+a failed Result propagates that error to the enclosing function. Workers can
+run commands and write files during deferred cleanup. A failed item stops
+sibling commands and waits for their cleanup before the stage returns.
 A callback that returns its input directly accepts any positive worker count.
 The stage buffers its source before calling the callback, and later stages
 process its completed output. A callback cannot assign directly to a captured
@@ -972,13 +1134,59 @@ A proc exported from the entry module requires parameter annotations.
 - Everything outside the subset above is unsupported.
 - `run` passes the resolved executable path as the child's first argument.
   Its error report retains the command as written.
-- `run` inherits the script's stdin, stdout and stderr and keeps the child
-  in the script's own process group, so a terminal interrupt reaches both.
-  As in XSH, a `run --timeout=` or `run.bytes` child leads its own process
-  group, which takes the terminal's foreground while it runs when the script
-  holds it; the capture limit and the deadline kill that group with
-  `SIGKILL`, and capture ends when the child exits. Other `run` forms and
-  options, redirections and pipelines are unsupported.
+- `run` inherits the script's stdin, stdout and stderr. As in XSH, every
+  `run` child leads its own process group, which takes the terminal's
+  foreground while it runs when the script holds it; the capture limit and
+  the deadline kill that group with `SIGKILL`, and capture ends when the
+  child exits. A `run.stream` child also leads its own group; a stream whose
+  consumer stops early, fails, or is dropped unfinished has that group killed
+  with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
+  `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
+  unsupported. Command pipelines and descriptor redirections are unsupported.
+- `spawn run`, `spawn run.status`, and `spawn plan` return `Result[ProcessHandle]`.
+  A spawned run accepts one command segment with inline environment overlays
+  and file redirections. A single `Bytes` value can supply stdin. An explicit
+  `--timeout=` sets a deadline on the handle, and `--accept=` checks the
+  child's actual exit status when waited on. On macOS, `--cpumax=` validates
+  the positive limit. On Linux it is refused. A plan built
+  by `process.command_argv` keeps its working directory, environment and
+  deadline. `wait handle` consumes a live handle and returns its `Status` in
+  a `Result`, including a nonzero exit status. `wait handles` consumes a list
+  of handles in order and either returns their statuses or reports the first
+  error. Both forms require the `process` effect and are unavailable in pure
+  code. `process.wait_timeout` waits for a child from a list of handles.
+  On block exit, zxsh stops the block's unfinished process streams, then
+  cancels and reaps its children before running deferred actions. Its file
+  locks remain held through those actions. Assigning a resource to an outer
+  binding or returning it transfers ownership to the receiving scope.
+  A handle carried by an error or its cause stays live for the caller.
+  A restored context rejects such a transfer, and discarding a secondary
+  cleanup failure releases the child it owned.
+- As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded
+  and an inherited ignored disposition stays ignored. While a command,
+  capture, plan, or stream pull waits, zxsh forwards the signal to the
+  child's process group. A plan that shares the caller's group receives it
+  at the child PID. After 150 ms or on a second signal, zxsh sends
+  `SIGKILL` if the child is still waiting. A checked command, a stream
+  pull, or a propagated plan cancellation reports `canceled`. A status
+  form without `--accept` exits silently with status 3 after reaping the
+  child and running cleanup. `process.wait_timeout` completes its wait
+  before shutdown handles any children still owned by the evaluator.
+  A propagated `wait` cancellation reports `canceled`, and `time.sleep`
+  observes a pending signal every 10 ms.
+  With no owned children, shutdown exits silently with status 3.
+  A signal that arrives while a deferred action runs lets that action and
+  the remaining cleanup finish. Its hook runs inside the action (a sleep
+  resumes afterwards), and the script then exits with the hook's or the
+  default status.
+  At entry-script top level, `on INT [effects]`
+  and `on TERM [effects]` register a hook when execution reaches the
+  declaration. The hook captures the current bindings, runs its own cleanup,
+  and can choose the exit status with `exit`. Cancellation of an active
+  stream pull reports `canceled` and exits 3 even when the hook requests
+  another status. A second signal escalates shutdown. The spellings
+  `SIGINT` and `SIGTERM` select the same hooks.
+  Other hook signals and hook options are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
 - Rust XSH refuses a generic call argument whose traced literal shape fans
   out past a work budget sized from its own compact IR (for example, 17
@@ -1073,7 +1281,9 @@ A proc exported from the entry module requires parameter annotations.
   those labels count features. `--update-baseline` records a run and refuses
   to record a lost pass or a file that no longer checks clean. `zxsht` runs
   nested scripts with the `zxsh` beside it, so `--native` refuses a
-  `zxsht` with no `zxsh` in its directory. The self-test's ratchet
+  `zxsht` with no `zxsh` in its directory. Preparation refusals remain
+  observable when a launcher replaces itself with the same interpreter
+  through `unix.exec_env`. The self-test's ratchet
   controls prove each failure. `docs/roadmap.md` "Progress ratchet" gives
   the workflow.
 - `./zig build gate-z0` builds zxsh from its exported package closure in a

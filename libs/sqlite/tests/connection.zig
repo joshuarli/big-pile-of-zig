@@ -47,6 +47,42 @@ test "the linked engine is the vendored 3.54.1 amalgamation" {
     try testing.expect(std.mem.startsWith(u8, sqlite.sourceId(), "2026-10-16 14:45:20 555e07ef"));
 }
 
+test "the engine's SQL surface matches XSH's bundled build" {
+    var db = try Connection.openMemory(.{ .double_quoted_strings = true });
+    defer db.close() catch unreachable;
+    try db.exec("CREATE TABLE quoted (v TEXT DEFAULT \"none\")");
+    {
+        var statement = try db.prepare("SELECT \"text\", x'616263' LIKE 'abc', soundex('Robert')");
+        defer statement.finalize();
+        const row = (try statement.step()).?;
+        try testing.expectEqualStrings("text", (try row.column(0)).text);
+        try testing.expectEqual(@as(i64, 1), (try row.column(1)).integer);
+        try testing.expectEqualStrings("R163", (try row.column(2)).text);
+    }
+    for ([_][]const u8{
+        "CREATE VIRTUAL TABLE r USING rtree(id, a, b)",
+        "CREATE VIRTUAL TABLE f3 USING fts3(body)",
+        "CREATE VIRTUAL TABLE f5 USING fts5(body)",
+        "INSERT INTO f3 VALUES ('rain and snow')",
+        "INSERT INTO f5 VALUES ('snow on the ground')",
+        "CREATE TABLE plain (v INTEGER)",
+        "CREATE INDEX plain_v ON plain (v)",
+        "INSERT INTO plain VALUES (1), (2), (2)",
+        "ANALYZE",
+    }) |sql| try db.exec(sql);
+    for ([_][]const u8{
+        "SELECT count(*) FROM f3 WHERE f3 MATCH '(rain OR hail) AND snow'",
+        "SELECT count(*) FROM f5 WHERE f5 MATCH 'snow'",
+        "SELECT count(*) > 0 FROM sqlite_stat4",
+        "SELECT count(*) > 0 FROM dbstat",
+    }) |sql| {
+        var statement = try db.prepare(sql);
+        defer statement.finalize();
+        try testing.expectEqual(@as(i64, 1), (try (try statement.step()).?.column(0)).integer);
+    }
+    try testing.expectError(error.Sql, db.exec("SELECT load_extension('absent')"));
+}
+
 test "a database persists across close and reopen, and read-only opens refuse writes" {
     var scratch = try Scratch.init();
     defer scratch.deinit();

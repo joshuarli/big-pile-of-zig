@@ -20,7 +20,7 @@ const captures = (try re.captures(alloc, "ab", 0)).?;
 // captures.slots[0] and slots[1] are both 0..2: leftmost-longest wins.
 ```
 
-`compile` takes `Flags{ .extended, .ignore_case }`. `captures` takes a byte
+`compile` takes `Flags{ .extended, .ignore_case, .host_dialect }`. `captures` takes a byte
 subject and a byte offset, returns ten capture slots as XSH does, and applies
 `REG_NOTBOL` for nonzero offsets. `capturesAt` accepts a signed offset so a
 negative value is rejected like XSH's `usize` conversion. `find` returns
@@ -30,16 +30,20 @@ bytes above 127 are never decoded as UTF-8.
 
 Failure paths are errors, not sentinel values: a NUL in a pattern or subject,
 an out-of-range offset, a malformed pattern and unsupported GNU word-boundary
-escapes (`\b`, `\B`, `\<`, `\>`) are all rejected. `Regex.errorMessage` renders
-the engine's `regerror` text for a code.
+escapes (`\b`, `\B`, `\<`, `\>`) are all rejected unless `host_dialect` is set.
+`Regex.errorMessage` renders the engine's `regerror` text for a code, and
+`refusal` returns XSH's message for a pattern `compile` refuses: the
+`regerror` text, or XSH's wording for a NUL or a word-boundary escape.
 
 ## Known differences from XSH
 
 - XSH returns a `Result` and reports regex errors with two error kinds; this
   package uses typed Zig error sets.
-- XSH also exposes a host-libc dialect (`captures_host_bytes`). That dialect is
-  deliberately absent: host `regcomp` is exactly the platform variance this
-  package removes.
+- XSH's host dialect (`captures_host_bytes`) is `host_dialect`: the same musl
+  engine without the word-boundary refusal, which is what XSH runs at the
+  compatibility target on every platform it links its bundled engine on. XSH
+  built against musl libc calls the libc `regcomp` instead, which is the same
+  source.
 - The text `rx"..."`, `Regex.find`, `Regex.replace` engine is regex-lite and is
   out of scope here. The divergence case under
   `tests/xsh-contract/posix-regex/leftmost-longest-divergence` records XSH's

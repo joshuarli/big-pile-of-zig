@@ -1,24 +1,77 @@
 const std = @import("std");
 
+/// A cross target named without a CPU, or with the baseline CPU, builds for the fleet floor, armv8-a+crypto or
+/// x86-64-v3 with AES, PCLMUL and ADX. Below it std.crypto selects its software AES,
+/// whose parallel block functions do not compile with the pinned Zig.
+fn cpuFloor(b: *std.Build, target: std.Build.ResolvedTarget) std.Build.ResolvedTarget {
+    var query = target.query;
+    const unspecified = query.cpu_model == .determined_by_arch_os or query.cpu_model == .baseline;
+    if (!unspecified or !query.cpu_features_add.isEmpty() or !query.cpu_features_sub.isEmpty()) return target;
+    switch (target.result.cpu.arch) {
+        .aarch64 => {
+            if (target.result.cpu.has(.aarch64, .aes)) return target;
+            query.cpu_features_add = std.Target.aarch64.featureSet(&.{ .aes, .sha2 });
+        },
+        .x86_64 => {
+            if (target.result.cpu.has(.x86, .aes) and target.result.cpu.has(.x86, .avx)) return target;
+            query.cpu_model = .{ .explicit = &std.Target.x86.cpu.x86_64_v3 };
+            query.cpu_features_add = std.Target.x86.featureSet(&.{ .aes, .pclmul, .adx });
+        },
+        else => return target,
+    }
+    return b.resolveTargetQuery(query);
+}
+
 pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
+    const target = cpuFloor(b, b.standardTargetOptions(.{}));
     const optimize = b.standardOptimizeOption(.{});
     const args = .{ .target = target, .optimize = optimize };
     const process = b.dependency("process", args).module("process");
     const zio = b.dependency("zio", args).module("zio");
     const sqlite = b.dependency("sqlite", args).module("sqlite");
     const text = b.dependency("text", args).module("text");
+    const trust = b.dependency("trust", args).module("trust");
     const json = b.dependency("json", args).module("json");
     const regex = b.dependency("regex", args).module("regex");
     const rootfs = b.dependency("rootfs", args).module("rootfs");
+    const datetime = b.dependency("datetime", args).module("datetime");
+    const digest = b.dependency("digest", args).module("digest");
+    const posix_regex = b.dependency("posix_regex", args).module("posix-regex");
+    const walk = b.dependency("walk", args).module("walk");
+    const net = b.dependency("net", args).module("net");
+    const compress = b.dependency("compress", args).module("compress");
+    const archive = b.dependency("archive", args).module("archive");
+    const cpio = b.dependency("cpio", args).module("cpio");
+    const ssh = b.dependency("ssh", args).module("ssh");
+    const http = b.dependency("http", args).module("http");
+    const stdx = b.dependency("stdx", args).module("stdx");
+    const tls = b.dependency("tls", args).module("tls");
+    const patch = b.dependency("patch", args).module("patch");
+    const ini = b.dependency("ini", args).module("ini");
     const imports: []const std.Build.Module.Import = &.{
+        .{ .name = "compress", .module = compress },
+        .{ .name = "archive", .module = archive },
+        .{ .name = "cpio", .module = cpio },
+        .{ .name = "datetime", .module = datetime },
+        .{ .name = "digest", .module = digest },
+        .{ .name = "ini", .module = ini },
         .{ .name = "json", .module = json },
+        .{ .name = "net", .module = net },
+        .{ .name = "patch", .module = patch },
+        .{ .name = "http", .module = http },
+        .{ .name = "stdx", .module = stdx },
+        .{ .name = "tls", .module = tls },
+        .{ .name = "posix-regex", .module = posix_regex },
         .{ .name = "process", .module = process },
         .{ .name = "regex", .module = regex },
         .{ .name = "rootfs", .module = rootfs },
         .{ .name = "zio", .module = zio },
         .{ .name = "sqlite", .module = sqlite },
+        .{ .name = "ssh", .module = ssh },
         .{ .name = "text", .module = text },
+        .{ .name = "trust", .module = trust },
+        .{ .name = "walk", .module = walk },
+        .{ .name = "xsh_api", .module = b.createModule(.{ .root_source_file = b.path("compat/inventory/api.tsv") }) },
     };
 
     const root = b.createModule(.{

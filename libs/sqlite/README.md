@@ -36,6 +36,9 @@ package's contract.
   valid until the next `step`, `reset` or `finalize`. `Row.dupe` copies a
   value into a caller allocator. Rows are produced one at a time; nothing is
   materialized.
+- `OpenOptions.double_quoted_strings` makes a connection accept
+  double-quoted string literals in DML and DDL through
+  `sqlite3_db_config`; by default the engine refuses them.
 - `begin`, `commit` and `rollback` run transactions. A failed `commit`
   leaves the transaction open. `abandon(err)` rolls back an open transaction
   after a failure and returns `err`; a rollback failure is kept in
@@ -79,9 +82,29 @@ boundary explicit.
 ## Engine build
 
 `vendor/sqlite3` compiles out loadable extensions, deprecated interfaces and
-shared cache, and refuses double-quoted string literals. Thread safety,
-locking, journaling and synchronous writes keep SQLite's defaults. WAL is an
-explicit `OpenOptions.journal = .wal`, verified by reading back the mode.
+shared cache, and refuses double-quoted string literals unless a connection
+sets `double_quoted_strings`. It compiles in FTS3/4 with parenthesized
+queries, FTS5, R*Tree, the dbstat table, STAT4 and `soundex`, and LIKE
+matches blobs as in SQLite's default build. Thread safety, locking,
+journaling and synchronous writes keep SQLite's defaults. WAL is an explicit
+`OpenOptions.journal = .wal`, verified by reading back the mode.
+
+`PRAGMA compile_options` was compared with XSH 2c92eebef, whose rusqlite
+bundles the same SQLite 3.54.1. Both report the same thread-safety, limit,
+page, cache, journal, WAL and synchronous defaults. The remaining
+differences have no effect on the SQL surface the XSH module exposes:
+
+| Option | XSH | This build |
+| --- | --- | --- |
+| `COMPILER` | clang 21 | the bundled Zig clang |
+| Loadable extensions | `ENABLE_LOAD_EXTENSION`, never enabled on a connection | `OMIT_LOAD_EXTENSION` |
+| `DQS` | default (accepted) | `0`; the XSH adapter sets `double_quoted_strings` |
+| `DEFAULT_FOREIGN_KEYS` | on | off; the XSH adapter runs `PRAGMA foreign_keys = ON` |
+| `ENABLE_API_ARMOR`, `ENABLE_COLUMN_METADATA`, `HAVE_ISNAN`, `USE_URI` | on | off |
+| `OMIT_DEPRECATED`, `OMIT_SHARED_CACHE`, `DEFAULT_MEMSTATUS=0` | off | on |
+
+XSH opens files without `SQLITE_OPEN_URI`, so `USE_URI` does not make it
+interpret `file:` names; both builds create a file with that literal name.
 
 ## Verification
 

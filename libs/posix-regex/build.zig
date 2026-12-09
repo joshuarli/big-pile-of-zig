@@ -15,7 +15,7 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     });
 
-    const musl = b.path("../../vendor/musl-regex");
+    const musl = b.path("vendor/musl-regex");
     mod.addIncludePath(musl);
     mod.addIncludePath(b.path("include"));
     const flags = [_][]const u8{
@@ -23,11 +23,11 @@ pub fn build(b: *std.Build) !void {
         "-O2",
         "-nostdinc",
         "-include",
-        "vendor/musl-regex/shim.h",
+        try b.root.joinString(b.allocator, "vendor/musl-regex/shim.h"),
     };
     for ([_][]const u8{ "regcomp.c", "regexec.c", "regerror.c", "tre-mem.c", "locale.c" }) |source| {
         mod.addCSourceFile(.{
-            .file = b.path(b.fmt("../../vendor/musl-regex/{s}", .{source})),
+            .file = musl.path(b, source),
             .flags = &flags,
         });
     }

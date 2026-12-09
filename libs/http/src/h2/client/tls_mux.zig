@@ -86,6 +86,9 @@ pub const Stream = struct {
     out_end: bool = false,
     want_cancel: bool = false,
     cancel_code: frame.ErrorCode = .cancel,
+    /// Consulted at least once per poll interval while the caller waits; false
+    /// resets this stream alone.
+    progress: ?transport.Progress = null,
     /// Application bytes the caller consumed and the owner must credit.
     credit: u32 = 0,
     remote_end: bool = false,
@@ -110,7 +113,7 @@ pub const Stream = struct {
             if (self.open_err) |err| return err;
             if (mux.fatal) |err| return mapHeadError(err);
             try self.checkDeadlineLocked();
-            mux.waitLocked(&self.cond, self.deadline) catch |err| switch (err) {
+            self.waitLocked() catch |err| switch (err) {
                 error.Timeout => {
                     self.timeoutLocked();
                     return error.TimedOut;
@@ -121,6 +124,24 @@ pub const Stream = struct {
         if (self.response_taken) return error.ResponseTaken;
         self.response_taken = true;
         return .{ .head = self.head.?, .body = self.body };
+    }
+
+    /// Let `progress` stop the caller's waits on this stream. A stop resets
+    /// the stream and fails the wait with `error.Canceled`.
+    pub fn setProgress(self: *Stream, progress: ?transport.Progress) void {
+        const mux = self.mux;
+        mux.mutex.lockUncancelable(mux.io);
+        defer mux.mutex.unlock(mux.io);
+        self.progress = progress;
+    }
+
+    /// Replace the deadline that bounds the caller's waits from now on.
+    pub fn setDeadline(self: *Stream, deadline: time.OptionalTimestamp) void {
+        const mux = self.mux;
+        mux.mutex.lockUncancelable(mux.io);
+        defer mux.mutex.unlock(mux.io);
+        self.deadline = deadline;
+        mux.broadcast(self);
     }
 
     /// A writer for a request body after `Mux.begin`.
@@ -184,7 +205,7 @@ pub const Stream = struct {
             if (mux.fatal) |err| return self.failBody(err);
             if (self.remote_end) return error.EndOfStream;
 
-            mux.waitLocked(&self.cond, self.deadline) catch |err| switch (err) {
+            self.waitLocked() catch |err| switch (err) {
                 error.Timeout => {
                     self.timeoutLocked();
                     return error.ReadFailed;
@@ -233,7 +254,7 @@ pub const Stream = struct {
                 offset += take;
                 continue;
             }
-            mux.waitLocked(&self.cond, self.deadline) catch |err| switch (err) {
+            self.waitLocked() catch |err| switch (err) {
                 error.Timeout => {
                     self.timeoutLocked();
                     return error.TimedOut;
@@ -241,6 +262,27 @@ pub const Stream = struct {
                 error.Canceled => return error.Canceled,
             };
         }
+    }
+
+    /// Wait for the owner under the stream's deadline, and in poll-interval
+    /// slices when a progress hook can stop the wait.
+    fn waitLocked(self: *Stream) (error{Timeout} || error{Canceled})!void {
+        const mux = self.mux;
+        const progress = self.progress orelse return mux.waitLocked(&self.cond, self.deadline);
+        const slice: u64 = @intCast(time.now(.awake).nanoseconds + @as(i96, @intCast(mux.options.poll_interval)));
+        const deadline = self.deadline.get();
+        const until = if (deadline) |ts| @min(ts.nanoseconds, slice) else slice;
+        mux.waitLocked(&self.cond, .{ .nanoseconds = until }) catch |err| switch (err) {
+            error.Timeout => if (deadline != null and until == deadline.?.nanoseconds) return error.Timeout,
+            error.Canceled => return error.Canceled,
+        };
+        if (progress.run(.transfer)) return;
+        if (!self.remote_end) {
+            self.failed = error.Canceled;
+            self.cancel_code = .cancel;
+            self.want_cancel = true;
+        }
+        return error.Canceled;
     }
 
     fn closeRequestBody(self: *Stream) void {

@@ -47,6 +47,7 @@ pinned compiler into `.work/toolchain/`. It passes the selected compiler's
 ./zig build gate-z0
 ./zig build zxsh-parity
 ./zig build zxsh-progress
+./zig build zxsh-cross
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
 (cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
@@ -92,7 +93,13 @@ procedure is recorded in `libs/tls/conformance/README.md`.
 
 `./zig build graph` marks an optional dependency edge with a trailing `?`, as
 in `http`'s `quic?`. `check` is the fast offline gate: compiler pin, local path
-dependencies, excluded brand assets, and graph generation. Formatting is deliberately not a required gate.
+dependencies, excluded brand assets, graph generation, and `zxsh-cross`, which
+compiles `zxsh` and `zxsht` for `aarch64-linux-musl` and `x86_64-linux-musl`
+(about 36 s cold on native macOS arm64, under 2 s cached). A cross target given
+without a CPU, or with the baseline CPU, builds for the fleet floor
+(armv8-a+crypto, x86-64-v3 with AES, PCLMUL and ADX): below it `std.crypto`
+selects its software AES, which does not compile with the pinned Zig.
+Formatting is deliberately not a required gate.
 `-Dmodule=<name>` restricts a leaf step. Unknown names and selections with no
 compatible work fail. The unfiltered build includes the root cross-module
 tests. HTTP also provides filtered integration and end-to-end lanes.
@@ -282,6 +289,19 @@ receipt, and evidence for every case that did not match, under
 `.work/tmp/zxsh-parity/`; `apps/zxsh/README.md` describes the verdicts.
 It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
+
+For a lane install, run these commands from the repository root. The install
+and progress gate use the same compile steps for both executables. Keep the
+cache, target and optimization options the same across commands.
+
+```sh
+./zig build zxsh-build --prefix .work/tmp/zxsh-build
+python3 -I scripts/zxsh-parity.py --candidate .work/tmp/zxsh-build/bin/zxsh
+./zig build zxsh-progress
+```
+
+Run the app suite with `(cd apps/zxsh && ../../zig build test --summary all)`.
+The macOS arm64 profile measured about one minute of test execution.
 
 `./zig build zxsh-progress` checks native passes and per-file gaps against
 `apps/zxsh/compat/progress/`; `zxsh-parity` runs it too. Record progress with

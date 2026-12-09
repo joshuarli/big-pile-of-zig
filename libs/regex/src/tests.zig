@@ -60,6 +60,30 @@ fn findAllFirst(re: *const regex.Regex, cache: *regex.Cache, haystack: []const u
     return .{ .count = count, .first = first };
 }
 
+test "regex-lite scalar classes retain ASCII shorthands and folding" {
+    const samples = [_]struct { pattern: []const u8, text: []const u8, matched: bool }{
+        .{ .pattern = "[\\x00-\\x7f☀-♮]", .text = "♩", .matched = true },
+        .{ .pattern = "[^\\x00-\\x7f🌀-🏺]", .text = "🌀", .matched = false },
+        .{ .pattern = "[^\\x00-\\x7f🌀-🏺]", .text = "é", .matched = true },
+        .{ .pattern = "\\xFF", .text = "ÿ", .matched = true },
+        .{ .pattern = "(?-u)[☀-♮]", .text = "♩", .matched = true },
+        .{ .pattern = "(?u)\\w", .text = "é", .matched = false },
+        .{ .pattern = "(?u)\\ba", .text = "éa", .matched = true },
+        .{ .pattern = "\\S", .text = " ", .matched = true },
+        .{ .pattern = "(?i)[^aé]", .text = "A", .matched = false },
+        .{ .pattern = "(?i)[^aé]", .text = "É", .matched = true },
+    };
+    for (samples) |sample| {
+        var re = try regex.Regex.compile(testing.allocator, sample.pattern, .{});
+        defer re.deinit();
+        var cache = try re.cache(testing.allocator);
+        defer cache.deinit();
+        try testing.expectEqual(sample.matched, try re.isMatch(&cache, sample.text));
+    }
+    try testing.expectError(error.Invalid, regex.Regex.compile(testing.allocator, "[[☀-♮]]", .{}));
+    try testing.expectError(error.Invalid, regex.Regex.compile(testing.allocator, "[a&&b]", .{}));
+}
+
 test "ported XSH case regex/module-basics matches the recorded observation" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -274,7 +298,10 @@ test "resource limits reject pathological patterns within a bound" {
     const a = arena.allocator();
     const started = std.Io.Timestamp.now(testing.io, .awake);
 
-    try testing.expectError(error.TooLarge, regex.Regex.compile(a, "a{1001}", .{}));
+    var counted = try regex.Regex.compile(a, "a{1001}", .{});
+    counted.deinit();
+    try testing.expectError(error.TooLarge, regex.Regex.compile(a, "a{100001}", .{}));
+    try testing.expectError(error.TooLarge, regex.Regex.compile(a, "(a{1000}){1000}", .{}));
     var nested: [600]u8 = undefined;
     @memset(nested[0..300], '(');
     @memset(nested[300..], ')');
@@ -296,13 +323,118 @@ test "regex-lite syntax gaps and invalid patterns fail to compile" {
     defer arena.deinit();
     const a = arena.allocator();
     try testing.expectError(error.Unsupported, regex.Regex.compile(a, "\\p{L}", .{}));
+    try testing.expectError(error.Unsupported, regex.Regex.compile(a, "\\pL", .{}));
     try testing.expectError(error.Unsupported, regex.Regex.compile(a, "(?=a)a", .{}));
     try testing.expectError(error.Invalid, regex.Regex.compile(a, "(", .{}));
     var literal_backslash_p = try regex.Regex.compile(a, "\\\\p", .{});
     defer literal_backslash_p.deinit();
 }
 
+test "scoped Unicode flags keep scalar matching and ASCII character properties" {
+    const a = testing.allocator;
+    const cases = [_]struct {
+        pattern: []const u8,
+        input: []const u8,
+        replacement: []const u8,
+        expected: []const u8,
+    }{
+        .{ .pattern = "(?-u:^\\W+$)", .input = "é", .replacement = "nonword", .expected = "nonword" },
+        .{ .pattern = "(?iu:k)", .input = "KK", .replacement = "X", .expected = "XK" },
+    };
+    for (cases) |case| {
+        var compiled = try regex.Regex.compile(a, case.pattern, .{});
+        defer compiled.deinit();
+
+        var cache = try compiled.cache(a);
+        defer cache.deinit();
+
+        var output: std.Io.Writer.Allocating = .init(a);
+        defer output.deinit();
+
+        var groups: [1]?Span = undefined;
+        _ = try compiled.replace(&cache, &output.writer, case.input, case.replacement, &groups, null);
+        try testing.expectEqualStrings(case.expected, output.written());
+    }
+}
+
+test "dot matches one scalar value outside bracket classes" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var split = try regex.Regex.compile(a, "^([0-9]*)(.*)$", .{});
+    defer split.deinit();
+    var cache = try split.cache(a);
+    defer cache.deinit();
+    var groups: [3]?regex.Span = undefined;
+    try testing.expect(try split.captures(&cache, "12éb", &groups));
+    try testing.expectEqual(@as(usize, 0), groups[1].?.start);
+    try testing.expectEqual(@as(usize, 2), groups[1].?.end);
+    try testing.expectEqual(@as(usize, 2), groups[2].?.start);
+    try testing.expectEqual(@as(usize, 5), groups[2].?.end);
+
+    var single = try regex.Regex.compile(a, "^a.b$", .{});
+    defer single.deinit();
+    var single_cache = try single.cache(a);
+    defer single_cache.deinit();
+    try testing.expect(try single.isMatch(&single_cache, "aéb"));
+    try testing.expect(!(try single.isMatch(&single_cache, "a\nb")));
+    try testing.expect(!(try single.isMatch(&single_cache, "aéeb")));
+
+    var literal = try regex.Regex.compile(a, "([.])(\\.)", .{});
+    defer literal.deinit();
+    var literal_cache = try literal.cache(a);
+    defer literal_cache.deinit();
+    try testing.expect(try literal.isMatch(&literal_cache, "x.."));
+    try testing.expect(!(try literal.isMatch(&literal_cache, "x.x")));
+}
+
 test "compile reports allocation failure" {
     var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = 0 });
     try testing.expectError(error.OutOfMemory, regex.Regex.compile(failing.allocator(), "a+", .{}));
+}
+
+test "refusal names regex-lite's reason and accepts what compiles" {
+    const a = testing.allocator;
+    const cases = [_]struct { pattern: []const u8, message: ?[]const u8 }{
+        .{ .pattern = "(", .message = "found open group without closing ')'" },
+        .{ .pattern = ")", .message = "found closing ')' without matching '('" },
+        .{ .pattern = "[", .message = "found unclosed character class" },
+        .{ .pattern = "[a-", .message = "non-empty character class has no closing bracket after dash" },
+        .{ .pattern = "a{2,1}", .message = "found counted repetition with a min bigger than its max" },
+        .{ .pattern = "a{1,", .message = "found counted repetition operator with a comma that is unclosed" },
+        .{ .pattern = "(?i", .message = "expected ':' or ')' to end inline flags, but got end of pattern" },
+        .{ .pattern = "(?ii)", .message = "duplicate inline flag is not allowed" },
+        .{ .pattern = "(?=a)", .message = "look-around is not supported" },
+        .{ .pattern = "\\pL", .message = "Unicode character classes are not supported" },
+        .{ .pattern = "\\1", .message = "backreferences are not supported" },
+        .{ .pattern = "(?ms)^x.y$", .message = null },
+        .{ .pattern = "(?x) a b # comment", .message = null },
+    };
+    for (cases) |case| {
+        const message = try regex.refusal(a, case.pattern);
+        if (case.message) |expected| {
+            try testing.expectEqualStrings(expected, message.?);
+        } else {
+            try testing.expectEqual(@as(?[]const u8, null), message);
+        }
+    }
+}
+
+test "inline flags select multi-line, dot-all and swapped greed" {
+    const a = testing.allocator;
+    var multi = try regex.Regex.compile(a, "(?m)^b+", .{});
+    defer multi.deinit();
+    var multi_cache = try multi.cache(a);
+    defer multi_cache.deinit();
+    try testing.expectEqual(@as(?Span, .{ .start = 2, .end = 4 }), try multi.find(&multi_cache, "a\nbb"));
+    var dot = try regex.Regex.compile(a, "(?s)a.b", .{});
+    defer dot.deinit();
+    var dot_cache = try dot.cache(a);
+    defer dot_cache.deinit();
+    try testing.expect(try dot.isMatch(&dot_cache, "a\nb"));
+    var lazy = try regex.Regex.compile(a, "(?U)a+", .{});
+    defer lazy.deinit();
+    var lazy_cache = try lazy.cache(a);
+    defer lazy_cache.deinit();
+    try testing.expectEqual(@as(?Span, .{ .start = 0, .end = 1 }), try lazy.find(&lazy_cache, "aaa"));
 }

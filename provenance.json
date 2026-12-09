@@ -3009,7 +3009,7 @@
       "notices": [
         "README.md"
       ],
-      "destination": "vendor/musl-regex",
+      "destination": "libs/posix-regex/vendor/musl-regex",
       "included_paths": [
         "COPYRIGHT",
         "README.md",

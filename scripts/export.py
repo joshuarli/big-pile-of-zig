@@ -20,6 +20,7 @@ EXTRA_INPUTS = {
     'dirs': ('known-folders.zig',),
     'encoding': ('gen',),
     'patch': ('aegis.zig',),
+    'posix-regex': ('include', 'vendor/musl-regex'),
     'regex': (
         'deps/aegis/src',
         'deps/ladar/src',
@@ -35,6 +36,7 @@ EXTRA_INPUTS = {
     'tracy': ('vendor/tracy',),
     'utf': ('build/pools.zig',),
     'walk': ('include',),
+    'zxsh': ('compat/inventory/api.tsv',),
 }
 
 DONOR_ROOTS = ('donor', 'deps', 'tb-donor')

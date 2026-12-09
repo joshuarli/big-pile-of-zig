@@ -80,6 +80,20 @@ test "truncation, rcode, ID and response-bit failures are distinct" {
     }
 }
 
+test "a response must echo the one question that was asked" {
+    const response = try responseFor("fixture.test", .a, .a);
+    defer testing.allocator.free(response);
+    const records = try net.dns.parseResponse(testing.allocator, response, 0x4d53, "FIXTURE.test.", .a, net.dns.max_records);
+    net.dns.freeRecords(testing.allocator, records);
+    try testing.expectError(error.QuestionMismatch, net.dns.parseResponse(testing.allocator, response, 0x4d53, "other.test", .a, net.dns.max_records));
+    try testing.expectError(error.QuestionMismatch, net.dns.parseResponse(testing.allocator, response, 0x4d53, "fixture.test", .aaaa, net.dns.max_records));
+    response[5] = 2;
+    try testing.expectError(error.QuestionMismatch, net.dns.parseResponse(testing.allocator, response, 0x4d53, "fixture.test", .a, net.dns.max_records));
+    response[5] = 1;
+    response[2] |= 0x08;
+    try testing.expectError(error.NotAResponse, net.dns.parseResponse(testing.allocator, response, 0x4d53, "fixture.test", .a, net.dns.max_records));
+}
+
 test "short and malformed responses fail without reading past the buffer" {
     try testing.expectError(error.ShortResponse, net.dns.parseResponse(
         testing.allocator,
