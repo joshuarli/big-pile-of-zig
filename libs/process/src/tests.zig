@@ -53,7 +53,7 @@ const ConcurrentSpawn = struct {
         var threaded: std.Io.Threaded = .init_single_threaded;
         const io = threaded.io();
         for (0..25) |_| {
-            var child = process.Child.spawn(std.heap.smp_allocator, io, .{ .argv = &.{"/usr/bin/true"} }) catch {
+            var child = process.Child.spawn(std.heap.smp_allocator, io, .{ .argv = &.{ "/bin/sh", "-c", ":" } }) catch {
                 self.failed.store(true, .release);
                 return;
             };
