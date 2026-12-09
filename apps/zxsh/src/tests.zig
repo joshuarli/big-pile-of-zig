@@ -11466,3 +11466,73 @@ test "a CodecError variant pattern is refused while codec failures still match b
         .rejected => return error.TestUnexpectedResult,
     }
 }
+
+test "Path.starts_with, Error? null check, and inferred match-tail proc Result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc has_err(e: Error?) -> Bool {
+        \\  e != null
+        \\}
+        \\proc fallback(r: Result[Int]) {
+        \\  match r {
+        \\    Ok(v) => Ok(v)
+        \\    Err(e) => Err(e)
+        \\  }
+        \\}
+        \\print (p"/a/b/c".starts_with(p"/a/b"))
+        \\print (p"/a/bc".starts_with(p"/a/b"))
+        \\let a = has_err(null)
+        \\let b = match p"/nonexistent-zxsh-test-path".read_bytes() {
+        \\  Ok(_) => false
+        \\  Err(e) => has_err(e)
+        \\}
+        \\let c = fallback(Ok(42))?
+        \\print "${a} ${b} ${c}"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("true\nfalse\nfalse true 42\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "in-place list and map updates preserve aliasing and index large maps" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\var a = [1, 2, 3]
+        \\let alias_a = a
+        \\a[1] = 20
+        \\a = a + [4]
+        \\var m: Map[Str, Int] = {}
+        \\var i = 0
+        \\while i < 64 {
+        \\  m[f"k{i}"] = i
+        \\  i = i + 1
+        \\}
+        \\let alias_m = m
+        \\m["k10"] = 999
+        \\m["k64"] = 64
+        \\print "${alias_a[1]} ${alias_a.len()} ${a[1]} ${a.len()}"
+        \\print "${alias_m["k10"]} ${alias_m.len()} ${m["k10"]} ${m["k64"]} ${m.len()}"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2 3 20 4\n10 64 999 64 65\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "Linux procfs zero-sized virtual files and mount_for work" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let ver = p"/proc/version".read_bytes()?
+        \\let m = fs.mount_for(p"/")?
+        \\print "${ver.len() > 0} ${m.mounted_on == p"/"}"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("true true\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}

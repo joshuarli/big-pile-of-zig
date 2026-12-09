@@ -262,6 +262,7 @@ pub const Builtin = enum {
     path_display,
     path_bytes,
     path_strip_prefix,
+    path_starts_with,
     path_parent,
     path_normalize,
     path_name,
@@ -6519,6 +6520,10 @@ const Checker = struct {
             const branch = tail.kind.@"if";
             const other = branch.otherwise orelse return false;
             return other == .block and literalBlockTail(branch.then) and literalBlockTail(other.block);
+        }
+        if (tail.kind == .result_match) {
+            const match = tail.kind.result_match;
+            return match.value_form != null and (resultArmHasValue(match.success) or resultArmHasValue(match.failure));
         }
         if (tail.kind != .expr) return false;
         return switch (unparen(tail.kind.expr).kind) {
@@ -16164,6 +16169,11 @@ const Checker = struct {
             self.facts.builtins[e.id] = .path_strip_prefix;
             return self.facts.table.result(self.arena, .rel_path);
         }
+        if ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "starts_with") and m.args.len == 1 and m.named.len == 0 and !propagated) {
+            try self.checkArgAs(m.args[0], .path);
+            self.facts.builtins[e.id] = .path_starts_with;
+            return .bool;
+        }
         if ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "display") and m.args.len == 0 and !propagated) {
             self.facts.builtins[e.id] = .path_display;
             return .str;
@@ -20513,8 +20523,8 @@ const Checker = struct {
         const typed_fallback = b.op == .fallback and (fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
         const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
         const optional_typed_result_null_test = b.op.isEquality() and
-            ((lhs == .null and view.isOptional(rhs) and view.supportsTypedErrorEquality(view.present(rhs))) or
-                (rhs == .null and view.isOptional(lhs) and view.supportsTypedErrorEquality(view.present(lhs))));
+            ((lhs == .null and view.isOptional(rhs)) or
+                (rhs == .null and view.isOptional(lhs)));
         if ((view.containsTypedError(lhs) or view.containsTypedError(rhs)) and
             b.op != .@"and" and b.op != .@"or" and
             !typed_fallback and

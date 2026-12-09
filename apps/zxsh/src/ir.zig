@@ -437,6 +437,7 @@ pub const Op = enum(u16) {
     failure_errno,
     path_bytes,
     path_strip_prefix,
+    path_starts_with,
     test_eq,
     test_ne,
     test_ok,

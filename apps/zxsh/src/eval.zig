@@ -597,9 +597,15 @@ const Str = struct {
     const empty: Str = .{ .bytes = "", .obj = null };
 };
 
+const MapIndex = struct {
+    buckets: []u32,
+    count: usize,
+};
+
 const ListObj = struct {
     refs: u32,
     items: std.ArrayList(Slot),
+    map_index: ?*MapIndex = null,
 };
 
 const RecordObj = struct {
@@ -1662,7 +1668,8 @@ const WorkerFault = struct {
             .stream_exit => |failure_exit| .{ .stream_exit = .{ .name = try arena.dupe(u8, failure_exit.name), .code = failure_exit.code, .span = failure_exit.span } },
             .expectation => |expectation| .{ .expectation = .{ .message = try arena.dupe(u8, expectation.message), .span = expectation.span } },
             .nested_refusal => |stderr| .{ .nested_refusal = try arena.dupe(u8, stderr) },
-            .test_stop, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
+            .test_stop => |stop| .{ .test_stop = .{ .skip = stop.skip, .message = try arena.dupe(u8, stop.message) } },
+            .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
@@ -2461,6 +2468,10 @@ const Machine = struct {
             .list, .set, .map, .command => |l| {
                 l.refs -= 1;
                 if (l.refs == 0) {
+                    if (l.map_index) |idx| {
+                        self.heap.free(idx.buckets);
+                        self.heap.destroy(idx);
+                    }
                     for (l.items.items) |item| self.release(item);
                     l.items.deinit(self.heap);
                     self.heap.destroy(l);
@@ -2732,6 +2743,125 @@ const Machine = struct {
     fn ownPath(self: *Machine, bytes: []u8) Error!Slot {
         const value = try self.ownStr(bytes);
         return .{ .path = value.str };
+    }
+
+    fn hashSlot(slot: Slot) ?u64 {
+        return switch (slot) {
+            .str => |text| std.hash.Wyhash.hash(1, text.bytes),
+            .bytes => |raw| std.hash.Wyhash.hash(2, raw.bytes),
+            .path => |p| std.hash.Wyhash.hash(3, p.bytes),
+            .int => |v| std.hash.Wyhash.hash(4, std.mem.asBytes(&v)),
+            .duration => |v| std.hash.Wyhash.hash(5, std.mem.asBytes(&v)),
+            .boolean => |v| if (v) 0x9e3779b97f4a7c15 else 0x517cc1b727220a95,
+            .none => 0x123456789abcdef0,
+            else => null,
+        };
+    }
+
+    fn dropMapIndex(self: *Machine, map: *ListObj) void {
+        if (map.map_index) |idx| {
+            self.heap.free(idx.buckets);
+            self.heap.destroy(idx);
+            map.map_index = null;
+        }
+    }
+
+    fn buildMapIndex(self: *Machine, map: *ListObj, min_entries: usize) Error!bool {
+        const items = map.items.items;
+        const entries = @max(items.len / 2, min_entries);
+        var cap: usize = 64;
+        while (cap * 7 < entries * 10) cap *= 2;
+        const buckets = try self.heap.alloc(u32, cap);
+        errdefer self.heap.free(buckets);
+        @memset(buckets, 0);
+        const mask = cap - 1;
+        var count: usize = 0;
+        var pos: usize = 0;
+        while (pos < items.len) : (pos += 2) {
+            const h = hashSlot(items[pos]) orelse {
+                self.heap.free(buckets);
+                return false;
+            };
+            var slot = @as(usize, @truncate(h)) & mask;
+            while (buckets[slot] != 0) {
+                const existing = (@as(usize, buckets[slot]) - 1) * 2;
+                if (valuesEqual(items[existing], items[pos])) {
+                    buckets[slot] = @intCast(pos / 2 + 1);
+                    break;
+                }
+                slot = (slot + 1) & mask;
+            } else {
+                buckets[slot] = @intCast(pos / 2 + 1);
+                count += 1;
+            }
+        }
+        if (map.map_index) |old| {
+            self.heap.free(old.buckets);
+            old.buckets = buckets;
+            old.count = count;
+        } else {
+            const idx = try self.heap.create(MapIndex);
+            idx.* = .{ .buckets = buckets, .count = count };
+            map.map_index = idx;
+        }
+        return true;
+    }
+
+    fn findMapKey(self: *Machine, map: *ListObj, key: Slot) Error!?usize {
+        const items = map.items.items;
+        if (items.len == 0) return null;
+        if (map.map_index == null and items.len < 32) {
+            var pos = items.len;
+            while (pos != 0) {
+                pos -= 2;
+                if (valuesEqual(items[pos], key)) return pos;
+            }
+            return null;
+        }
+        const h = hashSlot(key) orelse {
+            var pos = items.len;
+            while (pos != 0) {
+                pos -= 2;
+                if (valuesEqual(items[pos], key)) return pos;
+            }
+            return null;
+        };
+        if (map.map_index == null) {
+            if (!try self.buildMapIndex(map, items.len / 2)) {
+                var pos = items.len;
+                while (pos != 0) {
+                    pos -= 2;
+                    if (valuesEqual(items[pos], key)) return pos;
+                }
+                return null;
+            }
+        }
+        const idx = map.map_index.?;
+        const mask = idx.buckets.len - 1;
+        var slot = @as(usize, @truncate(h)) & mask;
+        while (idx.buckets[slot] != 0) {
+            const pos = (@as(usize, idx.buckets[slot]) - 1) * 2;
+            if (valuesEqual(items[pos], key)) return pos;
+            slot = (slot + 1) & mask;
+        }
+        return null;
+    }
+
+    fn mapIndexInsert(self: *Machine, map: *ListObj, key: Slot, pos: usize) Error!void {
+        const idx = map.map_index orelse return;
+        const h = hashSlot(key) orelse {
+            self.dropMapIndex(map);
+            return;
+        };
+        if ((idx.count + 1) * 10 >= idx.buckets.len * 7) {
+            if (!try self.buildMapIndex(map, idx.count + 1)) self.dropMapIndex(map);
+            return;
+        }
+        const mask = idx.buckets.len - 1;
+        var slot = @as(usize, @truncate(h)) & mask;
+        while (idx.buckets[slot] != 0) : (slot = (slot + 1) & mask) {}
+        idx.buckets[slot] = @intCast(pos / 2 + 1);
+        idx.count += 1;
     }
 
     /// A new list holding one more reference to each of `parts`' items, in
@@ -5376,7 +5506,7 @@ const Machine = struct {
             }
             return .{ .sources = sources.items };
         }
-        const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, "/proc/self/mountinfo", scratch, .unlimited) catch |err| {
+        const data = readStreamingFile(scratch, "/proc/self/mountinfo") catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             const detail = try fileErrorDetail(scratch, err);
             const failure = try self.failureValue(detail.message, "fs-mount", span);
@@ -12377,24 +12507,19 @@ const Machine = struct {
         self.heap.destroy(saved);
     }
 
-    /// A FIFO's whole contents, read until its writers close it; null for any
-    /// other file. `readFileAlloc` does not return from a FIFO on macOS.
-    fn readFifo(self: *Machine, path: []const u8) anyerror!?[]u8 {
-        const path_z = try self.heap.dupeSentinel(u8, path, 0);
-        defer self.heap.free(path_z);
-        switch (hostStat(std.c.AT.FDCWD, path_z, true)) {
-            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFIFO) return null,
-            .errno => return null,
-        }
+    fn readStreamingFile(allocator: std.mem.Allocator, path: []const u8) anyerror![]u8 {
+        const path_z = try allocator.dupeSentinel(u8, path, 0);
+        defer allocator.free(path_z);
         const fd = std.c.open(path_z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
         if (fd < 0) return switch (std.posix.errno(fd)) {
             .NOENT => error.FileNotFound,
             .ACCES, .PERM => error.AccessDenied,
+            .ISDIR => error.IsDir,
             else => error.InputOutput,
         };
         defer _ = std.c.close(fd);
         var data: std.ArrayList(u8) = .empty;
-        errdefer data.deinit(self.heap);
+        errdefer data.deinit(allocator);
         var chunk: [65536]u8 = undefined;
         while (true) {
             const count = std.c.read(fd, &chunk, chunk.len);
@@ -12403,9 +12528,25 @@ const Machine = struct {
                 return error.InputOutput;
             }
             if (count == 0) break;
-            try data.appendSlice(self.heap, chunk[0..@intCast(count)]);
+            try data.appendSlice(allocator, chunk[0..@intCast(count)]);
         }
-        const value = try data.toOwnedSlice(self.heap);
+        return data.toOwnedSlice(allocator);
+    }
+
+    /// A FIFO's or zero-sized virtual file's whole contents, read until EOF;
+    /// null for any other file. `readFileAlloc` does not return from a FIFO on
+    /// macOS and stops at `stat.size == 0` on Linux procfs/sysfs files.
+    fn readFifo(self: *Machine, path: []const u8) anyerror!?[]u8 {
+        const path_z = try self.heap.dupeSentinel(u8, path, 0);
+        defer self.heap.free(path_z);
+        switch (hostStat(std.c.AT.FDCWD, path_z, true)) {
+            .stat => |stat| {
+                const kind = stat.mode & std.posix.S.IFMT;
+                if (kind != std.posix.S.IFIFO and !(kind == std.posix.S.IFREG and stat.size == 0)) return null;
+            },
+            .errno => return null,
+        }
+        const value = try readStreamingFile(self.heap, path);
         return value;
     }
 
@@ -14784,6 +14925,11 @@ const Machine = struct {
                     const path = share(s[inst.b]).path;
                     self.store(&s[inst.a], .{ .bytes = path });
                 },
+                .path_starts_with => {
+                    const path = s[inst.b].path.bytes;
+                    const prefix = s[inst.c].path.bytes;
+                    self.store(&s[inst.a], .{ .boolean = pathPrefixRemainder(path, prefix) != null });
+                },
                 .path_strip_prefix => {
                     const path = s[inst.b].path.bytes;
                     const prefix = s[inst.c].path.bytes;
@@ -16050,25 +16196,55 @@ const Machine = struct {
                 },
                 .list_set => {
                     const args = self.operands(inst.b);
-                    const items = s[args[0]].list.items.items;
+                    const list = s[args[0]].list;
+                    const items = list.items.items;
                     const index = s[args[1]].int;
                     if (index < 0 or index >= items.len) return self.fail(.{ .list_index = .{ .span = inst.span } });
+                    const val = share(s[args[2]]);
+                    if (inst.a == args[0] and list.refs == 1) {
+                        self.store(&list.items.items[@intCast(index)], val);
+                        continue;
+                    }
+                    errdefer self.release(val);
                     const copy = try self.newList(&.{items}, 0);
-                    self.store(&copy.items.items[@intCast(index)], share(s[args[2]]));
+                    self.store(&copy.items.items[@intCast(index)], val);
                     self.store(&s[inst.a], .{ .list = copy });
                 },
                 .map_set, .map_push, .map_remove => {
                     const args = self.operands(inst.b);
-                    const items = s[args[0]].map.items.items;
-                    var position: usize = 0;
-                    while (position < items.len) : (position += 2) {
-                        if (valuesEqual(items[position], s[args[1]])) break;
-                    }
+                    const map = s[args[0]].map;
+                    const items = map.items.items;
+                    const found = try self.findMapKey(map, s[args[1]]);
+                    const position = found orelse items.len;
                     if (inst.op == .map_remove) {
                         const result: Slot = if (position == items.len) share(s[args[0]]) else
                             .{ .map = try self.newList(&.{ items[0..position], items[position + 2 ..] }, 0) };
                         self.store(&s[inst.a], result);
                         continue;
+                    }
+                    if (inst.op == .map_set and inst.a == args[0] and map.refs == 1) {
+                        const val = share(s[args[2]]);
+                        if (map.refs == 1) {
+                            if (found) |pos| {
+                                self.store(&map.items.items[pos + 1], val);
+                                continue;
+                            }
+                            const key = share(s[args[1]]);
+                            if (map.refs == 1) {
+                                errdefer {
+                                    self.release(key);
+                                    self.release(val);
+                                }
+                                const new_pos = map.items.items.len;
+                                try map.items.ensureUnusedCapacity(self.heap, 2);
+                                map.items.appendAssumeCapacity(key);
+                                map.items.appendAssumeCapacity(val);
+                                if (map.map_index != null) try self.mapIndexInsert(map, key, new_pos);
+                                continue;
+                            }
+                            self.release(key);
+                        }
+                        self.release(val);
                     }
                     const copy = try self.newList(&.{items}, 2);
                     errdefer self.release(.{ .map = copy });
@@ -16301,13 +16477,13 @@ const Machine = struct {
                     }
                 },
                 .map_get, .map_index => {
-                    const items = s[inst.b].map.items.items;
-                    var pos = items.len;
-                    while (pos != 0) {
-                        pos -= 2;
-                        if (valuesEqual(items[pos], s[inst.c])) break;
-                    }
-                    if (pos == 0 and (items.len == 0 or !valuesEqual(items[0], s[inst.c]))) {
+                    const map = s[inst.b].map;
+                    const items = map.items.items;
+                    if (try self.findMapKey(map, s[inst.c])) |pos| {
+                        const value = share(items[pos + 1]);
+                        const result = if (inst.op == .map_index) value else try self.successValue(value);
+                        self.store(&s[inst.a], result);
+                    } else {
                         var output: std.Io.Writer.Allocating = .init(self.arena);
                         try output.writer.print("map has no key {s}(", .{slotTypeName(s[inst.c])});
                         try writeDebug(&output.writer, s[inst.c]);
@@ -16318,10 +16494,6 @@ const Machine = struct {
                         const failure = try self.heap.create(ResultFailure);
                         failure.* = .{ .detail = .{ .text = message.str }, .kind = .map_missing, .origin = inst.span + 1, .refs = 1 };
                         self.store(&s[inst.a], .{ .result_fail = failure });
-                    } else {
-                        const value = share(items[pos + 1]);
-                        const result = if (inst.op == .map_index) value else try self.successValue(value);
-                        self.store(&s[inst.a], result);
                     }
                 },
                 .main_cast_arg => {
@@ -16381,6 +16553,13 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .list = l });
                 },
                 .list_concat => {
+                    if (inst.a == inst.b and inst.b != inst.c and s[inst.b].list.refs == 1) {
+                        const lhs = s[inst.b].list;
+                        const rhs = s[inst.c].list.items.items;
+                        try lhs.items.ensureUnusedCapacity(self.heap, rhs.len);
+                        for (rhs) |item| lhs.items.appendAssumeCapacity(share(item));
+                        continue;
+                    }
                     const l = try self.newList(&.{ s[inst.b].list.items.items, s[inst.c].list.items.items }, 0);
                     self.store(&s[inst.a], .{ .list = l });
                 },
@@ -17720,12 +17899,13 @@ const Machine = struct {
         }
         const clock = if (self.host.scripts) |host| host.clock else null;
         const inherited = options.process_group == .inherited;
-        if (clock) |active| if (!(if (inherited) active.beginWorkerLaunch() else active.beginChildLaunch())) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+        const shared_launch = inherited or self.parallel_worker != null;
+        if (clock) |active| if (!(if (shared_launch) active.beginWorkerLaunch() else active.beginChildLaunch())) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         argv.items[0] = executable.?;
         const launched = process.Child.spawn(self.host.gpa, self.host.io, options);
         argv.items[0] = target;
         var child = launched catch |err| {
-            if (clock) |active| if (inherited) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
+            if (clock) |active| if (shared_launch) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
             if (err == error.OutOfMemory) return error.OutOfMemory;
             switch (err) {
                 error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec })),
@@ -17733,12 +17913,12 @@ const Machine = struct {
             }
             return;
         };
-        var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = false, .next = null };
-        if (clock) |active| if (inherited) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
+        var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = !inherited, .next = null };
+        if (clock) |active| if (shared_launch) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
         var transferred = false;
         defer {
             if (!transferred) child.deinit(self.host.io);
-            if (clock) |active| if (inherited) active.removeWorkerGroup(&tracked) else active.finishChild();
+            if (clock) |active| if (shared_launch) active.removeWorkerGroup(&tracked) else active.finishChild();
         }
         const limit: std.Io.Timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
         const scope = self.nearestWithin();
@@ -17933,7 +18113,8 @@ const Machine = struct {
         try self.host.out.flush();
         try self.host.err.flush();
         const clock = host.clock;
-        if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+        const shared_launch = self.parallel_worker != null;
+        if (clock) |active| if (!(if (shared_launch) active.beginWorkerLaunch() else active.beginChildLaunch())) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv.items,
             .environ_map = if (environment) |*env| env else self.activeEnv(),
@@ -17942,13 +18123,14 @@ const Machine = struct {
             .stderr = .pipe,
             .process_group = .new,
         }) catch {
-            if (clock) |active| active.cancelChildLaunch();
+            if (clock) |active| if (shared_launch) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
             return self.propagate("test-run-xsh", "failed to start the script", inst.span);
         };
-        if (clock) |active| active.publishChild(child.status.pid);
+        var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = true, .next = null };
+        if (clock) |active| if (shared_launch) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
         defer {
             child.deinit(self.host.io);
-            if (clock) |active| active.finishChild();
+            if (clock) |active| if (shared_launch) active.removeWorkerGroup(&tracked) else active.finishChild();
         }
         const input = if (inst.op == .test_script_io and ops[8] != ir.none) s[ops[8]].bytes.bytes else null;
         const deadline = if (clock) |active| active.deadline() else host.deadline;
