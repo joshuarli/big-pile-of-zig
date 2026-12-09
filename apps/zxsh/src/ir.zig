@@ -294,6 +294,8 @@ pub const Op = enum(u16) {
     /// a = dst Bool, b = Status, c = StatusTest, d = the Int exit code for
     /// `exited_with`
     status_test,
+    /// a = dst Str, b = Status: "exit", "signal" or "exec"
+    status_kind,
     /// a = dst Stream[Str], b = extra index (count, Str slots): argv
     run_stream,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;

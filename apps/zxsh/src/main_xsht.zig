@@ -855,10 +855,10 @@ fn concurrency(jobs: ?usize, count: usize) usize {
 }
 
 /// Runs a file's tests in worker processes of zxsht, each test in a fresh
-/// evaluator, and reports them in declaration order: a test's result line,
-/// event and failure entry wait for every test declared before it. Test
-/// roots are numbered in that order too, which is how the native runner
-/// pairs a root with its `case_finished` event.
+/// evaluator, starting them in test id order as XSH does, and reports them
+/// in that order: a test's result line, event and failure entry wait for
+/// every test before it. Test roots are numbered in that order too, which
+/// is how the native runner pairs a root with its `case_finished` event.
 fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Totals) !void {
     var selected: std.ArrayList(Selected) = .empty;
     for (program.functions, 0..) |f, index| {
@@ -867,6 +867,11 @@ fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Total
         if (run.exact_ids.len != 0 and !exactSelected(run.exact_ids, id)) continue;
         try selected.append(run.arena, .{ .function = @intCast(index), .name = f.name, .id = id });
     }
+    std.mem.sort(Selected, selected.items, {}, struct {
+        fn lessThan(_: void, left: Selected, right: Selected) bool {
+            return std.mem.lessThan(u8, left.id, right.id);
+        }
+    }.lessThan);
     const count = selected.items.len;
     if (count == 0) return;
     const results = try run.arena.alloc(?TestResult, count);
