@@ -2,12 +2,13 @@ test selected {
   assert 1 + 1 == 2
 }
 
-proc joined() -> Str {
-  shlex.join(["a", "b"])
+proc verified() [error] -> Bool {
+  let _ = crypto.ed25519_verify(b"", b"", b"")?
+  true
 }
 
 test refused {
-  assert joined() == "a b"
+  assert verified()
 }
 
 test skipped {
