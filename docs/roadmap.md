@@ -2,6 +2,8 @@
 
 ## Status
 
+**Priority:** Finish the XSH port and qualify its parity gates before resuming standalone Zig borrow-checker research or implementation. Ownership behavior required for ZXSH parity stays in scope.
+
 [PR 22](https://github.com/joshuarli/big-pile-of-zig/pull/22) integrated Z3–Z5 work on `main`. On Linux it recorded Z3 at 282/304 and Z4 at 150/161. [PR 23](https://github.com/joshuarli/big-pile-of-zig/pull/23) raised those results to **Z3 295/304** and **Z4 158/161** against the same pinned oracle (`2c92eebef`). These are integration results, not milestone acceptance.
 
 - **Z3:** The nine remaining IDs are in `tests/xsh/par-map-stop.xsh`, where the runner refuses nested `xsht test`.
