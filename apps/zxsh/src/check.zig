@@ -8386,7 +8386,7 @@ const Checker = struct {
                 const payload = if (arm.pattern == .ok) success else failure;
                 binding.* = (try self.declare(pattern_binding.name, payload, false, pattern_binding.span)).local;
             }
-            arm_type.* = if (completion_item == .unit and arm.value.kind == .block)
+            arm_type.* = if (completion_item != null and arm.value.kind == .block)
                 try self.checkMatchArm(arm.value, expected, completion_item, false)
             else
                 try self.checkExprExpected(arm.value, expected orelse try self.resultArmExpectation(match.arms, arm_types[0..index]));
