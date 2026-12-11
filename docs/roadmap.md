@@ -8,6 +8,7 @@
 work is resumed as a separate lane: use isolated paths and gates, and sequence any shared
 changes after the corresponding ZXSH work. Ownership behavior required for ZXSH parity
 continues in the port lane. Keep macOS-only work pending until the owner's laptop is available.
+The compiler-side work is owned by [zig-build O7](https://github.com/laputa-systems/zig-build/blob/master/docs/roadmap.md#status). BPOZ supplies consumer fixtures, starting with the existing `stdx.intern.Pool` growth/use-after-teardown pair. Keep its replay pinned to the recorded checker and BPOZ revisions; do not create a separate checker or treat the historical pair as O7 acceptance.
 
 [PR 22](https://github.com/joshuarli/big-pile-of-zig/pull/22) integrated Z3–Z5 work on `main`. On Linux it recorded Z3 at 282/304 and Z4 at 150/161. [PR 23](https://github.com/joshuarli/big-pile-of-zig/pull/23) raised those results to **Z3 295/304** and **Z4 158/161** against the same pinned oracle (`2c92eebef`). These are integration results, not milestone acceptance.
 
