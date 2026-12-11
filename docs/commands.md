@@ -366,10 +366,11 @@ On Linux x86-64 at BPOZ `ed4fc3d0`, this filtered run matched 161 of 161
 recorded outcomes, with zero skips or differences. It exited 1 because
 the global ratchet reported 161 newly matching IDs. Use the per-ID receipt
 under `.work/tmp/zxsh-parity/receipts/` to separate those results from the
-ratchet status. Native macOS qualification and the composed witnesses are
-separate runs. The current witness list has 55 IDs, up from the historical
-52. The Linux host lacked `nc` for the SSH fixture, so the composed
-witnesses were not run there.
+ratchet status. A separate Linux x86-64 run at the same revisions matched
+all 55 current composed witnesses with exit 0, including the expected SSH
+host-key refusals and HTTP/2 over TLS. The SSH fixture needed `nc`; the run
+used a checksum-verified package extracted in scratch, with all peers bound
+to loopback. Neither run qualifies native macOS or updates the ratchets.
 
 The exporter copies each package's complete production inputs, including
 `compress`'s `donor/aegis` source tree and donor license, so the milestone gates
