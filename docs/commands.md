@@ -309,6 +309,69 @@ The macOS arm64 profile measured about one minute of test execution.
 --update-baseline` and the same with `--frontier`; `docs/roadmap.md`
 "Progress ratchet" has the rules.
 
+To replay the 14-file Z4 closing set on Linux, use the XSH verification
+build at `2c92eebef38921a7177569b86d12e3c5a4bd7936` and a matching BPOZ build.
+The HTTPS fixtures launch bare `python3.15` for both the server and its
+readiness probe. The runner resolves that name from the invoking `PATH`
+and resolves `python3` from the interpreter running the runner. Put only
+`python3.15` in a fixture-specific PATH directory so the runner can keep
+its usual Python.
+
+For Linux x86-64 musl, the
+[Buildlib lock](https://github.com/laputa-systems/buildlib/blob/835c3b27a3318111f8374c7f97c72da7b6d79762/bootstrap/python.lock)
+selects `cpython-3.15.1-x86_64-unknown-linux-musl.tar.xz` from release
+`6f7c0d46e2eda7f66c705022f1950034045f74d0`. Set `ASSET` to the downloaded
+file and verify it before extracting it into scratch.
+
+```sh
+test "$(wc -c < "$ASSET")" -eq 9313868 &&
+  printf '%s  %s\n' \
+    9cb15d2b4f1d984063a0102e69e84cec29ee00007e801a4c04e57d144e9e03a2 \
+    "$ASSET" | sha256sum -c -
+```
+
+If the default musl loader is absent, use an available local musl loader
+with the extracted scratch copy. The Linux run used `patchelf --set-interpreter`
+on that copy. Run `python3.15 -I -c 'import ssl; print(ssl.OPENSSL_VERSION); assert ssl.OPENSSL_VERSION.startswith("Rustls ")'`
+with the fixture PATH. For a readiness check, start the pinned XSH
+`core/tests/fixtures/http-tls/server.py` with `python3.15` and a scratch
+port-file argument. Once it publishes the port, run the same script with
+`probe "https://127.0.0.1:PORT/"` and then stop the peer. The probe checks
+the fixture CA, HTTP 200 and the exact response body.
+
+Set `XSH_REPO` to the oracle checkout, `PINNED_XSH` to its verification
+binary with `xsht` beside it, `ZXSHT` to the existing BPOZ build's test
+binary, and `RUSTLS_PYTHON` to the absolute path of the verified fixture
+interpreter. Run from the BPOZ checkout.
+
+```sh
+(
+  set -eu
+  export XSH_REPO
+  mkdir -p .work/tmp
+  fixture_bin=$(mktemp -d .work/tmp/z4-python.XXXXXX)
+  ln -s "$RUSTLS_PYTHON" "$fixture_bin/python3.15"
+  export PATH="$PWD/$fixture_bin:$PATH"
+  set --
+  while IFS= read -r file; do
+    case "$file" in ''|\#*) continue ;; esac
+    set -- "$@" --native-only "$file"
+  done < apps/zxsh/compat/progress/Z4.closing.txt
+  python3 -I scripts/zxsh-parity.py --native "$ZXSHT" \
+    --reference "$PINNED_XSH" "$@"
+)
+```
+
+On Linux x86-64 at BPOZ `ed4fc3d0`, this filtered run matched 161 of 161
+recorded outcomes, with zero skips or differences. It exited 1 because
+the global ratchet reported 161 newly matching IDs. Use the per-ID receipt
+under `.work/tmp/zxsh-parity/receipts/` to separate those results from the
+ratchet status. A separate Linux x86-64 run at the same revisions matched
+all 55 current composed witnesses with exit 0, including the expected SSH
+host-key refusals and HTTP/2 over TLS. The SSH fixture needed `nc`; the run
+used a checksum-verified package extracted in scratch, with all peers bound
+to loopback. Neither run qualifies native macOS or updates the ratchets.
+
 The exporter copies each package's complete production inputs, including
 `compress`'s `donor/aegis` source tree and donor license, so the milestone gates
 build unmodified exports without copying anything from the committed snapshot.
