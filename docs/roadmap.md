@@ -2,7 +2,7 @@
 
 ## Status
 
-**Linux parity (2026-12-11, in review).** With the exact Rust XSH oracle `2c92eebef`, [PR 27](https://github.com/joshuarli/big-pile-of-zig/pull/27) records 161/161 Z4 closing IDs with the verified Rustls Python fixture and 55/55 current composed witnesses, the latter with exit 0. [PR 28](https://github.com/joshuarli/big-pile-of-zig/pull/28) admits one literal file in nested `xsht test` and raises Linux Z3 from 295/304 to 304/304. The filtered closing runs still refused unrecorded gains; neither changes the ratchet, qualifies the native macOS gate, nor accepts a milestone. Standalone borrow checking starts with a real repository ownership contract and a separately gated Linux slice, not a rewrite of the ZXSH checker.
+**Linux parity (2026-12-11).** With the exact Rust XSH oracle `2c92eebef`, [PR 27](https://github.com/joshuarli/big-pile-of-zig/pull/27) records 161/161 Z4 closing IDs with the verified Rustls Python fixture and 55/55 current composed witnesses, the latter with exit 0. [PR 28](https://github.com/joshuarli/big-pile-of-zig/pull/28) admits one literal file in nested `xsht test` and raises Linux Z3 from 295/304 to 304/304. Its exact CI and lint passed, and the fix merged at `f87d8d3`. The Z4 replay documentation remains in review. The filtered closing runs still refused unrecorded gains; neither changes the ratchet, qualifies the native macOS gate, nor accepts a milestone. Standalone borrow checking starts with a real repository ownership contract and a separately gated Linux slice, not a rewrite of the ZXSH checker.
 
 **Priority:** Continue the XSH port and its parity gates. Standalone Zig borrow-checker
 work is resumed as a separate lane: use isolated paths and gates, and sequence any shared
