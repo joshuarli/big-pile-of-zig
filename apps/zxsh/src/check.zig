@@ -9946,13 +9946,18 @@ const Checker = struct {
         try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
     }
 
-    /// A command running `xsht test`, `xsht trace` or `xsht profile` as a
-    /// child observes zxsht's own reports and options, which differ from Rust's.
+    /// Nested tests can name one source file directly. Other test selection
+    /// forms, tracing and profiling need tooling behavior zxsht lacks.
     fn nestedToolCommand(words: []const ast.Word) ?[]const u8 {
         if (words.len < 2) return null;
         const tool = literalWord(words[0]) orelse return null;
         if (!std.mem.eql(u8, tool, "xsht")) return null;
         const command = literalWord(words[1]) orelse return null;
+        if (std.mem.eql(u8, command, "test") and words.len == 3) {
+            if (literalWord(words[2])) |path| {
+                if (!std.mem.startsWith(u8, path, "-") and std.mem.eql(u8, std.fs.path.extension(path), ".xsh")) return null;
+            }
+        }
         const labels = [_][2][]const u8{
             .{ "test", "a nested `xsht test` command" },
             .{ "trace", "a nested `xsht trace` command" },

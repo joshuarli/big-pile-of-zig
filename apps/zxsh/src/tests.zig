@@ -11427,12 +11427,17 @@ test "byte comprehensions and list growth do not allocate a list for each elemen
     }
 }
 
-test "a nested xsht test, trace or profile command is refused and other nested xsht commands prepare" {
+test "explicit-file nested xsht tests prepare while unsupported tooling forms are refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_]struct { source: []const u8, message: []const u8 }{
         .{ .source = "let out = run.capture --text \"xsht\" test --cov tests\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
+        .{ .source = "run xsht test\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
+        .{ .source = "run xsht test test_name\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
+        .{ .source = "run xsht test \"--filter=f.xsh\"\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
+        .{ .source = "run xsht test a.xsh b.xsh\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
+        .{ .source = "let file = \"a.xsh\"\nrun xsht test $file\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
         .{ .source = "run xsht trace --raw f.xsh\n", .message = "a nested `xsht trace` command is not supported by zxsh yet" },
         .{ .source = "let out = run.text xsht profile f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
     };
@@ -11443,10 +11448,13 @@ test "a nested xsht test, trace or profile command is refused and other nested x
             try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
         },
     };
-    switch (try zxsh.prepare(arena, "t.xsh", "let out = run.capture --text xsht check f.xsh\n", .run)) {
+    for ([_][]const u8{
+        "let out = run.capture --text xsht check f.xsh\n",
+        "let out = run.capture --text \"xsht\" test \"tests/example.xsh\"\n",
+    }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
-    }
+    };
 }
 
 test "a CodecError variant pattern is refused while codec failures still match by message" {
