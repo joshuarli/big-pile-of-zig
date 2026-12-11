@@ -17380,7 +17380,8 @@ const Machine = struct {
             .target = target,
             .codes = try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span),
         } else null;
-        if (flags.cpumax) try self.checkSpawnOperand(s[takeOperand(&trailing)], .cpumax, inst.span);
+        const cpu_max = if (flags.cpumax) s[takeOperand(&trailing)] else null;
+        if (cpu_max) |value| try self.checkSpawnOperand(value, .cpumax, inst.span);
         const stdin_slot = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
         const input = if (flags.stdin == .bytes) stdin_slot.bytes else null;
         const paths: std.EnumArray(ir.RunFlags.Stream, []const u8) = .init(.{
@@ -17411,6 +17412,14 @@ const Machine = struct {
         const argv = try scratch.allocator().alloc([]const u8, args.len);
         argv[0] = resolution.path;
         for (args[1..], argv[1..]) |slot, *arg| arg.* = s[slot].str.bytes;
+        var cpu_scope = switch (try self.prepareCpuScope(if (cpu_max) |value| value.int else null, .spawn)) {
+            .ready => |scope| scope,
+            .failed => |message| {
+                self.store(&s[inst.a], try self.failureValue(message, "cgroup", inst.span));
+                return;
+            },
+        };
+        defer if (cpu_scope) |*scope| scope.deinit();
 
         var files: std.EnumArray(ir.RunFlags.Stream, ?std.Io.File) = .initFill(null);
         defer for (files.values) |file| if (file) |open| open.close(self.host.io);
@@ -17441,6 +17450,7 @@ const Machine = struct {
             .stdin = if (files.get(.stdin)) |file| .{ .file = file } else if (flags.stdin == .bytes) .pipe else .inherit,
             .stdout = if (files.get(.stdout) orelse shared) |file| .{ .file = file } else .inherit,
             .stderr = if (files.get(.stderr) orelse shared) |file| .{ .file = file } else .inherit,
+            .cpu_scope = if (cpu_scope) |*scope| scope else null,
         }, .{ .timeout = timeout, .accept = accept, .input = input });
     }
 
@@ -17473,6 +17483,11 @@ const Machine = struct {
             if (clock) |active| active.finishWorkerLaunch(null);
             if (policy.observation) |observed| observed.file.close(io);
             self.heap.destroy(handle);
+            if (err == error.CgroupJoinFailed) {
+                const message = try options.cpu_scope.?.joinMessage(self.arena);
+                self.store(&s[inst.a], try self.failureValue(message, "cgroup", inst.span));
+                return;
+            }
             self.store(&s[inst.a], try self.spawnFailure(err, options.argv[0], inst.span));
             return;
         };
@@ -18475,7 +18490,8 @@ const Machine = struct {
         var trailing = items[args.len..];
         const limit: ?u64 = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
         const accept: ?std.StaticBitSet(256) = if (flags.accept) try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span) else null;
-        if (flags.cpumax and s[takeOperand(&trailing)].int <= 0) return self.fail(.{ .runtime_error = .{ .kind = "cpu-max", .message = "cpu_max must be positive", .span = inst.span } });
+        const cpu_max = if (flags.cpumax) s[takeOperand(&trailing)] else null;
+        if (cpu_max) |value| try self.checkSpawnOperand(value, .cpumax, inst.span);
         var spliced = std.heap.ArenaAllocator.init(self.heap);
         defer spliced.deinit();
         var argv_items: std.ArrayList([]const u8) = .empty;
@@ -18522,6 +18538,14 @@ const Machine = struct {
             const failure = try execResolutionError(self.arena, executable, target);
             return self.fail(.{ .process = .{ .kind = failure.kind, .message = failure.message, .span = inst.span } });
         }
+        var cpu_scope = switch (try self.prepareCpuScope(
+            if (cpu_max) |value| value.int else null,
+            if (form == null or form == .status) .spawn else .run,
+        )) {
+            .ready => |quota| quota,
+            .failed => |message| return self.fail(.{ .process = .{ .kind = "cgroup", .message = message, .span = inst.span } }),
+        };
+        defer if (cpu_scope) |*scope| scope.deinit();
         const stdin_file = if (stdin_path) |path| try self.openRunRedirection(path, .none, inst.span, status_failure_slot) orelse return else null;
         defer if (stdin_file) |file| file.close(io);
         const stdout_file = if (stdout_path) |path| try self.openRunRedirection(path, flags.stdout, inst.span, status_failure_slot) orelse return else null;
@@ -18558,11 +18582,16 @@ const Machine = struct {
             .inherited_file = observation orelse relayed,
             .process_group = .new,
             .foreground_tty = foreground,
+            .cpu_scope = if (cpu_scope) |*quota| quota else null,
         });
         argv[0] = target;
         var child = launched catch |err| {
             if (worker_clock) |supervisor| supervisor.finishWorkerLaunch(null);
             if (launch_clock) |active| active.cancelChildLaunch();
+            if (err == error.CgroupJoinFailed) {
+                const message = try cpu_scope.?.joinMessage(self.arena);
+                return self.fail(.{ .process = .{ .kind = "cgroup", .message = message, .span = inst.span } });
+            }
             return self.launchFailed(s, inst, launch_form, err, argv);
         };
         if (worker_clock) |supervisor| {
@@ -18725,6 +18754,12 @@ const Machine = struct {
         }
         record.* = .{ .refs = 1, .names = names, .values = values };
         self.store(&s[inst.a], .{ .record = record });
+    }
+
+    fn prepareCpuScope(self: *Machine, percent: ?i64, prefix: process.CpuScope.Prefix) Error!process.CpuScope.Preparation {
+        if (builtin.os.tag != .linux) return .{ .ready = null };
+        const limit = percent orelse return .{ .ready = null };
+        return process.CpuScope.prepare(self.host.gpa, self.arena, self.host.io, limit, prefix);
     }
 
     fn saveInterruptedCommand(self: *Machine, child: process.Child, clock: ?*TestClock) error{Failed}!void {

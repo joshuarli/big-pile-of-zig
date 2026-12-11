@@ -6,6 +6,7 @@ pub const Term = @import("status.zig").Term;
 pub const SignalFn = @import("status.zig").SignalFn;
 pub const killProcess = @import("status.zig").killProcess;
 pub const job = @import("job.zig");
+pub const CpuScope = @import("cpu_scope.zig").CpuScope;
 
 const c = std.c;
 const posix = std.posix;
@@ -57,6 +58,7 @@ pub const SpawnOptions = struct {
     default_signals: []const Signal = &.{},
     ignored_signals: []const Signal = &.{},
     sigpipe_ignored: bool = false,
+    cpu_scope: ?*CpuScope = null,
 };
 
 pub const SpawnError = Allocator.Error || error{
@@ -69,6 +71,7 @@ pub const SpawnError = Allocator.Error || error{
     DetachFailed,
     ControllingTerminalFailed,
     CredentialsFailed,
+    CgroupJoinFailed,
     AccessDenied,
     BadWorkingDirectory,
     NameTooLong,
@@ -157,6 +160,7 @@ pub const Child = struct {
     stdin: ?Io.File,
     stdout: ?Io.File,
     stderr: ?Io.File,
+    cpu_scope: ?CpuScope = null,
 
     pub fn spawn(gpa: Allocator, io: Io, options: SpawnOptions) SpawnError!Child {
         if (options.argv.len == 0) return error.EmptyArgv;
@@ -253,6 +257,9 @@ pub const Child = struct {
         }
         setCloexec(report_ends[1]);
 
+        const status = try gpa.create(Status);
+        errdefer gpa.destroy(status);
+
         var previous_mask: posix.sigset_t = undefined;
         const all_signals = posix.sigfillset();
         _ = c.pthread_sigmask(posix.SIG.BLOCK, &all_signals, &previous_mask);
@@ -287,6 +294,7 @@ pub const Child = struct {
             .default_signals = options.default_signals,
             .ignored_signals = options.ignored_signals,
             .sigpipe_ignored = options.sigpipe_ignored,
+            .cpu_scope = if (options.cpu_scope) |scope| .{ .directory = scope.directory, .fixture = scope.fixture } else null,
             .previous_mask = previous_mask,
         };
 
@@ -296,17 +304,18 @@ pub const Child = struct {
 
         _ = c.close(report_ends[1]);
         report_ends[1] = -1;
-        for (child_owned[0..child_owned_count]) |fd| _ = c.close(fd);
         var status_record: post_fork.Failure = undefined;
         const bytes_read = readReport(report_ends[0], std.mem.asBytes(&status_record));
         if (bytes_read == @sizeOf(post_fork.Failure)) {
             var raw: c_int = 0;
             while (c.waitpid(pid, &raw, 0) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
+            if (status_record.stage == .cgroup) if (options.cpu_scope) |scope| {
+                scope.join_failure = .{ .pid = pid, .errno = @fromBackingInt(@intCast(status_record.errno)) };
+            };
             return spawnFailure(status_record);
         }
 
-        const status = gpa.create(Status) catch return error.OutOfMemory;
-        errdefer gpa.destroy(status);
+        for (child_owned[0..child_owned_count]) |fd| _ = c.close(fd);
         status.* = .{
             .io = io,
             .pid = pid,
@@ -322,6 +331,7 @@ pub const Child = struct {
             .stdin = parent_files[0],
             .stdout = parent_files[1],
             .stderr = parent_files[2],
+            .cpu_scope = if (options.cpu_scope) |scope| scope.take() else null,
         };
     }
 
@@ -336,6 +346,7 @@ pub const Child = struct {
         self.status.term = self.status.term orelse .{ .exited = 127 };
         self.status.mutex.unlock(io);
         self.gpa.destroy(self.status);
+        if (self.cpu_scope) |*scope| scope.deinit();
         self.* = undefined;
     }
 
@@ -731,6 +742,7 @@ fn readReport(fd: fd_t, buffer: []u8) usize {
     var total: usize = 0;
     while (total < buffer.len) {
         const n = c.read(fd, buffer.ptr + total, buffer.len - total);
+        if (n < 0 and c.errno(n) == .INTR) continue;
         if (n <= 0) break;
         total += @intCast(n);
     }
@@ -759,6 +771,7 @@ fn spawnFailure(failure: post_fork.Failure) SpawnError {
         .detach => error.DetachFailed,
         .controlling_terminal => error.ControllingTerminalFailed,
         .credentials => error.CredentialsFailed,
+        .cgroup => error.CgroupJoinFailed,
         .chdir => switch (err) {
             .NOENT, .NOTDIR => error.BadWorkingDirectory,
             .NAMETOOLONG => error.NameTooLong,

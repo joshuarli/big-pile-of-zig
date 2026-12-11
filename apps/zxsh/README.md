@@ -353,8 +353,9 @@ and 8,192 items) and nothing is live at the end.
   `{status, stdout, stderr}`. `--accept=[...]` validates exit statuses,
   and `NAME=WORD` sets a value in the child's environment. File redirections
   are `<`, `>`, `>>`, `2>` and `2>>`. A `b"..."` word is a typed `Bytes`
-  argument, unsupported in `run` words and redirections. On macOS, `--cpumax=` checks
-  that its value is positive. zxsh refuses the option on Linux.
+  argument, unsupported in `run` words and redirections. On Linux, `--cpumax=`
+  sets a positive CPU percentage in a cgroup v2 scope for the child and
+  requires a writable CPU controller. On macOS it validates the positive value.
   `run.stream --text WORDS`, with an optional trailing `?`, is a
   `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
   line ends at `\n`, one `\r` before it is dropped, and a final unterminated
@@ -1147,8 +1148,8 @@ A proc exported from the entry module requires parameter annotations.
   A spawned run accepts one command segment with inline environment overlays
   and file redirections. A single `Bytes` value can supply stdin. An explicit
   `--timeout=` sets a deadline on the handle, and `--accept=` checks the
-  child's actual exit status when waited on. On macOS, `--cpumax=` validates
-  the positive limit. On Linux it is refused. A plan built
+  child's actual exit status when waited on. A spawned run uses the same
+  `--cpumax=` behavior as a synchronous run. A plan built
   by `process.command_argv` keeps its working directory, environment and
   deadline. `wait handle` consumes a live handle and returns its `Status` in
   a `Result`, including a nonzero exit status. `wait handles` consumes a list

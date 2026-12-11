@@ -27,6 +27,7 @@ pub const Stage = enum(u32) {
     chdir,
     exec,
     signal_disposition,
+    cgroup,
 };
 
 pub const Failure = extern struct {
@@ -56,6 +57,7 @@ pub const Setup = struct {
     default_signals: []const u8,
     ignored_signals: []const u8,
     sigpipe_ignored: bool,
+    cpu_scope: ?struct { directory: fd_t, fixture: bool } = null,
     previous_mask: posix.sigset_t,
 };
 
@@ -74,6 +76,11 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
     if (report < first_free) {
         report = c.fcntl(report, c.F.DUPFD_CLOEXEC, @as(c_int, first_free));
         if (report < 0) return failure(.descriptors);
+    }
+
+    if (setup.cpu_scope) |scope| {
+        const errno = @import("cpu_scope.zig").join(scope.directory, scope.fixture);
+        if (errno != .SUCCESS) return .{ .stage = .cgroup, .errno = @backingInt(errno) };
     }
 
     for (setup.default_signals) |number| {

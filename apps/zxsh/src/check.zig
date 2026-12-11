@@ -9898,7 +9898,6 @@ const Checker = struct {
     }
 
     fn checkCpumax(self: *Checker, limit: *const ast.Expr) error{OutOfMemory}!void {
-        if (@import("builtin").os.tag == .linux) return self.unsupported(limit.span, "`--cpumax` on Linux");
         try self.checkArgAs(limit, .int);
         if (runIntLiteral(limit)) |value| {
             if (value <= 0) try self.err("check.cpumax", "`--cpumax` must be positive", limit.span, "`--cpumax` must be positive");
