@@ -40,8 +40,11 @@ const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_shlex = @import("host_shlex.zig");
 const host_mime = @import("host_mime.zig");
+const host_elf = @import("host_elf.zig");
 const patch_lib = @import("patch");
 const ini_lib = @import("ini");
+const yaml_lib = @import("yaml").xsh;
+const toml_lib = @import("toml");
 const host_csv = @import("host_csv.zig");
 const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
@@ -3456,6 +3459,54 @@ const Machine = struct {
         return self.successValue(try self.ownStr(try output.toOwnedSlice()));
     }
 
+    fn elfTextList(self: *Machine, texts: []const []const u8) Error!Slot {
+        const list = try self.newList(&.{}, texts.len);
+        errdefer self.release(.{ .list = list });
+        for (texts) |text| list.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, text)));
+        return .{ .list = list };
+    }
+
+    fn elfInspect(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const host = try self.scopedPath(args.path(0));
+        defer host.deinit(self.heap);
+        const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .unlimited) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.stdinFailureAs(err, "elf-read", span),
+        };
+        const info = switch (try host_elf.inspect(scratch, bytes)) {
+            .info => |info| info,
+            .malformed => |message| return self.failureValue(message, "elf-malformed", span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).result).record;
+        const tag_fields = view.desc(view.desc(fields[1].ty).list).record;
+        const tags = try self.newList(&.{}, info.dynamic_tags.items.len);
+        defer self.release(.{ .list = tags });
+        for (info.dynamic_tags.items) |tag| {
+            const name = try self.ownStr(try self.heap.dupe(u8, tag.tag));
+            defer self.release(name);
+            const values = [_]Slot{ name, .{ .int = tag.value } };
+            tags.items.appendAssumeCapacity(.{ .record = try self.newRecord(tag_fields, &values) });
+        }
+        var values: [13]Slot = undefined;
+        var count: usize = 0;
+        defer for (values[0..count]) |value| self.release(value);
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.class)); count += 1;
+        values[count] = share(.{ .list = tags }); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.endian)); count += 1;
+        values[count] = try self.elfTextList(info.flags.items); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.interpreter)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.machine)); count += 1;
+        values[count] = try self.elfTextList(info.needed.items); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.os_abi)); count += 1;
+        values[count] = share(args.get(0).?); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.rpath)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.runpath)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.soname)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.kind)); count += 1;
+        return self.successValue(.{ .record = try self.newRecord(fields, &values) });
+    }
+
     fn diffUnified(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
         const context = args.optionalInt(2) orelse 3;
         if (context < 0) return self.failureValue("context cannot be negative", "diff", span);
@@ -3546,6 +3597,294 @@ const Machine = struct {
         defer self.release(mime);
         const values = [_]Slot{ .{ .list = exts }, mime };
         return .{ .record = try self.newRecord(view.desc(view.present(result_type)).record, &values) };
+    }
+
+    fn tomlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        switch (call) {
+            .toml_decode => return self.tomlDecode(scratch, args.get(0).?.str.bytes, span),
+            .toml_encode => return self.tomlEncode(scratch, args.get(0).?, span),
+            .toml_declared_keys => return self.tomlKeys(scratch, args.get(0).?.str.bytes, args.get(1), span),
+            .toml_read => {
+                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                    .text => |text| text,
+                    .failed => |failed| return failed,
+                };
+                return self.tomlDecode(scratch, text, span);
+            },
+            .toml_write => {
+                const encoded = try self.tomlEncode(scratch, args.get(1).?, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                if (!args.flag(2, false)) switch (hostStat(-1, try self.hostPath(scratch, args.path(0)), false)) {
+                    .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(0), span),
+                    .errno => {},
+                };
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn tomlFailure(self: *Machine, diagnostic: *const toml_lib.Diagnostics, span: u32) Error!Slot {
+        const kind: []const u8 = switch (diagnostic.kind) {
+            .syntax => "CodecError.Syntax",
+            .duplicate_key => "CodecError.DuplicateKey",
+            .overflow => "CodecError.Overflow",
+            .limit => "CodecError.Limit",
+            .unsupported_value => "CodecError.UnsupportedValue",
+        };
+        return self.failureValue(diagnostic.message(), kind, span);
+    }
+
+    const TomlDocument = union(enum) { document: toml_lib.Document, failed: Slot };
+
+    fn tomlDocument(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!TomlDocument {
+        var diagnostic: toml_lib.Diagnostics = .empty;
+        var events = toml_lib.parseToEvents(scratch, text, .{}, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+        };
+        defer events.deinit();
+        toml_lib.checkXshPolicy(text, events.items.items, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+        };
+        const document = toml_lib.parseFromSliceLeaky(scratch, text, .{ .diagnostics = &diagnostic }) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+        };
+        return .{ .document = document };
+    }
+
+    fn tomlSlot(self: *Machine, value: toml_lib.Value) Error!Slot {
+        return switch (value) {
+            .string => |v| self.ownStr(try self.heap.dupe(u8, v)),
+            .integer => |v| .{ .int = v },
+            .float => |v| .{ .float = v },
+            .boolean => |v| .{ .boolean = v },
+            .datetime => unreachable,
+            .array => |array| blk: {
+                const list = try self.newList(&.{}, array.items.items.len);
+                errdefer self.release(.{ .list = list });
+                for (array.items.items) |item| list.items.appendAssumeCapacity(try self.tomlSlot(item));
+                break :blk .{ .list = list };
+            },
+            .table => |toml_table| blk: {
+                var entries: std.ArrayList(JsonEntry) = .empty;
+                defer entries.deinit(self.heap);
+                defer for (entries.items) |entry| self.release(entry.value);
+                var it = toml_table.iterator();
+                while (it.next()) |entry| {
+                    const item = try self.tomlSlot(entry.value_ptr.*);
+                    errdefer self.release(item);
+                    try entries.append(self.heap, .{ .name = entry.key_ptr.*, .value = item });
+                }
+                break :blk .{ .record = try self.newJsonRecord(entries.items) };
+            },
+        };
+    }
+
+    fn tomlDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!Slot {
+        const document = switch (try self.tomlDocument(scratch, text, span)) {
+            .document => |document| document,
+            .failed => |failed| return failed,
+        };
+        return self.successValue(try self.tomlSlot(document.root));
+    }
+
+    fn tomlKeys(self: *Machine, scratch: std.mem.Allocator, text: []const u8, path: ?Slot, span: u32) Error!Slot {
+        const document = switch (try self.tomlDocument(scratch, text, span)) {
+            .document => |document| document,
+            .failed => |failed| return failed,
+        };
+        var toml_table = document.root.table;
+        if (path) |segments| for (segments.list.items.items) |segment| {
+            const name = segment.str.bytes;
+            const child = toml_table.get(name) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "TOML table has no key `{s}`", .{name}), "CodecError.Schema", span);
+            if (child != .table) return self.failureValue(try std.fmt.allocPrint(scratch, "TOML key `{s}` is not a table", .{name}), "CodecError.Schema", span);
+            toml_table = child.table;
+        };
+        const list = try self.newList(&.{}, toml_table.count());
+        errdefer self.release(.{ .list = list });
+        var it = toml_table.iterator();
+        while (it.next()) |entry| list.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, entry.key_ptr.*)));
+        return self.successValue(.{ .list = list });
+    }
+
+    fn tomlValue(scratch: std.mem.Allocator, value: Slot, depth: usize, unsupported: *?[]const u8) error{ OutOfMemory, Limit, NonStringKey, UnsupportedSlot, Null }!toml_lib.Value {
+        if (depth > 127) return error.Limit;
+        return switch (value) {
+            .none => error.Null,
+            .boolean => |v| .{ .boolean = v },
+            .int => |v| .{ .integer = v },
+            .float => |v| .{ .float = v },
+            .str => |v| .{ .string = v.bytes },
+            .list => |v| blk: {
+                const array = try scratch.create(toml_lib.Array);
+                array.* = .init(.list);
+                for (v.items.items) |item| try array.append(scratch, try tomlValue(scratch, item, depth + 1, unsupported));
+                if (array.items.items.len != 0) {
+                    var tables = true;
+                    for (array.items.items) |item| if (item != .table) { tables = false; break; };
+                    if (tables) array.kind = .tables;
+                }
+                break :blk .{ .array = array };
+            },
+            .record, .map => blk: {
+                if (value == .map) for (value.map.items.items, 0..) |item, index| {
+                    if (index % 2 == 0 and item != .str) return error.NonStringKey;
+                };
+                var entries: std.ArrayList(JsonEntry) = .empty;
+                var fields = RecordFields.of(value);
+                while (fields.next()) |entry| try entries.append(scratch, .{ .name = entry.name, .value = entry.value });
+                std.mem.sort(JsonEntry, entries.items, {}, JsonEntry.less);
+                const toml_table = try scratch.create(toml_lib.Table);
+                toml_table.* = .empty;
+                for (entries.items) |entry| try toml_table.entries.put(scratch, entry.name, try tomlValue(scratch, entry.value, depth + 1, unsupported));
+                break :blk .{ .table = toml_table };
+            },
+            else => {
+                unsupported.* = slotTypeName(value);
+                return error.UnsupportedSlot;
+            },
+        };
+    }
+
+    fn tomlEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, span: u32) Error!Slot {
+        var unsupported: ?[]const u8 = null;
+        const input = tomlValue(scratch, value, 0, &unsupported) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Limit => return self.failureValue("codec nesting exceeds 127", "CodecError.Limit", span),
+            error.Null => return self.failureValue("TOML cannot represent Null or Bytes", "CodecError.UnsupportedValue", span),
+            error.NonStringKey => return self.failureValue("JSON objects require Str map keys", "CodecError.UnsupportedValue", span),
+            error.UnsupportedSlot => return self.failureValue(try std.fmt.allocPrint(scratch, "{s} is not representable in toml", .{unsupported.?}), "CodecError.UnsupportedValue", span),
+        };
+        var output: std.Io.Writer.Allocating = .init(scratch);
+        toml_lib.stringifyXsh(input, &output.writer) catch |err| switch (err) {
+            error.WriteFailed => return error.OutOfMemory,
+            error.NotATable => return self.failureValue("TOML documents must be tables", "CodecError.UnsupportedValue", span),
+            error.NestingTooDeep => return self.failureValue("codec nesting exceeds 127", "CodecError.Limit", span),
+        };
+        return self.successValue(try self.ownStr(try self.heap.dupe(u8, output.written())));
+    }
+
+    fn yamlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        switch (call) {
+            .yaml_decode => return self.yamlDecode(scratch, args.get(0).?.str.bytes, span),
+            .yaml_encode => return self.yamlEncode(scratch, args.get(0).?, span),
+            .yaml_read => {
+                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                    .text => |text| text,
+                    .failed => |failed| return failed,
+                };
+                return self.yamlDecode(scratch, text, span);
+            },
+            .yaml_write => {
+                const encoded = try self.yamlEncode(scratch, args.get(1).?, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                if (!args.flag(2, false)) switch (hostStat(-1, try self.hostPath(scratch, args.path(0)), false)) {
+                    .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(0), span),
+                    .errno => {},
+                };
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn yamlDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!Slot {
+        var diagnostic: yaml_lib.Diagnostics = .{};
+        const value = yaml_lib.decode(scratch, text, .{}, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const kind: []const u8 = switch (diagnostic.kind) {
+                .syntax => "CodecError.Syntax",
+                .duplicate_key => "CodecError.DuplicateKey",
+                .unsupported_value => "CodecError.UnsupportedValue",
+                .overflow => "CodecError.Overflow",
+                .limit => "CodecError.Limit",
+                .io => "CodecError.Io",
+            };
+            return self.failureValue(diagnostic.message, kind, span);
+        };
+        return self.successValue(try self.yamlSlot(value));
+    }
+
+    fn yamlSlot(self: *Machine, value: yaml_lib.Value) Error!Slot {
+        return switch (value) {
+            .null => .none,
+            .bool => |v| .{ .boolean = v },
+            .integer => |v| .{ .int = v },
+            .float => |v| .{ .float = v },
+            .string => |v| self.ownStr(try self.heap.dupe(u8, v)),
+            .bytes => |v| .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, v))).str },
+            .sequence => |items| blk: {
+                const list = try self.newList(&.{}, items.len);
+                errdefer self.release(.{ .list = list });
+                for (items) |item| list.items.appendAssumeCapacity(try self.yamlSlot(item));
+                break :blk .{ .list = list };
+            },
+            .mapping => |pairs| blk: {
+                var entries: std.ArrayList(JsonEntry) = .empty;
+                defer entries.deinit(self.heap);
+                defer for (entries.items) |entry| self.release(entry.value);
+                for (pairs) |pair| {
+                    const item = try self.yamlSlot(pair.value);
+                    errdefer self.release(item);
+                    try entries.append(self.heap, .{ .name = pair.key, .value = item });
+                }
+                break :blk .{ .record = try self.newJsonRecord(entries.items) };
+            },
+            .unsupported => unreachable,
+        };
+    }
+
+    fn yamlValue(scratch: std.mem.Allocator, value: Slot, depth: usize, unsupported: *?[]const u8) error{ OutOfMemory, Limit, NonStringKey, UnsupportedSlot }!yaml_lib.Value {
+        if (depth > 128) return error.Limit;
+        return switch (value) {
+            .none => .null,
+            .boolean => |v| .{ .bool = v },
+            .int => |v| .{ .integer = v },
+            .float => |v| .{ .float = v },
+            .str => |v| .{ .string = v.bytes },
+            .bytes => |v| .{ .bytes = v.bytes },
+            .list => |v| blk: {
+                const items = try scratch.alloc(yaml_lib.Value, v.items.items.len);
+                for (v.items.items, items) |item, *out| out.* = try yamlValue(scratch, item, depth + 1, unsupported);
+                break :blk .{ .sequence = items };
+            },
+            .record, .map => blk: {
+                if (value == .map) {
+                    for (value.map.items.items, 0..) |item, index| {
+                        if (index % 2 == 0 and item != .str) return error.NonStringKey;
+                    }
+                }
+                var pairs: std.ArrayList(yaml_lib.Value.Pair) = .empty;
+                var fields = RecordFields.of(value);
+                while (fields.next()) |entry| try pairs.append(scratch, .{ .key = entry.name, .value = try yamlValue(scratch, entry.value, depth + 1, unsupported) });
+                break :blk .{ .mapping = try pairs.toOwnedSlice(scratch) };
+            },
+            else => {
+                unsupported.* = slotTypeName(value);
+                return error.UnsupportedSlot;
+            },
+        };
+    }
+
+    fn yamlEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, span: u32) Error!Slot {
+        var unsupported: ?[]const u8 = null;
+        const input = yamlValue(scratch, value, 0, &unsupported) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Limit => return self.failureValue("codec nesting exceeds 128", "CodecError.Limit", span),
+            error.NonStringKey => return self.failureValue("JSON objects require Str map keys", "CodecError.UnsupportedValue", span),
+            error.UnsupportedSlot => return self.failureValue(try std.fmt.allocPrint(scratch, "{s} is not representable in yaml", .{unsupported.?}), "CodecError.UnsupportedValue", span),
+        };
+        const text = yaml_lib.encodeAlloc(scratch, input) catch |err| switch (err) {
+            error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
+            error.Limit => return self.failureValue("codec output exceeds limit", "CodecError.Limit", span),
+            else => return self.failureValue("value is not representable in yaml", "CodecError.UnsupportedValue", span),
+        };
+        return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
     }
 
     fn iniCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
@@ -3664,8 +4003,19 @@ const Machine = struct {
             .codec_encode_all, .codec_encode_all_bytes => {
                 const items = args.get(1).?.list.items.items;
                 const text: Slot = switch (format) {
-                    .toml, .ini => return self.failureValue("format does not support this sequence operation", "CodecError.UnsupportedValue", span),
-                    .yaml => return self.codecFormatRefusal(format, span),
+                    .toml, .ini => return self.failureValue("format does not support this sequence operation", "CodecError.UnsupportedFormat", span),
+                    .yaml => blk: {
+                        var output: std.ArrayList(u8) = .empty;
+                        for (items, 0..) |item, index| {
+                            const encoded = try self.yamlEncode(scratch, item, span);
+                            if (encoded != .result_ok) return encoded;
+                            defer self.release(encoded);
+                            if (index != 0) try output.appendSlice(scratch, "---\n");
+                            try output.appendSlice(scratch, encoded.result_ok.?.value.str.bytes);
+                            try output.appendSlice(scratch, "...\n");
+                        }
+                        break :blk try self.successValue(try self.ownStr(try self.heap.dupe(u8, output.items)));
+                    },
                     .csv, .tsv => try self.tableEncode(scratch, args.get(1).?, .{ .format = if (format == .csv) .csv else .tsv, .delimiter = host_csv.defaultDelimiter(if (format == .csv) .csv else .tsv) }, span),
                     .json => blk: {
                         var output: std.ArrayList(u8) = .empty;
@@ -3697,17 +4047,14 @@ const Machine = struct {
         }
     }
 
-    fn codecFormatRefusal(self: *Machine, format: CodecFormat, span: u32) (Error || error{Failed})!Slot {
-        return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "the `{s}` codec format is not supported by zxsh yet", .{@tagName(format)}), .span = span } });
-    }
-
     fn codecDecode(self: *Machine, scratch: std.mem.Allocator, format: CodecFormat, text: []const u8, span: u32) (Error || error{Failed})!Slot {
         return switch (format) {
             .json => self.decodeJson(text, span),
             .ini => self.iniDecode(scratch, text, span),
             .csv => self.tableDecode(scratch, text, .csv, ',', true, span),
             .tsv => self.tableDecode(scratch, text, .tsv, '\t', true, span),
-            .yaml, .toml => self.codecFormatRefusal(format, span),
+            .yaml => self.yamlDecode(scratch, text, span),
+            .toml => self.tomlDecode(scratch, text, span),
         };
     }
 
@@ -3722,7 +4069,8 @@ const Machine = struct {
             },
             .csv => self.tableEncode(scratch, value, .{ .format = .csv, .delimiter = ',' }, span),
             .tsv => self.tableEncode(scratch, value, .{ .format = .tsv, .delimiter = '\t' }, span),
-            .yaml, .toml => self.codecFormatRefusal(format, span),
+            .yaml => self.yamlEncode(scratch, value, span),
+            .toml => self.tomlEncode(scratch, value, span),
         };
     }
 
@@ -9006,9 +9354,12 @@ const Machine = struct {
             },
             .archive_create => return self.archiveCreate(scratch, args, span),
             .json_read, .json_write, .json_encode_lines => return self.jsonHostCall(call, args, span),
+            .elf_inspect => return self.elfInspect(scratch, args, result_type, span),
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
             .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
+            .toml_declared_keys, .toml_decode, .toml_encode, .toml_read, .toml_write => return self.tomlCall(call, scratch, args, span),
+            .yaml_decode, .yaml_encode, .yaml_read, .yaml_write => return self.yamlCall(call, scratch, args, span),
             .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
             .csv_decode, .csv_encode, .csv_read, .csv_write => return self.csvCall(call, scratch, args, span),
             .codec_decode, .codec_decode_bytes, .codec_encode, .codec_encode_bytes, .codec_encode_all, .codec_encode_all_bytes, .codec_read, .codec_write, .codec_formats => return self.codecCall(call, scratch, args, result_type, span),

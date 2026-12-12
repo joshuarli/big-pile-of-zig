@@ -345,8 +345,18 @@ pub const Call = enum(u32) {
     mime_lookup_ext,
     mime_lookup_path,
     mime_parse,
+    elf_inspect,
     diff_unified,
     patch_apply,
+    toml_declared_keys,
+    toml_decode,
+    toml_encode,
+    toml_read,
+    toml_write,
+    yaml_decode,
+    yaml_encode,
+    yaml_read,
+    yaml_write,
     ini_decode,
     ini_encode,
     ini_read,
@@ -540,7 +550,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -1551,6 +1561,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .shlex_quote = .{ .owner = .module, .module = "shlex", .name = "quote", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .str }} },
     .shlex_join = .{ .owner = .module, .module = "shlex", .name = "join", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "argv", .arg = .str_list }} },
+    .elf_inspect = .{ .owner = .module, .module = "elf", .name = "inspect", .output = .elf_info, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .diff_unified = .{ .owner = .module, .module = "diff", .name = "unified", .output = .diff_result, .effects = fs, .params = &.{
         .{ .name = "original", .arg = .path },
         .{ .name = "modified", .arg = .path },
@@ -1566,6 +1577,15 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .mime_lookup_path = .{ .owner = .module, .module = "mime", .name = "lookup_path", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .mime_parse = .{ .owner = .module, .module = "mime", .name = "parse", .output = .mime_parse, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .str }} },
     .json_encode_lines = .{ .owner = .module, .module = "json", .name = "encode_lines", .output = .str, .effects = &.{}, .params = &.{.{ .name = "values", .arg = .any_list }} },
+    .toml_declared_keys = .{ .owner = .module, .module = "toml", .name = "declared_keys", .output = .str_list, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "path", .arg = .str_list, .optional = true } } },
+    .toml_decode = .{ .owner = .module, .module = "toml", .name = "decode", .output = .any, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
+    .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .any }} },
+    .toml_read = .{ .owner = .module, .module = "toml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .toml_write = .{ .owner = .module, .module = "toml", .name = "write", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
+    .yaml_decode = .{ .owner = .module, .module = "yaml", .name = "decode", .output = .any, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
+    .yaml_encode = .{ .owner = .module, .module = "yaml", .name = "encode", .output = .str, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .any }} },
+    .yaml_read = .{ .owner = .module, .module = "yaml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .yaml_write = .{ .owner = .module, .module = "yaml", .name = "write", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
     .ini_decode = .{ .owner = .module, .module = "ini", .name = "decode", .output = .record, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
     .ini_encode = .{ .owner = .module, .module = "ini", .name = "encode", .output = .str, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .record }} },
     .ini_read = .{ .owner = .module, .module = "ini", .name = "read", .output = .record, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
@@ -2362,6 +2382,27 @@ fn matchesShape(fields: []const ShapeField, view: anytype, ty: types.Type) bool 
     return true;
 }
 
+const elf_tag_fields = [_]ShapeField{
+    .{ .name = "tag", .item = .str },
+    .{ .name = "value", .item = .int },
+};
+
+const elf_info_fields = [_]ShapeField{
+    .{ .name = "class", .item = .str },
+    .{ .name = "dynamic_tags", .shape = &elf_tag_fields, .wrap = .list },
+    .{ .name = "endian", .item = .str },
+    .{ .name = "flags", .item = .str, .wrap = .list },
+    .{ .name = "interpreter", .item = .str },
+    .{ .name = "machine", .item = .str },
+    .{ .name = "needed", .item = .str, .wrap = .list },
+    .{ .name = "os_abi", .item = .str },
+    .{ .name = "path", .item = .path },
+    .{ .name = "rpath", .item = .str },
+    .{ .name = "runpath", .item = .str },
+    .{ .name = "soname", .item = .str },
+    .{ .name = "type", .item = .str },
+};
+
 const diff_result_fields = [_]ShapeField{
     .{ .name = "files", .item = .int },
     .{ .name = "hunks", .item = .int },
@@ -2514,6 +2555,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .unix_window_size => shapeType(&unix_window_size_fields, table, arena),
         .unix_tty_table => shapeType(&unix_tty_table_fields, table, arena),
         .any => .any,
+        .elf_info => shapeType(&elf_info_fields, table, arena),
         .mime_info => table.optional(arena, try host_mime.infoType(table, arena)),
         .mime_parse => host_mime.parseType(table, arena),
         .diff_result => shapeType(&diff_result_fields, table, arena),
@@ -2614,6 +2656,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .unix_window_size => matchesShape(&unix_window_size_fields, view, ty),
         .unix_tty_table => matchesShape(&unix_tty_table_fields, view, ty),
         .any => ty == .any,
+        .elf_info => matchesShape(&elf_info_fields, view, ty),
         .mime_info => view.isOptional(ty) and host_mime.matchesInfo(view, view.present(ty)),
         .mime_parse => host_mime.matchesParse(view, ty),
         .diff_result => matchesShape(&diff_result_fields, view, ty),
