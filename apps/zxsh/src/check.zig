@@ -6794,7 +6794,8 @@ const Checker = struct {
                     const kind = unparen(stmt.kind.expr).kind;
                     if (stmt.kind.expr.kind == .paren and kind == .name) break :blk try self.checkOperand(stmt.kind.expr);
                     if (kind == .record_spread and self.facts.table.view().isOptional(ret)) break :blk try self.checkExprExpected(stmt.kind.expr, self.facts.table.view().present(ret));
-                    const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
+                    const contextual = kind == .scalar_match or (kind == .method and ast.SchemaPolicy.fromMethod(kind.method.name) != null and self.isResultType(ret)) or
+                        (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
                         ((kind == .record or kind == .record_spread or kind == .block) and opaqueRecordLiteralMessage(ret) != null) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
                     if (self.closedReturnItem(stmt.kind.expr, ret)) |item| break :blk try self.checkExprExpected(stmt.kind.expr, item);
@@ -7388,7 +7389,7 @@ const Checker = struct {
                 } else false;
                 const result_context = switch (initializer.kind) {
                     .method => |method| std.mem.eql(u8, method.name, "context") or std.mem.eql(u8, method.name, "get") or
-                        (method.args.len == 0 and method.named.len == 0 and std.mem.eql(u8, method.name, "require")),
+                        (method.args.len == 0 and method.named.len == 0 and ast.SchemaPolicy.fromMethod(method.name) != null),
                     else => false,
                 };
                 const arithmetic_context = l.ty != null and initializer.kind == .binary and isArithmeticOperator(initializer.kind.binary.op);
@@ -16223,7 +16224,8 @@ const Checker = struct {
         }
         if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
         if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) return self.dynamicPureCall(e, m);
-        if (receiver == .poison and std.mem.eql(u8, m.name, "require") and m.named.len == 0) return .poison;
+        const schema_method = ast.SchemaPolicy.fromMethod(m.name) != null and m.named.len == 0;
+        if (receiver == .poison and schema_method) return .poison;
         if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "record") and std.mem.eql(u8, m.name, "require")) {
             if (receiver == .any) {
                 const message = "unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern";
@@ -16236,7 +16238,7 @@ const Checker = struct {
             }
             return .poison;
         }
-        if (receiver != .unit and receiver != .poison and (self.facts.table.assignable(receiver, .any) or self.facts.table.desc(receiver) == .failure or self.facts.table.desc(receiver) == .error_family) and std.mem.eql(u8, m.name, "require") and m.named.len == 0) {
+        if (schema_method and receiver != .unit and receiver != .poison and (self.facts.table.assignable(receiver, .any) or self.facts.table.desc(receiver) == .failure or self.facts.table.desc(receiver) == .error_family)) {
             const wanted = switch (m.args.len) {
                 0 => (if (propagated) expected else self.resultItem(expected)) orelse return self.unsupportedTypeExpr(e, "this method"),
                 1 => (try self.schemaArgument(m.args[0])) orelse return self.unsupportedTypeExpr(m.args[0], "this schema argument"),
@@ -16245,7 +16247,7 @@ const Checker = struct {
             if (wanted == .poison) return .poison;
             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
             const present = self.facts.table.view().present(wanted);
-            if (present != .null and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar() and !self.genericSchema(m.args, present)) {
+            if (present != .null and present != .any and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar() and !self.genericSchema(m.args, present)) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }
@@ -19130,7 +19132,7 @@ const Checker = struct {
                     return descriptor.typed_result.item;
                 }
                 if (ty == .poison) return .poison;
-                if (ty == .any) return self.checkPropagationType(ty, e.span);
+                if (ty == .any and self.facts.builtins[inner.id] != .any_require) return self.checkPropagationType(ty, e.span);
                 if (inner.kind == .method and descriptor != .typed_result and descriptor != .stream) {
                     self.ctx.recovery_broad = true;
                     return ty;
@@ -19234,7 +19236,7 @@ const Checker = struct {
             try self.err("check.dynamic-boundary", label ++ "; validate with `.require(Type)` or use a checked type pattern", e.span, label);
             return .poison;
         }
-        if (ty == .any) return self.checkPropagationType(ty, e.span);
+        if (ty == .any and self.facts.builtins[inner.id] != .any_require) return self.checkPropagationType(ty, e.span);
         if (ty != .poison and ((isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) or self.facts.builtins[inner.id] == .int_bitset)) {
             const message = "`?` can be applied only to Result values";
             try self.err("check.try-result", message, e.span, message);

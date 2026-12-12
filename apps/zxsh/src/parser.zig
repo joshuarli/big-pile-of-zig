@@ -5382,7 +5382,7 @@ const Parser = struct {
                         if (self.tok.tag == .lbrace and !self.field_before_block) return self.unsupported(self.tok.span, "a block after a field");
                         continue;
                     }
-                    if (eqlAny(self.text(name_span), &.{ "require", "require_stripped", "require_exact" })) {
+                    if (ast.SchemaPolicy.fromMethod(self.text(name_span)) != null) {
                         var probe = self.lex;
                         const first = probe.next();
                         if (first.tag == .ident and probe.next().tag == .lbracket) {
@@ -5399,7 +5399,6 @@ const Parser = struct {
                                 }
                             }
                             const generic = eqlAny(self.text(first.span), &.{ "Map", "Set", "NonEmpty", "Union" }) or (nested_comma and std.mem.eql(u8, self.text(first.span), "List"));
-                            if (generic and !std.mem.eql(u8, self.text(name_span), "require")) return self.unsupported(first.span, "a generic schema argument");
                             if (generic) {
                                 self.advance();
                                 const ty = try self.parseType();
@@ -5444,7 +5443,7 @@ const Parser = struct {
                                 const receiver_span = e.span;
                                 e = try self.newExpr(e.span.join(mark), .{ .@"try" = e });
                                 const name = self.text(member.span);
-                                if (!std.mem.eql(u8, name, "require") and !std.mem.eql(u8, name, "require_exact") and !std.mem.eql(u8, name, "require_stripped")) {
+                                if (ast.SchemaPolicy.fromMethod(name) == null) {
                                     e.propagation_span = receiver_span;
                                 }
                                 continue;
@@ -7288,8 +7287,8 @@ test "unsupported generic schema arguments remain unsupported syntax" {
     const arena = state.allocator();
     const cases = [_][]const u8{
         "let x = raw.require(Result[Int])\n",
-        "let x = raw.require_stripped(Map[Int, Int])\n",
-        "let x = raw.require_exact(List[Map[Str, Int]])\n",
+        "let x = raw.require_stripped(Result[Str])\n",
+        "let x = raw.require_exact(Result[List[Int]])\n",
     };
     for (cases) |text| {
         const source = try Source.init(arena, "schema.xsh", text);

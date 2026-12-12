@@ -1441,6 +1441,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             }
         },
         .any_require => blk: {
+            if (inst.c > @intFromEnum(ir.SchemaPolicy.stripped)) return "bad schema policy";
             const dst = s.typeOf(inst.a) orelse return "bad Any requirement";
             const desc = s.table().desc(dst);
             const source = s.typeOf(inst.b) orelse return "bad Any requirement";

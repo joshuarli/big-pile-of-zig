@@ -14945,7 +14945,7 @@ const Machine = struct {
                     if (schema_type == .pure_handle and s[inst.b] == .function_ref and s[inst.b].function_ref == 0) {
                         return self.fail(.{ .dynamic_unsupported = .{ .message = "a Pure handle without a concrete signature is not supported by zxsh yet", .span = inst.span } });
                     }
-                    var path: SchemaPath = .{};
+                    var path: SchemaPath = .{ .policy = @enumFromInt(inst.c) };
                     var replacement: ?Slot = null;
                     defer if (replacement) |value| self.release(value);
                     if (try self.checkSchema(s[inst.b], schema_type, &path, 0, &replacement)) |failure| {
@@ -17268,6 +17268,7 @@ const Machine = struct {
 
     const SchemaPath = struct {
         const Segment = union(enum) { field: []const u8, index: usize, map_key: Slot };
+        policy: ir.SchemaPolicy = .preserve,
         segments: [@import("types.zig").max_type_depth + 1]Segment = undefined,
         len: usize = 0,
 
@@ -17378,6 +17379,31 @@ const Machine = struct {
                         self.store(&output.*.?.record.values[index], slot);
                     }
                 }
+                if (value.record.names.len > fields.len) switch (path.policy) {
+                    .preserve => {},
+                    .exact => for (value.record.names) |actual| {
+                        if (view.field(wanted, actual.name) != null) continue;
+                        path.push(.{ .field = actual.name });
+                        defer path.len -= 1;
+                        return .{ .path = try path.format(self.arena), .ty = wanted, .detail = try std.fmt.allocPrint(self.arena, "unexpected field {s}", .{actual.name}) };
+                    },
+                    .stripped => if (replacement) |output| {
+                        const source = (output.* orelse value).record;
+                        const kept = try self.heap.alloc(Slot, fields.len);
+                        defer self.heap.free(kept);
+                        for (fields, kept) |field, *slot| {
+                            for (source.names, source.values) |actual, item| {
+                                if (std.mem.eql(u8, field.name, actual.name)) {
+                                    slot.* = item;
+                                    break;
+                                }
+                            } else unreachable;
+                        }
+                        const projected = try self.newRecord(fields, kept);
+                        if (output.*) |prior| self.release(prior);
+                        output.* = .{ .record = projected };
+                    },
+                };
             },
             .enumeration => |enumeration| {
                 if (self.holds(value, wanted)) return null;

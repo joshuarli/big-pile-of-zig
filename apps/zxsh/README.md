@@ -426,7 +426,9 @@ and 8,192 items) and nothing is live at the end.
   can supply the schema for `value.require()`. An explicit schema can name a
   union of scalar types. The Result from `.require(Schema)` can be stored,
   matched or propagated with `?`. Nested records, lists and optional fields
-  are checked.
+  are checked. `require_exact` reports the path of an unexpected field.
+  `require_stripped` returns a copy containing only the schema fields,
+  including in nested records. Fields typed `Any` keep their original value.
   A string key with `in` or `not in` tests whether the record has that field.
   On a checked record, a constant string key for a known field preserves
   its declared type through indexing and `.get(key)`. The method returns

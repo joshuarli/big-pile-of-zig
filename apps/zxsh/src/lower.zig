@@ -4354,7 +4354,7 @@ const Lowerer = struct {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
                 if (self.facts.schema_type_tests.get(e.id)) |checked_type| {
-                    const checked = try self.requireSchema(value, checked_type, x.ty.span, e.span);
+                    const checked = try self.requireSchema(value, checked_type, .preserve, x.ty.span, e.span);
                     const failed = try self.temp(.bool);
                     try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
                     try self.emit(.{ .op = .not, .a = dst, .b = failed });
@@ -4959,7 +4959,7 @@ const Lowerer = struct {
                 const existing_slots = self.slots.items.len;
                 const receiver = try self.preserveRead(try self.expr(checked_receiver), existing_slots, !argumentsAssignmentFree(m.args, m.named));
                 if (self.facts.builtins[e.id] == .any_require) {
-                    return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
+                    return self.requireSchema(receiver, self.typeOf(e), ast.SchemaPolicy.fromMethod(m.name).?, e.span, e.span);
                 }
                 const erased_proc = self.facts.builtins[e.id] == .proc_call;
                 if (self.facts.builtins[e.id] == .pure_call or erased_proc) {
@@ -5402,7 +5402,7 @@ const Lowerer = struct {
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .any_require) {
                     const source = try self.expr(inner.kind.method.receiver);
-                    return self.requireSchema(source, self.typeOf(e), inner.span, propagation_span);
+                    return self.requireSchema(source, self.typeOf(e), ast.SchemaPolicy.fromMethod(inner.kind.method.name).?, inner.span, propagation_span);
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .bytes_utf8) {
                     const source = try self.expr(inner.kind.method.receiver);
@@ -5780,7 +5780,7 @@ const Lowerer = struct {
         }
     }
 
-    fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, method_span: Span, use_span: Span) Error!u32 {
+    fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, policy: ir.SchemaPolicy, method_span: Span, use_span: Span) Error!u32 {
         const view = self.facts.table.view();
         const failure = view.desc(self.slots.items[receiver]) == .failure or view.desc(self.slots.items[receiver]) == .error_family;
         const input = switch (self.slots.items[receiver]) {
@@ -5792,7 +5792,7 @@ const Lowerer = struct {
             },
         };
         const dst = try self.temp(ty);
-        try self.emit(.{ .op = .any_require, .a = dst, .b = input, .span = try self.spanPair(method_span, use_span) });
+        try self.emit(.{ .op = .any_require, .a = dst, .b = input, .c = @intFromEnum(policy), .span = try self.spanPair(method_span, use_span) });
         return dst;
     }
 

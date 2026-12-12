@@ -13,6 +13,7 @@ pub const types = struct {
     pub const View = source.RuntimeView;
 };
 pub const Type = types.Type;
+pub const SchemaPolicy = @import("ast.zig").SchemaPolicy;
 
 pub const none: u32 = std.math.maxInt(u32);
 pub const main_call_arity: u32 = 1 << 31;
