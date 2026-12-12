@@ -121,7 +121,7 @@ pub fn build(b: *std.Build) !void {
     });
     test_step.dependOn(&b.addRunArtifact(gen_tests).step);
 
-    // Benchmarks. testingx's addBench builds the suite as ReleaseFast. The
+    // Benchmarks. testingx's addBench builds the suite as a fast executable. The
     // dependency is lazy, so a consumer never fetches it.
     {
         const bench_dep = (b.dependencyLazy("testingx", .{ .target = target }) catch null).?;
@@ -132,7 +132,7 @@ pub fn build(b: *std.Build) !void {
             .imports = &.{.{ .name = "text", .module = mod }},
         });
         run_bench.addPassthruArgs();
-        const bench_step = b.step("bench", "Run benchmarks (ReleaseFast)");
+        const bench_step = b.step("bench", "Run benchmarks (fast)");
         bench_step.dependOn(&run_bench.step);
     }
 

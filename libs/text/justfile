@@ -15,7 +15,7 @@ test:
 conformance:
     zig build test -Dconformance --summary all
 
-[doc("Run the benchmarks (ReleaseFast). Extra args go to the benchmark binary")]
+[doc("Run the benchmarks (fast). Extra args go to the benchmark binary")]
 [group("bench")]
 bench *ARGS:
     zig build bench -- {{ ARGS }}
