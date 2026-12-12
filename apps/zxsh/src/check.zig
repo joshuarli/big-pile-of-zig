@@ -18137,6 +18137,9 @@ const Checker = struct {
             const first: usize = if (open) 0 else 2;
             const before = self.diags.items.items.len;
             _ = try self.bindNamedArguments(e, params[first..], wanted[first..], .runtime, m.args, m.named);
+            for (self.diags.items.items[before..]) |*diagnostic| {
+                if (std.mem.eql(u8, diagnostic.code, "check.named-arg") and std.mem.startsWith(u8, diagnostic.message, "missing required parameter")) diagnostic.code = "check.arity";
+            }
             for (m.named) |argument| self.spanNamedArgumentMismatch(before, argument);
             if (self.diags.items.items.len != before) return .poison;
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
