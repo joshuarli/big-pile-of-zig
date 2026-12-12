@@ -7284,6 +7284,11 @@ const Checker = struct {
                     if (l.name) |name| _ = try self.declare(name, .poison, false, l.name_span);
                     return;
                 };
+                if (!l.mutable and l.ty == null and l.fields == null and l.value.kind == .field) {
+                    const target = l.value.kind.field.target;
+                    if (target.kind == .field and self.unknownModuleNamespace(target.kind.field))
+                        _ = try self.checkExpr(target);
+                }
                 if (try self.bindCallableAlias(stmt)) return;
                 if (try self.bindPolyCallable(stmt)) return;
                 const saved_stream_annotation = self.stream_annotation;
@@ -9646,6 +9651,12 @@ const Checker = struct {
         try self.mismatch(match.otherwise.span, failure_type, otherwise);
         try self.facts.result_value_matches.put(self.arena, expression, .{ .literal_indexes = literal_indexes, .family = family_type, .variant = @intCast(variant_index), .fields = try fields.toOwnedSlice(self.arena) });
         return failure_type;
+    }
+
+    fn unknownModuleNamespace(self: *Checker, field: anytype) bool {
+        if (field.access != .direct or field.target.kind != .name or !std.ascii.isUpper(field.name[0])) return false;
+        const name = field.target.kind.name;
+        return self.lookup(name) == null and isStandardModule(name) and !std.mem.eql(u8, name, "env");
     }
 
     fn envTypedNamespace(self: *Checker, e: *const ast.Expr) ?[]const u8 {
@@ -12588,7 +12599,7 @@ const Checker = struct {
                 if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
                 if (self.envTypedNamespace(e)) |namespace| return self.checkEnvTypedRead(e, namespace);
                 if (f.target.kind == .name) {
-                    if (self.lookup(f.target.kind.name) == null and isStandardModule(f.target.kind.name) and !std.mem.eql(u8, f.target.kind.name, "env") and std.ascii.isUpper(f.name[0])) {
+                    if (self.unknownModuleNamespace(f)) {
                         const message = try self.diags.fmt("standard module `{s}` has no function `{s}`", .{ f.target.kind.name, f.name });
                         try self.err("check.module-member", message, e.span, "standard module members are functions, not values");
                         return .poison;
