@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 310
+Next: 312
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -271,6 +271,24 @@ Next: 310
 - **Problem:** Rust XSH builds a small `xsh-test-helper` binary beside `xsh` (crate in the Rust checkout; modes such as fifo-write-acked) that native tests run through process.executable's directory. zxsh ships none; since BPOZ-285 a native test that runs it is refused by name ("the reference `xsh-test-helper` is not supported by zxsh yet", eval.zig refuseTestHelper) instead of failing with not-found. Five FIFO tests of core/tests/test-uu-dd-2.xsh reach it, and other files may once their other refusals are gone.
 - **Recommendation:** Port the helper as a second small Zig executable installed beside zxsh under the same name, mode by mode from the Rust source, with a paired case per mode; then remove refuseTestHelper.
 - **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-310 · P2 · Compound `+=` on an indexed list element copies the element, so split -n r/N is quadratic and a native test is flaky
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/lower.zig place assignment (list_place_get, list_concat, list_set)
+- **Problem:** `buckets[slot] += [item]` lowers to list_place_get into a temporary, list_concat into a new temporary and list_set back, so the inner list is shared with its parent during the concat and every append copies it. core/split.xsh round_robin appends every input line that way: `split -n r/1` over 10,240 lines of 32 bytes takes 2.3 s in a Debug zxsh and 1.2 s in ReleaseSafe, against 0.16 s for Rust XSH (the sample is dominated by Machine.newList, memset and release). core/tests/test-uu-split-1.xsh::test_uu_split_filter_broken_pipe runs that command with a 5 s process timeout; under the native runner's 12 workers on macOS it timed out in 2 of about 10 runs (err: timeout: process timed out at core/tests/support/uu.xsh:189), so the full native run intermittently reports 1 differ. Present at least since 6d2abc90; not caused by the BPOZ-307 fixes.
+- **Recommendation:** Move the element out of its parent for the duration of the compound update (a take that leaves the slot empty, then list_set), so list_concat can append in place when the element is uniquely owned; add a paired case and a timing-insensitive app test that counts element copies.
+- **Fix with:** make-it-fast
+- **Effort:** M
+
+### BPOZ-311 · P2 · The frontier run intermittently records a test failure in core/tests/test-cat.xsh, failing the zxsh-parity gate
+
+- **Area:** XSH campaign Z5
+- **Where:** scripts/zxsh-parity.py --frontier; core/tests/test-cat.xsh under zxsht
+- **Problem:** On macOS with a ReleaseSafe zxsht at the BPOZ-307 merge, one `--frontier --update-baseline` run recorded `core/tests/test-cat.xsh\t1\ttest: FAIL without a diagnostic`; the next frontier run inside `./zig build zxsh-parity` and a later standalone frontier run recorded 0 gaps, so the gate failed on a baseline mismatch (1,907 vs 1,906 gaps). Six isolated `zxsht test core/tests/test-cat.xsh` runs passed 11 with 2 skipped. The native comparison of the same file matched in every run. Which test failed is not recorded: the frontier keeps only the label.
+- **Recommendation:** Make the frontier keep the failing test id and its output under the receipt evidence, reproduce under load (for example with the frontier's concurrency), and fix the timing dependence in zxsh or report it upstream if Rust XSH shares it.
+- **Fix with:** root-cause
 - **Effort:** M
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
