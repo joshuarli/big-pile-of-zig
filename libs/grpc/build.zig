@@ -58,10 +58,10 @@ pub fn build(b: *std.Build) !void {
         .crypto = crypto_backend,
     }) catch null) else null;
 
-    // Core consumers configure only HTTP, TLS, and compress. TLS and the
-    // developer graph are separate opt-ins, so neither enters a plain
-    // consumer's fetch path; compress is required: the gRPC compression
-    // registry is wire format and ships with the library.
+    // Core consumers configure HTTP and compress. http's fold carries tls in
+    // its graph, but that package's default links no crypto, so the core
+    // module still does not. `grpc_tls` is a separate opt-in; compress is
+    // required: the gRPC compression registry is wire format.
     const compress_dep = b.dependency("compress", .{
         .target = target,
         .optimize = optimize,
@@ -78,7 +78,7 @@ pub fn build(b: *std.Build) !void {
     });
 
     // The module appears once the tls package is fetched: the first configure
-    // pass returns null and the build runner fetches it. `http_tls` already
+    // pass returns null and the build runner fetches it. `http.tls` already
     // carries the same package for every consumer of this module.
     const tls_mod: ?*std.Build.Module = if (expose_tls) tls: {
         const dep = tls_dep orelse break :tls null;
@@ -89,7 +89,6 @@ pub fn build(b: *std.Build) !void {
             .imports = &.{
                 .{ .name = "grpc", .module = mod },
                 .{ .name = "http", .module = http_dep.module("http") },
-                .{ .name = "http_tls", .module = http_dep.module("http_tls") },
                 .{ .name = "tls", .module = dep.module("tls") },
                 .{ .name = "tls_std", .module = dep.module("tls_std") },
                 .{ .name = "stdx", .module = stdx_dep.module("stdx") },
@@ -316,7 +315,7 @@ pub fn build(b: *std.Build) !void {
     // The Zig arm of the local integration race (bench/integration/): a
     // `bench.v1.Bench/Unary` server answering with a constant reply, driven
     // against grpc-go and tonic by `just bench-integration`. Like the bench
-    // suite, the grpc module instance is built ReleaseFast whatever
+    // suite, the grpc module instance is built in fast mode whatever
     // -Doptimize says: the race compares shipped code, and the root module
     // alone cannot carry the library's optimize mode.
     const integration_optimize: std.builtin.OptimizeMode = .fast;
