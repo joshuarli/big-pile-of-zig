@@ -17546,6 +17546,14 @@ const Checker = struct {
                 try self.diags.fmt("method `{s}` requires the `{s}` effect", .{ signature.name, @tagName(effect) })
             else
                 try self.diags.fmt("`{s}.{s}` requires the `{s}` effect", .{ signature.module, signature.name, @tagName(effect) });
+            if (effect == .time and self.ctx.kind == .proc) {
+                const declared = self.facts.funcs[self.ctx.func.?].declared;
+                if (declared != null and !allows(declared.?, effect)) {
+                    try self.err("check.effect-violation", message, e.span, message);
+                    try self.recordEffect(.{ .effect = effect, .span = e.span, .message = message, .reported = true });
+                    continue;
+                }
+            }
             try self.requireEffect(effect, e.span, message);
         }
         self.facts.builtins[e.id] = .host_call;
