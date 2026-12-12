@@ -4681,20 +4681,28 @@ const Machine = struct {
                 defer self.release(encoded);
                 return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
             },
-            .json_encode_lines => {
-                var output: std.ArrayList(u8) = .empty;
-                defer output.deinit(self.heap);
-                for (args.get(0).?.list.items.items) |item| {
-                    const encoded = try self.encodeJson(item, false, span);
-                    if (encoded != .result_ok) return encoded;
-                    defer self.release(encoded);
-                    try output.appendSlice(self.heap, encoded.result_ok.?.value.str.bytes);
-                    try output.append(self.heap, '\n');
-                }
-                return self.successValue(try self.ownStr(try output.toOwnedSlice(self.heap)));
+            .json_encode_lines => return self.encodeJsonLines(args.get(0).?.list.items.items, span),
+            .json_write_lines => {
+                const encoded = try self.encodeJsonLines(args.get(1).?.list.items.items, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
             },
             else => unreachable,
         }
+    }
+
+    fn encodeJsonLines(self: *Machine, items: []const Slot, span: u32) Error!Slot {
+        var output: std.ArrayList(u8) = .empty;
+        defer output.deinit(self.heap);
+        for (items) |item| {
+            const encoded = try self.encodeJson(item, false, span);
+            if (encoded != .result_ok) return encoded;
+            defer self.release(encoded);
+            try output.appendSlice(self.heap, encoded.result_ok.?.value.str.bytes);
+            try output.append(self.heap, '\n');
+        }
+        return self.successValue(try self.ownStr(try output.toOwnedSlice(self.heap)));
     }
 
     fn jsonEncodeFailure(self: *Machine, message: []const u8, kind: ResultFailureKind, span: u32) Error!Slot {
@@ -9758,7 +9766,7 @@ const Machine = struct {
                 return self.ownStr(try self.heap.dupe(u8, text));
             },
             .archive_create => return self.archiveCreate(scratch, args, span),
-            .json_read, .json_write, .json_encode_lines => return self.jsonHostCall(call, args, span),
+            .json_read, .json_write, .json_encode_lines, .json_write_lines => return self.jsonHostCall(call, args, span),
             .elf_inspect => return self.elfInspect(scratch, args, result_type, span),
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
