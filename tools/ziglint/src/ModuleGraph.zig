@@ -33,12 +33,12 @@ pub const Module = struct {
     zir: ?Zir = null,
 };
 
-pub fn init(allocator: std.mem.Allocator, io: std.Io, root_source: []const u8, zig_lib_path: ?[]const u8) !ModuleGraph {
+pub fn init(allocator: Allocator, io: Io, root_source: []const u8, zig_lib_path: ?[]const u8) !ModuleGraph {
     return initWithNamedImports(allocator, io, root_source, zig_lib_path, &.{});
 }
 
-pub fn initWithNamedImports(allocator: std.mem.Allocator, io: std.Io, root_source: []const u8, zig_lib_path: ?[]const u8, named_imports: []const NamedImport) !ModuleGraph {
-    const root_dir = std.Io.Dir.path.dirname(root_source) orelse ".";
+pub fn initWithNamedImports(allocator: Allocator, io: Io, root_source: []const u8, zig_lib_path: ?[]const u8, named_imports: []const NamedImport) !ModuleGraph {
+    const root_dir = Io.Dir.path.dirname(root_source) orelse ".";
 
     var graph: ModuleGraph = .{
         .allocator = allocator,
@@ -256,7 +256,7 @@ pub fn findNamedImport(self: *const ModuleGraph, name: []const u8, module_path: 
         const scope = mapping.source_dir;
         if (!std.mem.eql(u8, mapping.name, name)) continue;
         if (scope.len < longest or scope.len >= module_path.len) continue;
-        if (!std.mem.startsWith(u8, module_path, scope) or module_path[scope.len] != std.Io.Dir.path.sep) continue;
+        if (!std.mem.startsWith(u8, module_path, scope) or module_path[scope.len] != Io.Dir.path.sep) continue;
         if (scope.len > longest) {
             root = mapping.root;
             longest = scope.len;

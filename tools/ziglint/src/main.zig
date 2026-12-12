@@ -67,7 +67,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     applyOnlyRules(&config);
     for (config.named_imports) |*mapping| {
-        mapping.source_dir = std.Io.Dir.cwd().realPathFileAlloc(io, mapping.source_dir, allocator) catch |err| {
+        mapping.source_dir = Io.Dir.cwd().realPathFileAlloc(io, mapping.source_dir, allocator) catch |err| {
             try stderr.print("error: cannot resolve module scope '{s}': {}\n", .{ mapping.source_dir, err });
             return 1;
         };
@@ -266,7 +266,7 @@ fn applyOnlyRules(config: *Config) void {
     }
 }
 
-fn detectZigLibPath(allocator: std.mem.Allocator, io: std.Io, writer: *std.Io.Writer) !?[]const u8 {
+fn detectZigLibPath(allocator: Allocator, io: Io, writer: *Io.Writer) !?[]const u8 {
     const result = std.process.run(allocator, io, .{
         .argv = &.{ build_options.zig_exe, "env" },
         .stdout_limit = .limited(64 * 1024),

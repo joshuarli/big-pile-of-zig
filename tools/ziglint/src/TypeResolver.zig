@@ -1838,9 +1838,9 @@ test "resolve function call return type" {
 }
 
 test "resolve a named import from another package" {
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-    var tmp_dir = std.testing.tmpDir(.{});
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
     try tmp_dir.dir.createDirPath(io, "consumer");
@@ -1859,18 +1859,18 @@ test "resolve a named import from another package" {
     defer allocator.free(imported);
 
     const imports: []const ModuleGraph.NamedImport = &.{
-        .{ .source_dir = std.Io.Dir.path.dirname(importer).?, .name = "dependency", .root = imported },
+        .{ .source_dir = Io.Dir.path.dirname(importer).?, .name = "dependency", .root = imported },
     };
     var graph = try ModuleGraph.initWithNamedImports(allocator, io, importer, null, imports);
     defer graph.deinit();
-    try std.testing.expectEqual(2, graph.moduleCount());
+    try testing.expectEqual(2, graph.moduleCount());
     var resolver: TypeResolver = .init(allocator, &graph);
     defer resolver.deinit();
     const declarations = graph.getModule(importer).?.tree.rootDecls();
     const resolved = resolver.typeOf(importer, declarations[1]);
-    try std.testing.expect(resolved == .primitive);
-    try std.testing.expectEqual(TypeInfo.Primitive.bool, resolved.primitive);
-    try std.testing.expectEqual(null, graph.findNamedImport("dependency", imported));
+    try testing.expect(resolved == .primitive);
+    try testing.expectEqual(TypeInfo.Primitive.bool, resolved.primitive);
+    try testing.expectEqual(null, graph.findNamedImport("dependency", imported));
 }
 
 test "resolve function call returning bool" {

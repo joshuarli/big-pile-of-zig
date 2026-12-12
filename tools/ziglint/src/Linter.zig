@@ -1,5 +1,4 @@
 //! Core linter that parses Zig source and runs lint rules.
-const build_options = @import("build_options");
 
 const std = @import("std");
 const Io = std.Io;

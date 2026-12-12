@@ -5,7 +5,6 @@
 //!
 //! Code blocks with `// expect: Z001` comments should trigger that rule.
 //! Code blocks without expect comments should produce no diagnostics.
-const build_options = @import("build_options");
 
 const std = @import("std");
 const testing = std.testing;
