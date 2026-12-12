@@ -1123,6 +1123,15 @@ const Parser = struct {
             var ty: ?*ast.TypeExpr = null;
             if (self.tok.tag == .colon) {
                 self.advance();
+                if (self.tok.tag == .lbrace) {
+                    const open = self.tok.span;
+                    try self.diags.add(.{ .code = "parse.expected-ident", .message = "expected type name", .span = open, .label = "expected type name" });
+                    const message = "expected `)` after parameters";
+                    try self.diags.add(.{ .code = "parse.expected-token", .message = message, .span = open, .label = message });
+                    _ = try self.parseSchema();
+                    if (self.tok.tag == .rparen) return self.expectedExpression();
+                    return error.Reported;
+                }
                 ty = try self.parseType();
             } else if (!std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, word, "pure") and !std.mem.eql(u8, word, "proc") and !std.mem.eql(u8, word, "stream")) {
                 return self.unsupported(pspan, "an untyped parameter");
