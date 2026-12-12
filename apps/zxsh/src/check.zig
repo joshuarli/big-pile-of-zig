@@ -14787,13 +14787,25 @@ const Checker = struct {
             } else try self.mismatch(item.span, inferred, actual);
         }
         if (inference.empty.items.len != 0) {
+            const aggregate = self.aggregate_initializer;
+            for (inference.empty.items) |empty| {
+                const part = empty.expression;
+                const item = try self.solver.substitute(self.itemOf(self.facts.types[part.id]), &.{}, &.{});
+                if (aggregate != null and freshEmptyListWithin(aggregate.?, part)) {
+                    if (self.ctx.func) |function| {
+                        try self.facts.funcs[function].empty_collection_initializers.append(self.arena, .{ .item = item, .span = part.span, .aggregate = aggregate.?.span });
+                        for (inference.open.items) |value| _ = self.missing_collection_contracts.remove(value.id);
+                        continue;
+                    }
+                    if (self.facts.table.view().isRecord(inferred) and self.facts.table.desc(item) == .variable) {
+                        try self.unifyTypes(item, .any, part.span);
+                        continue;
+                    }
+                }
+                if (self.facts.table.isOpen(item)) try self.unsupported(part.span, "an empty list without a declared type");
+            }
             for (inference.open.items) |part| {
                 self.facts.types[part.id] = try self.solver.substitute(self.facts.types[part.id], &.{}, &.{});
-            }
-            for (inference.empty.items) |empty| {
-                if (self.facts.table.isOpen(self.facts.types[empty.expression.id])) {
-                    try self.unsupported(empty.expression.span, "an empty list without a declared type");
-                }
             }
         }
         if (inferred == .poison) return .poison;
