@@ -26373,6 +26373,7 @@ const Checker = struct {
                 _ = try self.checkExpr(arg.value);
                 const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
                 try self.err("check.named-arg", message, arg.span, message);
+                if (defaults == .caller) return .invalid;
                 invalid_named = true;
                 ni += 1;
                 continue;
