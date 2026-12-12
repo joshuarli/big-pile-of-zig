@@ -6866,6 +6866,17 @@ test "the verifier rejects unsigned list checks on other item types" {
     try expectRejected(arena, m.program(), "bad require_uint_list");
 }
 
+test "the verifier rejects filesystem entry checks on other item types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let text = [\"x\"]\nlet entries: List[FsEntry] = []\n");
+    var m = try Mutable.init(arena, p);
+    const check = m.find(0, .require_fs_entry_list);
+    m.code[check].a = m.code[m.find(0, .list_new)].a;
+    try expectRejected(arena, m.program(), "bad require_fs_entry_list");
+}
+
 test "the verifier rejects unsigned schema propagation outside Result functions" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

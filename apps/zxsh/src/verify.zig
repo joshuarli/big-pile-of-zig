@@ -770,7 +770,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
         .test_temp, .test_script_io, .path_write_atomic => true,
-        .require_uint_record, .range_bounds, .record_read, .field_get, .field_set, .assert_capture, .match_no_arm => true,
+        .require_uint_record, .require_fs_entry_list, .range_bounds, .record_read, .field_get, .field_set, .assert_capture, .match_no_arm => true,
         .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_arg, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_convert, .text_convert, .path_interpolate, .path_read_text, .path_read_bytes, .path_read_lines, .path_exists, .path_is_dir, .path_write, .path_mkdir => true,
         else => false,
     };
@@ -1250,6 +1250,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const optional = inst.c == 1;
             if (optional and (s.table().desc(want) != .optional or s.table().desc(want).optional != .uint or s.table().desc(input) != .optional or s.table().desc(input).optional != .int)) return "bad require_uint_list";
             if (!optional and (want != .uint or input != .int)) return "bad require_uint_list";
+        },
+        .require_fs_entry_list => {
+            if (!s.list(inst.a) or !s.table().isRecord(s.item(inst.a)) or inst.b >= p.strings.len or (inst.d != ir.none and inst.d != ir.constraint_caller_span)) return "bad require_fs_entry_list";
         },
         .require_uint_record => {
             const dst = s.typeOf(inst.a) orelse return "bad require_uint_record";
@@ -2449,6 +2452,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
         },
         .map_reduce => blk: { buffer[0] = inst.a; buffer[1] = inst.b; buffer[2] = inst.c; break :blk buffer[0..3]; },
         .stream_limit => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
+        .require_fs_entry_list => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .env_path_change => blk: { buffer[0] = inst.b; if (inst.c == ir.none) break :blk buffer[0..1]; buffer[1] = inst.c; break :blk buffer[0..2]; },
         .path_touch_from => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },

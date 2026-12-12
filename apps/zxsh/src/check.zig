@@ -129,6 +129,49 @@ pub const ConstValue = union(enum) {
     }
 };
 
+fn constantKeySize(value: ConstValue) usize {
+    return switch (value) {
+        .str, .bytes, .path => |text| text.len,
+        .int, .uint, .duration => 8,
+        .boolean => 1,
+        else => 0,
+    };
+}
+
+fn constantSizeWithinLimit(value: ConstValue, units: *usize, depth: usize) bool {
+    if (depth > max_const_depth) return false;
+    std.debug.assert(depth <= max_const_depth);
+    units.* +|= 1;
+    switch (value) {
+        .str, .bytes, .path, .regex => |text| units.* +|= text.len,
+        .uint_list => |list| units.* +|= list.values.len,
+        .list => |list| for (list.values) |item| {
+            if (!constantSizeWithinLimit(item, units, depth + 1)) return false;
+        },
+        .record => |record| for (record.values) |item| {
+            if (!constantSizeWithinLimit(item, units, depth + 1)) return false;
+        },
+        .enum_value => |tag| for (tag.payload) |item| {
+            if (!constantSizeWithinLimit(item, units, depth + 1)) return false;
+        },
+        .map => |map| {
+            for (map.entries, 0..) |item, index| {
+                if (index % 2 == 0) units.* +|= constantKeySize(item) else if (!constantSizeWithinLimit(item, units, depth + 1)) return false;
+            }
+        },
+        .set => |set| {
+            units.* +|= set.values.len;
+            for (set.values) |item| units.* +|= constantKeySize(item);
+        },
+        .optional => |optional| if (optional.value) |item| {
+            units.* -= 1;
+            return constantSizeWithinLimit(item.*, units, depth + 1);
+        },
+        else => {},
+    }
+    return units.* <= 1_048_576;
+}
+
 /// A `proc main` the script calls after its top-level statements because
 /// the last of them does not call it.
 pub const Main = struct {
@@ -1332,6 +1375,7 @@ const Constant = struct {
     stmt: *const ast.Stmt,
     state: enum { pending, active, ready, failed } = .pending,
     ty: Type = .poison,
+    size_limit_origin: ?Span = null,
     /// The annotation, resolved when the constant is hoisted.
     declared: ?Type = null,
 };
@@ -1341,6 +1385,7 @@ const ConstFailure = struct {
     message: []const u8,
     code: []const u8 = "check.const",
     typecheck_reports: bool = false,
+    size_limit_exceeded: bool = false,
 };
 
 const ConstResult = union(enum) {
@@ -1600,6 +1645,7 @@ const Checker = struct {
     scoped_copied_store: ?ScopedCopiedStore = null,
     implicit_path_condition: ?u32 = null,
     control_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    oversized_constant_fields: std.AutoHashMapUnmanaged(u32, void) = .empty,
     copied_constructor_contexts: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     deferred_copied_oks: std.AutoHashMapUnmanaged(u32, struct { result: Type, item: ?Type = null }) = .empty,
     equality_result_holes: std.AutoHashMapUnmanaged(Type, void) = .empty,
@@ -1656,6 +1702,9 @@ const Checker = struct {
                             if (std.mem.eql(u8, variant, name)) try self.err("check.duplicate-name", "duplicate enum constructor name", span, "duplicate enum constructor name");
                         }
                     }
+                    if (builtinOrStandardRecordTypeName(variant) or std.mem.eql(u8, variant, "Error") or std.mem.eql(u8, variant, "Result")) {
+                        try self.err("check.duplicate-name", "enum constructor conflicts with a built-in type", span, "enum constructor conflicts with a built-in type");
+                    }
                     for (module.program.stmts) |other| {
                         const name: ?[]const u8 = switch (other.kind) {
                             .func => |f| f.name,
@@ -1679,7 +1728,7 @@ const Checker = struct {
                     continue;
                 }
                 if (builtinOrStandardRecordTypeName(decl.name)) {
-                    const message = try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
+                    const message = if (decl.value.error_variants.len != 0) "error family name conflicts with a built-in type" else try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
                     try self.err("check.duplicate-name", message, stmt.span, message);
                 }
                 if (self.module_types[mi].contains(decl.name)) {
@@ -10178,6 +10227,7 @@ const Checker = struct {
             .value => {},
             .failed => |f| {
                 self.constants.items[index].state = .failed;
+                self.constants.items[index].size_limit_origin = if (f.size_limit_exceeded) f.span else null;
                 if (f.typecheck_reports and std.meta.eql(f.span, self.constants.items[index].stmt.kind.let.value.span)) return;
                 const label = if (std.mem.eql(u8, f.code, "check.const")) "constant preparation failed" else "unsupported";
                 try self.diags.add(.{ .phase = phase_constants, .code = f.code, .message = f.message, .span = f.span, .label = label });
@@ -10240,6 +10290,12 @@ const Checker = struct {
                 else
                     .{ .failed = .{ .span = expr.span, .code = "zxsh.unsupported", .message = "a constant record requiring a type conversion" } };
             };
+        }
+        if (result == .value) {
+            var units: usize = 0;
+            if (!constantSizeWithinLimit(result.value, &units, 0)) {
+                result = .{ .failed = .{ .span = expr.span, .message = "constant data exceeds the preparation limit", .size_limit_exceeded = true } };
+            }
         }
         const done = &self.constants.items[index];
         switch (result) {
@@ -12653,7 +12709,24 @@ const Checker = struct {
                 }
                 if (target == .poison) {
                     const receiver = unparen(f.target);
+                    if (self.oversized_constant_fields.contains(receiver.id)) {
+                        const message = "field access requires a record-like value";
+                        try self.diags.add(.{ .phase = phase_purity, .code = "check.field-access", .message = message, .span = e.span, .label = message });
+                        return .poison;
+                    }
                     if (receiver.kind == .name) if (self.lookup(receiver.kind.name)) |binding| {
+                        if (binding.ref == .constant) {
+                            const constant = self.constants.items[binding.ref.constant];
+                            if (constant.size_limit_origin) |origin| {
+                                if (!std.meta.eql(origin, constant.stmt.kind.let.value.span)) {
+                                    try self.oversized_constant_fields.put(self.arena, e.id, {});
+                                    return .poison;
+                                }
+                                const message = "field access requires a record-like value";
+                                try self.diags.add(.{ .phase = phase_purity, .code = "check.field-access", .message = message, .span = e.span, .label = message });
+                                return .poison;
+                            }
+                        }
                         if (binding.failed_constructor_default) {
                             const message = "field access requires a record-like value";
                             try self.err("check.field-access", message, e.span, message);
