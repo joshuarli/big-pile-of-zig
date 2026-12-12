@@ -6765,7 +6765,7 @@ const Checker = struct {
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
                     if (stmt.kind.expr.kind == .paren and kind == .name) break :blk try self.checkOperand(stmt.kind.expr);
-                    const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
+                    const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isRecord(ret) or self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
                         ((kind == .record or kind == .record_spread or kind == .block) and opaqueRecordLiteralMessage(ret) != null) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
                     if (self.closedReturnItem(stmt.kind.expr, ret)) |item| break :blk try self.checkExprExpected(stmt.kind.expr, item);
@@ -6827,7 +6827,8 @@ const Checker = struct {
                     .expression;
                 const view = self.facts.table.view();
                 const contextual = contextual_completion or unit_tail.constructs_result or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
-                    (stmt.kind == .@"if" and view.isOptional(ret)) or (stmt.kind == .if_let and view.isRecord(ret));
+                    (stmt.kind == .@"if" and view.isOptional(ret)) or
+                    (view.isRecord(ret) and (stmt.kind == .if_let or recordConditionalMatches(stmt, view, ret)));
                 const ty = try self.ifValueExpected(stmt, position, if (contextual) ret else null);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
@@ -8037,7 +8038,7 @@ const Checker = struct {
                             };
                             break :blk try self.checkExprExpected(v, context);
                         }
-                        const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret) or self.facts.table.view().isUnion(self.ctx.ret))) or
+                        const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isRecord(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret) or self.facts.table.view().isUnion(self.ctx.ret))) or
                             ((node.kind == .record or node.kind == .record_spread or node.kind == .block) and opaqueRecordLiteralMessage(self.ctx.ret) != null) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
                         if (self.closedReturnItem(v, self.ctx.ret)) |item| break :blk try self.checkExprExpected(v, item);
@@ -26903,10 +26904,20 @@ fn mixedValueIf(stmt: *const ast.Stmt) bool {
     };
 }
 
+fn recordConditionalMatches(stmt: *const ast.Stmt, view: types.View, ty: Type) bool {
+    if (stmt.kind != .@"if") return false;
+    const branch = stmt.kind.@"if";
+    const otherwise = branch.otherwise orelse return false;
+    return recordBlockMatches(branch.then, view, ty) and switch (otherwise) {
+        .block => |block| recordBlockMatches(block, view, ty),
+        .@"if" => |nested| recordConditionalMatches(nested, view, ty),
+    };
+}
+
 fn recordBlockMatches(block: *const ast.Block, view: types.View, ty: Type) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
-    if (tail.kind != .expr) return false;
+    if (tail.kind != .expr) return recordConditionalMatches(tail, view, ty);
     const literal = unparen(tail.kind.expr);
     if (literal.kind != .record or literal.kind.record.len != view.desc(ty).record.len) return false;
     // Only contextualize construction of the same shape, not width projection.
