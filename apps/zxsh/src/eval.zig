@@ -4914,16 +4914,36 @@ const Machine = struct {
         while (end < path.len) {
             end = if (std.mem.indexOfScalarPos(u8, path, end + 1, '/')) |slash| slash else path.len;
             if (rootLeaf(path[0..end]) == null) continue;
+            switch (rootfs.confine.openObservation(root_fd, path[0..end], .directory)) {
+                .fd => |fd| {
+                    _ = std.c.close(fd);
+                    continue;
+                },
+                .errno => |code| if (code != .NOENT) return try self.hostFailure(kind, null, code, span),
+                .invalid_path => return try self.failureValue("rooted path cannot escape the root", kind, span),
+            }
             switch (try self.openRootEntry(root_fd, path[0..end], kind, span)) {
                 .failure => |failure| return failure,
                 .entry => |entry| {
                     defer _ = std.c.close(entry.parent);
-                    const code = std.posix.errno(std.c.mkdirat(entry.parent, &entry.name, mode));
-                    if (code != .SUCCESS and code != .EXIST) return try self.hostFailure(kind, null, code, span);
+                    const code = makeDirWithMode(entry.parent, &entry.name, mode);
+                    if (code != .SUCCESS) return try self.hostFailure(kind, null, code, span);
                 },
             }
         }
         return null;
+    }
+
+    /// mkdirat applies the umask and drops the setgid and sticky bits on some
+    /// systems, so the created directory gets the exact requested mode, as in
+    /// Rust XSH.
+    fn makeDirWithMode(parent: std.posix.fd_t, name: [*:0]const u8, mode: std.posix.mode_t) std.posix.E {
+        const created = std.posix.errno(std.c.mkdirat(parent, name, mode));
+        if (created != .SUCCESS) return created;
+        const fd = std.c.openat(parent, name, .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true });
+        if (fd < 0) return std.posix.errno(fd);
+        defer _ = std.c.close(fd);
+        return std.posix.errno(std.c.fchmod(fd, mode));
     }
 
     fn rootedEntryCall(self: *Machine, call: host_api.Call, root_fd: std.posix.fd_t, args: HostOperands, span: u32) Error!Slot {
@@ -4943,7 +4963,7 @@ const Machine = struct {
                     .entry => |entry| entry,
                 };
                 defer _ = std.c.close(entry.parent);
-                return self.hostUnit(std.posix.errno(std.c.mkdirat(entry.parent, &entry.name, mode)), kind, null, span);
+                return self.hostUnit(makeDirWithMode(entry.parent, &entry.name, mode), kind, null, span);
             },
             .root_symlink => {
                 const kind = "fs-root-symlink";
