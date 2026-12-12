@@ -1880,7 +1880,8 @@ const Parser = struct {
             } else null;
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
-            try arms.append(self.arena, .{ .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
+            const body = try self.parseMatchArm(context);
+            try arms.append(self.arena, .{ .arm_span = constructor_start.join(body.span), .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = body });
             for (alternative_arms.items) |*alternative| {
                 alternative.guard = guard;
                 alternative.value = arms.items[arms.items.len - 1].value;

@@ -1176,7 +1176,7 @@ const no_call = std.math.maxInt(u32);
 
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
-pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: enum { check, lint_dead_code, module }) error{ OutOfMemory, VerificationFailed }!Facts {
+pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: enum { run, check, lint_dead_code, module }) error{ OutOfMemory, VerificationFailed }!Facts {
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
         .arena = arena,
@@ -1184,6 +1184,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         .diags = diags,
         .dead_code = if (purpose == .lint_dead_code) .empty else null,
         .module_load = purpose == .module,
+        .warn_unreachable_arms = purpose == .check,
         .facts = .{
             .types = try arena.alloc(Type, program.expr_count),
             .table = try .init(arena),
@@ -1487,6 +1488,7 @@ const OriginChecks = struct {
 };
 
 const Checker = struct {
+    warn_unreachable_arms: bool,
     dead_code: ?std.AutoArrayHashMapUnmanaged(Span, void),
     module_load: bool = false,
     scope_result_names: std.AutoHashMapUnmanaged(*const ast.Stmt, []const u8) = .empty,
@@ -8890,8 +8892,18 @@ const Checker = struct {
         @memset(covered, false);
         var joined: ?Type = null;
         for (match.arms) |*arm| {
-            if (constructed != null and (has_else or (ok_covered and err_covered) or (if (arm.constructor) |constructor| (if (constructor.side == .ok) ok_covered else err_covered) else false)))
-                return self.unsupportedTypeExpr(expression, "an unreachable match arm");
+            if (self.warn_unreachable_arms and !match.pattern_condition) if (arm.arm_span) |span| {
+                const exhaustive = has_else or (ok_covered and err_covered) or
+                    (subject == .bool and bool_patterns[0] and bool_patterns[1]) or
+                    (covered.len != 0 and std.mem.allEqual(bool, covered, true));
+                if (exhaustive) try self.diags.add(.{
+                    .severity = .warn,
+                    .code = "check.unreachable-match-arm",
+                    .message = "unreachable match arm",
+                    .span = span,
+                    .label = "earlier unguarded patterns cover every subject",
+                });
+            };
             try self.pushScope();
             defer self.popScope();
             if (arm.type_pattern) |pattern| {

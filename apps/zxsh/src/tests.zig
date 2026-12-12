@@ -4643,7 +4643,7 @@ test "a value Result match needs a catch-all for each side" {
     }) |source| try expectFirstCode(state.allocator(), source, "check.match-value-exhaustive");
     try expectFirstCode(state.allocator(), "pure f() -> Result[Int] { Ok(1) }\nmatch f() { Ok(P) => print $P; Err(_) => print \"e\" }\n", "check.pattern-capitalized-binding");
     for ([_][]const u8{
-        "pure f() -> Result[Int] { Ok(1) }\nmatch f() {\n  Ok(_) => print \"a\"\n  Ok(1) => print \"b\"\n  Err(_) => print \"c\"\n}\n",
+        "pure f() -> Result[Int] { Ok(1) }\nmatch f() {\n  Ok(_) => print \"a\"\n  Ok(1) | Ok(2) => print \"b\"\n  Err(_) => print \"c\"\n}\n",
         "enum E { P, Q }\npure f() -> Result[E] { Ok(P) }\nproc show() {\n  match f() {\n    Ok(P) => print \"p\"\n    Err(_) => print \"e\"\n  }\n}\n",
     }) |source| try expectRefusedSource(state.allocator(), source);
 }
