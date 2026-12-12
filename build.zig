@@ -270,7 +270,7 @@ pub fn build(b: *std.Build) void {
     while (lint_dependencies.next()) |dependency| {
         addLintImports(lint_run, dependency.*);
     }
-    for ([_][]const u8{ "Z002", "Z007", "Z010", "Z014", "Z015", "Z017", "Z018", "Z022", "Z025", "Z026", "Z027", "Z029", "Z030", "Z031", "Z034" }) |rule| {
+    for ([_][]const u8{ "Z002", "Z005", "Z007", "Z010", "Z014", "Z015", "Z017", "Z018", "Z022", "Z025", "Z026", "Z027", "Z029", "Z030", "Z031", "Z034" }) |rule| {
         lint_run.addArgs(&.{ "--only", rule });
     }
     lint_run.addArg("build.zig");
