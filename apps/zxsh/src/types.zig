@@ -737,9 +737,14 @@ fn ViewFor(comptime Descriptor: type) type {
                 },
                 .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .failure or (self.descs[@intFromEnum(t)] == .optional and self.desc(self.descs[@intFromEnum(t)].optional) == .callable)) return "a result of an invalid type",
                 .typed_result => |r| {
-                    if (!earlier(r.item, i) or !earlier(r.failure, i) or
-                        (r.failure != .str and self.descs[@intFromEnum(r.failure)] != .error_family and
-                            !(self.descs[@intFromEnum(r.failure)] == .optional and self.descs[@intFromEnum(r.failure)].optional == .str))) return "a typed result of invalid types";
+                    if (!earlier(r.item, i) or !earlier(r.failure, i)) return "a typed result of invalid types";
+                    const failure = self.desc(r.failure);
+                    const supported_failure = switch (failure) {
+                        .error_family, .result, .typed_result => true,
+                        .optional => |inner| inner == .str,
+                        else => r.failure == .str or r.failure == .null,
+                    };
+                    if (!supported_failure) return "a typed result of invalid types";
                     if (self.isOpaqueReference(r.item)) return "a typed result of invalid types";
                 },
                 .error_family => |family| {

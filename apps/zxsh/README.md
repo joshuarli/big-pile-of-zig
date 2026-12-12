@@ -583,6 +583,8 @@ and 8,192 items) and nothing is live at the end.
   `Ok` can construct it in an annotated binding, an argument, or a
   callable completion. Propagation preserves the string, and equality
   compares matching success or failure values.
+  An unannotated `Err(null)` or `Err(inner_result)` retains its payload
+  for a statement match that binds the failure.
   A proc that propagates only Str failures can infer its success type
   separately for each application.
   `is Ok(_)` and `is Err(_)` test either Result variant without binding its

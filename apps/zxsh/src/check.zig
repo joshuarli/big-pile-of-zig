@@ -8353,7 +8353,10 @@ const Checker = struct {
             if (match.error_binding) |binding| {
                 const failure_type = switch (descriptor) {
                     .result => try self.facts.table.errorValue(self.arena),
-                    .typed_result => |result| if (result.failure == .str or self.facts.table.desc(result.failure) == .error_family) result.failure else return self.unsupported(binding.span, "binding this typed failure"),
+                    .typed_result => |result| switch (self.facts.table.desc(result.failure)) {
+                        .error_family, .result, .typed_result => result.failure,
+                        else => if (result.failure == .str or result.failure == .null) result.failure else return self.unsupported(binding.span, "binding this typed failure"),
+                    },
                     .variable => (try self.inferProjection(result_type, match.value.span, .{ .result_part = .failure })) orelse unreachable,
                     else => unreachable,
                 };
@@ -9352,6 +9355,24 @@ const Checker = struct {
         return variants.toOwnedSlice(self.arena);
     }
 
+    fn isEnumPatternLiteral(expression: *const ast.Expr) bool {
+        return switch (expression.kind) {
+            .int, .string, .boolean => true,
+            .unary => |unary| unary.op == .neg and (unary.operand.kind == .int or unary.operand.kind == .float),
+            else => false,
+        };
+    }
+
+    fn noteEnumPatternBinding(self: *Checker, names: *std.StringHashMapUnmanaged(void), expression: *const ast.Expr) error{OutOfMemory}!bool {
+        if (expression.kind != .name) return false;
+        const name = expression.kind.name;
+        if (name.len == 0 or std.ascii.isUpper(name[0]) or std.mem.eql(u8, name, "_")) return false;
+        const entry = try names.getOrPut(self.arena, name);
+        if (!entry.found_existing) return false;
+        try self.err("check.pattern-binding", "duplicate name in pattern", expression.span, "duplicate name in pattern");
+        return true;
+    }
+
     fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool, pattern_condition: bool) error{OutOfMemory}!void {
         const pattern = unparen(original);
         const descriptor = self.facts.table.desc(subject.*);
@@ -9485,6 +9506,21 @@ const Checker = struct {
                 const args = if (pattern.kind == .call) pattern.kind.call.args else pattern.kind.method.args;
                 const named = if (pattern.kind == .call) pattern.kind.call.named else pattern.kind.method.named;
                 if (named.len != 0 or args.len != payload_count) return self.unsupported(pattern.span, "this enum match pattern");
+                var names: std.StringHashMapUnmanaged(void) = .empty;
+                var duplicate = false;
+                for (args, fields) |arg, expected| {
+                    if (arg.kind == .list and self.facts.table.isList(expected)) {
+                        for (arg.kind.list) |entry| {
+                            duplicate = (try self.noteEnumPatternBinding(&names, entry)) or duplicate;
+                        }
+                    } else {
+                        duplicate = (try self.noteEnumPatternBinding(&names, arg)) or duplicate;
+                    }
+                }
+                if (duplicate) {
+                    if (unguarded) covered[ordinal] = true;
+                    return;
+                }
                 var bindings: std.ArrayList(ScalarPatternBinding) = .empty;
                 for (args, fields, 0..) |arg, expected, index| {
                     if (arg.kind == .name and std.mem.eql(u8, arg.kind.name, "_")) continue;
@@ -9512,13 +9548,13 @@ const Checker = struct {
                                 try bindings.append(self.arena, .{ .ref = ref, .field = @intCast(index), .element = @intCast(position) });
                                 continue;
                             }
-                            if (entry.kind != .int and entry.kind != .string and entry.kind != .boolean) return self.unsupported(entry.span, "this enum payload pattern");
+                            if (!isEnumPatternLiteral(entry)) return self.unsupported(entry.span, "this enum payload pattern");
                             try self.mismatch(entry.span, element, try self.checkExpr(entry));
                         }
                         total = false;
                         continue;
                     }
-                    if (arg.kind != .int and arg.kind != .string and arg.kind != .boolean) return self.unsupported(arg.span, "this enum payload pattern");
+                    if (!isEnumPatternLiteral(arg)) return self.unsupported(arg.span, "this enum payload pattern");
                     try self.mismatch(arg.span, expected, try self.checkExpr(arg));
                     total = false;
                 }
@@ -21939,7 +21975,7 @@ const Checker = struct {
             const failure = try self.checkExpr(call.args[0]);
             if (failure == .poison) return .poison;
             const failure_desc = self.facts.table.desc(failure);
-            if (failure != .str and failure_desc != .error_family and failure_desc != .failure) return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
+            if (failure != .str and failure != .null and failure_desc != .error_family and failure_desc != .failure and failure_desc != .result and failure_desc != .typed_result) return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
             self.facts.builtins[e.id] = .result_error;
             if (failure_desc == .failure) return self.facts.table.result(self.arena, .unit);
             return self.facts.table.typedResult(self.arena, .unit, failure);
