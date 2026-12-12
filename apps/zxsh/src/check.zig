@@ -2829,19 +2829,30 @@ const Checker = struct {
         const text = self.source.text;
         var lines = std.mem.splitScalar(u8, text[start..end], '\n');
         var doc: ?Span = null;
+        var ordinary_comment = false;
         while (lines.next()) |line| {
             const content = std.mem.trimStart(u8, line, " \t");
             const offset: u32 = @intCast(@intFromPtr(content.ptr) - @intFromPtr(text.ptr));
             if (std.mem.startsWith(u8, content, "##") and !std.mem.startsWith(u8, content, "##!")) {
+                if (ordinary_comment) {
+                    if (doc) |span| try self.orphanDoc(span);
+                    doc = null;
+                    ordinary_comment = false;
+                }
                 const span: Span = .{ .start = offset, .end = offset + @as(u32, @intCast(content.len)) };
                 doc = if (doc) |existing| existing.join(span) else span;
                 continue;
             }
             if (doc) |span| {
+                if (std.mem.startsWith(u8, content, "#") and !std.mem.startsWith(u8, content, "##")) {
+                    ordinary_comment = true;
+                    continue;
+                }
                 if (!(attached and offset == end and content.len == 0)) {
                     try self.orphanDoc(span);
                 }
                 doc = null;
+                ordinary_comment = false;
             }
         }
         if (doc) |span| try self.orphanDoc(span);

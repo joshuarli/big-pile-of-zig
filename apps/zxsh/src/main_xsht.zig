@@ -826,6 +826,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             const selected = for (only) |rule| {
                 if (std.mem.eql(u8, rule, diagnostic.code)) break true;
             } else false;
+            if (!selected and std.mem.startsWith(u8, diagnostic.code, "check.")) continue;
             if (fix and selected) {
                 if (diagnostic.fix_edit) |edit| {
                     if (edit.span.end <= rejected.source.files[0].end) {

@@ -5083,3 +5083,5 @@ local/bpoz291-grep-method	local:cases/bpoz291-fmt/grep.xsh	["grep","X.len()","{f
 local/bpoz302-check-annotate-locals	local:cases/bpoz302-fixes/annotate.xsh	["check","--annotate=locals","{file}"]	{}	xsht-cli
 local/bpoz291-fmt-orphan-doc	local:cases/bpoz291-fmt/plain.xsh	["fmt","orphan/main.xsh"]	{}	xsht-cli
 local/bpoz302-lint-cycle-root	local:cases/bpoz302-fixes/bool.xsh	["lint","cycle"]	{}	xsht-cli
+local/bpoz302-lint-selected-fix	local:cases/bpoz302-fixes/selected-check-fix.xsh	["lint","--fix","--only","check.bool-statement","{file}"]	{}	xsht-cli
+local/bpoz291-check-attached-doc	local:cases/bpoz291-fmt/plain.xsh	["check","documented/main.xsh"]	{}	xsht-cli
