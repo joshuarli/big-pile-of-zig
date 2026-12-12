@@ -5,8 +5,41 @@ All notable changes to stdx are recorded here. The format follows
 
 ## [Unreleased]
 
+This release is 0.9.0. The `dotenv` changes below are source breaks:
+`Entry` gains a required `quote` field, `Doc.entries` becomes `[]Entry`, `Doc`
+gains `dialect`, `expand` now takes `*Doc`, and `Error` gains `InvalidLine`.
+`mem.isShellNameByte` also moved, to `shell.isNameByte`.
+
 ### Added
 
+- `ct`: constant-time operations over secret integers. `eq`, `ne`, `lt`, `isZero`, and `isNonZero` return a mask instead of a `bool`, for integers, arrays, and runtime-length slices. `select`, `swap`, and `selectBytes` move values without a conditional jump, `valueBarrier` stops the backend from folding the select into a conditional move, and `lookup` reads a small table by a secret index. `classify` and `declassify` forward `std.crypto.timing_safe`.
+- `time.Duration.parse` and `parseComptime`: Go's `time.ParseDuration` text (`300ms`, `1.5h`, `2h45m`), integer-only and exact, with `ParseError` naming `InvalidSyntax`, `MissingUnit`, `InvalidUnit`, `Negative`, and `Overflow`. It accepts the full `u64` range and rejects a negative value the type cannot hold.
+- `dotenv.Dialect.ruby`, the `.env` grammar bkeepers/dotenv and direnv accept: dotted keys, `:` separators, `#` ending an unquoted value, greedy quoted values, multiline values, and direnv's double-quote decoding. `dotenv.expand` and `parseExpanded` add `$VAR`, `${VAR}`, and `${VAR:-fallback}` through a caller-supplied environment lookup while `parse` stays allocation-free. Records already parsed take precedence, a single-quoted value is literal, and an empty environment value takes the fallback. `Error.InvalidLine` names a line the ruby grammar rejects.
+- `shell.expand`: shell-style parameter substitution as a module of its own, inside `shell`. `next` finds one `$name`, `${name}`, `$$`, or `$-` reference without allocating, and `write` substitutes every reference in a string through a caller-supplied lookup, leaving a name the lookup does not know as written. `dotenv.expand` and `parseExpanded` layer their entry-first precedence on the same scan, with the same values, signatures, and errors. `expand` was moved here from a top-level module before the release.
+- `shell`: quote a byte string as one shell word. `quote(dialect, w, bytes)` writes to an `Io.Writer` without allocating, and `word` is the same value for a `{f}` format string. `Dialect.posix` is single quotes for `sh`, dash, ash, ksh, bash, and zsh. `Dialect.bash` (bash and zsh) and `Dialect.fish` are byte-identical to direnv's `BashEscape` and `FishEscape`. A conformance oracle evaluates every output in dash, bash, zsh, and fish. `isNameByte` is the shell-source name class for `mem.findWord` and `mem.tokenizeWords`.
+
+### Changed
+
+- `dotenv.Entry` gains `quote`, `Doc` gains `dialect`, and `Doc.entries` is `[]Entry`, so `expand` can repoint values at its buffer. `expand` now takes `*Doc` and returns `error.WrongDialect` for a strict document; `parseExpanded` returns `ParseExpandedError`, the union of parse and expansion errors. `parse` with the default `.strict` dialect returns the same values as before.
+- `mem.isShellNameByte` moved to `shell.isNameByte`, the shell-source name class. `mem.findWord` and `mem.tokenizeWords` are unchanged; pass `shell.isNameByte` where the old name was. `shell.expand` keeps its narrower variable-name class private, so a name in source text and a variable name stay distinct.
+- Method receivers larger than a machine word now take `*const Self` when they only read: `prefix_map.Map` lookups, `dotenv.Doc.get`, `shell.Word.format`, and `slot_ring.Mpsc.Lease.writer`/`index` and `Read.release`. Method calls on a variable are source-compatible; a direct call or a call on a temporary needs `&`. The audit and the kept-by-value decisions are in `docs/slop/receivers.md`.
+
+## [0.8.0] - 2026-12-09
+
+### Added
+
+- `json`: single-pass JSON string encoding (`writeString`, `writeStringLimited`, `writeEscaped`, `writeEscapedLimited`, `comptimeString`, and streaming `StringWriter`) with 16-byte SIMD ASCII scanning, bulk UTF-8 validation through `stdx.utf8`, `\uFFFD` replacement for ill-formed UTF-8, and output-byte caps on codepoint boundaries.
+- `log`: structured logging over `slot_ring.Mpsc`. `Logger(options)` is a value type whose producers never block; a full ring refuses the new entry and counts it. `Singleton(options)` puts one instance behind free functions and `stdLogFn`, which installs as `std_options.logFn` to route `std.log` through the same sink. Entries are JSON or logfmt, chosen at compile time; `Options.trace` gates `.trace` call sites at compile time; `limit` caps serialized field bytes on UTF-8 codepoint boundaries; a thread calls `setTimestamp` once per tick, and a cold thread falls back to `Options.timestamp` (or `.real` when null).
+- `net.Ip4Endpoint.fromSockaddrIn`: the inverse of `toSockaddrIn`, for a kernel `sockaddr.in` that a call such as `accept` or `getsockname` filled.
+- `set.Growing`: the set vocabulary and algebra over `std.hash_map.HashMapUnmanaged`, for a key count that is known only at runtime. `Custom`, `Auto`, and `String` match the bounded constructors. `add` and `unite` take the allocator, `empty` holds no storage, and `deinit` frees the table. One algebra serves both forms, so they answer alike on the same keys.
+- `mem.findWord` and `mem.tokenizeWords`: a whole-word search and a word walk, where the caller supplies the byte class that continues a word. `mem.isShellNameByte` is the class for shell names, so `source_env` is not a mention of `source` and `realpath.dirname` is one name.
+
+## [0.7.0] - 2026-12-02
+
+### Added
+
+- `hash.crc32c`: CRC-32C (Castagnoli), one-shot with `hash` and resumable from a stored digest with `append`. SSE4.2 on x86-64, the ARMv8 CRC instructions on aarch64, and slice-by-16 tables elsewhere, picked from the target at compile time.
+- `utf8`: a UTF-8 validator that carries its state. `validUpTo` returns the length of the longest valid prefix in one pass, so the offset of the first ill-formed sequence needs no second scan, and `State` holds the position across chunks so a codepoint split between two reads is checked once. `State` carries `init`, `step`, `feed`, `ok`, `partial`, and `complete`; `validate` is the whole-buffer form.
 - `count_min`: fixed-capacity Count-Min Sketches (`Sketch`, `Custom`, `Auto`, `String`) with comptime sizing by explicit dimensions or `Config.fromError`, saturating counters, `addConservative`, `merge`, and `halve`.
 - `cuckoo`: fixed-capacity Cuckoo filters (`Filter`, `Custom`, `Auto`, `String`) with deletion, `u8`/`u16`/`u32` fingerprints, SIMD 4-slot bucket probing, and full rollback on `error.FilterFull`.
 - `ultraloglog`: UltraLogLog distinct-count sketches (`Sketch`, `Custom`, `Auto`, `String`) in `[1 << precision]u8` storage, with the Optimal FGRA estimator, `merge`, lossless `downsize`, and validated `asBytes`/`fromBytes`.

@@ -27,6 +27,11 @@
       "description": "Touches memory safety, key material, or a protocol invariant."
     },
     {
+      "name": "tech-debt",
+      "color": "ededed",
+      "description": "A working thing that is built the wrong way. Fix the shape, not a bug."
+    },
+    {
       "name": "blocked",
       "color": "b4a7d6",
       "description": "Waiting on something outside this issue. Say what in a comment."

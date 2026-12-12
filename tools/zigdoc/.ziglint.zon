@@ -1,3 +1,20 @@
+// The build_runner_*.zig files in src/ are source for the 0.14, 0.15, and 0.16
+// compilers, embedded as data. They are not compiled by this tree, and lint
+// them against this tree's standard library reports the API those versions
+// replaced them with.
 .{
-    .paths = .{ "src", "build.zig", "build_reference.zig" },
+    .paths = .{
+        "build.zig",
+        "build_reference.zig",
+        "src/Decl.zig",
+        "src/Walk.zig",
+        "src/build_configuration.zig",
+        "src/main.zig",
+        "src/test_build_configuration.zig",
+        "src/test_cli.zig",
+        "src/test_collect.zig",
+        "src/test_project.zig",
+        "src/test_symbol_resolution.zig",
+        "src/testdata/e2e/build.zig",
+    },
 }

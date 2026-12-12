@@ -29,7 +29,7 @@ The UCD conformance tests read their data at runtime from the directory in the
 `just conformance` sets it, and `just ci` runs it.
 
 Benchmarks live in `bench/bench.zig` and run through testingx's `addBench`.
-`just bench` builds the suite as ReleaseFast. Benchmarks are not part of CI.
+`just bench` builds the suite as fast. Benchmarks are not part of CI.
 
 ## The generated table
 

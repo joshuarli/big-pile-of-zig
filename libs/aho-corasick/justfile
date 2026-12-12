@@ -5,20 +5,20 @@
 default:
     @just --list
 
-[doc("Unit tests (Debug)")]
+[doc("Unit tests (debug)")]
 [group("test")]
 test:
     zig build test --summary all
 
-[doc("Unit tests (ReleaseSafe): the option matrix, because lazy analysis hides code that only instantiates in release modes")]
+[doc("Unit tests (safe): the option matrix, because lazy analysis hides code that only instantiates in optimized modes")]
 [group("test")]
-test-release-safe:
-    zig build test -Doptimize=ReleaseSafe --summary all
+test-safe:
+    zig build test -Doptimize=safe --summary all
 
-[doc("Unit tests (ReleaseFast)")]
+[doc("Unit tests (fast)")]
 [group("test")]
-test-release-fast:
-    zig build test -Doptimize=ReleaseFast --summary all
+test-fast:
+    zig build test -Doptimize=fast --summary all
 
 [doc("Lint Zig, Nix, Markdown, and the workflows: ziglint against 0.17, the ast-grep rules, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
@@ -67,7 +67,7 @@ doc-deploy: doc
 examples:
     zig build examples
 
-[doc("Run benchmarks (ReleaseFast by default); args pass to the binary: just bench --benchtime=250ms --filter=FindIter")]
+[doc("Run benchmarks (fast by default); args pass to the binary: just bench --benchtime=250ms --filter=FindIter")]
 [group("bench")]
 bench *ARGS:
     zig build bench -- {{ ARGS }}
@@ -88,9 +88,9 @@ viz-smoke:
     cd tools && zig build
     tools/zig-out/bin/acviz tools/patterns.txt -f stats > /dev/null
 
-[doc("The gate before the rest: the Debug and release-mode test suites and the examples")]
+[doc("The gate before the rest: the debug, safe, and fast test suites and the examples")]
 [group("ci")]
-check: test test-release-safe test-release-fast examples
+check: test test-safe test-fast examples
 
 [doc("Everything CI runs: the gate and lint")]
 [group("ci")]

@@ -15,6 +15,51 @@ reproduced in `LICENSE-ZIG`, per its terms.
 | `src/multi_array.zig` | `std.MultiArrayList`                                                | The `Element` tagged-union representation, the `SortContext` adapter, and the struct-of-arrays design. Storage here is embedded and comptime-shaped rather than heap-allocated. |
 | `src/posix.zig`       | `std.Io.Threaded` (private `address4FromPosix` / `address4ToPosix`) | The `sockaddr_in` ↔ `Ip4Address` conversion: network-endian port, `@bitCast` octets.                                                                                            |
 | `src/stability.zig`   | `std.debug.SafetyLock`, Zig master after 0.16.0                     | Copied, plus a file comment and an `init` constant.                                                                                                                             |
+| `src/ct.zig`          | `std.crypto.timing_safe.valueBarrier`, Zig master after 0.17.1      | The value barrier: the word split, the register asm, and the SPIR-V and stage2_c/msvc carve-outs. Adapted to the always-on policy of `ct`.                                      |
+
+## direnv shell escaping
+
+Upstream: <https://github.com/direnv/direnv> (`internal/cmd/shell_bash.go` and
+`shell_fish.go`).
+
+The byte class tables for the `.bash` and `.fish` dialects in `src/shell.zig`
+are direnv's `BashEscape` and `FishEscape` classes, byte for byte, including
+the ACK special case, the geometry of the bare sets, and fish's `\Xnn`
+spelling. The writer-shaped API, the run scan, the vector predicate, and the
+`.posix` class table are this repository's. The tables were checked against
+dash, bash, zsh, and fish by `docs/slop/shell-quote/`.
+
+MIT License, Copyright (c) 2019 zimbatm and contributors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## UTF-8 shift-DFA
+
+Upstream: <https://orlp.net/blog/utf8-dfa/> (Orson Peters, "UTF-8 DFA").
+
+The 256-entry transition table and the two bit vectors that carry validity and
+the pending byte count in `src/utf8.zig` are transcribed from that post, which
+is the only published form of the packed encoding. The post states no license,
+and the constants are a bit-packing of the standard UTF-8 automaton rather than
+anything specific to the post's implementation. The snippet in the post is the
+shift and the two lookups. The API, the ASCII skip, the error position, and the
+resumable `State` are this repository's.
 
 ## UTF-8 shift-DFA
 
@@ -158,6 +203,85 @@ License: Apache-2.0; the full text is in `LICENSE-APACHE`.
 adaptations: comptime generation of the per-precision scaling factor and
 register contribution table, unsigned register validation in `fromBytes`, and
 the `Sketch` / `Custom` / `Auto` / `String` layering.
+
+## direnv
+
+Upstream: https://github.com/direnv/direnv (`pkg/dotenv/parse.go`, tag `v2.38.2`).
+License: MIT, Copyright (c) 2019 zimbatm and contributors — terms reproduced below.
+
+`src/dotenv.zig`'s `Dialect.ruby` scanner is a port of direnv's `pkg/dotenv`.
+The `LINE` regexp and its whitespace folding, the `[\w.]+` key and separator
+rules, the greedy quoted values, the multiline collector, and `parseValue`'s
+double-quote decode are direnv's. Zig adaptations: a hand-written matcher
+instead of Go's `regexp`, caller-owned scratch buffers instead of Go strings.
+Expansion is a second layer: it runs the same `os.Expand` scan direnv calls
+over `os.Getenv`, with a caller-supplied lookup instead of the environment. The
+ruby tests include fixtures from `pkg/dotenv/parse_test.go` at the same tag.
+
+Copyright (c) 2019 zimbatm and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Go standard library
+
+Upstream: https://github.com/golang/go (`src/os/env.go`, `go1.27.5`).
+License: BSD-3-Clause, Copyright (c) 2009 The Go Authors — terms reproduced
+below.
+
+`src/shell/expand.zig`'s `write` and `next` are a near line-for-line transcription of
+Go's `os.Expand` and `getShellName`, quirks included: the `len(s) > 2` fast
+path for a one-byte special name, `""` with 3 for the malformed `${}` against
+`""` with 2 for an unterminated `${`, the branch that eats the malformed
+`${`, and the `j += reference.consumed; i = j` advance. `isShellSpecial`
+and `isNameByte` are `isShellSpecialVar` and `isAlphaNum`. Zig adaptations: a
+caller-owned writer instead of a `[]byte` append, the caller-supplied lookup
+instead of the `mapping` callback, and direnv's `${VAR:-fallback}` and
+entry-first precedence layered on the same scan.
+
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+- Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+
+- Neither the name of Google LLC nor the names of its contributors may be
+  used to endorse or promote products derived from this software without
+  specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Design references
 

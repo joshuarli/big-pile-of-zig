@@ -1,7 +1,7 @@
 # Benchmarks
 
 `just bench` runs the testingx suite in `src/bench_impl.zig`. The suite builds
-ReleaseFast against a ReleaseFast copy of the library. Pin it to one core so
+in fast mode against a fast copy of the library. Pin it to one core so
 the numbers settle:
 
 ```sh
@@ -21,7 +21,7 @@ runs; it does not measure.
 ## Local baseline
 
 These are medians of three runs on the aarch64 Linux box, Zig 0.17,
-ReleaseFast, with the process pinned to one core. They are local numbers, not
+in fast mode, with the process pinned to one core. They are local numbers, not
 claims.
 
 | Row                     | Time    | Throughput |

@@ -5,15 +5,15 @@
 default:
     @just --list
 
-[doc("Unit tests (Debug): the module, the toml-test corpus, and the guide's examples")]
+[doc("Unit tests (debug): the module, the toml-test corpus, and the guide's examples")]
 [group("test")]
 test:
     zig build test --summary all
 
-[doc("Fuzz the parser with an iteration budget, for example `just fuzz 50M`. ReleaseSafe forces the LLVM backend, so a run covers far more input than a Debug build")]
+[doc("Fuzz the parser with an iteration budget, for example `just fuzz 50M`. Safe mode forces the LLVM backend, so a run covers far more input than a debug build")]
 [group("test")]
 fuzz LIMIT="10M":
-    zig build fuzz -Doptimize=ReleaseSafe --fuzz={{ LIMIT }}
+    zig build fuzz -Doptimize=safe --fuzz={{ LIMIT }}
 
 [doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, the shared ast-grep rules, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]

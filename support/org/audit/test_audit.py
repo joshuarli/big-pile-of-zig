@@ -349,3 +349,26 @@ class DisclosureTests(unittest.TestCase):
 
     def test_a_license_with_no_holder_is_not(self) -> None:
         self.assertFalse(audit.other_authors_hold_the_copyright("Apache License"))
+
+
+class SlugTest(unittest.TestCase):
+    def test_punctuation_becomes_one_hyphen(self) -> None:
+        self.assertEqual("http-3", audit.slug("HTTP/3"))
+
+    def test_a_dot_separates_words(self) -> None:
+        self.assertEqual("h1-serverconn", audit.slug("h1.ServerConn"))
+
+    def test_plain_headings_are_unchanged(self) -> None:
+        self.assertEqual("the-h1-message", audit.slug("The h1 message"))
+
+    def test_backticks_do_not_split(self) -> None:
+        self.assertEqual("use-std-io", audit.slug("Use `std.Io`"))
+
+    def test_a_latin_accent_is_transliterated(self) -> None:
+        self.assertEqual("hehe", audit.slug("héhé"))
+
+    def test_a_dotted_capital_i_is_transliterated(self) -> None:
+        self.assertEqual("input", audit.slug("İnput"))
+
+    def test_a_non_latin_heading_is_transliterated(self) -> None:
+        self.assertEqual("ri-ben", audit.slug("日本"))

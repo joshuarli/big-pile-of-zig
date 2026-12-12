@@ -24,6 +24,12 @@ it before you change a kernel or make a performance claim.
   `src/snappy/README.md`); `bench.zig` is the local benchmark;
   `fuzz.zig` ships fuzz targets; `common.zig` (LEB128 varint) is a shared
   helper. One-call pumps: `Writer.streamAll`, `Reader.streamAll`.
+- `src/lz4/`: raw-block LZ4. `encode.zig` follows pierrec/lz4's fast match
+  finder (THIRD_PARTY.md); `decode.zig` accepts any structurally valid block,
+  without the encoder-side end margins; `golden.zig` holds the hand-composed
+  format vectors and offset sweep; `oracle.zig` is the harness behind `just
+  lz4-oracle`; `bench.zig` is the 64-KiB local benchmark; `fuzz.zig` holds the
+  block targets. No frame, legacy, HC, dictionary, or streaming layer.
 - `src/flate/`: raw deflate (RFC 1951). `encode.zig` ports the klauspost
   level-1 match-finder (THIRD_PARTY.md); `decode.zig` carries inflate, the
   bit reader, and the canonical Huffman-table construction and §3.2.5 code
@@ -123,12 +129,14 @@ it before you change a kernel or make a performance claim.
   pinned donor snapshot stays in `donor/bzip2z/`. `src/bzip2/README.md` is the
   user contract.
 - `src/internal/`: the codec-agnostic shares (plan, "Architecture"): the
-  sentinel test machinery, the reader lifecycle + generated reader vtable
+  sentinel test machinery, the overlapping match copy (`match.zig`) that
+  snappy and LZ4 decode share, the reader lifecycle + generated reader vtable
   entries, the shared writer machinery (the generated `Io.Writer` entries
   and the poisoned `finish`), the endian-bound integer helpers the codec
   `common.zig` files bind, the container driver over a codec's framing
-  type, and `constant.copyInto` (a copy whose source is a comptime constant;
-  `constant.zig` explains why fastmem refuses one). Imports only
+  type, `constant.copyInto` (a copy whose source is a comptime constant;
+  `constant.zig` explains why fastmem refuses one), and `match.copyMatch`
+  (the shared overlapping-match SIMD kernel). Imports only
   `std` and `fastmem`; reached by relative import
   (`@import("../internal/root.zig")`), never a build module, and never
   re-exported by the barrel; a codec that uses it lifts with it in tow,
@@ -189,22 +197,22 @@ onto a nearly-full disk):
 
 - `just test`: unit tests for every codec, under the testingx plain-text runner.
   Must pass before a commit. It skips `test-giant`.
-- `just test-release-safe` / `just test-release-fast`: the same suite in the
-  release modes. Lazy analysis hides code that only instantiates there.
-- `just check`: the gate, `test` plus both release modes. CI runs it on the
+- `just test-safe` / `just test-fast`: the same suite in the
+  safe and fast modes. Lazy analysis hides code that only instantiates there.
+- `just check`: the gate, `test` plus the safe and fast modes. CI runs it on the
   default shell; run it before you call a port done.
 - `just test-giant`: the over-4-GiB zstd scale test, which allocates about
   4 GiB. Every other test recipe skips it and CI runs it as its own job. A
   local run needs the memory to spare: put it under a `systemd-run` scope
   with a memory cap.
 - `just test-be`: the unit tests on s390x under qemu-user, the only
-  big-endian target, in ReleaseSafe (Debug under emulation outruns the
+  big-endian target, in safe mode (debug under emulation outruns the
   runner's timeout). CI runs it; it is not part of a local `just ci`. A bool
   vector's element 0 is the integer's least significant bit and an
   array-to-vector bitcast reads little-endian, both on every target since
   0.17; this is the gate that sees a regression in either.
 - `just fuzz [BUDGET]`: per-target fuzz over `--fuzz=<budget>` iterations
-  (default 10M). ReleaseSafe only (Debug fuzz hits ziglang/zig#30655).
+  (default 10M). Safe only (debug fuzz hits ziglang/zig#30655).
 - `just ci`: what a local run needs: `just check`, `just lint`,
   `just check-baseline`, the bench harness check, and the docs build. It never
   runs a target outside the support tier; CI adds the best-effort lanes.
@@ -235,6 +243,15 @@ onto a nearly-full disk):
   (wbits 15), both directions (plus the FDICT refusal, the T5 FCHECK=31
   corner, and the exact stream boundary; the layer is
   `scripts/zlib_oracle.py`).
+- `just lz4-oracle`: external-oracle conformance for raw LZ4 blocks against
+  pierrec/lz4 v4.1.34, liblz4 through the Python `lz4` 4.4.5 package, and
+  lz4_flex 0.14.2, both directions, including C's exact-capacity decoder,
+  foreign tails, a verdict-by-verdict sweep over mutated blocks, and corrupt
+  input (`scripts/lz4_oracle.py`, `scripts/lz4_go`, `scripts/lz4_flex`).
+  The C seat runs on a pinned Python 3.14 (`LZ4_ORACLE_PYTHON`) so uv takes
+  the prebuilt lz4 wheel instead of building the sdist on every run; the
+  devshell's default 3.15 works, it is just slower. CI runs the recipe on
+  every pull request.
 - `just zstd-oracle`: external-oracle conformance for zstd — the reference
   CLI v1.5.7 and klauspost/compress (the strict Window_Size check the C
   decoder does not make), both directions and byte-parity with `zstd -1` on
@@ -324,7 +341,7 @@ Deviations, on purpose:
 - Every Zig-tagged fence in a README compiles: `just lint` extracts them
   and builds them against the public module. A fence that cannot be a
   compilation unit is a listing, and a listing is tagged `text`. A fence
-  may use `std`, `compress`, and the six codec names without importing
+  may use `std`, `compress`, and the seven codec names without importing
   them; the rest is its own. The checker fails closed: a fence it cannot
   analyze in full — a container that declares a member, a generic function,
   a statement it does not recognize — fails the lint with the README and
@@ -391,8 +408,8 @@ Deviations, on purpose:
 - A performance claim names the run's date and the measured value; the
   write-up in `docs/slop/results/` carries the run id. A change that helps one
   target and hurts another needs a comptime per-model selection.
-- Fuzz runs use ReleaseSafe (`-Doptimize=ReleaseSafe -Dfuzz --fuzz=<budget>`)
-  with an iteration budget; Debug fuzz hits ziglang/zig#30655.
+- Fuzz runs use safe mode (`-Doptimize=safe -Dfuzz --fuzz=<budget>`)
+  with an iteration budget; debug fuzz hits ziglang/zig#30655.
 - Licensing: BSD-3 reference code (klauspost/compress, golang/snappy) is
   readable without restriction; ports carry attribution in THIRD_PARTY.md.
   Prefer reimplementation from the spec.

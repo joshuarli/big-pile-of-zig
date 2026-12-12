@@ -1,6 +1,7 @@
 const build_options = @import("build_options");
 const std = @import("std");
 const Walk = @import("Walk.zig");
+const build_configuration = @import("build_configuration.zig");
 const log = std.log.scoped(.zigdoc);
 
 // The walk logs every std-lib import at `debug`, and an executable's default
@@ -61,19 +62,29 @@ pub fn main(init: std.process.Init) !void {
         else => return err,
     };
 
-    // Only parse std library if the symbol starts with "std"
-    if (std.mem.startsWith(u8, symbol.?, "std")) {
+    // A module's source imports the standard library too, and that name has
+    // to resolve to the compiler's tree rather than to a file beside it.
+    Walk.std_dir = std_dir_path;
+
+    // Only parse std library if the symbol names it. A module called `stdx`
+    // starts with the same three letters and is not the standard library.
+    if (isStdSymbol(symbol.?)) {
         try walkStdLib(io, arena, std_dir_path);
 
         // Register std/std.zig as the "std" module for @import("std")
         const std_file_index = Walk.files.getIndex("std/std.zig") orelse return error.StdNotFound;
-        try Walk.modules.put(arena.allocator(), "std", @enumFromInt(std_file_index));
+        try Walk.modules.put(arena.allocator(), "std", @fromBackingInt(@intCast(std_file_index)));
     } else {
         // For non-std symbols, process build.zig to get imported modules
         try processBuildZig(io, arena);
     }
 
     try printDocs(arena.allocator(), io, symbol.?, std_dir_path);
+}
+
+fn isStdSymbol(symbol: []const u8) bool {
+    if (!std.mem.startsWith(u8, symbol, "std")) return false;
+    return symbol.len == 3 or symbol[3] == '.';
 }
 
 fn printUsage(io: std.Io) !void {
@@ -187,33 +198,37 @@ fn sanitizeName(allocator: std.mem.Allocator, name: []const u8) ![]const u8 {
     return result;
 }
 
+/// One module a build declares, as the 0.17 configuration reader or a build
+/// runner found it. A generated root carries its contents rather than a file.
+const ProjectModule = build_configuration.Module;
+
+/// Modules whose root source file only exists once a build step runs. Zig
+/// 0.17 records the step, not the path, so a lookup that misses can say what
+/// produces the file.
+var pending_modules: []const build_configuration.Pending = &.{};
+
+/// The file a custom build runner is written to. The runner reads the build
+/// graph instead of running it, which is how a 0.14 to 0.16 build is read.
+const build_runner_path = ".zig-cache/zigdoc_build_runner.zig";
+
 fn dumpImports(io: std.Io, arena: *std.heap.ArenaAllocator) !void {
-    // Check if build.zig exists
     std.Io.Dir.cwd().access(io, "build.zig", .{}) catch {
         std.debug.print("No build.zig found in current directory\n", .{});
         return error.NoBuildZig;
     };
 
-    // Setup the build runner
-    try setupBuildRunner(io, arena);
+    const project = try collectProjectModules(io, arena);
 
-    // Run zig build with our custom runner
-    const result = try std.process.run(arena.allocator(), io, .{
-        .argv = &[_][]const u8{
-            "zig",
-            "build",
-            "--build-runner",
-            ".zig-cache/zigdoc_build_runner.zig",
-        },
-    });
+    var stdout_buf: [4096]u8 = undefined;
+    var stdout_writer: std.Io.File.Writer = .init(.stdout(), io, &stdout_buf);
+    const stdout = &stdout_writer.interface;
+    defer stdout.flush() catch {};
 
-    if (!childExitedSuccessfully(result.term)) {
-        std.debug.print("Error running build runner:\n{s}\n", .{result.stderr});
-        return error.BuildRunnerFailed;
-    }
-
-    // Print the JSON output directly
-    try std.Io.File.stdout().writeStreamingAll(io, result.stdout);
+    // One object of module names to root paths, whichever version found
+    // them, so a caller does not care which path produced it. A generated
+    // root is marked, and a module only a running step produces is listed
+    // with the step that writes it.
+    try build_configuration.writeJson(stdout, project);
 }
 
 const ZigEnv = struct {
@@ -240,28 +255,6 @@ fn getZigVersion(io: std.Io, arena: *std.heap.ArenaAllocator) !std.SemanticVersi
     return std.SemanticVersion.parse(version_str);
 }
 
-fn setupBuildRunner(io: std.Io, arena: *std.heap.ArenaAllocator) !void {
-    const version = try getZigVersion(io, arena);
-
-    const runner_src = if (version.major == 0) switch (version.minor) {
-        14 => build_runner_0_14,
-        15 => build_runner_0_15,
-        16 => build_runner_0_16,
-        else => return error.UnsupportedZigVersion,
-    } else return error.UnsupportedZigVersion;
-
-    std.Io.Dir.cwd().createDir(io, ".zig-cache", .default_dir) catch |err| switch (err) {
-        error.PathAlreadyExists => {},
-        else => return err,
-    };
-
-    const runner_path = ".zig-cache/zigdoc_build_runner.zig";
-    try std.Io.Dir.cwd().writeFile(io, .{
-        .sub_path = runner_path,
-        .data = runner_src,
-    });
-}
-
 fn processBuildZig(io: std.Io, arena: *std.heap.ArenaAllocator) !void {
     // Check if build.zig exists
     std.Io.Dir.cwd().access(io, "build.zig", .{}) catch {
@@ -269,85 +262,119 @@ fn processBuildZig(io: std.Io, arena: *std.heap.ArenaAllocator) !void {
         return;
     };
 
-    // Setup the build runner
-    try setupBuildRunner(io, arena);
+    const allocator = arena.allocator();
+    const project = try collectProjectModules(io, arena);
+    pending_modules = project.pending;
 
-    // Run zig build with our custom runner
-    const result = try std.process.run(arena.allocator(), io, .{
-        .argv = &[_][]const u8{
-            "zig",
-            "build",
-            "--build-runner",
-            ".zig-cache/zigdoc_build_runner.zig",
-        },
+    for (project.modules) |module| {
+        // Skip non-Zig files (fonts, images, etc.)
+        if (!std.mem.endsWith(u8, module.root_path, ".zig")) continue;
+
+        // A generated root comes from the configuration, and the walk writes
+        // the terminator into the source, so it takes a copy it owns.
+        const file_content = if (module.contents) |contents|
+            try allocator.dupe(u8, contents)
+        else
+            std.Io.Dir.cwd().readFileAlloc(
+                io,
+                module.root_path,
+                allocator,
+                .limited(10 * 1024 * 1024),
+            ) catch |err| {
+                log.err("Failed to read module {s}: {t}", .{ module.name, err });
+                continue;
+            };
+
+        const file_index = try Walk.addFile(module.root_path, file_content);
+        try Walk.modules.put(allocator, module.name, file_index);
+    }
+}
+
+/// Reads the modules a project's build declares, by whichever mechanism the
+/// compiler on PATH provides.
+fn collectProjectModules(io: std.Io, arena: *std.heap.ArenaAllocator) !build_configuration.Project {
+    const version = try getZigVersion(io, arena);
+    if (version.major != 0) return error.UnsupportedZigVersion;
+
+    // 0.17 split the build script from the build system and removed
+    // `--build-runner` with it. What replaces it is the serialized
+    // configuration: the compiler writes it, and `std.Build.Configuration`
+    // reads it, for tools exactly like this one.
+    if (version.minor >= 17) return build_configuration.collect(io, arena, .{});
+    if (version.minor < 14) return error.UnsupportedZigVersion;
+
+    return .{ .modules = try collectBuildRunnerModules(io, arena, version) };
+}
+
+fn collectBuildRunnerModules(
+    io: std.Io,
+    arena: *std.heap.ArenaAllocator,
+    version: std.SemanticVersion,
+) ![]const ProjectModule {
+    const allocator = arena.allocator();
+
+    const runner_src = switch (version.minor) {
+        14 => build_runner_0_14,
+        15 => build_runner_0_15,
+        16 => build_runner_0_16,
+        else => return error.UnsupportedZigVersion,
+    };
+
+    std.Io.Dir.cwd().createDir(io, ".zig-cache", .default_dir) catch |err| switch (err) {
+        error.PathAlreadyExists => {},
+        else => return err,
+    };
+
+    try std.Io.Dir.cwd().writeFile(io, .{
+        .sub_path = build_runner_path,
+        .data = runner_src,
+    });
+
+    const result = try std.process.run(allocator, io, .{
+        .argv = &[_][]const u8{ "zig", "build", "--build-runner", build_runner_path },
     });
 
     if (!childExitedSuccessfully(result.term)) {
         log.err("Failed to analyze build.zig", .{});
-        return;
+        return &.{};
     }
 
-    // Parse the output to extract module information
-    try parseBuildOutput(arena.allocator(), io, result.stdout);
+    return parseBuildRunnerOutput(allocator, result.stdout);
 }
 
-fn parseBuildOutput(allocator: std.mem.Allocator, io: std.Io, output: []const u8) !void {
+fn parseBuildRunnerOutput(allocator: std.mem.Allocator, output: []const u8) ![]const ProjectModule {
     const parsed = try std.json.parseFromSlice(std.json.Value, allocator, output, .{});
     defer parsed.deinit();
 
-    const root_obj = parsed.value.object;
-    const modules_obj = root_obj.get("modules") orelse return;
+    var modules: std.ArrayList(ProjectModule) = .empty;
+    errdefer modules.deinit(allocator);
 
+    const modules_obj = parsed.value.object.get("modules") orelse return modules.toOwnedSlice(allocator);
     var modules_iter = modules_obj.object.iterator();
     while (modules_iter.next()) |entry| {
-        const module_name = entry.key_ptr.*;
         const module_data = entry.value_ptr.*.object;
+        const root = module_data.get("root") orelse continue;
+        if (root != .string) continue;
 
-        const root_path = module_data.get("root").?.string;
+        try modules.append(allocator, .{
+            .name = try allocator.dupe(u8, entry.key_ptr.*),
+            .root_path = try allocator.dupe(u8, root.string),
+        });
 
-        // Skip non-Zig files (fonts, images, etc.)
-        if (!std.mem.endsWith(u8, root_path, ".zig")) continue;
-
-        // Read and add the module file
-        const file_content = std.Io.Dir.cwd().readFileAlloc(
-            io,
-            root_path,
-            allocator,
-            .limited(10 * 1024 * 1024),
-        ) catch |err| {
-            std.debug.print("Failed to read module {s}: {}\n", .{ module_name, err });
-            continue;
-        };
-
-        const file_index = try Walk.addFile(root_path, file_content);
-        try Walk.modules.put(allocator, module_name, file_index);
-
-        // Handle imports if present
-        if (module_data.get("imports")) |imports_obj| {
-            var imports_iter = imports_obj.object.iterator();
-            while (imports_iter.next()) |import_entry| {
-                const import_name = import_entry.key_ptr.*;
-                const import_path = import_entry.value_ptr.*.string;
-
-                // Skip non-Zig files (fonts, images, etc.)
-                if (!std.mem.endsWith(u8, import_path, ".zig")) continue;
-
-                // Read and add the imported file
-                const import_content = std.Io.Dir.cwd().readFileAlloc(
-                    io,
-                    import_path,
-                    allocator,
-                    .limited(10 * 1024 * 1024),
-                ) catch |err| {
-                    std.debug.print("Failed to read import {s}: {}\n", .{ import_name, err });
-                    continue;
-                };
-
-                const import_file_index = try Walk.addFile(import_path, import_content);
-                try Walk.modules.put(allocator, import_name, import_file_index);
-            }
+        // The modules this one imports are reachable under their own names.
+        const imports_obj = module_data.get("imports") orelse continue;
+        var imports_iter = imports_obj.object.iterator();
+        while (imports_iter.next()) |import_entry| {
+            const import_path = import_entry.value_ptr.*;
+            if (import_path != .string) continue;
+            try modules.append(allocator, .{
+                .name = try allocator.dupe(u8, import_entry.key_ptr.*),
+                .root_path = try allocator.dupe(u8, import_path.string),
+            });
         }
     }
+
+    return modules.toOwnedSlice(allocator);
 }
 
 fn getStdDir(io: std.Io, arena: *std.heap.ArenaAllocator) ![]const u8 {
@@ -374,14 +401,17 @@ fn getStdDir(io: std.Io, arena: *std.heap.ArenaAllocator) ![]const u8 {
         );
         return parsed.value.std_dir;
     } else {
-        var diagnostics: std.zon.parse.Diagnostics = .{ .errors = &.{} };
-        const parsed = try std.zon.parse.fromSlice(ZigEnv, .{
+        var diagnostics: std.zon.parse.Diagnostics = undefined;
+        const parsed = std.zon.parse.fromSlice(ZigEnv, .{
             .gpa = arena.allocator(),
             .arena = arena.allocator(),
             .source = stdout,
             .diagnostics = &diagnostics,
             .ignore_unknown_fields = true,
-        });
+        }) catch |err| {
+            diagnostics.log("zig env");
+            return err;
+        };
         return parsed.std_dir;
     }
 }
@@ -412,64 +442,6 @@ fn walkStdLib(io: std.Io, arena: *std.heap.ArenaAllocator, std_dir_path: []const
 
         _ = try Walk.addFile(file_name, file_content);
     }
-}
-
-fn resolveHierarchical(allocator: std.mem.Allocator, symbol: []const u8) !?*Walk.Decl {
-    var parts = std.mem.splitScalar(u8, symbol, '.');
-    const first_part = parts.next() orelse return null;
-
-    // Find the root declaration
-    var current_decl: ?*Walk.Decl = null;
-    for (Walk.decls.items) |*decl| {
-        const info = decl.extraInfo();
-        if (!info.is_pub) continue;
-
-        var fqn_buf: std.ArrayList(u8) = .empty;
-        defer fqn_buf.deinit(allocator);
-        try decl.fqn(&fqn_buf);
-
-        if (std.mem.eql(u8, fqn_buf.items, first_part)) {
-            current_decl = decl;
-            break;
-        }
-    }
-
-    if (current_decl == null) return null;
-
-    // Walk through the remaining parts
-    while (parts.next()) |part| {
-        // Follow aliases with circular reference protection
-        var search_decl = current_decl.?;
-        var category = search_decl.categorize();
-        var hop_count: usize = 0;
-        while (category == .alias) {
-            hop_count += 1;
-            if (hop_count >= 64) {
-                log.err("Circular alias detected resolving '{s}'", .{symbol});
-                return error.CircularAlias;
-            }
-            search_decl = category.alias.get();
-            category = search_decl.categorize();
-        }
-
-        // Find child with matching name
-        var found = false;
-        for (Walk.decls.items) |*candidate| {
-            if (candidate.parent != .none and candidate.parent.get() == search_decl) {
-                const member_info = candidate.extraInfo();
-                if (!member_info.is_pub) continue;
-                if (std.mem.eql(u8, member_info.name, part)) {
-                    current_decl = candidate;
-                    found = true;
-                    break;
-                }
-            }
-        }
-
-        if (!found) return null;
-    }
-
-    return current_decl;
 }
 
 fn printDeclInfo(
@@ -570,7 +542,7 @@ fn printDocs(allocator: std.mem.Allocator, io: std.Io, symbol: []const u8, std_d
 
     // Try hierarchical resolution first (e.g., "zeit.timezone.Posix")
     if (std.mem.find(u8, symbol, ".")) |_| {
-        if (try resolveHierarchical(allocator, symbol)) |decl| {
+        if (try Walk.resolveHierarchical(allocator, symbol)) |decl| {
             try printDeclInfo(allocator, stdout, decl, symbol, std_dir_path);
             try stdout.flush();
             return;
@@ -624,12 +596,16 @@ fn printDocs(allocator: std.mem.Allocator, io: std.Io, symbol: []const u8, std_d
         };
 
         if (!module_exists) {
-            try stdout.print("Module '{s}' not found.\n", .{first_part});
-            if (Walk.modules.count() > 0) {
-                try stdout.writeAll("\nAvailable modules:\n");
-                var iter = Walk.modules.iterator();
-                while (iter.next()) |entry| {
-                    try stdout.print("  {s}\n", .{entry.key_ptr.*});
+            if (findPendingModule(first_part)) |pending| {
+                try printPendingModule(stdout, pending);
+            } else {
+                try stdout.print("Module '{s}' not found.\n", .{first_part});
+                if (Walk.modules.count() > 0) {
+                    try stdout.writeAll("\nAvailable modules:\n");
+                    var iter = Walk.modules.iterator();
+                    while (iter.next()) |entry| {
+                        try stdout.print("  {s}\n", .{entry.key_ptr.*});
+                    }
                 }
             }
         } else {
@@ -645,6 +621,37 @@ fn printDocs(allocator: std.mem.Allocator, io: std.Io, symbol: []const u8, std_d
     }
 
     try stdout.flush();
+}
+
+/// A module the configuration names but cannot hand over: its root source
+/// file is a step's output, and on 0.17 that file has no path until the step
+/// runs.
+fn findPendingModule(name: []const u8) ?build_configuration.Pending {
+    for (pending_modules) |pending| {
+        if (std.mem.eql(u8, pending.name, name)) return pending;
+    }
+    return null;
+}
+
+fn printPendingModule(stdout: anytype, pending: build_configuration.Pending) !void {
+    if (pending.step) |step_name| {
+        try stdout.print(
+            "Module '{s}' is not resolved: the build step '{s}' produces its root source file.\n",
+            .{ pending.name, step_name },
+        );
+    } else {
+        try stdout.print(
+            "Module '{s}' is not resolved: a build step produces its root source file.\n",
+            .{pending.name},
+        );
+    }
+    try stdout.writeAll(
+        \\Zig 0.17's build configuration records the step, not the path of the file it
+        \\writes. zigdoc reads the configuration and does not run the build, so a root
+        \\the step writes into the configuration (`addWriteFiles`, `addOptions`)
+        \\resolves, and one only a run step can produce is named here.
+        \\
+    );
 }
 
 fn printMembers(allocator: std.mem.Allocator, writer: anytype, decl: *const Walk.Decl, category: Walk.Category) !bool {
@@ -727,7 +734,7 @@ fn printMembers(allocator: std.mem.Allocator, writer: anytype, decl: *const Walk
                 checked += 1;
                 // Validate parent index before using it
                 if (candidate.parent != .none) {
-                    const pidx = @intFromEnum(candidate.parent);
+                    const pidx = @backingInt(candidate.parent);
                     if (pidx >= Walk.decls.items.len) {
                         continue; // Skip invalid parent
                     }
@@ -752,7 +759,7 @@ fn printMembers(allocator: std.mem.Allocator, writer: anytype, decl: *const Walk
                     .alias => |alias_index| {
                         // Follow alias chain to get the final category
                         // Guard against invalid alias indices
-                        const idx = @intFromEnum(alias_index);
+                        const idx = @backingInt(alias_index);
                         if (alias_index == .none or idx >= Walk.decls.items.len) {
                             // Invalid alias, treat as constant
                             try constants.append(allocator, member_info.name);
@@ -764,7 +771,7 @@ fn printMembers(allocator: std.mem.Allocator, writer: anytype, decl: *const Walk
                         var resolved_cat = resolved_index.get().categorize();
                         while (resolved_cat == .alias and hops < 64) : (hops += 1) {
                             const next_index = resolved_cat.alias;
-                            const next_idx = @intFromEnum(next_index);
+                            const next_idx = @backingInt(next_index);
                             if (next_index == .none or next_idx >= Walk.decls.items.len) break;
                             resolved_index = next_index;
                             resolved_cat = resolved_index.get().categorize();
@@ -860,11 +867,12 @@ fn getFullPath(allocator: std.mem.Allocator, std_dir_path: []const u8, file_path
     // For "std/..." paths, prepend std_dir_path
     if (std.mem.startsWith(u8, file_path, "std/")) {
         const relative_path = file_path[4..]; // Remove "std/" prefix
-        return allocator.print("{s}/{s}", .{ std_dir_path, relative_path });
+        return std.Io.Dir.path.join(allocator, &.{ std_dir_path, relative_path });
     }
 
-    // Fallback for any other path
-    return allocator.print("{s}/{s}", .{ std_dir_path, file_path });
+    // A module's own files are absolute paths, and a generated root is a
+    // `<generated>/...` label; neither belongs under the standard library.
+    return allocator.dupe(u8, file_path);
 }
 
 fn printSignature(writer: anytype, ast: *const std.zig.Ast, _: *const Walk.Decl, category: Walk.Category) !void {
@@ -1035,4 +1043,9 @@ fn printSource(writer: anytype, ast: *const std.zig.Ast, node: std.zig.Ast.Node.
     while (lines.next()) |line| {
         try writer.print("  {s}\n", .{line});
     }
+}
+
+test {
+    _ = @import("test_symbol_resolution.zig");
+    _ = @import("test_build_configuration.zig");
 }

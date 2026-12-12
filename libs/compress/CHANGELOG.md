@@ -28,6 +28,10 @@ All notable changes to compress are recorded here. The format follows
 - `compress.bzip2`: bzip2 levels 1–9, concatenated-stream decoding, block and
   stream CRC verification, and whole-buffer and `std.Io` entry points. The
   single-threaded core is ported from `pmarreck/bzip2z`.
+- `lz4.encode.compressBlock` and `lz4.decode.decompressBlock`: raw LZ4 blocks
+  over caller-owned buffers, with `lz4.encode.maxCompressedLength` for sizing
+  and the decoded length supplied as the decode target's length. No allocation,
+  frame format, legacy format, high-compression mode, or dictionaries.
 
 ### Changed
 

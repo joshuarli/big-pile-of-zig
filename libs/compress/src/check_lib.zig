@@ -38,6 +38,12 @@ export fn checkSnappy() void {
     _ = snappy.Reader.streamAll(&input, &output) catch 0;
 }
 
+export fn checkLz4() void {
+    _ = lz4.encode.maxCompressedLength(source.len);
+    _ = lz4.encode.compressBlock(&source, &target) catch 0;
+    _ = lz4.decode.decompressBlock(&source, &target) catch 0;
+}
+
 export fn checkFlate() void {
     var input: Io.Reader = .fixed(&source);
     var output: Io.Writer = .fixed(&target);

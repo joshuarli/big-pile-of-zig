@@ -1,4 +1,4 @@
-//! Benchmarks for text. Run with `just bench` (ReleaseFast).
+//! Benchmarks for text. Run with `just bench` (fast).
 //!
 //! Property lookups run over a deterministic sample of code points from the
 //! whole range. Segmentation, normalization, casing, and bidi run over the

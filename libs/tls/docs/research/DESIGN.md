@@ -51,8 +51,9 @@ Everything else is ours.
 - A production profile based on the native backend. Production primitives use
   libcrypto-family/provider-backed implementations. Native capabilities come
   from `std.crypto` or in-tree code and remain subject to measurement and review
-  (#199). Certificate signature verification and ECDSA signing are explicit
-  in-tree paths on every backend (#183).
+  (#199). Classical certificate signature verification and ECDSA signing are
+  explicit in-tree paths on every backend (#183); ML-DSA chain verification
+  runs in the provider on libcrypto backends (#245).
 - TLS 1.2 server, DTLS, and anything earlier than TLS 1.2.
 - DTLS.
 - Post-handshake client authentication.

@@ -1,4 +1,4 @@
-//! Every benchmark in the suite. `just bench` runs this file in ReleaseFast
+//! Every benchmark in the suite. `just bench` runs this file in fast mode
 //! through testingx, which prints the Go benchmark format so `benchstat`
 //! compares two runs with no glue.
 //!

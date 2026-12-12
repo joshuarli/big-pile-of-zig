@@ -14,6 +14,7 @@ const mem = std.mem;
 const print = std.debug.print;
 
 const ws = @import("websocket").client;
+const utf8 = @import("stdx").utf8;
 const DeflateConfig = ws.Extension.DeflateConfig;
 
 const c = @import("c");
@@ -403,6 +404,7 @@ const ZlibState = struct {
 const EchoHandler = struct {
     handler: ws.FrameHandler,
     msg: std.ArrayList(u8),
+    utf8: utf8.State,
     zlib: ?*ZlibState,
 
     fn init(gpa: Allocator, deflate_cfg: ?DeflateConfig) !EchoHandler {
@@ -413,6 +415,7 @@ const EchoHandler = struct {
         return .{
             .handler = .init(.{ .extension = ext }),
             .msg = .empty,
+            .utf8 = .init,
             .zlib = if (deflate_cfg) |cfg| try .create(gpa, cfg) else null,
         };
     }
@@ -460,6 +463,18 @@ const EchoHandler = struct {
 
             switch (result.message) {
                 .data => |payload| {
+                    // A text message is checked as it arrives: a codepoint can
+                    // split between frames, so the state carries across them.
+                    // A compressed payload is deflate bytes until it is
+                    // inflated, so that one is checked whole at the end.
+                    if (self.handler.messageOpcode() == .text and
+                        !self.handler.messageCompressed())
+                    {
+                        if (self.utf8.feed(payload) != payload.len) {
+                            try ws.writeClose(writer, .invalid_payload);
+                            return .{ .consumed = input.len - data.len, .closed = true };
+                        }
+                    }
                     self.msg.appendSlice(gpa, payload) catch {
                         try ws.writeClose(writer, .too_big);
                         return .{ .consumed = input.len - data.len, .closed = true };
@@ -483,7 +498,14 @@ const EchoHandler = struct {
                     const payload = if (decompressed) |d| d.items else self.msg.items;
 
                     if (end.opcode == .text) {
-                        if (!std.unicode.utf8ValidateSlice(payload)) {
+                        // The incremental check covered every chunk of an
+                        // uncompressed message; only the tail is left. An
+                        // inflated message was never seen as UTF-8 bytes.
+                        const valid = if (end.compressed)
+                            utf8.validate(payload)
+                        else
+                            self.utf8.complete();
+                        if (!valid) {
                             try ws.writeClose(writer, .invalid_payload);
                             return .{ .consumed = input.len - data.len, .closed = true };
                         }
@@ -502,6 +524,7 @@ const EchoHandler = struct {
                     } else {
                         try ws.writeFrame(writer, payload, .{ .opcode = end.opcode });
                     }
+                    self.utf8 = .init;
                     self.msg.clearRetainingCapacity();
                 },
                 .ping => |payload| {

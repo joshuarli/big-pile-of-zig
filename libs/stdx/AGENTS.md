@@ -23,12 +23,12 @@ just lint test
 ```
 
 Takes multiple targets — `just lint test` does both. `just check` is
-the gate (Debug, ReleaseSafe, and ReleaseFast); `just ci` adds lint and the
+the gate (debug, safe, and fast); `just ci` adds lint and the
 docs build. CI runs `just ci` on the default shell. The site build runs in the
 deploy job on main (`just doc-deploy`, which runs `just doc` first); CI runs
 Linux only, so the darwin arms of `time`, `random`, and `swiss` are not
 executed in CI. When the change touches generic code, run the option
-matrix too: `just test-release-safe test-release-fast`. Lazy analysis
+matrix too: `just test-safe test-fast`. Lazy analysis
 hides code that only instantiates under a different element type or
 build mode; u8-only tests never analyze the struct/slice element
 paths.
@@ -58,6 +58,8 @@ it.
   PascalCase (`BoundedWriter.zig`, `Uuid.zig`), file-as-a-struct for
   stateful types. Subdirectory modules (`fmt/`, `heap/`) re-export
   their surface with prefixed names.
+- Build-only fixtures and checkers live in `tools/`, not `src/`. They
+  are not part of the package and no consumer imports them.
 
 ## Conventions
 
@@ -109,13 +111,13 @@ it.
 - Every operation that fails a bound in every build mode has an
   unchecked form. The checked form returns `error.NoSpaceLeft` or
   panics. The unchecked form asserts the same bound: it panics in
-  Debug and ReleaseSafe and compiles out in ReleaseFast, where an
+  debug and safe builds and compiles out in fast mode, where an
   overstep is undefined behavior. Name the capacity case `Assume*`
   (`appendAssumeCapacity`, `pushSliceAssumeCapacity`) and the other
   cases `*Unchecked` (`peekUnchecked`, `resizeUnchecked`). A method
   whose only check is an `assert` or a slice index is already the
   unchecked form. Checked is the default; the unchecked form takes
-  the caller's proof and skips the branch in ReleaseFast.
+  the caller's proof and skips the branch in fast mode.
 - Comptime options over runtime flags when they change code shape
   (`fmt.AtoiOptions`); each configuration compiles to its own loop.
 
@@ -171,6 +173,10 @@ refactors do not need one unless they change how someone uses the package.
 Write from the user's side: what changed, and what they must do about it. Name
 the symbol, flag, or error. One line, under Added, Changed, Fixed, or Removed.
 
-To release, dispatch the repo's `release.yml` with the version. The workflow
-moves the Unreleased section into a dated heading, sets `.version` in
-`build.zig.zon`, commits, tags, and opens the GitHub release. Do not tag by hand.
+To release, run `release-prep.py VERSION` from `baskingspot/.github/scripts` in
+this repo, review the diff, commit it signed, and push. Then dispatch
+`release.yml` with the same version. The prep moves the Unreleased section into
+a dated heading, sets `.version` in `build.zig.zon`, and points the install
+command at the new tag. The workflow changes no files: it refuses a tag that
+exists or a section that does not, then tags the pushed commit and opens the
+release with that section as the body. Do not tag by hand.

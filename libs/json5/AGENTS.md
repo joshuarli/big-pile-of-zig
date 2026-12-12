@@ -4,7 +4,7 @@ Working notes for AI coding agents in baskingspot/json5.
 
 ## What this is
 
-JSON5 in Zig: unquoted keys, single quotes, hex numbers, NaN, and comments. It has no tagged release: the API can move until the first tag.
+JSON5 in Zig: unquoted keys, single quotes, hex numbers, NaN, and comments. v0.1.0 is the first tag; the public API moves with semver.
 
 ## Environment
 

@@ -11,6 +11,11 @@ By default a dependency resolves to its newest `vX.Y.Z` release tag, or to the
 default branch when it has no releases. --ref forces one ref for every
 dependency, which is how a core release pins its dependents to the new tag.
 
+A pin that names a commit is never moved to a release tag that declares the
+same version. That swap changes the package without changing the version, so no
+repo's own tests can see it, and it has put two copies of one package in a
+consumer's build graph (http#68).
+
     python3 update-deps.py --dry-run
     python3 update-deps.py --dep testingx
     python3 update-deps.py --ref v0.2.0 --commit --push
@@ -108,6 +113,32 @@ def pin_url(dep: str, ref: str, sha: str, tagged: bool) -> str:
     return f"git+https://github.com/{ORG}/{dep}#{sha}"
 
 
+def pinned_version(text: str, dep: str) -> str | None:
+    """The version the zon's hash label declares for dep, if it names one.
+
+    Zig writes the label as `<name>-<version>-<hash>`, so the version next to a
+    dependency's hash is the version that package declares.
+    """
+    match = re.search(rf'\.hash = "{re.escape(dep)}-(\d+\.\d+\.\d+)-', text)
+    return None if match is None else match.group(1)
+
+
+def holds_commit_pin(text: str, dep: str, tag_ref: str) -> bool:
+    """Whether a zon's commit pin for dep must survive a tag of the same version.
+
+    A commit pin is a deliberate choice: it names code that is not the tag.
+    Rewriting it to `vX.Y.Z` when the package already declares `X.Y.Z` changes
+    the package without changing the version, and nothing in a repo's own CI
+    can see the difference. It is not an update, so it does not happen.
+    """
+    if pinned_version(text, dep) != tag_ref.removeprefix("v"):
+        return False
+    return (
+        re.search(rf"git\+https://github\.com/{ORG}/{re.escape(dep)}#", text)
+        is not None
+    )
+
+
 def zon_files(root: Path) -> list[Path]:
     files = []
     for path in root.rglob("build.zig.zon"):
@@ -179,6 +210,12 @@ def main() -> int:
                 continue
             url = pin_url(dep, ref, sha, tagged)
             if url in text:
+                continue
+            if tagged and holds_commit_pin(text, dep, ref):
+                print(
+                    f"{zon.relative_to(args.root)}: {dep} held at its commit pin "
+                    f"({ref}); re-sourcing the same version is not an update"
+                )
                 continue
             before = text
             print(f"{zon.relative_to(args.root)}: {dep} -> {ref} ({sha[:12]})")

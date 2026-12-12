@@ -57,7 +57,7 @@ Not implemented:
 ## Install
 
 ```sh
-zig fetch --save https://baskingspot.dev/metrics/v0.5.0.tar.gz
+zig fetch --save https://baskingspot.dev/metrics/v0.6.0.tar.gz
 ```
 
 Add the module in `build.zig`:
@@ -103,7 +103,7 @@ Two recipes check the output against Prometheus's own parser:
 `just check-corpus N SEED` renders `N` random documents from a seed and fails
 on the first rejection.
 
-`just bench` runs the encode benchmarks in ReleaseFast and reports bytes per
+`just bench` runs the encode benchmarks in fast mode and reports bytes per
 second.
 
 ## License

@@ -23,6 +23,19 @@ All notable changes to tls are recorded here. The format follows
 
 ### Added
 
+- ML-DSA certificate-chain verification (#245). `certificate_parser` parses the
+  id-ML-DSA-44/65/87 AlgorithmIdentifiers (RFC 9881 §2) and verifies chain
+  signatures through `crypto.mldsa.verify`: the provider on OpenSSL, AWS-LC, and
+  BoringSSL, `std.crypto.sign.mldsa` on native. The issuer key OID fixes the
+  parameter set, the parameters field must be absent, and key and signature
+  lengths are checked before the seam. `SignatureScheme` gains `mldsa44`,
+  `mldsa65` and `mldsa87`, and `signature_algorithms_cert` carries the sets the
+  selected backend can verify, which grows the ClientHello by six bytes.
+  ML-DSA CertificateVerify and ML-DSA server credentials remain unimplemented.
+- `crypto.mldsa.verify` and `crypto.mldsa.supports` in the in-tree provider
+  (`src/crypto/backend.zig`): FIPS 204 pure-mode verification with the empty
+  context for ML-DSA-44/65/87 from raw public-key bytes on every backend,
+  ported from baskingspot/crypto `b718b53`. Signing is not included.
 - Clients advertise and accept `rsa_pss_rsae_sha256/384/512` in
   `signature_algorithms_cert` on libcrypto and native backends. PSS-signed
   certificate chains can now complete handshakes (#219).

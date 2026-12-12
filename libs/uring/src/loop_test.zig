@@ -8,6 +8,7 @@ const testing = std.testing;
 
 const Loop = @import("loop.zig").Loop;
 const BufferGroup = @import("loop.zig").BufferGroup;
+const initBufferGroup = @import("loop.zig").initBufferGroup;
 
 /// A packed tag in handoff's shape: an operation, a slot, and a generation that
 /// makes a stale completion detectable.
@@ -162,7 +163,7 @@ test "a nextTick from a handler runs on the next tick, never inside the batch" {
     // The completion was dispatched, and its handler queued one post.
     try testing.expectEqual(@as(usize, 1), app.count);
     try testing.expectEqual(@as(usize, 0), app.deferred_seen);
-    try testing.expectEqual(@as(usize, 1), loop.deferred_len);
+    try testing.expectEqual(@as(u32, 1), loop.deferred.len);
 
     _ = try loop.tick(&app, App.onCompletion, .no_wait);
     try testing.expectEqual(@as(usize, 2), app.count);
@@ -284,23 +285,23 @@ test "a tick reports the facts a caller's policy needs" {
     const busy = try loop.tick(&app, App.onCompletion, .no_wait);
     try testing.expectEqual(@as(u32, 1), busy.cqes);
     try testing.expectEqual(@as(u32, 0), busy.deferred);
-    try testing.expect(!busy.entered);
-    try testing.expect(!busy.waited);
+    try testing.expect(!busy.entered());
+    try testing.expect(!busy.waited());
     try testing.expect(loop.now() > 0);
 
     // An idle tick enters: under DEFER_TASKRUN that is the only way the
     // kernel runs its deferred completions.
     const idle = try loop.tick(&app, App.onCompletion, .no_wait);
     try testing.expectEqual(@as(u32, 0), idle.cqes);
-    try testing.expect(idle.entered);
-    try testing.expect(!idle.waited);
+    try testing.expect(idle.entered());
+    try testing.expect(!idle.waited());
 
     // A deadline tick waits, and says so; the timestamps bracket it.
     const start = loop.now();
     const until: Wait = .{ .until = start + 10 * std.time.ns_per_ms };
     const timed = try loop.tick(&app, App.onCompletion, until);
-    try testing.expect(timed.entered);
-    try testing.expect(timed.waited);
+    try testing.expect(timed.entered());
+    try testing.expect(timed.waited());
     try testing.expect(timed.now_ns - timed.start_ns >= 10 * std.time.ns_per_ms);
 }
 
@@ -327,7 +328,7 @@ test "a polling tick reaps what its own poll revealed" {
 
     var app: App = .{};
     const ticked = try loop.tick(&app, App.onCompletion, .no_wait);
-    try testing.expect(ticked.entered);
+    try testing.expect(ticked.entered());
     try testing.expectEqual(@as(u32, 1), ticked.cqes);
     try testing.expectEqual(@as(usize, 1), app.count);
     try testing.expectEqual(@as(u16, 9), app.seen[0].slot);
@@ -349,14 +350,14 @@ test "a poll tick enters even when a completion is already visible" {
     // The visible completion is reaped either way; the difference is the
     // enter, which is what runs the kernel's deferred work.
     const plain = try loop.tick(&app, App.onCompletion, .no_wait);
-    try testing.expect(!plain.entered);
+    try testing.expect(!plain.entered());
     try testing.expectEqual(@as(u32, 1), plain.cqes);
 
     _ = try loop.nop(.{ .op = .timer, .slot = 2, .gen = 1 });
     try loop.ring.submit();
     const polled = try loop.tick(&app, App.onCompletion, .poll);
-    try testing.expect(polled.entered);
-    try testing.expect(!polled.waited);
+    try testing.expect(polled.entered());
+    try testing.expect(!polled.waited());
     try testing.expectEqual(@as(u32, 1), polled.cqes);
 }
 
@@ -404,9 +405,229 @@ test "provided buffers: a multishot receive fills a ring buffer" {
     // a closed ring.
     const recv_tag: Tag = .{ .op = .recv, .slot = 4, .gen = 1 };
     _ = try loop.cancel(.{ .op = .timer, .slot = 5, .gen = 1 }, recv_tag, 0);
-    _ = try loop.tick(&cap, Capture.on, .once);
-    _ = try loop.tick(&cap, Capture.on, .once);
-    try testing.expectEqual(linux.E.CANCELED, cap.cqe.?.errno());
+    var spins: usize = 0;
+    while (cap.cqe == null or cap.cqe.?.errno() != linux.E.CANCELED) : (spins += 1) {
+        if (spins == 8) return error.TestUnexpectedResult;
+        _ = try loop.tick(&cap, Capture.on, .{ .until = loop.now() + std.time.ns_per_s });
+    }
+
+    group.deinit(testing.allocator);
+    loop.deinit();
+}
+
+test "provided buffers: incremental mode keeps one buffer across completions" {
+    var sv: [2]linux.fd_t = undefined;
+    try testing.expectEqual(
+        linux.E.SUCCESS,
+        linux.errno(linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM, 0, &sv)),
+    );
+    defer for (sv) |fd| {
+        _ = linux.close(fd);
+    };
+
+    var cqes: [8]linux.io_uring_cqe = undefined;
+    var loop: Loop(Tag) = try .init(.{ .entries = 8, .cqes = &cqes });
+    defer loop.deinit();
+    // `std`'s constructor requests incremental consumption. One buffer carries
+    // the stream until it is full, and a completion is the new bytes, not a
+    // message. Four buffers, so filling one never empties the ring: a
+    // multishot that retries inline cannot end with -ENOBUFS mid-test.
+    var group: BufferGroup = try .init(&loop.ring.inner, testing.allocator, 0, 64, 4);
+    defer group.deinit(testing.allocator);
+
+    const Capture = struct {
+        const Self = @This();
+
+        cqes: [8]Loop(Tag).Cqe = undefined,
+        n: usize = 0,
+
+        fn on(self: *Self, _: *Loop(Tag), cqe: Loop(Tag).Cqe) !void {
+            if (self.n == self.cqes.len) return error.BatchFull;
+            self.cqes[self.n] = cqe;
+            self.n += 1;
+        }
+    };
+    var cap: Capture = .{};
+
+    _ = try loop.recvMultishot(.{ .op = .recv, .slot = 4, .gen = 1 }, &group, sv[1], 0);
+    try loop.ring.submit();
+
+    var payload: [64]u8 = undefined;
+    for (&payload, 0..) |*byte, i| byte.* = @intCast('a' + (i % 26));
+
+    // A partial read leaves room, so the kernel keeps the buffer and posts the
+    // next bytes against the same id with `F_BUF_MORE`. The third write fills
+    // the buffer and the flag clears, which is when `put` recycles it.
+    const chunks = [_][]const u8{ payload[0..10], payload[10..15], payload[15..64] };
+    var buffer_id: ?u16 = null;
+    var offset: usize = 0;
+    var fell_back = false;
+    for (chunks) |chunk| {
+        try testing.expectEqual(chunk.len, linux.write(sv[0], chunk.ptr, chunk.len));
+        cap.n = 0;
+        var spins: usize = 0;
+        while (cap.n < 1 and spins < 8) : (spins += 1) {
+            _ = try loop.tick(&cap, Capture.on, .once);
+        }
+        try testing.expectEqual(@as(usize, 1), cap.n);
+
+        const cqe = cap.cqes[0];
+        try testing.expectEqual(@as(i32, @intCast(chunk.len)), cqe.res);
+        const id = cqe.bufferId().?;
+        if (buffer_id) |wanted| {
+            try testing.expectEqual(wanted, id);
+        } else {
+            buffer_id = id;
+        }
+
+        const bytes = try loop.bufferGet(&group, cqe);
+        try testing.expectEqualSlices(u8, chunk, bytes);
+
+        const more = cqe.flags & linux.IORING_CQE_F_BUF_MORE != 0;
+        if (offset == 0 and !more) {
+            // The registration fell back to whole-buffer mode: incremental
+            // consumption needs kernel 6.12, and std retries without the flag.
+            // Return the buffer so the receive stays armed, and skip: the
+            // whole-buffer test covers that mode.
+            try loop.bufferPut(&group, cqe);
+            fell_back = true;
+            break;
+        }
+        try testing.expectEqual(offset + chunk.len < payload.len, more);
+        try loop.bufferPut(&group, cqe);
+        offset += chunk.len;
+    }
+
+    // Cancel and reap with a deadline. The cancel's own completion and the
+    // receive's `-ECANCELED` may arrive in either order or together.
+    const recv_tag: Tag = .{ .op = .recv, .slot = 4, .gen = 1 };
+    const cancel_tag: Tag = .{ .op = .timer, .slot = 5, .gen = 1 };
+    _ = try loop.cancel(cancel_tag, recv_tag, 0);
+    var cancelled = false;
+    var cancel_done = false;
+    var spins: usize = 0;
+    while ((!cancel_done or (!cancelled and !fell_back)) and spins < 8) : (spins += 1) {
+        cap.n = 0;
+        _ = try loop.tick(&cap, Capture.on, .{ .until = loop.now() + std.time.ns_per_s });
+        for (cap.cqes[0..cap.n]) |cqe| {
+            if (cqe.tag.slot == cancel_tag.slot and cqe.tag.op == cancel_tag.op) cancel_done = true;
+            if (cqe.errno() == linux.E.CANCELED) cancelled = true;
+        }
+    }
+    try testing.expect(cancel_done);
+    if (!fell_back) try testing.expect(cancelled);
+    if (fell_back) return error.SkipZigTest;
+}
+
+test "provided buffers: whole-buffer mode gives one completion per message" {
+    var sv: [2]linux.fd_t = undefined;
+    try testing.expectEqual(
+        linux.E.SUCCESS,
+        linux.errno(linux.socketpair(linux.AF.UNIX, linux.SOCK.DGRAM, 0, &sv)),
+    );
+    defer for (sv) |fd| {
+        _ = linux.close(fd);
+    };
+
+    var cqes: [8]linux.io_uring_cqe = undefined;
+    var loop: Loop(Tag) = try .init(.{ .entries = 8, .cqes = &cqes });
+    // `BufferGroup.init` would register incrementally, where one buffer can
+    // carry several completions and a completion is a chunk. Datagrams need
+    // one whole buffer per completion. The `F_BUF_MORE` assertion below only
+    // bites where the kernel honors `IOU_PBUF_RING_INC` (6.12); on an older
+    // kernel both registrations are whole-buffer and it passes vacuously.
+    var group: BufferGroup = try initBufferGroup(
+        &loop.ring.inner,
+        testing.allocator,
+        0,
+        64,
+        4,
+        .{ .incremental = false },
+    );
+
+    const Capture = struct {
+        const Self = @This();
+
+        cqes: [8]Loop(Tag).Cqe = undefined,
+        n: usize = 0,
+
+        fn on(self: *Self, _: *Loop(Tag), cqe: Loop(Tag).Cqe) !void {
+            if (self.n == self.cqes.len) return error.BatchFull;
+            self.cqes[self.n] = cqe;
+            self.n += 1;
+        }
+    };
+    var cap: Capture = .{};
+
+    _ = try loop.recvMultishot(.{ .op = .recv, .slot = 4, .gen = 1 }, &group, sv[1], 0);
+    try loop.ring.submit();
+
+    const sent = [_][]const u8{ "one", "two", "three" };
+    for (sent) |msg| try testing.expectEqual(msg.len, linux.write(sv[0], msg.ptr, msg.len));
+
+    var spins: usize = 0;
+    while (cap.n < sent.len and spins < 8) : (spins += 1) {
+        _ = try loop.tick(&cap, Capture.on, .once);
+    }
+    try testing.expectEqual(@as(usize, 3), cap.n);
+
+    var found = [_]bool{ false, false, false };
+    var seen = [_]bool{ false, false, false, false };
+    for (cap.cqes[0..cap.n]) |cqe| {
+        try testing.expect(cqe.flags & linux.IORING_CQE_F_BUFFER != 0);
+        // Whole-buffer mode never retains a buffer across completions.
+        try testing.expectEqual(@as(u32, 0), cqe.flags & linux.IORING_CQE_F_BUF_MORE);
+        const id = cqe.bufferId().?;
+        try testing.expect(!seen[id]);
+        seen[id] = true;
+
+        const bytes = try loop.bufferGet(&group, cqe);
+        var matched = false;
+        for (sent, 0..) |want, i| {
+            if (std.mem.eql(u8, bytes, want)) {
+                found[i] = true;
+                matched = true;
+            }
+        }
+        try testing.expect(matched);
+        try loop.bufferPut(&group, cqe);
+    }
+    for (found) |yes| try testing.expect(yes);
+
+    // Two more messages. The first takes the buffer the three above never
+    // touched; the second can only complete from a buffer `put` returned, so
+    // it proves the whole-buffer return re-added to the ring.
+    const follow = [_][]const u8{ "again", "twice" };
+    for (follow, 0..) |msg, i| {
+        cap.n = 0;
+        try testing.expectEqual(msg.len, linux.write(sv[0], msg.ptr, msg.len));
+        spins = 0;
+        while (cap.n < 1 and spins < 8) : (spins += 1) {
+            _ = try loop.tick(&cap, Capture.on, .once);
+        }
+        try testing.expectEqual(@as(usize, 1), cap.n);
+        const cqe = cap.cqes[0];
+        try testing.expectEqual(@as(i32, @intCast(msg.len)), cqe.res);
+        try testing.expect(cqe.flags & linux.IORING_CQE_F_BUFFER != 0);
+        if (i == 1) try testing.expect(seen[cqe.bufferId().?]);
+        try testing.expectEqualStrings(msg, try loop.bufferGet(&group, cqe));
+        try loop.bufferPut(&group, cqe);
+    }
+
+    // The multishot is still armed and borrows the ring: cancel and reap it
+    // before the unregister, as the incremental test does.
+    const recv_tag: Tag = .{ .op = .recv, .slot = 4, .gen = 1 };
+    cap.n = 0;
+    _ = try loop.cancel(.{ .op = .timer, .slot = 5, .gen = 1 }, recv_tag, 0);
+    var cancelled = false;
+    spins = 0;
+    while (!cancelled and spins < 8) : (spins += 1) {
+        _ = try loop.tick(&cap, Capture.on, .{ .until = loop.now() + std.time.ns_per_s });
+        for (cap.cqes[0..cap.n]) |cqe| {
+            if (cqe.errno() == linux.E.CANCELED) cancelled = true;
+        }
+    }
+    try testing.expect(cancelled);
 
     group.deinit(testing.allocator);
     loop.deinit();
@@ -498,7 +719,7 @@ test "stopDeferred keeps the rest of the queue in arrival order" {
     // arrival from this pass at the tail.
     try testing.expectEqual(@as(usize, 1), app.served);
     try testing.expectEqual(a.slot, app.seen[0].slot);
-    try testing.expectEqual(@as(usize, 3), loop.deferred_len);
+    try testing.expectEqual(@as(u32, 3), loop.deferred.len);
 
     // The next pass resumes at the head, not at the arrival: b, then c, then
     // the tag that parked during the previous pass.
@@ -507,4 +728,59 @@ test "stopDeferred keeps the rest of the queue in arrival order" {
     try testing.expectEqual(b.slot, app.seen[1].slot);
     try testing.expectEqual(c.slot, app.seen[2].slot);
     try testing.expectEqual(arrival.slot, app.seen[3].slot);
+}
+
+test "the deferred ring wraps without losing order" {
+    // The tail arithmetic is `(head + len) % tags.len`, which is the line that
+    // breaks quietly: a queue that has served past the end and queued past the
+    // end at once must still dispatch in arrival order.
+    var cqes: [8]linux.io_uring_cqe = undefined;
+    var deferred: [3]Tag = undefined;
+    var loop: Loop(Tag) = try .init(.{
+        .entries = 8,
+        .cqes = &cqes,
+        .deferred = &deferred,
+    });
+    defer loop.deinit();
+
+    const a: Tag = .{ .op = .send, .slot = 1, .gen = 1 };
+    const b: Tag = .{ .op = .send, .slot = 2, .gen = 1 };
+    const c: Tag = .{ .op = .send, .slot = 3, .gen = 1 };
+    const d: Tag = .{ .op = .send, .slot = 4, .gen = 1 };
+    try loop.nextTick(a);
+    try loop.nextTick(b);
+    try loop.nextTick(c);
+
+    const Order = struct {
+        const Self = @This();
+        seen: [8]Tag = undefined,
+        served: usize = 0,
+        stop_at: usize = 0,
+
+        fn on(self: *Self, l: *Loop(Tag), cqe: Loop(Tag).Cqe) !void {
+            self.seen[self.served] = cqe.tag;
+            self.served += 1;
+            if (self.stop_at != 0 and self.served == self.stop_at) l.stopDeferred();
+        }
+    };
+
+    // Serve the head only, so the queue's head is no longer at the start.
+    var first: Order = .{ .stop_at = 1 };
+    _ = try loop.tick(&first, Order.on, .no_wait);
+    try testing.expectEqual(@as(u32, 1), loop.deferred.head);
+    try testing.expectEqual(@as(u32, 2), loop.deferred.len);
+
+    // The next tag queued lands at the start of the slice, behind the two
+    // that are still waiting.
+    try loop.nextTick(d);
+    try testing.expectEqual(@as(u32, 3), loop.deferred.len);
+    try testing.expectError(error.DeferredFull, loop.nextTick(a));
+
+    var rest: Order = .{};
+    _ = try loop.tick(&rest, Order.on, .no_wait);
+    try testing.expectEqual(@as(usize, 3), rest.served);
+    try testing.expectEqual(b.slot, rest.seen[0].slot);
+    try testing.expectEqual(c.slot, rest.seen[1].slot);
+    try testing.expectEqual(d.slot, rest.seen[2].slot);
+    try testing.expectEqual(@as(u32, 0), loop.deferred.len);
 }

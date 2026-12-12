@@ -5,7 +5,7 @@
   lib,
   stdenv,
   callPackage,
-  zig_0_16,
+  zig_0_17,
 }:
 let
   # The version comes from build.zig.zon, which release-prep.py rewrites. If
@@ -31,7 +31,7 @@ stdenv.mkDerivation {
       ../src
     ];
   };
-  nativeBuildInputs = [ zig_0_16.hook ];
+  nativeBuildInputs = [ zig_0_17.hook ];
   zigBuildFlags = [
     "--system"
     "${callPackage ../build.zig.zon.nix { }}"

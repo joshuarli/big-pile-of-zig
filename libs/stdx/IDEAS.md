@@ -598,3 +598,196 @@ alternative was a compile error they could not read.
 Open: qemu-user is not in the devshell, so that check is a copy-pasted
 command. Putting `qemu` in the devshell and adding `just test-x86` would
 make it repeatable; it is a flake-shape change, so it waits on Matt.
+
+## log — proposed 2026-11-24 (from handoff and exosphere)
+
+The one piece of handoff's logging stack that stayed behind. stdx already
+holds every part it is built from: `slot_ring.Mpsc` (transport, ported from
+exosphere's AtomicRingBuffer), `time.CachedClock` and `time.WallFromAwake`
+(the entry timestamp), `stdio` (the sink), `time.RateLimit` (repeated
+lines), `pages` (the ring's lifetime). The glue is the only thing copied
+twice: handoff `src/log.zig` (835 lines) and exosphere `src/log.zig` (1106
+lines). Same levels, same serializer, same drain, already divergent.
+
+The bar reads clean — general purpose (levels, comptime scopes, key/value
+fields, JSON and logfmt), pasted in two projects, standalone tests — but
+only after the singleton goes. Both copies prove it is the problem: handoff
+carries `initForTest`, a BSS `test_ring_buffer`/`test_ring_writer`, and a
+"production never does" assert; exosphere carries `use_sync_log`,
+`test_discard_writer`, `ensureInit`, `test_initialized`. Every one exists
+because the logger owns `var ring` and `var log_level`. stdx has no build
+options and no hidden globals; `stdio` is the one singleton and it is a
+static writer with nothing to configure.
+
+Shape, one file, value type:
+
+    const Log = stdx.log.Logger(.{
+        .format = build_options.log_format, // comptime: the serializer differs
+        .trace = build_options.log_trace,   // comptime: trace call sites vanish
+        .slot_size = 640,                   // comptime: ring type
+        .wake = .eventfd,                   // comptime: ring type
+    });
+    var log: Log = undefined;               // the app owns the instance
+
+    try log.init(gpa, 128, .{ .sink = &stdio.err.writer(), .level = .info });
+    log.info(.server, "listening", .{ .addr = addr }); // producer path
+    log.drain();                                      // consumer path
+    _ = log.dropped();                                // metrics delta
+
+The timestamp is a threadlocal in the Logger, set by the owning thread once
+per tick (`log.setTimestamp(app_clock.timestamp(.cached))`); zero means
+never set, and a cold thread reads `time.now(.real)` direct — handoff's
+cold-clock rule, with no race and no clock call on the warm path. The scope
+moves from the `scoped(.x)` type factory to a comptime parameter on each
+method, which removes the free-function surface and keeps tags comptime.
+
+What stays in the apps, as their vocabulary: exosphere's `LogContext` and
+`withContext`/`MergedType` field fusion, `events.observe`, `CappedString`,
+the metrics counter the drain updates, handoff's process-lifetime pages
+choice (the library has `deinit`; a caller can decline it, and handoff's
+watchdog can push after cleanup), and the `-Dlog-trace`/`-Dlog-format`
+switches, which become the two comptime fields above.
+
+Decisions, with the defaults taken:
+
+- Sink and drain: primitives only (`pollFd`/`armDoorbell`/`disarmDoorbell`/
+  `hasUndrained`/`drain`), no spawned consumer thread, no default stderr.
+  The app owns its loop, which is both apps' shape today. A turnkey
+  `install()` is a follow-on if a third consumer asks.
+- `.drop_oldest` is not exposed. It needs a second drain path (`read(buf)`
+  with a copied buffer) and no logger has asked for it. `.drop_new` only.
+- Invalid UTF-8 in a field becomes U+FFFD instead of std.json's
+  integer-array encoding (exosphere #360). Port that, without
+  `CappedString`'s length cap — the slot size is the cap.
+
+Layering test, per the org rule: `log` writes through `slot_ring` only, and
+a test asserts the bytes of `log.info(...)` equal a hand `acquire`/`commit`
+of the same entry. `slot_ring` imports nothing from `log`.
+
+Guide: extend the existing "Logging transport" chapter rather than adding
+one. The ring is the primitive; `log` is the layer above it, and the chapter
+says when to take the lower one.
+
+### Prototype, same day: the singleton is an instantiation, not erasure
+
+Branch `log` (unmerged) carries `src/log.zig`: `Logger(options)` as proposed,
+plus `Singleton(options)`, which returns a namespace holding one `var
+instance` and the free functions. That is the whole trick for keeping the
+global: Zig instantiates the namespace per distinct `options`, so every app
+declares its own concrete singleton type, and nothing is type-erased. Two
+call sites with identical options share one instance; the caller never
+passes a pointer.
+
+    const log = stdx.log.Singleton(.{ .format = .json });
+    pub const std_options: std.Options = .{ .logFn = log.stdLogFn };
+    // log.scoped(.server).info("listening", .{ .addr = addr });
+
+Before `Singleton.init` and after `deinit`, both the free functions and the
+hook forward to `std.log.defaultLog`: a program that never installs gets
+std's output, not silence, and a std.log call at startup cannot vanish. The
+free functions drop the fields there, because a format string has no field
+names; the hook renders `fmt` into the entry's message, keeping the head of a
+long line and appending `...`.
+
+Findings from building it:
+
+- `hasFormatMethod(T)` must be called as `comptime hasFormatMethod(T)`.
+  A helper call returns a runtime bool even with comptime arguments, so both
+  branches get analyzed and `"{f}"` fails on every non-format field type. The
+  original inline `@hasDecl` folded; the extracted helper did not.
+- Two `const Self = @This();` in nested type functions are an "ambiguous
+  reference", so the scoped wrapper is a file-level
+  `ScopedLogger(LoggerType, scope)`, not a nested `Logger.Scoped`.
+- The std.log hook needs no lock and cannot deadlock: it enqueues. That is
+  the hook's argument over `std.log`'s own synchronous writer.
+- `zig build-exe` against `src/root.zig` with `.{ .logFn = log.stdLogFn }`
+  runs: scopes survive, `std.log.scoped(.tls).warn` lands as
+  `"scope":"tls"`, and the pre-install path prints std's own `info:` lines.
+
+Open: an eventfd poll-loop integration test (handoff is the consumer to
+prove it, the unit tests use `.wake = .none`); a multithread hammer through
+the serializers; darwin (the module is pruned like `slot_ring`); logfmt
+quoting of `"` and newlines inside a field, which handoff and exosphere both
+leave raw and this prototype matches byte for byte so a consumer swap does
+not change output.
+
+### Settled 2026-12-08: safety-gated Singleton, `stdx.json`, futex wake, and benchmarks
+
+Review and benchmarking on Neoverse-V3 reshaped the branch before merge:
+
+- `Singleton` drops `up: atomic.Value(bool)` and the `std.log.defaultLog`
+  fallback. `tracks_init = builtin.mode.runtimeSafety() or builtin.is_test`:
+  in non-test ReleaseFast `initialized` is `void` (zero overhead; filtered
+  calls match `Logger` at 2.0 ns/op); in Debug/ReleaseSafe uninitialized
+  calls panic with the method name; in `builtin.is_test` uninitialized
+  producer calls serialize into a stack buffer and discard with no leaks.
+- Extracted `src/json.zig` (`writeString`, `writeStringLimited`,
+  `writeEscaped`, `writeEscapedLimited`, `comptimeString`, `StringWriter`)
+  with `std.simd.suggestVectorLength(u8)` capped at 16 bytes (Neoverse-V3
+  suggests 32 via SVE, which regressed short/escaped strings from 65 ns to
+  97 ns) and bulk non-ASCII validation through `stdx.utf8.validUpTo`.
+  `LogFormatJsonWarm` dropped from 234 ns to 69 ns (matching logfmt at
+  67–68 ns); `LogRoundTripJson` dropped from 215 ns to 77 ns.
+- Added `Options.trace` comptime gate, `Limited`/`limit` output-byte caps,
+  logfmt string escaping through `stdx.json`, `.wake = .futex` consumer
+  methods (`waitForData`, `requestShutdown`, `isShutdown`), `slot_size >=
+  256` comptime check, eventfd/futex/multithread tests, and guide docs.
+
+Future follow-ups noted by Matt (2026-12-08):
+
+- Runtime-selectable format: `Options.format` is comptime today (one
+  serializer compiled in), while `level` changes at runtime. A CLI or
+  config-flag consumer that wants `--log-format=json|...` at runtime will
+  eventually want either a runtime-format mode or a runtime variant.
+- Naming of `.logfmt`: the format is ANSI-colored pretty dev output, not
+  plain logfmt. Consider renaming it (for example `.pretty` or `.console`)
+  before locking the 1.0 API.
+
+### Settled 2026-12-11: `shell` owns shell text in both directions
+
+Issue #55 asked for shell quoting. The survey found two families: POSIX
+single-quote wrapping (Python `shlex.quote`, Rust `shell-escape`, Rust
+`shlex`, Git's `sq_quote_buf`) and ANSI-C `$'...'` quoting (direnv's
+`BashEscape`, from Haskell's `Text.ShellEscape`). direnv's fish form is a
+third: single quotes, `\Xnn` between two quoted runs for control and
+non-ASCII bytes.
+
+What shipped:
+
+- `shell.quote(dialect, w, bytes)` writes one word to an `Io.Writer` with no
+  allocator. Dialects: `.posix` (Python's safe set, `'\''`), `.bash` (bash and
+  zsh, direnv byte for byte), `.fish` (direnv byte for byte). zirenv can drop
+  its two escape tables and keep its dispatch.
+- `stdx.expand` moved to `stdx.shell.expand`. It is the `$name` and `${name}`
+  scan and substitution, and it is unreleased in 0.9.0, so the move costs no
+  compatibility. `dotenv.expand` still layers entry precedence on it. One
+  module now covers reading a reference and writing a word.
+- NUL has no shell representation and is documented, not handled. Fish `PATH`
+  splitting stays with the caller: the split is environment policy.
+
+Performance work, all measured on Neoverse-V3 in fast mode:
+
+- Run scanning and bulk copy replaced one writer call per byte.
+- A 16-byte vector scan for the copyable run, capped like `json`'s scans
+  (SVE's 32-byte suggestion regresses short inputs).
+- A direct fill of the writer buffer when it holds the worst case
+  (`6 × len + 3`), which removes the per-escape writer calls for the common
+  short value.
+
+Results: a 72-byte `.bash` path is 13 ns against 213 ns for the byte-wise port
+and 431 ns for zirenv's count-allocate-fill path. A 4 KiB value is 345 ns
+against 11.1 µs. The escaped 19-byte value is 23 ns against 47 ns.
+
+Conformance: `docs/slop/shell-quote/` emits 3,394 cases and evaluates them in
+dash, bash, zsh, and fish, at command position and as an assignment. All pass.
+The research write-up is `docs/slop/shell-quote.md`.
+
+Open: adopt it in zirenv, which is a separate change. PowerShell and tcsh
+stay out until a consumer needs them; each one is a table and a corpus.
+
+Same day, `mem.isShellNameByte` moved to `shell.isNameByte`, because the rule
+is about shell source, not about `mem`. It shipped in 0.8.0 and zirenv imports
+it, so 0.9.0 carries the migration: one imported name. `mem.findWord` and
+`mem.tokenizeWords` stay generic and take the class from the caller.
+`expand`'s private variable-name class is now `isVariableNameByte`; the dot is
+the difference between a name in source text and a variable name.

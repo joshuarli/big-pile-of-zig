@@ -8,6 +8,11 @@ const log = std.log;
 var gpa: std.mem.Allocator = undefined;
 var io: std.Io = undefined;
 
+/// Where the compiler on PATH keeps its standard library. A module's source
+/// says `@import("std")`, and that name has to resolve to this tree rather
+/// than to a file beside the module.
+pub var std_dir: ?[]const u8 = null;
+
 pub fn init(allocator: std.mem.Allocator, io_arg: std.Io) void {
     gpa = allocator;
     io = io_arg;
@@ -17,7 +22,11 @@ const Oom = error{OutOfMemory};
 
 pub const Decl = @import("Decl.zig");
 
-pub var files: std.array_hash_map.String(File) = .empty;
+// Each `File` is allocated on its own so that a `*File` and the `*Ast` it
+// holds stay valid when another file is added. Loading an import while a
+// declaration is being printed appends here, and a pointer into a flat map
+// would move under the caller.
+pub var files: std.array_hash_map.String(*File) = .empty;
 pub var decls: std.ArrayList(Decl) = .empty;
 pub var modules: std.array_hash_map.String(File.Index) = .empty;
 
@@ -47,7 +56,7 @@ pub const Category = union(enum(u8)) {
 
     /// Safely create an alias category, returns global_const if index is invalid
     pub fn makeAlias(decl_index: Decl.Index, fallback_node: Ast.Node.Index) Category {
-        const idx = @intFromEnum(decl_index);
+        const idx = @backingInt(decl_index);
         if (decl_index == .none or idx >= decls.items.len) {
             return .{ .global_const = fallback_node };
         }
@@ -84,13 +93,13 @@ pub const File = struct {
                 .file = i,
                 .parent = parent_decl,
             });
-            const decl_index: Decl.Index = @enumFromInt(decls.items.len - 1);
+            const decl_index: Decl.Index = @fromBackingInt(@intCast(decls.items.len - 1));
             try i.get().node_decls.put(gpa, node, decl_index);
             return decl_index;
         }
 
         pub fn get(i: File.Index) *File {
-            return &files.values()[@intFromEnum(i)];
+            return files.values()[@backingInt(i)];
         }
 
         pub fn getAst(i: File.Index) *Ast {
@@ -98,7 +107,7 @@ pub const File = struct {
         }
 
         pub fn path(i: File.Index) []const u8 {
-            return files.keys()[@intFromEnum(i)];
+            return files.keys()[@backingInt(i)];
         }
 
         pub fn findRootDecl(file_index: File.Index) Decl.Index {
@@ -339,45 +348,71 @@ pub const File = struct {
                     return Category.makeAlias(File.Index.findRootDecl(imported_file_index), node);
                 }
 
-                const resolved_path = if (std.Io.Dir.path.isAbsolute(file_path))
-                    std.Io.Dir.realPathFileAbsoluteAlloc(io, file_path, gpa) catch file_path
-                else blk: {
-                    const base_path = file_index.path();
-                    break :blk std.Io.Dir.path.resolve(gpa, &.{
-                        base_path, "..", file_path,
-                    }) catch @panic("OOM");
-                };
-                defer {
-                    if (!std.Io.Dir.path.isAbsolute(file_path) or resolved_path.ptr != file_path.ptr) {
-                        gpa.free(resolved_path);
+                // A module imports the standard library by the name `std`,
+                // which is not a file beside it. Read the entry point of the
+                // compiler's own tree, the way a `std.` lookup does.
+                if (std.mem.eql(u8, file_path, "std")) {
+                    if (addStdRoot()) |imported_file_index| {
+                        return Category.makeAlias(File.Index.findRootDecl(imported_file_index), node);
                     }
                 }
 
+                // A standard library file is keyed by its path inside the
+                // library, not by a path on disk, so a relative import there
+                // is resolved in that same space and read from the tree.
+                const base_path = file_index.path();
+                const in_std = std.mem.startsWith(u8, base_path, "std/");
+
+                const resolved_path = if (std.Io.Dir.path.isAbsolute(file_path))
+                    std.Io.Dir.realPathFileAbsoluteAlloc(io, file_path, gpa) catch file_path
+                else if (in_std)
+                    std.Io.Dir.path.join(gpa, &.{ std.Io.Dir.path.dirname(base_path).?, file_path }) catch @panic("OOM")
+                else
+                    std.Io.Dir.path.resolve(gpa, &.{
+                        base_path, "..", file_path,
+                    }) catch @panic("OOM");
+                // A failed real path leaves `resolved_path` aliasing the
+                // caller-owned string.
+                defer if (!std.Io.Dir.path.isAbsolute(file_path) or resolved_path.ptr != file_path.ptr) {
+                    gpa.free(resolved_path);
+                };
+
                 log.debug("from '{s}' @import '{s}' resolved='{s}'", .{
-                    file_index.path(), file_path, resolved_path,
+                    base_path, file_path, resolved_path,
                 });
                 if (files.getIndex(resolved_path)) |imported_file_index| {
                     return Category.makeAlias(
-                        File.Index.findRootDecl(@enumFromInt(imported_file_index)),
+                        File.Index.findRootDecl(@fromBackingInt(@intCast(imported_file_index))),
                         node,
                     );
-                } else {
-                    const import_content = std.Io.Dir.cwd().readFileAlloc(
-                        io,
-                        resolved_path,
-                        gpa,
-                        .limited(10 * 1024 * 1024),
-                    ) catch |err| {
-                        log.warn("import target '{s}' could not be read: {}", .{ resolved_path, err });
-                        return .{ .global_const = node };
-                    };
-                    const imported_file_index = addFile(resolved_path, import_content) catch |err| {
-                        log.warn("import target '{s}' could not be parsed: {}", .{ resolved_path, err });
-                        gpa.free(import_content);
-                        return .{ .global_const = node };
-                    };
-                    return Category.makeAlias(File.Index.findRootDecl(imported_file_index), node);
                 }
+
+                // The key stays inside the library while the bytes come from
+                // the compiler's tree, so a later import resolves the same way.
+                const read_path = if (in_std) blk: {
+                    const std_dir_path = std_dir orelse break :blk resolved_path;
+                    break :blk std.Io.Dir.path.join(
+                        gpa,
+                        &.{ std_dir_path, (std.mem.cutPrefix(u8, resolved_path, "std/") orelse resolved_path) },
+                    ) catch @panic("OOM");
+                } else resolved_path;
+                defer if (read_path.ptr != resolved_path.ptr) gpa.free(read_path);
+
+                const import_content = std.Io.Dir.cwd().readFileAlloc(
+                    io,
+                    read_path,
+                    gpa,
+                    .limited(10 * 1024 * 1024),
+                ) catch |err| {
+                    log.debug("import target '{s}' could not be read: {}", .{ read_path, err });
+                    return .{ .global_const = node };
+                };
+                const imported_file_index = addFile(resolved_path, import_content) catch |err| {
+                    log.debug("import target '{s}' could not be parsed: {}", .{ resolved_path, err });
+                    gpa.free(import_content);
+                    return .{ .global_const = node };
+                };
+                return Category.makeAlias(File.Index.findRootDecl(imported_file_index), node);
             } else if (std.mem.eql(u8, builtin_name, "@This")) {
                 if (file_index.get().node_decls.get(node)) |decl_index| {
                     return Category.makeAlias(decl_index, node);
@@ -430,6 +465,85 @@ pub const ModuleIndex = enum(u32) {
     _,
 };
 
+/// Resolves a dotted name from a module or the standard library to the
+/// declaration it names, following aliases.
+pub fn resolveHierarchical(allocator: std.mem.Allocator, symbol: []const u8) !?*Decl {
+    var parts = std.mem.splitScalar(u8, symbol, '.');
+    const first_part = parts.next() orelse return null;
+
+    // Find the root declaration
+    var current_decl: ?*Decl = null;
+    for (Walk.decls.items) |*decl| {
+        const info = decl.extraInfo();
+        if (!info.is_pub) continue;
+
+        var fqn_buf: std.ArrayList(u8) = .empty;
+        defer fqn_buf.deinit(allocator);
+        try decl.fqn(&fqn_buf);
+
+        if (std.mem.eql(u8, fqn_buf.items, first_part)) {
+            current_decl = decl;
+            break;
+        }
+    }
+
+    if (current_decl == null) return null;
+
+    // Walk through the remaining parts
+    while (parts.next()) |part| {
+        // Follow aliases with circular reference protection
+        var search_decl = current_decl.?;
+        var category = search_decl.categorize();
+        var hop_count: usize = 0;
+        while (category == .alias) {
+            hop_count += 1;
+            if (hop_count >= 64) {
+                log.err("Circular alias detected resolving '{s}'", .{symbol});
+                return error.CircularAlias;
+            }
+            search_decl = category.alias.get();
+            category = search_decl.categorize();
+        }
+
+        // Find child with matching name
+        var found = false;
+        for (Walk.decls.items) |*candidate| {
+            if (candidate.parent != .none and candidate.parent.get() == search_decl) {
+                const member_info = candidate.extraInfo();
+                if (!member_info.is_pub) continue;
+                if (std.mem.eql(u8, member_info.name, part)) {
+                    current_decl = candidate;
+                    found = true;
+                    break;
+                }
+            }
+        }
+
+        if (!found) return null;
+    }
+
+    return current_decl;
+}
+
+/// `@import("std")` from a module's source. Returns null when the standard
+/// library was never located, so a lookup that never needed it stays cheap.
+fn addStdRoot() ?File.Index {
+    if (modules.get("std")) |index| return index;
+
+    const std_dir_path = std_dir orelse return null;
+    const root_path = std.Io.Dir.path.join(gpa, &.{ std_dir_path, "std.zig" }) catch @panic("OOM");
+    defer gpa.free(root_path);
+
+    const source = std.Io.Dir.cwd().readFileAlloc(io, root_path, gpa, .limited(10 * 1024 * 1024)) catch |err| {
+        log.debug("std entry point '{s}' could not be read: {}", .{ root_path, err });
+        return null;
+    };
+
+    const file_index = addFile("std/std.zig", source) catch @panic("OOM");
+    modules.put(gpa, "std", file_index) catch @panic("OOM");
+    return file_index;
+}
+
 pub fn addFile(file_name: []const u8, bytes: []u8) !File.Index {
     const ast = try parse(file_name, bytes);
     assert(ast.errors.len == 0);
@@ -441,11 +555,13 @@ pub fn addFile(file_name: []const u8, bytes: []u8) !File.Index {
 
     // Check if this file already exists to avoid duplicate entries
     if (files.getIndex(normalized_path)) |existing_index| {
-        return @enumFromInt(existing_index);
+        return @fromBackingInt(@intCast(existing_index));
     }
 
-    const file_index: File.Index = @enumFromInt(files.entries.len);
-    try files.put(gpa, normalized_path, .{ .ast = ast });
+    const file_index: File.Index = @fromBackingInt(@intCast(files.entries.len));
+    const new_file = try gpa.create(File);
+    new_file.* = .{ .ast = ast };
+    try files.put(gpa, normalized_path, new_file);
 
     var w: Walk = .{
         .file = file_index,
@@ -1072,8 +1188,7 @@ fn block(
 
             .grouped_expression => try expr(w, scope, parent_decl, ast.nodeData(node).node_and_token[0]),
 
-            .@"defer" => try expr(w, scope, parent_decl, ast.nodeData(node).node),
-            .@"errdefer" => try expr(w, scope, parent_decl, ast.nodeData(node).opt_token_and_node[1]),
+            .@"defer", .@"errdefer" => try expr(w, scope, parent_decl, ast.nodeData(node).node),
 
             else => try expr(w, scope, parent_decl, node),
         }

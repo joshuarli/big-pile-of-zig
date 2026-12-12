@@ -5,6 +5,13 @@ All notable changes to websocket are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `FrameHandler.messageOpcode` and `FrameHandler.messageCompressed` report the
+  message in progress, so a caller can act on a `.data` chunk before
+  `.data_end` names it. `stdx.utf8.State` validates a text message across
+  fragments with them, and `test/utf8_fragments.zig` is the worked example.
+
 ## [0.3.0] - 2026-11-16
 
 ### Changed

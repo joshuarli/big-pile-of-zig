@@ -19,6 +19,8 @@ const compat = @import("backend_openssl.zig");
 const CipherSuite = @import("../cipher_suite.zig").CipherSuite;
 const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
 const SignatureScheme = @import("../signature_scheme.zig").SignatureScheme;
+const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
+const mldsa_chain_schemes = @import("mldsa_parameters.zig").chainSchemes;
 
 pub const capabilities = struct {
     pub const cipher_suites: []const CipherSuite = &.{
@@ -55,7 +57,7 @@ pub const capabilities = struct {
     // here even though certificate_verify_schemes omits ed25519. These are
     // declared here, not reexported from OpenSSL, so AWS-LC can diverge when
     // provider/FIPS version probing says it must.
-    pub const certificate_signature_schemes: []const SignatureScheme = &.{
+    pub const certificate_signature_schemes: []const SignatureScheme = mldsa_chain_schemes(&.{
         .rsa_pkcs1_sha256,
         .rsa_pkcs1_sha384,
         .rsa_pkcs1_sha512,
@@ -65,7 +67,7 @@ pub const capabilities = struct {
         .rsa_pss_rsae_sha384,
         .rsa_pss_rsae_sha512,
         .ed25519,
-    };
+    }, mldsaSupports);
 };
 
 /// FIPS 140-3 narrowed capability table. Signature verification is outside the
@@ -109,7 +111,7 @@ pub const capabilities_approved = struct {
     // FIPS 186-5 approves RSASSA-PKCS1-v1_5 and EdDSA as well as ECDSA, so
     // certificate-chain signatures accept all three. CertificateVerify above
     // stays narrower because the engine has no Ed25519 CertificateVerify path.
-    pub const certificate_signature_schemes: []const SignatureScheme = &.{
+    pub const certificate_signature_schemes: []const SignatureScheme = mldsa_chain_schemes(&.{
         .rsa_pkcs1_sha256,
         .rsa_pkcs1_sha384,
         .rsa_pkcs1_sha512,
@@ -119,7 +121,7 @@ pub const capabilities_approved = struct {
         .rsa_pss_rsae_sha384,
         .rsa_pss_rsae_sha512,
         .ed25519,
-    };
+    }, mldsaSupports);
 };
 
 pub const Error = compat.Error;
@@ -218,6 +220,55 @@ pub fn kemDecapsulate(
         ciphertext.len,
     ) != 1) return error.LibcryptoFailed;
     return secret_out[0..secret_len];
+}
+
+pub const MldsaError = compat.MldsaError;
+
+pub fn mldsaSupports(parameter_set: MldsaParameterSet) bool {
+    _ = parameter_set;
+    return @hasDecl(c, "EVP_PKEY_pqdsa_new_raw_public_key");
+}
+
+fn mldsaNid(comptime set: MldsaParameterSet) c_int {
+    return switch (set) {
+        .mldsa44 => c.NID_MLDSA44,
+        .mldsa65 => c.NID_MLDSA65,
+        .mldsa87 => c.NID_MLDSA87,
+    };
+}
+
+/// FIPS 204 ML-DSA.Verify, pure mode with the empty context string. AWS-LC
+/// loads ML-DSA keys through the PQDSA constructor and verifies through the
+/// same one-shot EVP sequence as OpenSSL.
+pub fn mldsaVerify(
+    parameter_set: MldsaParameterSet,
+    public_key: []const u8,
+    message: []const u8,
+    signature: []const u8,
+) MldsaError!void {
+    compat.errqEnter();
+    defer compat.errqExit();
+    return switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| if (comptime mldsaSupports(set))
+            mldsaVerifySet(set, public_key, message, signature)
+        else
+            error.LibcryptoFailed,
+    };
+}
+
+fn mldsaVerifySet(
+    comptime set: MldsaParameterSet,
+    public_key: []const u8,
+    message: []const u8,
+    signature: []const u8,
+) MldsaError!void {
+    const key = c.EVP_PKEY_pqdsa_new_raw_public_key(
+        mldsaNid(set),
+        public_key.ptr,
+        public_key.len,
+    ) orelse return error.LibcryptoFailed;
+    defer c.EVP_PKEY_free(key);
+    return compat.digestVerifyOnce(key, message, signature);
 }
 
 pub const freeKey = compat.freeKey;

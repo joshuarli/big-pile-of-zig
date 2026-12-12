@@ -29,12 +29,12 @@ fmt:
     oxfmt README.md AGENTS.md docs/content docs/config.toml wrangler.jsonc .github
     just --fmt
 
-[doc("Run the fuzzer with an iteration budget, for example `just fuzz 50M`. Built-in test runner, ReleaseSafe for throughput")]
+[doc("Run the fuzzer with an iteration budget, for example `just fuzz 50M`. Built-in test runner, safe mode for throughput")]
 [group("test")]
 fuzz LIMIT="10M":
-    zig build fuzz -Doptimize=ReleaseSafe --fuzz={{ LIMIT }}
+    zig build fuzz -Doptimize=safe --fuzz={{ LIMIT }}
 
-[doc("Run benchmarks (ReleaseFast by default); args pass to the binary: just bench -- --benchtime=250ms --filter=Frame")]
+[doc("Run benchmarks (fast by default); args pass to the binary: just bench -- --benchtime=250ms --filter=Frame")]
 [group("bench")]
 bench *ARGS:
     zig build bench -- {{ ARGS }}

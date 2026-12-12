@@ -22,7 +22,7 @@ Zig `0.15.2` and `0.16.0` are published with the same tag suffixes.
 FROM ghcr.io/baskingspot/zig:0.17.1 AS builder
 WORKDIR /app
 COPY . .
-RUN zig build -Doptimize=ReleaseFast
+RUN zig build -Doptimize=fast
 
 FROM debian:bookworm-slim
 COPY --from=builder /app/zig-out/bin/myapp /usr/local/bin/myapp
