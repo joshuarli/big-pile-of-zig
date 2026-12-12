@@ -4893,10 +4893,6 @@ const Checker = struct {
         for (t.args) |arg| {
             const member = try self.resolveType(arg);
             if (member == .poison) return .poison;
-            if (!member.isScalar()) {
-                try self.unsupported(t.span, "a union of these types");
-                return .poison;
-            }
             if (std.mem.indexOfScalar(Type, members.items, member) != null) {
                 const message = try self.diags.fmt("`{s}` is listed twice", .{try self.typeName(member)});
                 try self.err("check.union-type", message, t.span, message);
@@ -4908,6 +4904,12 @@ const Checker = struct {
             const message = "a union lists at least two member types";
             try self.err("check.union-type", message, t.span, message);
             return .poison;
+        }
+        for (members.items) |member| {
+            if (!member.isScalar() and !types.isFilesystemAuthorityUnion(members.items)) {
+                try self.unsupported(t.span, "a union of these types");
+                return .poison;
+            }
         }
         return self.facts.table.@"union"(self.arena, members.items);
     }
@@ -6763,7 +6765,7 @@ const Checker = struct {
                 if (stmt.kind.expr.kind == .recovery and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .variant or stmt.kind.expr.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
-                const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
+                const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(self.facts.table.view().present(ret))) blk: {
                     try self.checkArgAs(stmt.kind.expr, ret);
                     break :blk self.facts.types[stmt.kind.expr.id];
                 } else if (self.recordAsReturnedMap(stmt.kind.expr, ret)) |map| blk: {
@@ -8024,7 +8026,7 @@ const Checker = struct {
                     try self.expectInferredReturnCollection(v);
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
-                    const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
+                    const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.facts.table.view().present(self.ctx.ret))) blk: {
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
                     } else if (self.recordAsReturnedMap(v, self.ctx.ret)) |map| blk: {
@@ -14678,6 +14680,9 @@ const Checker = struct {
                     break :blk try self.checkExprExpected(item, want);
                 } else if (want_result and item.kind != .spread and resultConstructor(item)) blk: {
                     break :blk try self.checkExprExpected(item, want);
+                } else if (want == .any and (item.kind == .record or item.kind == .record_spread or item.kind == .list)) blk: {
+                    try self.checkArgAs(item, want);
+                    break :blk self.facts.types[item.id];
                 } else if ((item.kind == .record or item.kind == .record_spread) and self.facts.table.view().isRecord(want) or (item.kind == .record and self.facts.table.desc(want) == .map)) blk: {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
@@ -17460,6 +17465,28 @@ const Checker = struct {
                 else => try param.arg.wanted(&self.facts.table, self.arena),
             };
         }
+        for (signature.params, params, wanted) |param, *syntax, *want| {
+            if (param.arg != .storage_data) continue;
+            for (named) |argument| {
+                if (std.mem.eql(u8, argument.name, "data")) {
+                    syntax.name = "data";
+                    want.* = .bytes;
+                    break;
+                }
+                if (std.mem.eql(u8, argument.name, "data_len")) want.* = .uint;
+            }
+        }
+        for (signature.params, wanted, 0..) |param, *want, index| {
+            if (param.arg != .confinement_list) continue;
+            const operand = if (index < args.len) args[index] else blk: {
+                for (named) |entry| {
+                    if (std.mem.eql(u8, entry.name, param.name)) break :blk entry.value;
+                }
+                continue;
+            };
+            if (operand.kind == .list and operand.kind.list.len == 0)
+                want.* = try self.facts.table.list(self.arena, .path);
+        }
         const method = signature.owner.receiver() != null;
         const before = self.diags.items.items.len;
         const mock_result = self.mock_result;
@@ -17472,6 +17499,8 @@ const Checker = struct {
             self.finishTextArguments(before, args, named, params);
             if (call == .root_write and self.diags.items.items.len == before)
                 try self.checkRootWriteData(e, args, named);
+            if (call == .linux_run_confined and self.diags.items.items.len == before)
+                try self.checkConfinementLists(e, args, named);
             try self.checkSocketAddresses(e, signature.params, args, named);
             try self.checkJsonValues(e, signature.params, args, named);
             for (self.diags.items.items[before..]) |*diagnostic| {
@@ -17509,6 +17538,21 @@ const Checker = struct {
         if (actual == .poison or host.Arg.text_or_bytes.matches(self.facts.table.view(), actual)) return;
         const message = "no registered method matches this body contract";
         try self.err("check.type-mismatch", message, e.span, message);
+    }
+
+    fn checkConfinementLists(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const plan = self.facts.call_plans.get(e.id) orelse return;
+        for (plan[1..3]) |source| {
+            const operand = switch (source) {
+                .positional => |index| args[index],
+                .named => |index| named[index].value,
+                else => continue,
+            };
+            const found = self.facts.types[operand.id];
+            if (found == .poison or host.Arg.confinement_list.matches(self.facts.table.view(), found)) continue;
+            const label = try self.diags.fmt("expected a list of Path or FsRoot, found {s}", .{try self.typeName(found)});
+            try self.err("check.type-mismatch", "type mismatch", operand.span, label);
+        }
     }
 
     /// A `linux` socket address is a `Union[Record, Bytes]`, which the type

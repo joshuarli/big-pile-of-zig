@@ -5026,5 +5026,15 @@ local/bpoz307/root-mkdir-modes	local:cases/bpoz307/root-mkdir-modes.xsh	[]
 local/bpoz307/require-rel-path-kind	local:cases/bpoz307/require-rel-path-kind.xsh	[]
 local/bpoz307/quoted-shorthand-call	local:cases/bpoz307/quoted-shorthand-call.xsh	[]
 local/bpoz307/path-unknown-field	local:cases/bpoz307/path-unknown-field.xsh	[]
+local/bpoz300-linux-namespaces	local:cases/bpoz300/linux-namespaces.xsh	["--jobs", "1"]	{}	xsht-test
 local/bpoz300-root-write-conditional	local:cases/bpoz300/root-write-conditional.xsh	[]
+local/bpoz300-linux-network	local:cases/bpoz300/linux-network.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-storage-transport	local:cases/bpoz300/linux-storage-transport.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-device-fake	local:cases/bpoz300/linux-device-fake.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-storage-candidates	local:cases/bpoz300/linux-storage-candidates.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-confinement	local:cases/bpoz300/linux-confinement.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-records	local:cases/bpoz300/linux-records.xsh	[]
 local/bpoz300-root-write-union-refusal	local:cases/bpoz300/root-write-union-refusal.xsh	[]
+local/bpoz300-linux-replay-inputs	local:cases/bpoz300/linux-replay-inputs.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-network-effects-refusal	local:cases/bpoz300/linux-network-effects-refusal.xsh	[]
+local/bpoz300-linux-ping-nullable-record	local:cases/bpoz300/linux-ping-nullable-record.xsh	[]

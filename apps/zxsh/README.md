@@ -1129,6 +1129,15 @@ every inferred type. Instantiation rejects nested optionals, `Null?`,
 and a `Unit` value used as data in a record, map, set or union.
 A proc exported from the entry module requires parameter annotations.
 
+On macOS, the `linux` module exposes the Linux call signatures. Calls that
+need the Linux kernel return the platform errors from XSH. The native test
+runner's `test.linux_fake` can serve the fixed network and device observations
+and replay SCSI, ATA, and NVMe replies from a JSON Lines storage fixture.
+With a netlink fixture installed, macOS calls still return their platform
+errors. Ordered network replay returns the Linux-only error. The fake
+settings also reach scripts started by `test.run_xsh`, `test.run_script`,
+and `test.expect`.
+
 ## Differences from XSH
 
 - Everything outside the subset above is unsupported.
