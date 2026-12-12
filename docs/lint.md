@@ -21,7 +21,7 @@ The imported upstream sources carry conventions that the house style flags
 (524 line-length findings, plus deprecation and test-idiom findings). The required
 gate uses a curated rule set that the maintained tree satisfies today:
 
-`Z002 Z007 Z010 Z014 Z015 Z017 Z018 Z022 Z025 Z026 Z027 Z030 Z031 Z034`
+`Z002 Z007 Z010 Z014 Z015 Z017 Z018 Z022 Z025 Z026 Z027 Z029 Z030 Z031 Z034`
 
 These cover duplicate imports, malformed declarations and structural mistakes.
 The remaining rules stay available through `ziglint --only Z0xx` for incremental

@@ -4553,7 +4553,7 @@ test "configured channel capacity supports concurrent tunnel channels" {
     );
 
     for (channel_ids, 0..) |channel_id, index| {
-        var expected = [_]u8{@as(u8, @intCast(index + 1))};
+        var expected = [_]u8{@intCast(index + 1)};
         try expectChannelData(&m, channel_id, &expected);
     }
 
