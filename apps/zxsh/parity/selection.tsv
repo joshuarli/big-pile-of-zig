@@ -5070,7 +5070,7 @@ local/bpoz298-codec-sequence-encode	local:cases/bpoz298/codec-sequence-encode.xs
 local/bpoz184-typed-error	local:cases/bpoz184-typed-error.xsh	[]
 local/bpoz184-nested-error	local:cases/bpoz184-nested-error.xsh	[]
 local/bpoz184-error-family	local:cases/bpoz184-error-family.xsh	[]
-local/bpoz193-if-let-optional	local:cases/bpoz193-if-let-optional.xsh	[]
+local/bpoz193-if-let-optional-bytes	local:cases/bpoz193-if-let-optional.xsh	[]
 local/bpoz193-optional-arms	local:cases/bpoz193-optional-arms.xsh	[]
 local/bpoz264-for	local:cases/bpoz264/for.xsh	[]
 local/bpoz264-collect	local:cases/bpoz264/collect.xsh	[]
