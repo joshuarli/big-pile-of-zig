@@ -19797,7 +19797,9 @@ const Checker = struct {
             try self.checkBlock(other);
             return .unit;
         }
-        const fallback_type = if (value_type == null and self.isList(matched) and isEmptyListBlock(other)) matched else value_type;
+        const matched_view = self.facts.table.view();
+        const fallback_type = value_type orelse if ((self.isList(matched) and isEmptyListBlock(other)) or
+            (matched_view.isRecord(matched) and recordBlockMatches(other, matched_view, matched))) matched else null;
         try self.expectEmptyMapTail(other, matched);
         const fallback = if (diverges(other)) blk: {
             try self.checkBlock(other);
