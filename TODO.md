@@ -21,15 +21,6 @@ Next: 312
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-307 · P1 · With the Z5 lanes merged, eight native test files differ, time out or crash the runner
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig, eval.zig, main_xsht.zig
-- **Problem:** A full native run on main at 31d347b4 (logs .work/tmp/native-main2.log and native-main2.part1.log) fails in eight files that were refused before the lanes of 2026-12-06 bound the last call each was refused for. (1) Checker: zxsh reports check errors Rust does not in three core commands (the sweep now lists them: core/stat.xsh, core/unshare.xsh, core/nsenter.xsh). stat.xsh:136 `found = if index + 1 < argv.len() { {index: index + 1, offset: 0} } else { null }` reports check.type-mismatch "expected Record, found Null", with further errors at stat.xsh:154, 646 and 647 (check.type-mismatch, check.local-inference); unshare.xsh:171 `if status.kind == "exec"` reports check.field-access "field access requires a record-like value", and nsenter.xsh reports the same code. Effects: core/tests/test-uu-stat.xsh 45 tests differ, test-gnu-stat.xsh 4 differ, test-stat.xsh is rejected at the 120 s limit (the child writes its diagnostics to a pty nobody reads until it exits), test-ethtool.xsh 9 differ and test-unshare.xsh 1 differs (both run core/unshare.xsh). (2) Runtime: core/tests/test-grep.xsh::test_grep_differential_basic_selection_and_modes kills its zxsht worker: a `process.run` inside `par-map(jobs: 12)` is refused by TestClock.beginWorkerLaunch (eval.zig commandPlan), the resulting test_stop failure reaches WorkerFault.copyFailure, whose switch marks test_stop unreachable, and the worker panics ("test worker exited without a result"); the runner then stops with "native: [Errno 2] ... zxsh-invocations.json" because the test root has no invocation record. Why the launch is refused three seconds into the test is not established. (3) core/tests/test-uu-cp-5.xsh and core/tests/test-uu-tsort.xsh are killed at the 120 s native limit; the reference is not slow on them.
-- **Recommendation:** Fix the checker rules against Rust with paired cases, then the worker fault and the two timeouts. Done when the sweep reports 0 divergent and a full native run reports 0 differ, 0 rejected, and does not stop.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
