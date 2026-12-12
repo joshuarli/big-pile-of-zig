@@ -2206,7 +2206,7 @@ const Checker = struct {
             }
             if ((info.decl.kind == .pure and (info.decl.ret == null or untyped)) or
                 ((info.decl.kind == .proc or info.decl.kind == .stream) and untyped) or
-                self.hasInferredProcCompletion(info.*)) info.signature = .pending;
+                try self.hasInferredProcCompletion(info.*)) info.signature = .pending;
             if (info.decl.kind == .stream) {
                 info.stream_item = if (info.decl.ret) |r| try self.resolveStreamItem(r) else null;
                 info.ret = .unit;
@@ -6504,7 +6504,7 @@ const Checker = struct {
         }
     }
 
-    fn hasInferredProcCompletion(self: *const Checker, info: FuncInfo) bool {
+    fn hasInferredProcCompletion(self: *Checker, info: FuncInfo) error{OutOfMemory}!bool {
         const declaration = info.decl;
         if (declaration.kind != .proc or declaration.ret != null or declaration.exported or declaration.cli) return false;
         if (containsStatement(declaration.body, propagatingRunStatement)) return true;
@@ -6519,7 +6519,10 @@ const Checker = struct {
         if (tail.kind == .@"if") {
             const branch = tail.kind.@"if";
             const other = branch.otherwise orelse return false;
-            return other == .block and literalBlockTail(branch.then) and literalBlockTail(other.block);
+            if (other != .block) return false;
+            return (literalBlockTail(branch.then) and literalBlockTail(other.block)) or
+                (endsInValue(branch.then) and endsInValue(other.block) and
+                    (try self.hasNominalErrorTail(branch.then) or try self.hasNominalErrorTail(other.block)));
         }
         if (tail.kind == .result_match) {
             const match = tail.kind.result_match;
@@ -6584,6 +6587,18 @@ const Checker = struct {
         return call.signature().fallible and call.signature().output == .unit;
     }
 
+    fn hasNominalErrorTail(self: *Checker, block: *const ast.Block) error{OutOfMemory}!bool {
+        const tail = resultTail(block, "Err") orelse return false;
+        const args = tail.kind.call.args;
+        if (args.len != 1) return false;
+        const receiver = switch (unparen(args[0]).kind) {
+            .method => |method| method.receiver,
+            .field => |field| field.target,
+            else => return false,
+        };
+        return (try self.errorFamilyReceiver(receiver)) != null;
+    }
+
     fn joinCompletions(self: *Checker, first: Type, second: Type, span: Span) error{OutOfMemory}!Type {
         const a = self.facts.table.desc(first);
         const b = self.facts.table.desc(second);
@@ -6610,12 +6625,22 @@ const Checker = struct {
             else
                 self.facts.table.typedResult(self.arena, item, failure);
         }
-        if (self.ctx.inferred_proc and ((a == .typed_result and b == .result and self.facts.table.desc(a.typed_result.failure) == .error_family) or
-            (a == .result and b == .typed_result and self.facts.table.desc(b.typed_result.failure) == .error_family)))
-        {
-            const payload = try self.joinReturnTypes(if (a == .result) a.result else a.typed_result.item, if (b == .result) b.result else b.typed_result.item, span);
-            if (payload == .poison) return .poison;
-            return self.facts.table.result(self.arena, payload);
+        if (self.ctx.inferred_proc and (a == .typed_result) != (b == .typed_result)) {
+            const typed_first = a == .typed_result;
+            const typed = if (typed_first) a.typed_result else b.typed_result;
+            if (self.facts.table.desc(typed.failure) == .error_family) {
+                const other = if (typed_first) second else first;
+                const other_desc = self.facts.table.desc(other);
+                const other_item = if (other_desc == .result) other_desc.result else other;
+                const payload = try self.joinReturnTypes(
+                    if (typed_first) typed.item else other_item,
+                    if (typed_first) other_item else typed.item,
+                    span,
+                );
+                if (payload == .poison) return .poison;
+                if (other_desc == .result) return self.facts.table.result(self.arena, payload);
+                return self.facts.table.typedResult(self.arena, payload, typed.failure);
+            }
         }
         if (!self.ctx.inferred_proc or (a != .result and b != .result)) return self.joinReturnTypes(first, second, span);
         const payload = try self.joinReturnTypes(if (a == .result) a.result else first, if (b == .result) b.result else second, span);
