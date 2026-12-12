@@ -520,6 +520,7 @@ and 8,192 items) and nothing is live at the end.
   hangup, error and invalid-descriptor events and accepts a timeout in
   milliseconds. `io.flush_stderr` makes buffered output visible before the
   next read or wait. `unix.isatty` reports false for invalid descriptors.
+- `unix.signal_setup` installs one capture per process. `unix.take_signals` drains distinct pending names in registration order. Entry-script hooks and capture are mutually exclusive.
 - Terminals: `unix.tty_attrs(fd)` returns the descriptor's termios flag
   words, speeds, control characters and the `echo`, `raw` and `crnl`
   summaries; `unix.tty()` names the terminal on standard input. A

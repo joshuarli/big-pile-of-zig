@@ -95,6 +95,8 @@ pub const Call = enum(u32) {
     applet_current_exe,
     unix_exec,
     unix_poll_fds,
+    unix_signal_setup,
+    unix_take_signals,
     unix_exec_env,
     unix_dup_fd,
     unix_poll_fd,
@@ -968,6 +970,8 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .unix_exec = .{ .owner = .module, .module = "unix", .name = "exec", .output = .unit, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
     .unix_poll_fds = .{ .owner = .module, .module = "unix", .name = "poll_fds", .output = .poll_entries, .effects = descriptor_io, .params = &.{.{ .name = "entries", .arg = .poll_entries }, .{ .name = "timeout", .arg = .optional_duration, .optional = true }} },
+    .unix_signal_setup = .{ .owner = .module, .module = "unix", .name = "signal_setup", .output = .unit, .effects = process, .params = &.{.{ .name = "signals", .arg = .str_list }} },
+    .unix_take_signals = .{ .owner = .module, .module = "unix", .name = "take_signals", .output = .str_list, .effects = process, .params = &.{} },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "environment", .arg = .exec_environment },

@@ -2128,6 +2128,7 @@ const Machine = struct {
     shutdown_exit: ?u8 = null,
     hook_in_cleanup: bool = false,
     sleep_resume: ?struct { frame: usize, pc: u32, wake: std.Io.Clock.Timestamp } = null,
+    signal_capture: ?*SignalCapture = null,
     signal_hooks: [2]?struct { target: u32, span: u32, captures: []Slot } = @splat(null),
     hook_frame: ?usize = null,
     running_hook: ir.HookSignal = .interrupt,
@@ -2154,6 +2155,7 @@ const Machine = struct {
     }
 
     fn deinit(self: *Machine) void {
+        if (self.signal_capture) |capture| capture.restore();
         while (self.frames.items.len != 0) self.popFrame();
         for (self.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
         if (self.interrupted_command) |*command| self.stopHandle(command, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
@@ -8409,6 +8411,76 @@ const Machine = struct {
         return @intCast(code);
     }
 
+    const SignalCapture = struct {
+        var active = std.atomic.Value(bool).init(false);
+        var pending = std.atomic.Value(u64).init(0);
+        signals: [63]host_process.Signal = undefined,
+        previous: [63]std.posix.Sigaction = undefined,
+        count: usize = 0,
+        mask: std.posix.sigset_t = undefined,
+        saved: ?std.posix.sigset_t = null,
+
+        fn bit(number: u8) u64 {
+            return @as(u64, 1) << @intCast(number);
+        }
+
+        fn receive(signal: std.posix.SIG) callconv(.c) void {
+            _ = pending.fetchOr(bit(@intCast(@intFromEnum(signal))), .monotonic);
+        }
+
+        fn changeMask(capture: *SignalCapture, how: u32) void {
+            var old: std.posix.sigset_t = undefined;
+            std.posix.sigprocmask(how, &capture.mask, &old);
+            capture.saved = old;
+        }
+
+        fn restoreMask(capture: *SignalCapture) void {
+            if (capture.saved) |old| std.posix.sigprocmask(std.posix.SIG.SETMASK, &old, null);
+            capture.saved = null;
+        }
+
+        fn restore(capture: *SignalCapture) void {
+            capture.restoreMask();
+            for (capture.signals[0..capture.count], 0..) |signal, i| {
+                std.posix.sigaction(@enumFromInt(signal.number), &capture.previous[i], null);
+            }
+            active.store(false, .release);
+        }
+    };
+
+    fn installCapture(self: *Machine, capture: *SignalCapture, names: Slot, span: u32) Error!?Slot {
+        for (self.signal_hooks) |hook| if (hook != null)
+            return try self.failureValue("signal capture conflicts with entry-script signal hooks", "unix-signal", span);
+        capture.* = .{ .mask = std.posix.sigemptyset() };
+        var seen: u64 = 0;
+        var count: usize = 0;
+        for (names.list.items.items) |name| {
+            const signal = host_process.parseSignal(trimWhitespace(name.str.bytes)) catch |err|
+                return try self.failureValue(host_process.signalMessage(err), "invalid-signal", span);
+            if (!@import("sys").unix.daemon.capturable(signal.number))
+                return try self.failureValue("signal cannot be captured", "invalid-signal", span);
+            const flag = SignalCapture.bit(signal.number);
+            if (seen & flag != 0) continue;
+            seen |= flag;
+            capture.signals[count] = .{ .name = try self.arena.dupe(u8, signal.name), .number = signal.number };
+            count += 1;
+        }
+        if (SignalCapture.active.swap(true, .acq_rel)) return try self.failureValue("signal capture is already active", "unix-signal", span);
+        SignalCapture.pending.store(0, .monotonic);
+        const action: std.posix.Sigaction = .{ .handler = .{ .handler = SignalCapture.receive }, .mask = std.posix.sigemptyset(), .flags = 0 };
+        for (capture.signals[0..count]) |signal| {
+            const number: std.posix.SIG = @enumFromInt(signal.number);
+            const code = std.c.errno(std.c.sigaction(number, &action, &capture.previous[capture.count]));
+            if (code != .SUCCESS) {
+                capture.restore();
+                return try self.hostFailure("unix-daemon", null, code, span);
+            }
+            capture.count += 1;
+            _ = std.c.sigaddset(&capture.mask, number);
+        }
+        return null;
+    }
+
     fn pollDescriptors(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         const poll = @import("sys").unix.poll;
         const kind = "unix-poll-fds";
@@ -9646,6 +9718,23 @@ const Machine = struct {
                 if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
                 self.replacedDescriptor(target);
                 return self.successValue(.unit);
+            },
+            .unix_signal_setup => {
+                const capture = try self.arena.create(SignalCapture);
+                if (try self.installCapture(capture, args.get(0).?, span)) |failure| return failure;
+                capture.changeMask(std.posix.SIG.UNBLOCK);
+                self.signal_capture = capture;
+                return self.successValue(.unit);
+            },
+            .unix_take_signals => {
+                const capture = self.signal_capture orelse return self.failureValue("signal capture is not installed", "unix-signal", span);
+                const list = try self.newList(&.{}, capture.count);
+                defer self.release(.{ .list = list });
+                const bits = SignalCapture.pending.swap(0, .acq_rel);
+                for (capture.signals[0..capture.count]) |signal| {
+                    if (bits & SignalCapture.bit(signal.number) != 0) try self.appendString(list, signal.name);
+                }
+                return self.successValue(share(.{ .list = list }));
             },
             .unix_poll_fds => return self.pollDescriptors(scratch, args, result_type, span),
             .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
@@ -14619,6 +14708,7 @@ const Machine = struct {
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
                 .register_hook => {
+                    if (self.signal_capture != null) return self.propagate("unix-signal", "entry-script signal hooks conflict with signal capture", inst.span);
                     const captures = self.p.functions[inst.b].captures;
                     const saved = try self.arena.alloc(Slot, captures.len);
                     for (self.p.captures[captures.start..captures.end()], saved) |index, *slot| slot.* = share(self.globals[index]);
