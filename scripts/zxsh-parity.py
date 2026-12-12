@@ -1138,9 +1138,17 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
     operand, files = staging(case, target, script)
     if case.mode == 'xsht-test':
-        # `xsht test` discovers native tests under tests/; ARGS name them.
-        operand = f'tests/{Path(operand).name}'
-        files = {operand: script}
+        parts = Path(case.source.partition(':')[2]).parts
+        if 'tests' in parts[:-1]:
+            index = parts.index('tests')
+            operand = Path(*parts[index:]).as_posix()
+            files = {operand: script}
+            ignore_file = Path(*parts[:index + 1], '.fdignore').as_posix()
+            if (ignore := local_tree().read(ignore_file)) is not None:
+                files['tests/.fdignore'] = ignore
+        else:
+            operand = f'tests/{Path(operand).name}'
+            files = {operand: script}
     fixtures = fixture_tools() if fixtures is None else fixtures
     needed = fixture_tools_needed(files, fixtures)
     missing = missing_fixture_tools(needed, fixtures)
@@ -1251,16 +1259,19 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def run_root() -> Path:
+def new_run_dir(directory: Path | None) -> Path:
     """Where run directories go: under the main checkout, also from a linked
     worktree, so that a path a test builds below its root is as long wherever
     the runner starts. core/tests/test-uu-chmod.xsh builds one within eight
     bytes of the macOS path limit."""
+    if directory is not None:
+        directory.mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix='', dir=directory.resolve()))
     common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
     main = common.parent if common.name == '.git' else ROOT
     root = main / '.work' / 'tmp' / 'zxsh-parity'
     root.mkdir(parents=True, exist_ok=True)
-    return root
+    return Path(tempfile.mkdtemp(prefix='run.', dir=root))
 
 
 def print_outcome(label: str, outcome: Outcome) -> None:
@@ -3173,6 +3184,7 @@ def main() -> int:
     parser.add_argument('--witnesses', metavar='NAME',
                         help="with --native: run only NAME's witness ids and fail unless each matches")
     parser.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
+    parser.add_argument('--run-root', type=Path, metavar='DIR', help='stage executions below DIR')
     parser.add_argument('--diagnostics', choices=('structure', 'exact'), default='structure')
     options = parser.parse_args()
     global DIAGNOSTICS
@@ -3194,7 +3206,7 @@ def main() -> int:
         die('--candidate-from-build needs --candidate or --native')
     if options.frontier is not None:
         SCRATCH.mkdir(parents=True, exist_ok=True)
-        run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=run_root()))
+        run_dir = new_run_dir(options.run_root)
         try:
             reference_tool = (options.reference if options.reference is not None
                               else reference_binary(target, build_xsht=True)).resolve().with_name('xsht')
@@ -3230,7 +3242,7 @@ def main() -> int:
             case_set = digest(TESTS) + f' witnesses of {options.witnesses}'
         receipt = Receipt('native', target, reference, provenance, tool, case_set,
                           'build' if options.candidate_from_build else 'supplied')
-        run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=run_root()))
+        run_dir = new_run_dir(options.run_root)
         try:
             if options.witnesses is not None:
                 return native_witnesses(tool, target, run_dir, receipt, options.witnesses)
@@ -3254,7 +3266,7 @@ def main() -> int:
     SCRATCH.mkdir(parents=True, exist_ok=True)
     origin: CandidateOrigin = 'none' if candidate is None else 'build' if options.candidate_from_build else 'supplied'
     receipt = Receipt(mode, target, reference, provenance, candidate, case_set, origin)
-    run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=run_root()))
+    run_dir = new_run_dir(options.run_root)
     try:
         if options.self_test:
             return self_test(reference, target, run_dir, receipt, tool)

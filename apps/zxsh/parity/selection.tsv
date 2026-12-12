@@ -5034,3 +5034,5 @@ local/bpoz275/stream-decompress	local:cases/bpoz275/stream-decompress.xsh	[]
 local/bpoz275/compressed-process-input	local:cases/bpoz275/compressed-process-input.xsh	[]
 local/bpoz282/worker-net	local:cases/bpoz282/worker-net.xsh	[]
 local/bpoz282/worker-mock	local:cases/bpoz282/worker-mock.xsh	[]	{}	xsht-test
+local/bpoz277/hidden-discovery	local:cases/bpoz277/tests/.work/discovery.xsh	[]	{}	xsht-test
+local/bpoz277/discover-unignored-hidden	local:cases/bpoz277/tests/.hidden/discovery.xsh	[]	{}	xsht-test
