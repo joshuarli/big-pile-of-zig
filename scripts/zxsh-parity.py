@@ -1579,7 +1579,7 @@ def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], b
             elif item['event'] == 'file_rejected':
                 rejection = item['reason']
     # An exact selection that skipped a test exits 2 after reporting every case.
-    incomplete = exact and observation.exited(2) and bool(finished)
+    incomplete = exact and observation.exited(2) and any(item['outcome'] == 'skipped' for item in finished)
     if rejection is not None or not (observation.exited(0) or observation.exited(1) or incomplete):
         return dict.fromkeys(expected, 'unsupported' if rejection == 'unsupported' else 'rejected'), {}, 0.0
     captures = completed_captures(base / 'work' / 'tmp', finished)
@@ -2619,6 +2619,9 @@ def witness_controls(directory: Path) -> tuple[int, int]:
                               {case_id: 'reference-skipped'}),
         'reference-missing': (f'printf "%s\\n" {passed}> "$5"\n', None, (), {}, {case_id: 'reference-missing'}),
         'refused': (f'printf "%s\\n" {events(rejected)}> "$5"; exit 2\n', passed, (), {}, {case_id: 'unsupported'}),
+        'passed-then-refused': (f'printf "%s\\n" {passed}{events(rejected)}> "$5"; exit 2\n',
+                                passed, (), {}, {case_id: 'unsupported'}),
+        'passed-then-error': (f'printf "%s\\n" {passed}> "$5"; exit 2\n', passed, (), {}, {case_id: 'rejected'}),
         'missing': (f'echo "xsht: missing exact test ID: {case_id}" >&2; exit 2\n', passed, (), {}, {case_id: 'missing'}),
         'unselected-ran': (f'printf "%s\\n" {events(finished("a", "passed"), finished("b", "passed"))}> "$5"\n', passed, (), {},
                            {case_id: 'match', f'{path}::b': 'extra'}),

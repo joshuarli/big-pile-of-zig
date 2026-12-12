@@ -2879,6 +2879,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let xs = [b\"\"\"abc\"\"\"]\n",
         "match 1 {\n}\n",
         "run printf @g\"*.txt\"\n",
+        "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
         "type Plugin = module {\n  proc run()\n}\n",
         "run.stream --text ls\n",
         "let x = fp\"\"\"abc\"\"\"\n",

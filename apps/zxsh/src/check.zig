@@ -145,6 +145,7 @@ const phase_constants = 1;
 const phase_grouping = 2;
 const phase_purity = 3;
 const phase_deferred_call = 6;
+pub const phase_entry = 5;
 
 /// Where a parameter's or field's value comes from at a call.
 /// Rust XSH's `process.command_argv` parameters in positional order.
@@ -2238,7 +2239,7 @@ const Checker = struct {
             const diagnostic_start = self.diags.items.items.len;
             defer if (module.entry and stmt.kind != .func) {
                 for (self.diags.items.items[diagnostic_start..]) |*diagnostic| {
-                    if (diagnostic.phase == 4) diagnostic.phase = 5;
+                    if (diagnostic.phase == 4) diagnostic.phase = phase_entry;
                 }
             };
             const last = i + 1 == stmts.len;
@@ -7273,6 +7274,7 @@ const Checker = struct {
                 if (!l.mutable and l.ty == null and l.fields == null) if (self.envTypedNamespace(l.value)) |namespace| {
                     const message = try self.diags.fmt("standard module `env` has no function `{s}`", .{namespace});
                     try self.err("check.module-member", message, l.value.kind.field.target.span, "standard module members are functions, not values");
+                    if (self.ctx.kind == .pure) try self.refusePureEnvLookup(l.value.span);
                     if (l.name) |name| _ = try self.declare(name, .poison, false, l.name_span);
                     return;
                 };
@@ -9633,11 +9635,13 @@ const Checker = struct {
         return namespace.name;
     }
 
+    fn refusePureEnvLookup(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const message = "environment lookup is not allowed in pure functions";
+        try self.err("check.pure-effect", message, span, message);
+    }
+
     fn checkEnvTypedRead(self: *Checker, e: *const ast.Expr, namespace: []const u8) error{OutOfMemory}!Type {
-        if (self.ctx.kind == .pure) {
-            const message = "environment lookup is not allowed in pure functions";
-            try self.err("check.pure-effect", message, e.span, message);
-        }
+        if (self.ctx.kind == .pure) try self.refusePureEnvLookup(e.span);
         const item: Type = if (std.mem.eql(u8, namespace, "Str")) .str else if (std.mem.eql(u8, namespace, "Path")) .path else if (std.mem.eql(u8, namespace, "PathList")) try self.facts.table.list(self.arena, .path) else {
             try self.err("check.unknown-env-namespace", "unknown env namespace", e.kind.field.target.span, "unknown env namespace");
             return .poison;
@@ -11828,9 +11832,7 @@ const Checker = struct {
                 return self.facts.table.list(self.arena, .path);
             },
             .env_string => {
-                if (self.ctx.kind == .pure) {
-                    try self.err("check.pure-effect", "environment lookup is not allowed in pure functions", e.span, "environment lookup is not allowed in pure functions");
-                }
+                if (self.ctx.kind == .pure) try self.refusePureEnvLookup(e.span);
                 const message = "environment lookup requires the `env` effect";
                 const reported = self.ctx.kind == .proc and if (self.facts.funcs[self.ctx.func.?].declared) |effects| !allows(effects, .env) else false;
                 if (reported) try self.err("check.effect-violation", message, e.span, message);
