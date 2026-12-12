@@ -17451,7 +17451,7 @@ const Checker = struct {
                 .optional_str => try self.facts.table.optional(self.arena, .str),
                 .optional_path => try self.facts.table.optional(self.arena, .path),
                 .str_list => try self.facts.table.list(self.arena, .str),
-                .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
+                .text_or_bytes => .poison,
                 .archive_source => try self.byteStreamSource(args, named) orelse try self.facts.table.@"union"(self.arena, &.{ .path, .bytes }),
                 .path_list => try self.facts.table.list(self.arena, .path),
                 .record => .erased_record,
@@ -17470,6 +17470,8 @@ const Checker = struct {
         } else {
             _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
             self.finishTextArguments(before, args, named, params);
+            if (call == .root_write and self.diags.items.items.len == before)
+                try self.checkRootWriteData(e, args, named);
             try self.checkSocketAddresses(e, signature.params, args, named);
             try self.checkJsonValues(e, signature.params, args, named);
             for (self.diags.items.items[before..]) |*diagnostic| {
@@ -17494,6 +17496,19 @@ const Checker = struct {
         self.facts.builtins[e.id] = .host_call;
         try self.facts.host_calls.put(self.arena, e.id, call);
         return result;
+    }
+
+    fn checkRootWriteData(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const plan = self.facts.call_plans.get(e.id) orelse return;
+        const operand = switch (plan[1]) {
+            .positional => |index| args[index],
+            .named => |index| named[index].value,
+            else => return,
+        };
+        const actual = self.facts.types[operand.id];
+        if (actual == .poison or host.Arg.text_or_bytes.matches(self.facts.table.view(), actual)) return;
+        const message = "no registered method matches this body contract";
+        try self.err("check.type-mismatch", message, e.span, message);
     }
 
     /// A `linux` socket address is a `Union[Record, Bytes]`, which the type
